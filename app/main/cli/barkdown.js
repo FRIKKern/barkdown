@@ -14,7 +14,7 @@ const { findInstance, call } = require('../control-client');
 const { COMMANDS, FORBIDDEN, find } = require('../../shared/control-commands');
 
 const EXIT = { ok: 0, failed: 1, usage: 2, not_running: 3, full_yolo_required: 4, forbidden: 4 };
-const GLOBAL = new Set(['json', 'instance', 'user-data', 'timeout', 'help']);
+const GLOBAL = new Set(['json', 'instance', 'user-data', 'timeout', 'help', 'version']);
 
 // "chat send hello" and "chat.send hello" name the same command; the longest match wins, so "commands chat"
 // is the command `commands` with one argument.
@@ -30,7 +30,7 @@ function parse(argv) {
     if (item.startsWith('--') && item.length > 2) {
       let [key, value] = item.slice(2).split(/=(.*)/s, 2);
       const negated = key.startsWith('no-') && value === undefined; if (negated) key = key.slice(3);
-      if (value === undefined) value = negated ? false : (i + 1 < argv.length && !/^--./.test(argv[i + 1]) && !(GLOBAL.has(key) && ['json', 'help'].includes(key)) && takesValue(key, words) ? argv[++i] : true);
+      if (value === undefined) value = negated ? false : (i + 1 < argv.length && !/^--./.test(argv[i + 1]) && !(GLOBAL.has(key) && ['json', 'help', 'version'].includes(key)) && takesValue(key, words) ? argv[++i] : true);
       const name = key.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
       // A flag that takes several files (--image a.png --image b.png) collects them.
       if (!GLOBAL.has(key) && find(resolve(words).name)?.args[name]?.type === 'paths') (flags[name] ||= []).push(value);
@@ -42,7 +42,7 @@ function parse(argv) {
 }
 // A flag swallows the next word unless the command says it is a yes/no flag.
 function takesValue(key, words) {
-  if (key === 'json' || key === 'help') return false;
+  if (key === 'json' || key === 'help' || key === 'version') return false;
   const command = find(resolve(words).name); const spec = command?.args[key.replace(/-([a-z])/g, (_, c) => c.toUpperCase())];
   return !spec || spec.type !== 'boolean';
 }
@@ -97,6 +97,8 @@ async function main(argv) {
   const done = (value, code = 0) => { const text = json ? JSON.stringify(value, null, 2) : print(value); if (text) process.stdout.write(text + '\n'); return code; };
   const failed = error => { const code = EXIT[error.code] ?? 1; if (json) process.stdout.write(JSON.stringify({ ok: false, error: { code: error.code || 'failed', message: error.message } }, null, 2) + '\n'); else process.stderr.write(`barkdown: ${error.message}\n`); return code; };
   try {
+    // The version is the running app's, as its pointer records it; with no app there is nothing to name.
+    if (globals.version) { const pointer = findInstance({ instance: globals.instance, userData: globals.userData }); return done(json ? { version: pointer.appVersion ?? null, pid: pointer.pid } : String(pointer.appVersion ?? 'unknown')); }
     if (!words.length || (words[0] === 'help' && words.length === 1)) {
       // The overview shows what may run now when an app is there, and the bare catalogue when none is.
       let list; try { list = await call(findInstance({ instance: globals.instance, userData: globals.userData }), 'commands', {}, { timeoutMs: 5000 }); } catch {}
