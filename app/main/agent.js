@@ -95,7 +95,11 @@ async function executeTool(run, name, input) {
   const root = context.folder;
   switch (name) {
     case 'list_conversations': return JSON.stringify(conversations.listConversations(), null, 1);
-    case 'read_conversation': return conversations.readConversation(input.id, { limit: input.limit || 24 }) || `No conversation with id ${input.id}.`;
+    case 'read_conversation': {
+      const transcript = conversations.readConversation(input.id, { limit: input.limit || 24 });
+      if (!transcript) throw new Error(`No conversation with id ${input.id}.`);
+      return transcript;
+    }
     case 'list_documents': {
       const local = documents.list().map(d => ({ id: d.id, title: d.title, excerpt: d.excerpt, rev: d.rev, source: 'local' }));
       const remote = await paperTools(run).list();

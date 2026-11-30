@@ -81,6 +81,14 @@ events = await runScenario([
 assert(events.some(e => e.type === 'tool_result' && e.tool === 'read_document' && e.ok === false), 'missing document tool_result was not ok false');
 console.log('scenario 2b ok: missing document is a tool error');
 
+// An unknown chat id is a tool error too, not a transcript.
+events = await runScenario([
+  { stop_reason: 'tool_use', content: [use('c1', 'read_conversation', { id: 'nochat' })] },
+  params => { const result = params.messages.at(-1).content[0]; assert(result.is_error === true && /No conversation with id nochat/.test(result.content), 'missing chat was not a tool error: ' + JSON.stringify(result)); return { stop_reason: 'end_turn', content: [text('Not found.')] }; },
+]);
+assert(events.some(e => e.type === 'tool_result' && e.tool === 'read_conversation' && e.ok === false), 'missing chat tool_result was not ok false');
+console.log('scenario 2c ok: missing chat is a tool error');
+
 // 3. Path confinement: the agent cannot read outside the working folder.
 events = await runScenario([
   { stop_reason: 'tool_use', content: [use('r1', 'read_file', { path: '../../outside.txt' })] },
