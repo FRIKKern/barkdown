@@ -46,6 +46,9 @@ function itemParts(item) {
 // A `(` right after a `]` (or opening a run that may follow one) is escaped too: Barkdown's own small Markdown
 // reader ignores backslashes, and `\](` must not read back as a link there either.
 const mdText = s => String(s).replace(/[\\`*_[\]<>~|]/g, '\\$&').replace(/&(?=#?\w+;)/g, '\\&').replace(/(^|\\\])\(/g, '$1\\(');
+// CommonMark reads a final run of '#' after white space as a heading's closing sequence and drops it, so it is
+// escaped: 'Ranked #' stays 'Ranked #' when read back.
+const mdHeadingEnd = text => text.replace(/(^|[ \t])(#+)([ \t]*)$/, '$1\\$2$3');
 const mdLineStarts = text => text.split('\n').map(line => line.replace(/^(\s*)([#+=-])/, '$1\\$2').replace(/^(\s*\d+)([.)])/, '$1\\$2')).join('\n');
 // A link target with ( ) < > or white space percent-encoded: it cannot close early or open a second link,
 // under CommonMark or Barkdown's own reader (which knows no <…> form), and the address means the same.
@@ -101,7 +104,7 @@ function blockMd(block, image) {
   if (!block || typeof block !== 'object') return '';
   switch (block.type) {
     // A Markdown heading is one line: a line break inside it becomes a space, so the rest stays in the heading.
-    case 'heading': return '#'.repeat(Math.min(6, Math.max(1, Number(block.level) || 2))) + ' ' + inlineMd(inlineOf(block)).replace(/[ \t]*\n[ \t]*/g, ' ');
+    case 'heading': return '#'.repeat(Math.min(6, Math.max(1, Number(block.level) || 2))) + ' ' + mdHeadingEnd(inlineMd(inlineOf(block)).replace(/[ \t]*\n[ \t]*/g, ' '));
     case 'paragraph': case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': {
       const body = inlineMd(inlineOf(block)) || (Array.isArray(block.items) ? mdText(block.items.filter(i => typeof i === 'string').join(' · ')) : '');
       return mdLineStarts(body);
@@ -138,7 +141,7 @@ const opensWithTitle = list => list[0]?.type === 'heading' && (Number(list[0].le
 function toMarkdown(blocks, { title, image = () => null } = {}) {
   const list = content(blocks);
   const parts = list.map(b => blockMd(b, image)).filter(Boolean);
-  if (title && !opensWithTitle(list)) parts.unshift('# ' + mdText(title));
+  if (title && !opensWithTitle(list)) parts.unshift('# ' + mdHeadingEnd(mdText(title)));
   return parts.join('\n\n') + '\n';
 }
 
