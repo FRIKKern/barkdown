@@ -679,6 +679,11 @@
       "commit": "197dd71e602a91f590d252b67bef42addbfd513c",
       "reason": "Agent browser bridge refuses a non-object message and keeps serving in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "a19247ca0cb926d0cae624049abccb5d8a1e934e",
+      "reason": "Agent open_website refuses a non-http(s) address in plain words in the main process; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
