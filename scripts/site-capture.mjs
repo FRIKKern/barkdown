@@ -52,21 +52,24 @@ async function record(name, drive) {
   const started = Date.now();
   const app = await electron.launch({ executablePath: require('electron'), args: [appDir, '--legacy', `--user-data=${userData}`], recordVideo: { dir: video, size: { width: 1440, height: 900 } },
     env: { ...process.env, HOME: home, ZDOTDIR: home, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: 'sk-ant-site-capture', BARKDOWN_MOCK_KEYCHAIN: '1' } });
-  const page = await app.firstWindow();
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.waitForFunction(() => window.__barkdown?.state.loaded);
-  await page.emulateMedia({ colorScheme: 'dark' });
-  // The work pane is what these recordings show: the chat at 38% instead of 60%.
-  await page.evaluate(() => window.barkdown.settings.set({ chatWidth: 38 }));
-  await page.reload(); await page.waitForFunction(() => window.__barkdown?.state.loaded);
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.evaluate(() => document.querySelectorAll('.bw-toast').forEach(n => n.remove()));
-  await sleep(400);
-  const trim = (Date.now() - started) / 1000;
-  await drive(page);
-  const seconds = (Date.now() - started) / 1000 - trim + 0.6;
-  const file = await page.video().path();
-  await app.close();
+  // Closed in a finally, so a failed drive does not leave the window recording while the work folder is deleted.
+  let trim, seconds, file;
+  try {
+    const page = await app.firstWindow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForFunction(() => window.__barkdown?.state.loaded);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    // The work pane is what these recordings show: the chat at 38% instead of 60%.
+    await page.evaluate(() => window.barkdown.settings.set({ chatWidth: 38 }));
+    await page.reload(); await page.waitForFunction(() => window.__barkdown?.state.loaded);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.evaluate(() => document.querySelectorAll('.bw-toast').forEach(n => n.remove()));
+    await sleep(400);
+    trim = (Date.now() - started) / 1000;
+    await drive(page);
+    seconds = (Date.now() - started) / 1000 - trim + 0.6;
+    file = await page.video().path();
+  } finally { await app.close(); }
   const input = ['-ss', String(trim), '-t', String(seconds), '-i', file];
   const scale = 'fps=24,scale=1280:-2:flags=lanczos,format=yuv420p';
   const ff = args => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { stdio: 'inherit' });
