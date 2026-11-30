@@ -969,7 +969,7 @@ const appNameArg = process.argv.find(a => a.startsWith('--app-name='));
 if (appNameArg && process.argv.some(a => a.startsWith('--user-data=')) && /^[\w .-]{3,60}$/.test(appNameArg.slice('--app-name='.length))) app.setName(appNameArg.slice('--app-name='.length));
 else if (app.isPackaged) app.setName('Barkdown');
 const userDataArg = process.argv.find(a => a.startsWith('--user-data='));
-if (userDataArg) app.setPath('userData', path.resolve(userDataArg.slice('--user-data='.length)));
+if (userDataArg) app.setPath('userData', require('./control-client').resolveUserData(userDataArg.slice('--user-data='.length)));
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });

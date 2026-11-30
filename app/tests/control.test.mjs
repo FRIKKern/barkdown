@@ -10,10 +10,17 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { createControl } = require('../main/control');
-const { findInstance, call } = require('../main/control-client');
+const { findInstance, call, resolveUserData } = require('../main/control-client');
 const { COMMANDS, FORBIDDEN } = require('../shared/control-commands');
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(appRoot, 'main', 'cli', 'barkdown.js');
+
+test('the app and the CLI read --user-data=~/folder as a folder in the home folder', () => {
+  assert.equal(resolveUserData('~/x'), path.join(os.homedir(), 'x'));
+  assert.equal(resolveUserData('~'), os.homedir());
+  assert.equal(resolveUserData('rel'), path.resolve('rel'));
+  assert.equal(resolveUserData('a~/b'), path.resolve('a~/b'), 'only a leading ~ is the home folder');
+});
 
 function exec(file, argv, env = process.env) {
   return new Promise(resolve => { const child = spawn(file, argv, { env }); let out = '', err = ''; child.stdout.on('data', d => { out += d; }); child.stderr.on('data', d => { err += d; }); child.on('close', code => resolve({ code, out, err })); child.stdin.end('from stdin\n'); });

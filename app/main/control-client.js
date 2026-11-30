@@ -13,10 +13,13 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) 
 const live = p => alive(p.pid) && (process.platform === 'win32' || fs.existsSync(p.socket));
 const readPointer = file => { try { const p = JSON.parse(fs.readFileSync(file, 'utf8')); return p && p.version === 1 && p.socket && p.token ? { ...p, file } : null; } catch { return null; } };
 
+// A user data folder is named the way a shell names it: relative to here, or from the home folder.
+// Shells leave ~ alone after --user-data=, so the CLI and the app both expand it here.
+const resolveUserData = value => path.resolve(String(value).replace(/^~(?=$|[\\/])/, os.homedir()));
+
 // Which app to talk to: the one named, else the one this shell was started by, else the only one running.
 function findInstance({ instance, userData, env = process.env, pointerDir = POINTER_DIR } = {}) {
-  // Shells leave ~ alone after --user-data=, so expand it here as the CLI does for folder arguments.
-  if (userData) { const p = readPointer(path.join(path.resolve(String(userData).replace(/^~(?=$|[\\/])/, os.homedir())), 'control.json')); if (!p || !live(p)) throw fail('not_running', `No Barkdown is running on ${userData}.`); return p; }
+  if (userData) { const p = readPointer(path.join(resolveUserData(userData), 'control.json')); if (!p || !live(p)) throw fail('not_running', `No Barkdown is running on ${userData}.`); return p; }
   if (!instance && env.BARKDOWN_CONTROL) { const p = readPointer(env.BARKDOWN_CONTROL); if (p && live(p)) return p; }
   let running = [];
   try { running = fs.readdirSync(pointerDir).filter(name => name.endsWith('.json')).map(name => readPointer(path.join(pointerDir, name))).filter(p => p && live(p)); } catch {}
@@ -43,4 +46,4 @@ function call(pointer, command, args = {}, { timeoutMs = 60000 } = {}) {
   });
 }
 
-module.exports = { findInstance, call, POINTER_DIR };
+module.exports = { findInstance, call, resolveUserData, POINTER_DIR };
