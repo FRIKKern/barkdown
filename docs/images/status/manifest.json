@@ -684,6 +684,11 @@
       "commit": "a19247ca0cb926d0cae624049abccb5d8a1e934e",
       "reason": "Agent open_website refuses a non-http(s) address in plain words in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "74aed2ec283ab2d2a9a440c81c1f80bc92aa76c3",
+      "reason": "Project file search in a missing working folder says the folder is not a directory in the main process; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
