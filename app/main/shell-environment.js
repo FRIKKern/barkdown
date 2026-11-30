@@ -5,6 +5,7 @@
 // launchctl on macOS and the registry on Windows. The result is for finding and running the
 // user's own tools; it is never applied to the packaged runtime, which keeps a system-only PATH.
 // Each shell is given a bounded time; a shell that hangs on its rc files is skipped, not waited for.
+// A shell that timed out is tried once more with a longer budget: a cold first launch can be slow.
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -48,7 +49,7 @@ function parseRegistryPath(stdout, env) {
   const expanded = match[1].trim().replace(/%([^%]+)%/g, (whole, name) => { const key = Object.keys(env).find(k => k.toLowerCase() === name.toLowerCase()); return key ? env[key] : whole; });
   return splitPath(expanded, ';');
 }
-function createShellEnvironment({ platform = process.platform, env = process.env, home = os.homedir(), user = os.userInfo().username, timeoutMs = 3000, spawnImpl = spawn, launchctl = ['launchctl', 'getenv', 'PATH'], reg = 'reg.exe', exists = file => { try { return fs.statSync(file).isFile() || fs.statSync(file).isDirectory(); } catch { return false; } }, log = () => {} } = {}) {
+function createShellEnvironment({ platform = process.platform, env = process.env, home = os.homedir(), user = os.userInfo().username, timeoutMs = 3000, retryTimeoutMs = 8000, spawnImpl = spawn, launchctl = ['launchctl', 'getenv', 'PATH'], reg = 'reg.exe', exists = file => { try { return fs.statSync(file).isFile() || fs.statSync(file).isDirectory(); } catch { return false; } }, log = () => {} } = {}) {
   const delimiter = platform === 'win32' ? ';' : ':';
   const pathKey = pathKeyOf(env);
   let hydrated = null, pending = null;
@@ -63,15 +64,20 @@ function createShellEnvironment({ platform = process.platform, env = process.env
     list.push(platform === 'darwin' ? '/bin/zsh' : '/bin/bash', '/bin/sh');
     return list;
   }
-  async function probeShell(shell) {
-    const result = await runCapture(shell, ['-ilc', `echo ${SENTINEL}; printenv`], { timeoutMs, env, spawnImpl });
-    if (!result.ok) return { shell, ok: false, ms: result.ms, error: result.error };
+  async function probeShell(shell, budget = timeoutMs) {
+    const result = await runCapture(shell, ['-ilc', `echo ${SENTINEL}; printenv`], { timeoutMs: budget, env, spawnImpl });
+    if (!result.ok) return { shell, ok: false, ms: result.ms, error: result.error, timedOut: /^timed out/.test(result.error) };
     const values = parsePrintenv(result.stdout);
     if (!values || !values.PATH) return { shell, ok: false, ms: result.ms, error: 'no PATH in the shell output' };
     return { shell, ok: true, ms: result.ms, values };
   }
   async function hydratePosix() {
     const probed = [], tried = new Set();
+    // What is kept about a probe is the shell, whether it answered and how long it took: never its environment.
+    const record = (outcome, note = '') => {
+      probed.push({ shell: outcome.shell, ok: outcome.ok, ms: outcome.ms, ...(outcome.error ? { error: outcome.error } : {}) });
+      log(`[shell-env] ${outcome.shell}${note}: ${outcome.ok ? 'ok' : outcome.error} (${outcome.ms} ms)`);
+    };
     for (const candidate of candidates()) {
       let shell = candidate;
       if (typeof candidate === 'object') {
@@ -81,10 +87,12 @@ function createShellEnvironment({ platform = process.platform, env = process.env
       }
       if (tried.has(shell) || !path.isAbsolute(shell) || !exists(shell)) continue;
       tried.add(shell);
-      // What is kept about a probe is the shell, whether it answered and how long it took: never its environment.
-      const outcome = await probeShell(shell); probed.push({ shell: outcome.shell, ok: outcome.ok, ms: outcome.ms, ...(outcome.error ? { error: outcome.error } : {}) });
-      log(`[shell-env] ${shell}: ${outcome.ok ? 'ok' : outcome.error} (${outcome.ms} ms)`);
-      if (outcome.ok) return { source: `login-shell:${shell}`, values: outcome.values, probed };
+      let outcome = await probeShell(shell); record(outcome);
+      if (outcome.timedOut && retryTimeoutMs > timeoutMs) { outcome = await probeShell(shell, retryTimeoutMs); record(outcome, ' (retry)'); }
+      if (outcome.ok) {
+        if (probed[0].shell !== shell) log(`[shell-env] fallback shell used: ${shell}`);
+        return { source: `login-shell:${shell}`, values: outcome.values, probed };
+      }
     }
     if (platform === 'darwin') {
       const got = await runCapture(launchctl[0], launchctl.slice(1), { timeoutMs, env, spawnImpl });
