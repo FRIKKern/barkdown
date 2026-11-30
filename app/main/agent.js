@@ -192,7 +192,8 @@ async function executeTool(run, name, input) {
     }
     case 'write_file': {
       const approved = await requestApproval(run, { kind: 'write_file', path: input.path, contents: input.contents, summary: input.summary });
-      if (!approved) return `The person declined writing ${input.path}. Ask before retrying.`;
+      // A decline is a tool error, as a declined browser action is, so the row does not read as succeeded.
+      if (!approved) throw new Error(`The person declined writing ${input.path}. Ask before retrying.`);
       files.write(root, input.path, input.contents);
       emit({ type: 'activity', target: { kind: 'project', path: input.path, title: path.basename(input.path) }, label: 'Wrote a project file', detail: input.summary, fileChanged: input.path });
       return `Wrote ${input.path} (${input.contents.length} characters).`;

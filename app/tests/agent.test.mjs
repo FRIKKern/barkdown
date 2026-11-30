@@ -65,7 +65,7 @@ console.log('scenario 1 ok: read + refused legacy edit');
 // 2. write_file waits for approval; declined writes do not touch disk; approved writes do.
 events = await runScenario([
   { stop_reason: 'tool_use', content: [use('w1', 'write_file', { path: 'notes.txt', contents: 'changed\n', summary: 'Change notes' })] },
-  params => { assert(params.messages.at(-1).content[0].content.includes('declined'), 'declined result not reported'); return { stop_reason: 'tool_use', content: [use('w2', 'write_file', { path: 'sub/new.txt', contents: 'created\n', summary: 'Create file' })] }; },
+  params => { const declined = params.messages.at(-1).content[0]; assert(declined.is_error === true && declined.content.includes('declined'), 'declined result not reported as a tool error'); return { stop_reason: 'tool_use', content: [use('w2', 'write_file', { path: 'sub/new.txt', contents: 'created\n', summary: 'Create file' })] }; },
   { stop_reason: 'end_turn', content: [text('Done.')] },
 ], { context: { folder: repo }, respond: event => { if (event.type === 'approval') setTimeout(() => agent.respondApproval(event.runId, event.approvalId, event.request.path !== 'notes.txt'), 5); } });
 assert(fs.readFileSync(path.join(repo, 'notes.txt'), 'utf8') === 'hello\n', 'declined write changed the file');
