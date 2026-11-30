@@ -1,6 +1,6 @@
 # Barkdown documentation
 
-**Current phase: one note engine.** Profile isolation is accepted for the Windows source prototype. P2 has verified disposable Paper staging, native editing, links/media, backup restore, navigation preview and retained-history reading. Legacy authority remains in place. Owned discovery and Archive classification are verified. The next product slice is ordinary draft-note creation/editing/restart; see the [migration contract](migration/README.md) and [current handoff](NEXT-AGENT.md). Portability, optional sync and ordinary installation follow.
+**Current phase: one note engine.** Profile isolation is accepted for the Windows source prototype. P2 has verified disposable Paper staging, native editing, links/media, backup restore, navigation preview and retained-history reading. [C087](cycles/C087-legacy-retirement.md) retired legacy editing; the legacy store stays as a read-only original and rollback source. Owned discovery and Archive classification are verified. Managed-local draft notes are delivered through the [ordinary-note service](migration/ordinary-notes.md). The current cycle is [C108 Windows media custody](cycles/C108-windows-media-custody.md); see the [migration contract](migration/README.md) and [current handoff](NEXT-AGENT.md). Portability, optional sync and ordinary installation follow.
 
 ## Find your starting point
 
