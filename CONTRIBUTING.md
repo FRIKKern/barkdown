@@ -4,7 +4,7 @@ Start with the [active plan](docs/PLAN.md), [agent instructions](AGENTS.md) and 
 
 ## Prepare the workspace
 
-Use Node 22.13.1+ and npm 11 with a desktop session. Windows is the current local-runtime target. These installation commands are for initial setup or dependency repair; reuse healthy locked installs otherwise. Follow the [toolchain and integration preflight](docs/CYCLES.md#preflight-and-integration-first) before expensive checks.
+Use Node 22.13.1+ and npm 11 with a desktop session. Apple silicon runs on a packaged local runtime; Windows needs a built Barkpark checkout. These installation commands are for initial setup or dependency repair; reuse healthy locked installs otherwise. Follow the [toolchain and integration preflight](docs/CYCLES.md#preflight-and-integration-first) before expensive checks.
 
 ```sh
 npm ci
