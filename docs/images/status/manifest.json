@@ -609,6 +609,11 @@
       "commit": "9d148bbf7942c082901a4b80fd5ab82bcd3710d7",
       "reason": "Callout titles export to Markdown trimmed onto one bold line; no visible UI change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "b0488273ba39964a6d50adb181deb8f5da6db492",
+      "reason": "barkdown CLI refuses a --timeout longer than a timer can wait; text-only change in the main process",
+      "date": "2026-11-30"
     }
   ]
 }
