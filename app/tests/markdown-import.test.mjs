@@ -365,3 +365,15 @@ test('legacy markdownToDoc keeps barkdown-doc link', () => {
   assert.deepEqual(node, { type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href: 'barkdown://doc/abc', target: '_blank' } }] });
   assert.deepEqual(markdownToBlocks('[x](barkdown://doc/abc)'), [{ type: 'paragraph', content: [{ type: 'text', value: 'x' }] }], 'the strict Paper path does not');
 });
+
+test('an Obsidian note embed ![[b]] imports as a wiki link to that note, not a missing picture', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-embed-'));
+  fs.writeFileSync(path.join(root, 'a.md'), '# A\n\n![[b]]\n\nAlso ![[Elsewhere|the other]].');
+  fs.writeFileSync(path.join(root, 'b.md'), '# B');
+  const plan = planImport([root], { fileBytes: 1024, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 }), a = plan.notes.find(n => n.title === 'A');
+  const { blocks, missing } = noteBlocks(readNote(a, plan), a, plan, { docId: n => 'doc-' + n.title });
+  const json = JSON.stringify(blocks);
+  assert.equal(missing, 0);
+  assert.ok(json.includes('"type":"wikilink","target":"B","docId":"doc-B"'), json);
+  assert.ok(json.includes('"value":"the other"') && !json.includes('missing image'), 'a note outside the import keeps its label: ' + json);
+});

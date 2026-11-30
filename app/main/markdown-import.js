@@ -274,6 +274,8 @@ function noteBlocks(parsed, note, plan, { media = {}, docId }) {
       const src = image?.file && typeof media[image.file] === 'string' ? media[image.file] : null;
       if (src) { keep(); flush(); body.push({ type: 'image', src, ...(image.alt ? { alt: image.alt } : {}) }); continue; }
       if (image?.remote) { text += `[${image.alt || image.remote}](${image.remote})`; continue; }
+      // Obsidian's ![[Other note]] embeds a note, not a picture: it imports as the wiki link to that note.
+      if (m[3] && image?.reason === 'not an image') { text += `[[${m[3]}]]`; continue; }
       missing++;
       text += `[missing image: ${image?.ref || m[0]}]`;
     }
