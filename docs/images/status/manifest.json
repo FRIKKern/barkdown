@@ -146,7 +146,7 @@
       "date": "2026-11-30"
     },
     {
-      "commit": "70b723a9cedf4620ec12a92d0fa9913ce0c2efdf",
+      "commit": "b00b13182e53eaf487faf66a6e8a4c6990de9a06",
       "reason": "barkdown --version prints the running app's version; command-line change with no visible change.",
       "date": "2026-11-30"
     }
