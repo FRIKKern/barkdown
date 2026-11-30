@@ -16,6 +16,20 @@ function resolveInside(root, relative) {
   if (target !== absoluteRoot && !target.startsWith(absoluteRoot + path.sep)) {
     throw new Error(`Path escapes the working folder: ${relative}`);
   }
+  // The text check alone lets a link inside the folder lead elsewhere: compare real paths,
+  // using the nearest existing ancestor for a file that does not exist yet.
+  let realRoot;
+  try { realRoot = fs.realpathSync(absoluteRoot); } catch { return target; }
+  let probe = target;
+  while (probe !== absoluteRoot) {
+    try { fs.lstatSync(probe); break; } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    probe = path.dirname(probe);
+  }
+  let realProbe;
+  try { realProbe = fs.realpathSync(probe); } catch { realProbe = null; } // a dangling link has no safe destination
+  if (realProbe === null || realProbe !== realRoot && !realProbe.startsWith(realRoot + path.sep)) {
+    throw new Error(`Path escapes the working folder: ${relative}`);
+  }
   return target;
 }
 
