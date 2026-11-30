@@ -124,6 +124,11 @@
       "commit": "d6e35b27453393a4e5dcb47f79e80113804e172c",
       "reason": "Markdown import keeps protocol-relative pictures as remote links; import logic only, with no visible layout change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "1913521cdba950f750780013cdd5cf4f47f13874",
+      "reason": "The control client skips a leftover pointer whose socket file is gone; command-line lookup only, with no visible layout change.",
+      "date": "2026-11-30"
     }
   ]
 }
