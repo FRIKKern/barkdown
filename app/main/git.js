@@ -101,9 +101,13 @@ async function revertFile(root, rel) {
   const inside = path.relative(root, abs);
   if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) throw Object.assign(new Error('That path is outside the working folder'), { code: 'outside_folder' });
   if (!(await isRepo(root))) throw Object.assign(new Error('The working folder is not a git repository, so there is no known previous version to restore'), { code: 'not_a_repo' });
-  let tracked = true;
-  try { await run(root, ['ls-files', '--error-unmatch', '--', inside]); } catch { tracked = false; }
-  if (tracked) { await run(root, ['checkout', '--', inside]); return { path: inside, action: 'restored' }; }
+  // 'checkout -- file' would restore the staged copy, so a change the agent already added would stay.
+  let inHead = true;
+  try { await run(root, ['cat-file', '-e', `HEAD:./${inside.split(path.sep).join('/')}`]); } catch { inHead = false; }
+  if (inHead) { await run(root, ['checkout', 'HEAD', '--', inside]); return { path: inside, action: 'restored' }; }
+  let staged = true;
+  try { await run(root, ['ls-files', '--error-unmatch', '--', inside]); } catch { staged = false; }
+  if (staged) await run(root, ['rm', '--cached', '--quiet', '--', inside]);
   if (fs.existsSync(abs)) { fs.rmSync(abs, { force: true }); return { path: inside, action: 'removed' }; }
   return { path: inside, action: 'absent' };
 }
