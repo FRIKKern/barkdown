@@ -109,7 +109,10 @@ function blockMd(block, image) {
     case 'list': return listMd(block);
     case 'blockquote': return mdLineStarts(inlineMd(inlineOf(block))).split('\n').map(l => l ? '> ' + l : '>').join('\n');
     case 'callout': case 'note': {
-      const lines = [...(block.title ? ['**' + mdText(block.title) + '**'] : []), ...mdLineStarts(inlineMd(inlineOf(block))).split('\n').filter((l, i, a) => l || a.length > 1)];
+      // The title is one bold line: line breaks become spaces and end spaces are dropped, since CommonMark reads
+      // no closing `**` right after a space.
+      const title = String(block.title ?? '').replace(/\s*\n\s*/g, ' ').trim();
+      const lines = [...(title ? ['**' + mdText(title) + '**'] : []), ...mdLineStarts(inlineMd(inlineOf(block))).split('\n').filter((l, i, a) => l || a.length > 1)];
       return lines.map(l => l ? '> ' + l : '>').join('\n');
     }
     case 'code': {

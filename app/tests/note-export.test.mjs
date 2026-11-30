@@ -158,3 +158,10 @@ test('emphasis ending or starting in a space keeps the space outside its marks',
   assert.ok(md.includes('here  *and* ~~gone~~ .'), md);
   assert.equal(toMarkdown([{ type: 'paragraph', content: [t('a'), { type: 'strong', children: [t(' ')] }, t('b')] }]).trim(), 'a b');
 });
+
+test('a callout title ending in a space or holding a line break exports as one bold line', () => {
+  const md = toMarkdown([{ type: 'callout', title: 'Tip ', content: [t('x')] }]);
+  assert.ok(md.includes('> **Tip**'), md);
+  assert.ok(!md.includes('**Tip **'), md);
+  assert.ok(toMarkdown([{ type: 'note', title: 'Two\nlines', content: [t('x')] }]).includes('> **Two lines**'));
+});
