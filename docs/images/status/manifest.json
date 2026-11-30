@@ -649,6 +649,11 @@
       "commit": "31591fdb02ab0c2fa2bff7bc8b049b2c7008b79d",
       "reason": "Ad-blocking allow list matching in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "653aad6fb825587395e5937c19a6eb2ad3e44cee",
+      "reason": "Unknown tool name in the Claude API chat returns as a tool error in the main process; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
