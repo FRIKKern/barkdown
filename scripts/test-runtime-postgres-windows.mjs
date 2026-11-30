@@ -9,8 +9,8 @@ import crypto from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { attachPostgres, unusedDestination, sha256 } from './runtime-postgres-bundle.mjs';
 
+if (process.argv.length !== 4) throw new Error('Usage: node scripts/test-runtime-postgres-windows.mjs <bundle> <new evidence directory>');
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Windows x64 native proof required');
-if (process.argv.length !== 4) throw new Error('Usage: <bundle> <new evidence directory>');
 const bundle = fs.realpathSync(process.argv[2]);
 const evidence = unusedDestination(process.argv[3]);
 fs.mkdirSync(evidence, { recursive: true });
