@@ -359,6 +359,11 @@
       "commit": "d23c322a9578bb02fe7beb7ba7b43e395b590969",
       "reason": "Conversation transcript text omits the age of undated messages; no visible UI change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "1b1fdc027ba62bc34cd29ca73e5072fcb68ad3e7",
+      "reason": "Goal status text names an oversized coordinator reply; no visible UI change",
+      "date": "2026-11-30"
     }
   ]
 }
