@@ -344,6 +344,11 @@
       "commit": "971a699164154e6ca608c33d3b383f273a4935d6",
       "reason": "Main-process chat search: a cut-off snippet ends at a word boundary. No layout change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "e2044347be49bdfb9bbcf57608db61e703a2bc89",
+      "reason": "Main-process goal service: goal commands on a worker chat say its goals are on its coordinator chat. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
