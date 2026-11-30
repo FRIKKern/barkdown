@@ -15,6 +15,8 @@ const ownedPath = (id, owner) => 'agent-edits/remote-' + crypto.createHash('sha2
 // A refusal before anything is sent carries a 409, so the writer fence records it as answered, not as an
 // uncertain write that would hold back an export or the Paper switch until the process ends (C095).
 const refused = message => Object.assign(new Error(message), { status: 409 });
+// Markdown conversion and cell patches are pure and run before anything is sent, so their errors are refusals too.
+const unsent = convert => { try { return convert(); } catch (error) { throw refused(error.message); } };
 async function withReceipt(id, config, operation) {
   const owner = id.startsWith('bp:') ? ownership.identify(config, { create: true }) : null;
   const name = owner ? ownedPath(id, owner) : receiptPath(id), file = store.filePath(name);
@@ -67,7 +69,7 @@ async function apply(input, config, persist) {
     const blocks = before.blocks;
     if (!Array.isArray(blocks)) throw refused('This paper has no editable blocks.');
     validate(input, blocks);
-    const added = markdownToBlocks(input.markdown).map(block => ({ ...block, id: 'agent-' + crypto.randomUUID() }));
+    const added = unsent(() => markdownToBlocks(input.markdown)).map(block => ({ ...block, id: 'agent-' + crypto.randomUUID() }));
     let ops;
     if (input.mode === 'append') ops = added.map(block => ({ op: 'append-block', block }));
     else if (input.mode === 'replace') ops = require('./paper-edit-ops').replaceBody(blocks, added);
@@ -112,7 +114,7 @@ async function applyTable(input, config, persist) {
   const matches = (before.blocks || []).map((block, index) => ({ block, index })).filter(item => item.block.id === input.blockId);
   if (typeof input.blockId !== 'string' || !input.blockId || matches.length !== 1) throw refused('Table identity no longer resolves uniquely. Read it again.');
   const { block, index } = matches[0];
-  const patch = require('../shared/table-edits').tablePatch(block, input.cells);
+  const patch = unsent(() => require('../shared/table-edits').tablePatch(block, input.cells));
   const result = await api.apply(slug, [{ op: 'patch-block', id: block.id, patch }], input.baseRev);
   if (!Number.isFinite(result.rev)) throw new Error('Server did not acknowledge a revision; read the paper before retrying.');
   const receipt = { id: crypto.randomUUID(), documentId: input.id, beforeRev: before.rev, afterRev: result.rev, mode: 'replace_block', blockIndex: index, blockId: block.id, summary: input.summary || 'Edited table cells', at: new Date().toISOString(), before: { blocks: before.blocks } };
