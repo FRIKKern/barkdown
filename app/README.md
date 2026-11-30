@@ -65,6 +65,8 @@ Bare `barkdown` (or `barkdown help`) prints the catalogue even with no app runni
 
 Global flags: `--json` for the raw answer, `--instance <pid>` or `--user-data <dir>` to pick an app, `--timeout <seconds>`, `--version` for the running app's version, and `--help` or `-h` for one command or group. Admin commands need the No approvals mode; approval mode changes, quitting and restarting stay with the person.
 
+Text arguments take `-` for standard input and `@file` for a file's contents, and `\n` in a word or flag value becomes a line break. A folder or file argument is resolved like a shell resolves it, from the current folder or from `~`, and keeps its backslashes, so `C:\new\notes` stays a Windows folder; a folder given as `none` stays that word.
+
 | Exit code | Meaning |
 |---|---|
 | 0 | OK |
