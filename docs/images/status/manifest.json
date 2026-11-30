@@ -539,6 +539,11 @@
       "commit": "496ce2dbdfb79a4cd5c76df8949134f9db420d3c",
       "reason": "Command line overview text only: the Everywhere line names --version and --help/-h. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "b9ab7c1bc4d6acd659541504e70d1ee85ee6a9c0",
+      "reason": "Undo folder check only: a file named ..notes.md is restored, a parent path is still refused. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
