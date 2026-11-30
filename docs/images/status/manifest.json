@@ -404,6 +404,11 @@
       "commit": "116192331ecdb6a69ee4ff791107a267af3bb907",
       "reason": "Review diff keeps accented file names and untracked diffs; no captured screen changes.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "479816ea063e6d74ad670fcf805aa6ca4cf75462",
+      "reason": "Browser key action shift+letter types the capital letter; no captured screen changes.",
+      "date": "2026-11-30"
     }
   ]
 }
