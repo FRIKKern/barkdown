@@ -16,7 +16,8 @@ function source(root, name) {
 }
 const runNames = root => fs.existsSync(path.join(root,runsRoot)) ? fs.readdirSync(path.join(root,runsRoot),{withFileTypes:true}).filter(n=>n.isDirectory()).map(n=>n.name) : [];
 export function prepare(root, output, head) {
-  if (path.resolve(output).startsWith(path.resolve(root)+path.sep)) throw Error('Keep bundle output outside the source tree');
+  const out=path.resolve(output), base=path.resolve(root);
+  if (out===base || out.startsWith(base+path.sep)) throw Error('Keep bundle output outside the source tree');
   fs.mkdirSync(output,{recursive:true});
   const approval=path.join(root,'docs/visual/approved.json');
   const state={head,startedAt:new Date().toISOString(),runs:runNames(root),approvalHash:fs.existsSync(approval)?hash(fs.readFileSync(approval)):null};
