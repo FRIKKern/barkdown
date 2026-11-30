@@ -154,6 +154,11 @@
       "commit": "d8f460de02e353848c061202e306b95c394866a0",
       "reason": "Browser form input reports a missing option or non-form element as a tool error; main-process rule with no visible change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "9d252161a5e00fc5ae24c07e7562755c30e29eec",
+      "reason": "Markdown export writes a heading with a line break as one heading line; no visible UI change",
+      "date": "2026-11-30"
     }
   ]
 }
