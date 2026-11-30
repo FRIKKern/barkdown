@@ -109,10 +109,11 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
       buffer += chunk.toString('utf8'); let index;
       while ((index = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, index); buffer = buffer.slice(index + 1); if (!line.trim()) continue;
-        let message; try { message = JSON.parse(line); } catch { socket.write(JSON.stringify({ id: null, ok: false, error: { code: 'bad_request', message: 'bad json' } }) + '\n'); continue; }
+        let message; try { message = JSON.parse(line); if (!message || typeof message !== 'object' || Array.isArray(message)) throw new Error('not an object'); } catch { socket.write(JSON.stringify({ id: null, ok: false, error: { code: 'bad_request', message: 'bad json' } }) + '\n'); continue; }
         const reply = value => { try { socket.write(JSON.stringify({ id: message.id, ...value }) + '\n'); } catch {} };
+        // A line that is not a JSON object (null, a number, an array) is answered as bad JSON above.
         // A document-server read (doc-channel.js) is served only by its own token and never becomes a command.
-        if (message && typeof message === 'object' && 'docToken' in message) {
+        if ('docToken' in message) {
           if (!docChannel) { reply({ ok: false, error: { code: 'refused', message: 'refused' } }); continue; }
           docChannel.serve(message).then(result => reply({ ok: true, result }), error => reply({ ok: false, error: { code: error.code || 'failed', message: error.message } }));
           continue;
