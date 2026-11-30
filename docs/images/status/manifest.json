@@ -184,6 +184,11 @@
       "commit": "9d7b13f691518e8b8df0619c41af475e51522334",
       "reason": "Agent tabs refuse non-http(s) addresses (main process browser tools); no visible layout change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "f2960a5e12ff99e37a765234947b33edd488ca64",
+      "reason": "Project file read names folders and the file in size errors (main process file access); no visible layout change",
+      "date": "2026-11-30"
     }
   ]
 }
