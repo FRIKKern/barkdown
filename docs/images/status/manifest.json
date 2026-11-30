@@ -361,7 +361,7 @@
       "date": "2026-11-30"
     },
     {
-      "commit": "1b1fdc027ba62bc34cd29ca73e5072fcb68ad3e7",
+      "commit": "aff5780145f4d27c561d459f39e32072705f16a6",
       "reason": "Goal status text names an oversized coordinator reply; no visible UI change",
       "date": "2026-11-30"
     }
