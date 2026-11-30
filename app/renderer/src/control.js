@@ -2,7 +2,8 @@
 // may run (main/control.js); this carries it out through the functions a person's click reaches, so a
 // command and a click cannot drift apart. Nothing here decides permission, and nothing here can switch
 // Full YOLO: that is the Settings switch alone.
-import { blocksToMarkdown } from '../../shared/portabledoc.js';
+import { blocksToMarkdown, blocksToText, markdownToBlocks } from '../../shared/portabledoc.js';
+import { outlineRows, countWords, readingMinutes, outlineSummary } from './note-outline-model.js';
 import { isSubmitting } from './submission-state.js';
 import { libraryScope } from './library-refresh.js';
 
@@ -153,6 +154,14 @@ export function mountControl(ctx) {
     },
     'note.search': async ({ query }) => (await api.barkpark.search(query)).map(hit => ({ id: hit.id || hit.slug, title: hit.title, snippet: hit.snippet || hit.excerpt || '' })),
     'note.read': async ({ note: ref }) => { const note = await noteOf(ref); const open = [...controllers.values()].find(c => c.type === 'doc' && c.tab.source === 'barkpark' && c.tab.path.at(-1) === note.id && c.markdown); const paper = await api.barkpark.get(note.id, undefined, note.paperOwner), typing = Boolean(open?.isDirty?.()); return { id: note.id, title: paper?.title || note.title, rev: paper?.rev ?? null, ...(typing ? { unsaved: true } : {}), text: typing ? open.markdown() : blocksToMarkdown(paper.blocks || []) }; },
+    // The Outline panel's numbers: the first heading is the note's title, not a section, and not counted.
+    'note.outline': async ({ note: ref }) => {
+      const note = await noteOf(ref); const open = [...controllers.values()].find(c => c.type === 'doc' && c.tab.source === 'barkpark' && c.tab.path.at(-1) === note.id && c.markdown); const paper = await api.barkpark.get(note.id, undefined, note.paperOwner), typing = Boolean(open?.isDirty?.());
+      const blocks = (typing ? markdownToBlocks(open.markdown()) : paper?.blocks) || [], body = blocks[0]?.type === 'heading' ? blocks.slice(1) : blocks;
+      const rows = outlineRows(body.filter(block => block?.type === 'heading').map(block => ({ level: block.level, text: blocksToText([block]) })));
+      const words = countWords(blocksToText(body));
+      return { id: note.id, title: paper?.title || note.title, words, minutes: readingMinutes(words), ...(typing ? { unsaved: true } : {}), text: [...rows.map(row => '  '.repeat(row.depth) + row.text), outlineSummary(words, 0).text].join('\n') };
+    },
     'note.new': async ({ markdown, title }, context) => {
       if (!state.profileId || !state.settings?.barkpark?.local?.enabled) throw fail('failed', 'Notes need this profile\'s local library, which is off. See: barkdown library status');
       let body = String(markdown || ''), name = String(title || '').trim();
