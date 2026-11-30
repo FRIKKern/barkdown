@@ -68,14 +68,17 @@ function messageLine(m, perMessage) {
   return `Barkdown (${ago(m.at)}): ${body}${notes.length ? ` [${notes.join(' · ')}]` : ''}`;
 }
 
-// One conversation as a readable transcript: the last `limit` messages, each trimmed.
+// One conversation as a readable transcript: the last `limit` messages (a whole number 1-500,
+// whatever a caller sends, so slice(-limit) never turns a negative limit into a head cut), each trimmed.
 function readConversation(id, { limit = 24, perMessage = 1500 } = {}) {
+  const wanted = Math.trunc(Number(limit));
+  const count = Number.isNaN(wanted) ? 24 : Math.min(500, Math.max(1, wanted));
   const ws = workspace();
   const all = ws.chats || {};
   const chat = all[id];
   if (!chat) return null;
   const head = describe(chat, all);
-  const messages = (chat.messages || []).slice(-limit);
+  const messages = (chat.messages || []).slice(-count);
   const lines = [
     `# ${chat.title} (${head.kind}${head.parent ? `, opened from "${head.parent.title}"` : ''})`,
     `id: ${chat.id} · ${head.messages} message(s) · updated ${ago(chat.updatedAt)}${chat.folder ? ` · working folder ${chat.folder}` : ''}${head.running ? ' · a run is in progress' : ''}`,

@@ -42,6 +42,8 @@ assert(t.includes('[tools: read_document · opened: Opened Overview]'), 'tool an
 assert(t.includes('[1 image(s) attached]') && t.includes('(still writing)'), 'image note and streaming marker');
 assert(conversations.readConversation('nope') === null, 'unknown id is null');
 assert(conversations.readConversation('main1', { limit: 1 }).split('\n').filter(l => /^(You|Barkdown) \(/.test(l)).length === 1, 'limit applies');
+const spoken = opts => conversations.readConversation('main1', opts).split('\n').filter(l => /^(You|Barkdown) \(/.test(l)).join('\n');
+assert(spoken({ limit: -2 }) === spoken({ limit: 1 }) && spoken({ limit: 0 }) === spoken({ limit: 1 }), 'a limit below 1 reads the latest message only');
 console.log('ok read_conversation');
 
 // context: a side chat hears the main conversation; the main chat hears its side chats
