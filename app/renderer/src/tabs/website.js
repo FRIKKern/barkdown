@@ -1,9 +1,9 @@
 // Website work tab: a real <webview> with an address bar, navigation history and an external-open fallback.
 // The partition's manners (user agent, permissions, popups, new-tab links) live in main/browser-session.js;
 // the address bar suggests places imported from Chrome (main/chrome-import.js).
-import { el, esc, iconHtml } from '../ui.js';
+import { el, esc, iconHtml, toast } from '../ui.js';
 import { state } from '../state.js';
-import { clipPage } from '../../../shared/clip.js';
+import { clipPage, clipMarkdown } from '../../../shared/clip.js';
 
 const api = window.barkdown;
 
@@ -80,9 +80,9 @@ export function mountWebsite(tab, host, ctx) {
     const items = [];
     if (detail.linkURL) items.push(['Open link in a new tab beside', () => ctx.openBeside?.(detail.linkURL, tab)], ['Copy link', () => navigator.clipboard.writeText(detail.linkURL)]);
     if (detail.mediaType === 'image' && detail.srcURL) items.push(['Open image in a new tab beside', () => ctx.openBeside?.(detail.srcURL, tab)], ['Copy image address', () => navigator.clipboard.writeText(detail.srcURL)]);
-    if (detail.selectionText) items.push(['Copy', () => view.copy()], ['Save selection as a note', () => saveToNotes(true)]);
+    if (detail.selectionText) items.push(['Copy', () => view.copy()], ['Save selection as a note', () => saveToNotes(true)], ['Copy selection as Markdown', () => copyMarkdown(true)]);
     if (detail.isEditable) items.push(['Paste', () => view.paste()]);
-    items.push(['Back', () => view.canGoBack() && view.goBack()], ['Forward', () => view.canGoForward() && view.goForward()], ['Reload', () => view.reload()], ['Save page as a note', () => saveToNotes(false)], ['Open in your browser', () => tab.url && api.app.openExternal(tab.url)]);
+    items.push(['Back', () => view.canGoBack() && view.goBack()], ['Forward', () => view.canGoForward() && view.goForward()], ['Reload', () => view.reload()], ['Save page as a note', () => saveToNotes(false)], ['Copy page as Markdown', () => copyMarkdown(false)], ['Save page as Markdown file…', () => saveMarkdownFile()], ['Open in your browser', () => tab.url && api.app.openExternal(tab.url)]);
     menu.innerHTML = items.map(([label], i) => `<button type="button" data-item="${i}">${esc(label)}</button>`).join('');
     menu.querySelectorAll('[data-item]').forEach(b => { b.onclick = () => { hideContextMenu(); items[Number(b.dataset.item)][1](); }; });
     const box = view.getBoundingClientRect(), paneBox = pane.getBoundingClientRect();
@@ -113,6 +113,15 @@ export function mountWebsite(tab, host, ctx) {
     finally { clipButton.disabled = false; clipButton.removeAttribute('aria-busy'); }
   };
   clipButton.onclick = () => saveToNotes(false);
+  // The same capture as Markdown text: to the clipboard, or to the one .md file picked in the save dialog.
+  const copyMarkdown = async selection => {
+    try { await navigator.clipboard.writeText(clipMarkdown(await capture(selection))); toast(selection ? 'Selection copied as Markdown' : 'Page copied as Markdown'); }
+    catch (error) { toast(error.message || String(error), 'error'); }
+  };
+  const saveMarkdownFile = async () => {
+    try { const clip = await capture(false); const result = await api.browser.exportMarkdown({ title: clip.title, markdown: clipMarkdown(clip) }); if (result?.filePath) toast('Saved to ' + result.filePath); }
+    catch (error) { toast(error.message || String(error), 'error'); }
+  };
   // The shield: how many ads and trackers were blocked on this page, and the switch for this site.
   const shield = q('#shield'); let blockedCount = 0;
   const siteHost = () => { try { return new URL(tab.url || '').hostname; } catch { return ''; } };

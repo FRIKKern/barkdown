@@ -717,6 +717,9 @@ function registerIpc() {
   // Chat menu › Export as Markdown: the save dialog picks the file; only that file is written (chat-export.js).
   handle('chats:exportMarkdown', ({ title, markdown } = {}) => require('./chat-export').exportChatMarkdown({ title: String(title || ''), markdown,
     chooseFile: async ({ defaultName, filters }) => { const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), defaultName), filters }); return r.canceled || !r.filePath ? null : r.filePath; } }));
+  // Website tab › Save page as Markdown file…: the clip (shared/clip.js clipMarkdown) goes to the one picked file.
+  handle('browser:exportMarkdown', ({ title, markdown } = {}) => require('./chat-export').exportChatMarkdown({ title: String(title || 'Page'), markdown,
+    chooseFile: async ({ defaultName, filters }) => { const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), defaultName), filters }); return r.canceled || !r.filePath ? null : r.filePath; } }));
   handle('state:command', command => { if (!profileService) throw new Error('Managed transcripts require profiles'); return profileService.workspaces.command(profileService.view().profileId, command); });
 
   handle('docs:agentEdit', async input => {

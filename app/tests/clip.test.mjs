@@ -6,7 +6,7 @@ import test from 'node:test';
 import { createRequire } from 'node:module';
 import { JSDOM } from 'jsdom';
 const require = createRequire(import.meta.url);
-const { clipPage } = require('../shared/clip');
+const { clipPage, clipMarkdown } = require('../shared/clip');
 const { markdownToBlocks } = require('../shared/portabledoc');
 const parse = html => new (new JSDOM('').window.DOMParser)().parseFromString(html, 'text/html');
 const now = new Date(2026, 10, 15, 12, 0, 0);
@@ -318,4 +318,16 @@ test('the page capture refuses a foreign tab, answers a loading page at once and
   const page = await capture(guest())({ webContentsId: 1, selection: true });
   assert.equal(page.html.length, MAX_HTML); assert.equal(page.selectionHtml, null); assert.equal(page.url, 'https://example.com/');
   assert(worlds.length === 1 && worlds[0] > 0, 'an isolated world, not the page\'s own');
+});
+
+test('clipMarkdown of a page with navigation and an article gives the title heading, the article only and the source line', () => {
+  const md = clipMarkdown(clipPage({ html: page, url: 'https://example.com/wild/badgers.html', now, parse }));
+  const lines = md.split('\n');
+  assert.equal(lines[0], '# Badgers at dusk');
+  assert.equal(lines[1], '');
+  assert.match(lines[2], /^Source: \[example\.com\/wild\/badgers\.html\]\(https:\/\/example\.com\/wild\/badgers\.html\) · 2026-11-15$/);
+  assert.match(md, /^## What they eat$/m);
+  assert.equal(md.match(/^# /gm).length, 1, 'one title heading');
+  for (const gone of ['Home', 'About the site', 'cookies', 'Related: foxes', 'Privacy']) assert(!md.includes(gone), `leaks ${gone}`);
+  assert(md.endsWith('\n') && !md.endsWith('\n\n'));
 });
