@@ -514,6 +514,11 @@
       "commit": "c2a6d6bc1dc5ce5e65594d2124e806756aaeda59",
       "reason": "Main-process README names the shell probe waits and log lines; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "dfe0896788a5e0c84b4b209ae9f1a1eba615c98f",
+      "reason": "Agent tool descriptions only: the API chat's edit_document and create_document text now match the MCP server. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
