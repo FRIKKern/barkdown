@@ -154,7 +154,7 @@ The destination directory permits the kernel's FILE_ADD_FILE open while denying 
 | --- | --- | --- |
 | [chain.mjs](chain.mjs) | `node scripts/chain.mjs [--retry-once]` | Runs `npm run check`, then `npm test` in `app/`, on a clean HEAD; receipt at `.release/chain/<sha>.json` (ignored). See [RELEASE: Phase 1](../docs/RELEASE.md#phase-1--a-release-script-with-the-invariants-this-mac). |
 | [run-steps.mjs](run-steps.mjs) | `node scripts/run-steps.mjs <plan.json> <new-output-directory>` | Each step's log plus `result.json` in the new directory; stops on the first failure. See [CYCLES: Execute checks](../docs/CYCLES.md#execute-checks-without-losing-the-failure). |
-| [ci-effort.mjs](ci-effort.mjs) | `node scripts/ci-effort.mjs --input snapshot.json`, or `--repo owner/repo --branch branch [--limit 12]`; optional `--output snapshot.json` | Timing summary on stdout; `--output` writes a new snapshot and never overwrites one. See [CYCLES: CI wait](../docs/CYCLES.md#make-ci-wait-useful-and-measurable). |
+| [ci-effort.mjs](ci-effort.mjs) | `node scripts/ci-effort.mjs --input snapshot.json`, or `--repo owner/repo --branch branch [--limit 12]`; optional `--output snapshot.json` | Timing summary on stdout; `--output` writes a new snapshot and never overwrites one. A wrong call exits 2; a failed collection, read or write exits 1. See [CYCLES: CI wait](../docs/CYCLES.md#make-ci-wait-useful-and-measurable). |
 | [record-validation.cjs](record-validation.cjs) | `node scripts/record-validation.cjs`, after `npm run verify` passes | Reads each concept suite's `test-results/<suite>.log` and writes [evidence/validation.json](../evidence/validation.json) with this machine's environment. |
 
 ## Evidence tools

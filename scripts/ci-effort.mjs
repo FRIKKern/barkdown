@@ -62,23 +62,25 @@ export async function collect(repo, branch, limit) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // A wrong call exits 2; a failed collection, read or write exits 1.
+  const usage = message => Object.assign(new Error(message), { code: 'usage' });
   try {
     const args = process.argv.slice(2), values = {};
     for (let i=0;i<args.length;i+=2) {
-      if (!['--input','--repo','--branch','--limit','--output'].includes(args[i]) || !args[i+1] || values[args[i]] !== undefined) throw new Error('Use --input snapshot.json, or --repo owner/repo --branch branch [--limit 12]; optional --output snapshot.json');
+      if (!['--input','--repo','--branch','--limit','--output'].includes(args[i]) || !args[i+1] || values[args[i]] !== undefined) throw usage('Use --input snapshot.json, or --repo owner/repo --branch branch [--limit 12]; optional --output snapshot.json');
       values[args[i]] = args[i+1];
     }
     if (values['--output'] && fs.existsSync(values['--output'])) throw new Error('output exists; snapshots are never overwritten');
     let snapshot;
     if (values['--input']) {
-      if (values['--repo'] || values['--branch'] || values['--limit']) throw new Error('Offline input and live collection are separate modes');
+      if (values['--repo'] || values['--branch'] || values['--limit']) throw usage('Offline input and live collection are separate modes');
       snapshot=JSON.parse(fs.readFileSync(values['--input'],'utf8'));
     } else {
       const limit=Number(values['--limit'] ?? 12);
-      if (!/^[\w.-]+\/[\w.-]+$/.test(values['--repo'] ?? '') || !values['--branch'] || !Number.isInteger(limit) || limit<1 || limit>30) throw new Error('Provide --repo owner/repo --branch branch; limit must be 1–30');
+      if (!/^[\w.-]+\/[\w.-]+$/.test(values['--repo'] ?? '') || !values['--branch'] || !Number.isInteger(limit) || limit<1 || limit>30) throw usage('Provide --repo owner/repo --branch branch; limit must be 1–30');
       snapshot=await collect(values['--repo'],values['--branch'],limit);
     }
     if (values['--output']) fs.writeFileSync(values['--output'],JSON.stringify(snapshot,null,2)+'\n',{flag:'wx'});
     console.log(JSON.stringify(summarize(snapshot),null,2));
-  } catch(error) { console.error(error.message); process.exitCode=1; }
+  } catch(error) { console.error(error.message); process.exitCode = error.code === 'usage' ? 2 : 1; }
 }

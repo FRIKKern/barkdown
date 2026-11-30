@@ -42,6 +42,6 @@ assert.equal(liveOverwrite.status,1);
 assert.match(liveOverwrite.stderr,/output exists; snapshots are never overwritten/);
 assert.equal(fs.readFileSync(input,'utf8'),original);
 const invalid=spawnSync(process.execPath,[script,'--repo','FRIKKern/barkdown','--branch','main','--limit','999'],{encoding:'utf8'});
-assert.equal(invalid.status,1);
+assert.equal(invalid.status,2); // A wrong call exits 2; collection, read and write failures exit 1.
 assert.match(invalid.stderr,/limit/);
 console.log('Offline replay, retained-snapshot overwrite refusal and bounded live input passed.');
