@@ -43,6 +43,9 @@ function createUpdates({ app, autoUpdater, version, platform = process.platform,
   }
   async function download() {
     if (!enabled || !['available', 'error'].includes(state.phase)) return status();
+    // An error with no version found means the check itself failed; the updater has nothing to download and would
+    // answer only with its own "Please check update first".
+    if (!state.latest) { set({ message: 'No update has been found yet. Check for updates first.' }); return status(); }
     try { set({ phase: 'downloading', percent: 0, message: null }); await autoUpdater.downloadUpdate(); } catch (error) { set({ phase: 'error', message: String(error?.message || error).split('\n')[0].slice(0, 200) }); }
     return status();
   }
