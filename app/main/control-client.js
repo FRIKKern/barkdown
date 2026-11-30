@@ -8,14 +8,17 @@ const path = require('node:path');
 const POINTER_DIR = path.join(os.homedir(), '.barkdown', 'control');
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+// A crash leaves the pointer behind and the pid can be reused, so on POSIX the socket file must still exist too.
+// Windows named pipes are not files, so there only the pid counts.
+const live = p => alive(p.pid) && (process.platform === 'win32' || fs.existsSync(p.socket));
 const readPointer = file => { try { const p = JSON.parse(fs.readFileSync(file, 'utf8')); return p && p.version === 1 && p.socket && p.token ? { ...p, file } : null; } catch { return null; } };
 
 // Which app to talk to: the one named, else the one this shell was started by, else the only one running.
 function findInstance({ instance, userData, env = process.env, pointerDir = POINTER_DIR } = {}) {
-  if (userData) { const p = readPointer(path.join(path.resolve(userData), 'control.json')); if (!p || !alive(p.pid)) throw fail('not_running', `No Barkdown is running on ${userData}.`); return p; }
-  if (!instance && env.BARKDOWN_CONTROL) { const p = readPointer(env.BARKDOWN_CONTROL); if (p && alive(p.pid)) return p; }
+  if (userData) { const p = readPointer(path.join(path.resolve(userData), 'control.json')); if (!p || !live(p)) throw fail('not_running', `No Barkdown is running on ${userData}.`); return p; }
+  if (!instance && env.BARKDOWN_CONTROL) { const p = readPointer(env.BARKDOWN_CONTROL); if (p && live(p)) return p; }
   let running = [];
-  try { running = fs.readdirSync(pointerDir).filter(name => name.endsWith('.json')).map(name => readPointer(path.join(pointerDir, name))).filter(p => p && alive(p.pid)); } catch {}
+  try { running = fs.readdirSync(pointerDir).filter(name => name.endsWith('.json')).map(name => readPointer(path.join(pointerDir, name))).filter(p => p && live(p)); } catch {}
   if (instance) { const p = running.find(p => String(p.pid) === String(instance)); if (!p) throw fail('not_running', `No running Barkdown has the process id ${instance}.`); return p; }
   if (!running.length) throw fail('not_running', 'Barkdown is not running. Open it, then try again.');
   if (running.length > 1) throw fail('ambiguous', 'More than one Barkdown is running. Name one with --instance <pid>:\n' + running.map(p => `  ${p.pid}  ${p.userData}`).join('\n'));
