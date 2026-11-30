@@ -210,6 +210,13 @@ test('dead journal owner is recovered with lease evidence retained', async t => 
   assert.equal(fs.readdirSync(root).filter(f => f.startsWith('goals.lease-recovered-')).length, 1);
 });
 
+test('unparseable journal lease asks for inspection and releases the guard', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-badlease-'));
+  fs.writeFileSync(path.join(root, 'goals.lease'), '');
+  assert.throws(() => openJournal(root), /Invalid journal lease; inspect before recovery/);
+  assert.equal(fs.existsSync(path.join(root, 'goals.lease-guard')), false);
+});
+
 test('real three-process execution integrates independent outputs with the persistent scheduler', async t => {
   let active = 0, max = 0;
   const children = [];

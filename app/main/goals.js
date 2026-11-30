@@ -91,7 +91,8 @@ function acquireLease(root) {
   const owner = { pid: process.pid, nonce: crypto.randomUUID() };
   try {
     if (fs.existsSync(file)) {
-      const previous = JSON.parse(fs.readFileSync(file, 'utf8'));
+      let previous;
+      try { previous = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new Error('Invalid journal lease; inspect before recovery'); }
       assert(Number.isSafeInteger(previous.pid) && previous.pid > 0 && UUID.test(previous.nonce), 'Invalid journal lease; inspect before recovery');
       let alive = true;
       try { process.kill(previous.pid, 0); } catch (error) { if (error.code === 'ESRCH') alive = false; }
