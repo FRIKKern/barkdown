@@ -1,6 +1,6 @@
 # Paper fallback compatibility
 
-**Current baseline:** C074 consumes merged b70214090. [Exact manifest](runs/2026-09-25T10-24-51-699Z/manifest.json), [review](runs/2026-09-25T10-24-51-699Z/review.json) and [recording](runs/2026-09-25T10-24-51-699Z/fallback-consumption.webm) prove actual vendored loading, real upload, Undo/Redo, later human save and reload on the merged private server. All6stills/77video samples inspected; light mode preserves the historical contrast/layout comparison. Narrow metadata truncation remains.
+**C074 baseline (historical):** C074 consumed merged b70214090; the current pin is 1482fb675 in [`app/BARKPARK_REF`](../../../app/BARKPARK_REF). [Exact manifest](runs/2026-09-25T10-24-51-699Z/manifest.json), [review](runs/2026-09-25T10-24-51-699Z/review.json) and [recording](runs/2026-09-25T10-24-51-699Z/fallback-consumption.webm) prove actual vendored loading, real upload, Undo/Redo, later human save and reload on the merged private server. All6stills/77video samples inspected; light mode preserves the historical contrast/layout comparison. Narrow metadata truncation remains.
 
 Earlier E011/E012 evidence follows; it does not identify today's pin.
 
