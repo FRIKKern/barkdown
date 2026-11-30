@@ -26,6 +26,17 @@ Run each from the repository root with `npm run <command>` (`npm test` for `test
 | `visual:retain` | [visual-retain.mjs](visual-retain.mjs) | Inventories older visual evidence in place, without deleting it. |
 | `check:visual` | [visual.mjs](visual.mjs) `check` and [visual-retain.mjs](visual-retain.mjs) `--check` | Tests the visual tools and checks approvals and retained evidence. |
 
+## Plan and roadmap checks
+
+`npm run check` runs these through `check-plan.mjs` and `check:cycle`.
+
+- [plan.mjs](plan.mjs) loads and validates `docs/plan.json` (IDs, statuses, evidence, dependencies, no cycles) and picks the next ready stage. `plan`, `cycle` and the checks share it.
+- [check-plan.mjs](check-plan.mjs) checks every stage and gate has its acceptance and roadmap entry and in-repo evidence, tests stage selection, then runs `generate-roadmap.mjs --check`.
+- [agent-guidance.mjs](agent-guidance.mjs) checks `CLAUDE.md` stays a thin import of `AGENTS.md`, the entry files route to their targets, `docs/NEXT-AGENT.md` links the current handoff and a done cycle's evidence is tracked. `check-cycle.mjs` calls it.
+- [generate-roadmap.mjs](generate-roadmap.mjs) writes `docs/images/roadmap.svg` and `docs/ROADMAP.md` from the plan; `npm run build` runs it. With `--check` it writes nothing and fails if either file is stale. Root and output default to this repository and its `docs/images/roadmap.svg`; an unknown flag or a third path exits 2.
+
+  `node scripts/generate-roadmap.mjs [--check] [root] [output.svg]`
+
 ## Runtime build helpers
 
 [build-windows-app.mjs](build-windows-app.mjs) builds a local unsigned x64 NSIS engineering installer from an explicitly selected pinned runtime and reviewed file inventory. It refuses existing or linked outputs, mismatched bytes/architecture/pin and installed PostgreSQL state. The [packaged-source guard](../docs/cycles/evidence/C106/input-guard-01/README.md) also refuses untracked and Git-ignored source inputs before and after assembly; only four known regenerated renderer files are allowed. It preserves the manifest's existing resources, disables publishing and signing, and retains build/resource/checksum receipts. [terminal-notices-windows.mjs](terminal-notices-windows.mjs) now verifies the installed lock/manifest and actual 22 native hashes before output, carries the four sealed original texts with explicitly incomplete attribution, and checks actual packaged native/text bytes after assembly. Altered/native-extra/linked inputs refuse. This does not close all source/notices/CRT obligations. The installer selects per-user installation, leaves profile data on uninstall and does not start the app after assembly. These are configuration and payload checks; [actual build and extraction proof](../docs/cycles/evidence/C106/installer-05/README.md) does not establish installed-machine behavior, prerequisite closure or A5 acceptance.
