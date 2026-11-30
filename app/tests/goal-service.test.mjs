@@ -123,7 +123,7 @@ test('recovered reservation cannot be reviewed or retried until trusted shutdown
   assert.equal(service.list(owner)[0].tasks[0].status, 'interrupted');
   await assert.rejects(service.command(owner, goal.id, 'reviewTask', review), /termination/);
   await assert.rejects(service.command(owner, goal.id, 'reconcileTermination', { taskId: task.id, proof: true }), /not been established/);
-  const second = service.create(owner, plan); await assert.rejects(service.command(owner, second.id, 'start'), /Reconcile/);
+  const second = service.create(owner, { ...plan, objective: 'Unrelated later goal' }); await assert.rejects(service.command(owner, second.id, 'start'), /Reconcile interrupted workers in “Prove three independent results” before/);
   proven = true; await service.command(owner, goal.id, 'reconcileTermination', { taskId: task.id });
   assert.equal(f.profiles.workspaces.load(f.a.id).ownership.attempts[attemptId].driverFinished, true);
   await service.command(owner, goal.id, 'reviewTask', review);

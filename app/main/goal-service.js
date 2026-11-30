@@ -131,7 +131,9 @@ function createGoalService({ registry, profiles, agent, sendEvent = () => {}, se
       // Unknown native descendants consume an unquantifiable slot, so block new
       // starts until they are reconciled rather than treating a restart as capacity.
       for (const profile of registry.load().profiles) {
-        check(!history(profile.id).some(g => g.tasks.some(t => t.status === 'interrupted' && !Number.isFinite(t.attempts.at(-1)?.stoppedAt))), 'Reconcile interrupted workers before starting more work');
+        const blocker = history(profile.id).find(g => g.tasks.some(t => t.status === 'interrupted' && !Number.isFinite(t.attempts.at(-1)?.stoppedAt)));
+        // Name the blocking goal: it may be another goal, even in another profile.
+        check(!blocker, blocker && `Reconcile interrupted workers in “${blocker.objective}”${profile.id === profileId ? '' : ` (profile ${profile.name})`} before starting more work`);
       }
       stage(goal);
       const contexts = Object.fromEntries(goal.tasks.filter(t => t.status === 'pending' || t.role === 'plan').map(t => [t.id, captureWorker(profileId, goal, t)]));
