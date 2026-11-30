@@ -58,3 +58,9 @@ test('diff keeps accented names readable and one file lists only its own untrack
   const one = await git.diff(root, { path: 'a.md' });
   assert.deepEqual(one.untracked, ['a.md'], 'one file\'s diff lists only that untracked file');
 });
+
+test('a diff\'s final newline adds no blank context line to the last hunk', () => {
+  const lines = git.parseDiff('diff --git a/a b/a\n@@ -1 +1 @@\n-x\n+y\n')[0].hunks[0].lines;
+  assert.equal(lines.length, 2);
+  assert.deepEqual(lines.map(line => line.kind), ['del', 'add']);
+});
