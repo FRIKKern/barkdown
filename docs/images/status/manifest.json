@@ -489,6 +489,11 @@
       "commit": "832193194e327484fe0aa19877d9412a3a001ca4",
       "reason": "Installing a null shell environment with hydration off no longer throws; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "3f2bca796289501c8e7007142f5f240ffe0ec70b",
+      "reason": "Undo of a staged new file that was edited again removes it; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
