@@ -5,6 +5,11 @@ const path = require('path');
 const IGNORE = new Set(['node_modules', '.git', 'dist', 'release', 'build', '.next', 'coverage', '__pycache__', '.DS_Store', 'test-results']);
 const MAX_FILE = 2 * 1024 * 1024;
 
+// Tree and search share one rule: hidden folders (.venv, .cache, ...) stay out, except .github.
+function skipped(entry) {
+  return IGNORE.has(entry.name) || entry.name.startsWith('.') && entry.isDirectory() && entry.name !== '.github';
+}
+
 function resolveInside(root, relative) {
   const absoluteRoot = path.resolve(root);
   const target = path.resolve(absoluteRoot, relative || '.');
@@ -28,7 +33,7 @@ function tree(root, options = {}) {
     entries.sort((a, b) => (a.isDirectory() === b.isDirectory() ? a.name.localeCompare(b.name) : a.isDirectory() ? -1 : 1));
     const out = [];
     for (const entry of entries) {
-      if (IGNORE.has(entry.name) || entry.name.startsWith('.') && entry.isDirectory() && entry.name !== '.github') continue;
+      if (skipped(entry)) continue;
       if (++count > maxEntries) break;
       const rel = path.relative(root, path.join(dir, entry.name)).split(path.sep).join('/');
       if (entry.isDirectory()) out.push({ name: entry.name, path: rel, type: 'dir', children: depth < maxDepth ? walk(path.join(dir, entry.name), depth + 1) : [] });
@@ -82,7 +87,7 @@ function search(root, query, limit = 60) {
     }
     for (const entry of entries) {
       if (results.length >= limit) return;
-      if (IGNORE.has(entry.name)) continue;
+      if (skipped(entry)) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) { walk(full); continue; }
       if (!entry.isFile()) continue;
