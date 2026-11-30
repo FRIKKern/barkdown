@@ -69,7 +69,11 @@ function createGoalProvider({ agent = require('./agent'), resolve, transcripts, 
         check((resolved.chat.model || null) === request.context.model && (resolved.chat.effort || null) === request.context.effort, 'Worker model or effort changed; recapture explicitly');
         for (const image of request.images) {
           const expectedRoot = path.join(fs.realpathSync(resolved.scope.storeDir), 'attachments');
-          const actual = fs.realpathSync(image.path);
+          let actual;
+          try { actual = fs.realpathSync(image.path); } catch (error) {
+            if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(error.code)) throw error;
+            throw Object.assign(new Error(`Attachment ${path.basename(image.path || image.name || 'image')} is unavailable. Remove it or attach it again.`), { code: 'BARKDOWN_ATTACHMENT_UNAVAILABLE' });
+          }
           const relative = path.relative(expectedRoot, actual);
           check(relative && !relative.startsWith('..') && !path.isAbsolute(relative), 'Assignment image is outside its profile attachments');
           check(fs.statSync(actual).isFile() && fs.statSync(actual).size <= 20 * 1024 * 1024, 'Invalid assignment image');

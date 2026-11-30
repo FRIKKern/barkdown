@@ -139,6 +139,8 @@ test('captured assignment images reach actual API transport; another profile pat
   assert.equal(blocks[0].source.data, Buffer.from('fixture-image').toString('base64'));
   const outsider = setup();
   await assert.rejects(outsider.adapter.execute({ ...outsider.requests[0], images: [image] }, { signal: new AbortController().signal, progress() {} }), /outside its profile/);
+  const gone = { id: 'gone', path: path.join(f.root, 'attachments', 'gone.png'), mime: 'image/png', name: 'gone.png' };
+  await assert.rejects(f.adapter.execute({ ...f.requests[0], images: [gone] }, { signal: new AbortController().signal, progress() {} }), error => /gone\.png is unavailable/.test(error.message) && !/ENOENT/.test(error.message));
 });
 
 test('worker provider launches disable native recursive delegation without changing ordinary chats', async () => {
