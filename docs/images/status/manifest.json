@@ -79,6 +79,11 @@
       "commit": "818295c1150cccdc83db9f7e65c969330c9fb472",
       "reason": "Main-process fix: the browser bridge answers every buffered line after a refused call. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "19c4c634006fd59c0468f07ac424b3a6709ed5fb",
+      "reason": "Review diff guard only: a base that starts with a dash is refused before git runs. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
