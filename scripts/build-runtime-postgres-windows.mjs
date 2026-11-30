@@ -34,5 +34,11 @@ export function build(archiveArg, outputArg) {
   return output;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { build(...process.argv.slice(2)); } catch (error) { console.error(error.message); process.exitCode = 1; }
+  const [archiveArg, outputArg, ...extra] = process.argv.slice(2);
+  if (!archiveArg || extra.length) {
+    console.error('Usage: node scripts/build-runtime-postgres-windows.mjs <archive.zip> [new output folder]');
+    process.exitCode = 2;
+  } else {
+    try { build(archiveArg, outputArg); } catch (error) { console.error(error.message); process.exitCode = 1; }
+  }
 }
