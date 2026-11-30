@@ -17,7 +17,7 @@
     "verify": "npm run build && npm run check && npm test",
     "desktop": "npm --prefix app start",
     "doctor": "npm --prefix app run doctor",
-    "test:desktop": "npm --prefix app run build && npm --prefix app test",
+    "test:desktop": "npm --prefix app test",
     "test:canvas-candidate-restore": "npm --prefix app run build && npm --prefix app run test:canvas-candidate-restore",
     "test:paper-candidate-baseline-save": "npm --prefix app run build && npm --prefix app run test:paper-candidate-baseline-save",
     "cycle": "node scripts/cycle.mjs",
