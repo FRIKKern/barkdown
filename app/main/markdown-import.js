@@ -52,9 +52,9 @@ function titleAndBody(text, fileName) {
     if (code[i]) { if (firstContent < 0) firstContent = i; continue; }
     if (!lines[i].trim()) continue;
     if (firstContent < 0) firstContent = i;
-    if (/^#\s+\S/.test(lines[i])) { firstH1 = i; break; }
+    if (/^ {0,3}#\s+\S/.test(lines[i])) { firstH1 = i; break; }
   }
-  const h1 = firstH1 >= 0 ? plainTitle(lines[firstH1].replace(/^#\s+/, '').replace(/\s+#+\s*$/, '')) : null;
+  const h1 = firstH1 >= 0 ? plainTitle(lines[firstH1].replace(/^ {0,3}#\s+/, '').replace(/\s+#+\s*$/, '')) : null;
   let title = front.title, drop = -1;
   if (title) { if (firstH1 >= 0 && firstH1 === firstContent && h1.toLowerCase() === title.toLowerCase()) drop = firstH1; }
   else if (h1) { title = h1; drop = firstH1; }
