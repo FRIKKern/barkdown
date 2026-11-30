@@ -400,8 +400,9 @@ function attachBlocking(ses) {
   ses.webRequest.onBeforeRequest((details, callback) => {
     const policy = blockingPolicy();
     if (!policy.enabled || details.resourceType === 'mainFrame') return callback({});
-    const page = hostOfUrl(details.initiator || details.referrer || '');
-    if (page && (policy.allow || []).some(h => page === h || page.endsWith('.' + h))) return callback({});
+    // Allow entries read like the assistant's allowed sites: '*.host', 'https://host/' and 'host:port' all match.
+    const page = details.initiator || details.referrer || '';
+    if (hostOfUrl(page) && require('./browser-tools').siteAllowed({ mode: 'list', list: policy.allow || [] }, page)) return callback({});
     blocker().then(engine => {
       const { fromElectronDetails } = require('@ghostery/adblocker-electron');
       const { match } = engine.match(fromElectronDetails(details));
