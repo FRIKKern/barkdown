@@ -1,0 +1,39 @@
+// Project-file rules in plain node: a folder is never read or written as a file, an empty or
+// missing search query finds nothing, and search skips hidden folders except .github.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const files = require('../main/files');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-files-'));
+fs.mkdirSync(path.join(root, 'notes'));
+fs.writeFileSync(path.join(root, 'notes', 'keep.md'), 'unchanged\n');
+fs.writeFileSync(path.join(root, 'readme.md'), 'plain text\n');
+fs.mkdirSync(path.join(root, '.venv'));
+fs.writeFileSync(path.join(root, '.venv', 'site.py'), 'needle in venv\n');
+fs.mkdirSync(path.join(root, '.github'));
+fs.writeFileSync(path.join(root, '.github', 'ci.yml'), 'needle in workflow\n');
+test.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+test('reading a folder says it is a folder', () => {
+  assert.throws(() => files.read(root, 'notes'), { message: 'notes is a folder, not a file' });
+});
+
+test('writing onto a folder says it is a folder and leaves it intact', () => {
+  assert.throws(() => files.write(root, 'notes', 'text'), { message: 'notes is a folder, not a file' });
+  assert.throws(() => files.write(root, 'notes', 'text', Date.now()), { message: 'notes is a folder, not a file' });
+  assert.ok(fs.statSync(path.join(root, 'notes')).isDirectory());
+  assert.equal(fs.readFileSync(path.join(root, 'notes', 'keep.md'), 'utf8'), 'unchanged\n');
+});
+
+test('an empty or missing search query finds nothing', () => {
+  assert.deepEqual(files.search(root, ''), []);
+  assert.deepEqual(files.search(root, undefined), []);
+});
+
+test('search skips hidden folders but keeps .github', () => {
+  const hits = files.search(root, 'needle').map(hit => hit.path);
+  assert.deepEqual(hits, ['.github/ci.yml']);
+});
