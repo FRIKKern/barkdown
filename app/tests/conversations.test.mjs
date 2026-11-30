@@ -59,6 +59,11 @@ assert(conversations.contextNote('side1').includes("connected to the bp CLI's ac
 fs.rmSync(path.join(dir, 'barkpark.json'));
 const lone = conversations.contextNote('main1', { budget: 80 });
 assert(lone.length <= 80 && lone.endsWith('…'), 'budget clips');
+const ws = JSON.parse(fs.readFileSync(path.join(dir, 'workspace.json'), 'utf8'));
+ws.chats.main1.messages = Array.from({ length: 6 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: 'x'.repeat(1000), at: iso(3) }));
+fs.writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify(ws));
+const longSide = conversations.contextNote('side1');
+assert(longSide.length <= 3500 && longSide.includes('Barkpark:') && longSide.endsWith(conversations.contextNote('main1').split('\n').pop()), 'long parent keeps the Barkpark line within budget: ' + longSide.length);
 console.log('ok context notes');
 
 // Claude Code and the API take the note as workspaceNote (their system channel); Codex keeps it ahead of the

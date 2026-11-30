@@ -117,10 +117,13 @@ function contextNote(chatId, { budget = 3500 } = {}) {
       sides.slice(0, 4).forEach((side, i) => parts.push(sideLine(side, i === 0 ? 'most recent: ' : '')));
     }
   }
-  parts.push(barkparkLine());
-  let note = parts.join('\n');
-  if (note.length > budget) note = note.slice(0, budget - 1) + '…';
-  return note;
+  // The Barkpark line is reserved: a long main conversation is cut, not the library status.
+  const bp = barkparkLine();
+  let head = parts.join('\n');
+  const room = budget - bp.length - (head ? 1 : 0);
+  if (room < 2) { const note = head ? `${head}\n${bp}` : bp; return note.length > budget ? note.slice(0, budget - 1) + '…' : note; }
+  if (head.length > room) head = head.slice(0, room - 1) + '…';
+  return head ? `${head}\n${bp}` : bp;
 }
 
 // One line on the Barkpark connection, from the flag file the main process keeps current.
