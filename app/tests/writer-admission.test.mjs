@@ -221,5 +221,6 @@ test('refused table edits and unavailable Undo count as answered and leave nothi
   await assert.rejects(edits.applyTable({ id: doc.id, baseRev: doc.rev, blockId: 'b', cells: [] }), { status: 409, message: /require a Barkpark paper/ });
   await assert.rejects(edits.undo(doc.id, 'unknown-edit'), { status: 409, message: /no longer available/ });
   await assert.rejects(edits.undo('bp:missing', 'unknown-edit', { server: 'http://127.0.0.1:9', dataset: 'test' }), { status: 409, message: /no longer available/ });
+  await assert.rejects(edits.apply({ id: 'bp:x', baseRev: 1, mode: 'append', markdown: 'x' }, { enabled: true, writes: false, server: 'http://127.0.0.1:9', dataset: 'test' }), { status: 409, message: /Live editing is off/ });
   assert.deepEqual(control.inspect().pending, []);
 });

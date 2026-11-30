@@ -2,7 +2,7 @@ const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function editableBody(blocks) {
   const title = blocks[0]?.role === 'title' && blocks[0]?.locked === true ? blocks[0] : null;
-  if (blocks.some(b => b.locked && b !== title)) throw new Error('This paper has additional locked blocks. Use targeted edits instead of replacing its body.');
+  if (blocks.some(b => b.locked && b !== title)) throw Object.assign(new Error('This paper has additional locked blocks. Use targeted edits instead of replacing its body.'), { status: 409 }); // refused before sending: answered, not uncertain
   return title ? blocks.slice(1) : blocks;
 }
 
