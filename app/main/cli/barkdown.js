@@ -109,6 +109,8 @@ async function main(argv) {
   const done = (value, code = 0) => { const text = json ? JSON.stringify(value, null, 2) : print(value); if (text) process.stdout.write(text + '\n'); return code; };
   const failed = error => { const code = EXIT[error.code] ?? 1; if (json) process.stdout.write(JSON.stringify({ ok: false, error: { code: error.code || 'failed', message: error.message } }, null, 2) + '\n'); else process.stderr.write(`barkdown: ${error.message}\n`); return code; };
   try {
+    // A bare --instance or --user-data parses as true, and "--instance=" as "": either would pick the wrong app.
+    for (const [key, flag] of [['instance', '--instance'], ['userData', '--user-data']]) if (globals[key] !== undefined && (typeof globals[key] !== 'string' || !globals[key].trim())) throw Object.assign(new Error(`${flag} needs a value: ${flag === '--instance' ? 'the process id of a running app' : 'the folder of a running app'}.`), { code: 'usage' });
     // The version is the running app's, as its pointer records it; with no app there is nothing to name.
     if (globals.version) { const pointer = findInstance({ instance: globals.instance, userData: globals.userData }); return done(json ? { version: pointer.appVersion ?? null, pid: pointer.pid } : String(pointer.appVersion ?? 'unknown')); }
     if (!words.length || (words[0] === 'help' && words.length === 1)) {
