@@ -44,6 +44,8 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
     for (const name of Object.keys(args)) if (!(name in command.args)) throw fail('usage', `${command.name} has no argument "${name}". It takes: ${Object.keys(command.args).join(', ') || 'nothing'}`);
     for (const [name, spec] of Object.entries(command.args)) {
       if (args[name] === undefined) { if (spec.required) throw fail('usage', `${command.name} needs ${name}: ${spec.help}. Example: ${command.example}`); continue; }
+      // A bare flag (--limit with nothing after it) arrives as true; only a yes/no or JSON argument can mean that.
+      if (spec.type !== 'boolean' && spec.type !== 'json' && [].concat(args[name]).includes(true)) throw fail('usage', `${name} needs a value`);
       if (spec.type === 'number') { const n = Number(args[name]); if (!Number.isFinite(n)) throw fail('usage', `${name} must be a number`); args[name] = n; }
       if (spec.type === 'boolean') {
         // A misspelled value (--wait=sure, --start=ture) is refused rather than quietly read as no.
