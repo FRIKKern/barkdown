@@ -249,6 +249,11 @@
       "commit": "f6d206ee9ff133ca090542da1739277808572757",
       "reason": "Codex's default model and effort are read only from the top of config.toml, not a profile table (main process provider); no visible layout change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "a9980b9d745d4ef20dd5b4b01d0467f4b5bfb90c",
+      "reason": "A project file whose name starts with two dots counts as inside the working folder (main process folder check); no visible layout change",
+      "date": "2026-11-30"
     }
   ]
 }
