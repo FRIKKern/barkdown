@@ -3,6 +3,13 @@
 // a side chat gets the main conversation's latest exchanges as context, the main chat can list and
 // read its side chats, and the document tools expose the same through list_conversations and
 // read_conversation. Read-only; nothing here writes.
+
+// `count` messages with the one at `at` in the middle (or as near as the chat's ends allow).
+function aroundWindow(messages, at, count) {
+  const end = Math.min(messages.length, Math.max(0, at - Math.floor((count - 1) / 2)) + count);
+  return messages.slice(Math.max(0, end - count), end);
+}
+
 function createConversations(store) {
 
 const LIST_MAX = 30;
@@ -76,7 +83,9 @@ function messageLine(m, perMessage) {
 
 // One conversation as a readable transcript: the last `limit` messages (a whole number 1-500,
 // whatever a caller sends, so slice(-limit) never turns a negative limit into a head cut), each trimmed.
-function readConversation(id, { limit = 24, perMessage = 1500 } = {}) {
+// With `around` (a message id, as chat search names hits), the window is centred on that message
+// instead of ending at the newest one, and that message is marked; an id the chat lacks is an error.
+function readConversation(id, { limit = 24, perMessage = 1500, around } = {}) {
   const wanted = Math.trunc(Number(limit));
   const count = Number.isNaN(wanted) ? 24 : Math.min(500, Math.max(1, wanted));
   const ws = workspace();
@@ -85,14 +94,17 @@ function readConversation(id, { limit = 24, perMessage = 1500 } = {}) {
   const chat = id !== DIRECT && Object.hasOwn(all, id) ? all[id] : null;
   if (!chat) return null;
   const head = describe(chat, all);
-  const messages = (chat.messages || []).slice(-count);
+  const kept = chat.messages || [];
+  const at = around == null ? -1 : kept.findIndex(m => m && m.id === around);
+  if (around != null && at < 0) throw new Error(`No message with id ${around} in conversation ${id}.`);
+  const messages = at < 0 ? kept.slice(-count) : aroundWindow(kept, at, count);
   const lines = [
     `# ${chat.title} (${head.kind}${head.parent ? `, opened from "${head.parent.title}"` : ''})`,
     `id: ${chat.id} · ${head.messages} message(s)${ago(chat.updatedAt) ? ` · updated ${ago(chat.updatedAt)}` : ''}${chat.folder ? ` · working folder ${chat.folder}` : ''}${head.running ? ' · a run is in progress' : ''}`,
     head.tabs.length ? `open beside it: ${head.tabs.join(', ')}` : '',
     head.sideChats.length ? `side chats: ${head.sideChats.map(s => `${s.title} (${s.id})`).join(', ')}` : '',
     '',
-    ...messages.map(m => messageLine(m, perMessage)),
+    ...messages.map(m => (at >= 0 && m === kept[at] ? '▶ ' : '') + messageLine(m, perMessage)),
   ].filter(line => line !== undefined);
   return lines.join('\n');
 }
@@ -147,4 +159,4 @@ function barkparkLine() {
 
 return { listConversations, readConversation, contextNote };
 }
-module.exports = { ...createConversations(require('./store')), createConversations };
+module.exports = { ...createConversations(require('./store')), createConversations, aroundWindow };

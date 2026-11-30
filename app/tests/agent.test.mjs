@@ -89,6 +89,36 @@ events = await runScenario([
 assert(events.some(e => e.type === 'tool_result' && e.tool === 'read_conversation' && e.ok === false), 'missing chat tool_result was not ok false');
 console.log('scenario 2c ok: missing chat is a tool error');
 
+// API chat search_conversations returns the side chat hit and nothing from the direct chat;
+// read_conversation around that hit centres the transcript on it.
+{
+  const filler = n => Array.from({ length: n }, (_, i) => ({ id: `user-f${n}${i}`, role: 'user', text: `filler ${i}` }));
+  store.writeJson('workspace.json', { order: ['main9'], chats: {
+    main9: { id: 'main9', title: 'Planning', messages: [{ id: 'user-1', role: 'user', text: 'Hello there' }], updatedAt: '2026-11-01T10:00:00Z' },
+    side9: { id: 'side9', title: 'Birds', side: true, parent: 'main9', updatedAt: '2026-11-02T10:00:00Z', messages: [...filler(30), { id: 'assistant-7', role: 'assistant', text: 'The zebrafinch sings at dawn.' }, ...filler(30)] },
+    direct: { id: 'direct', title: 'Direct', messages: [{ id: 'user-9', role: 'user', text: 'zebrafinch in the direct chat' }], updatedAt: '2026-11-03T10:00:00Z' },
+  } });
+  await runScenario([
+    { stop_reason: 'tool_use', content: [use('q1', 'search_conversations', { query: 'zebrafinch' })] },
+    params => {
+      const result = params.messages.at(-1).content[0];
+      assert(!result.is_error, 'search_conversations failed: ' + JSON.stringify(result).slice(0, 200));
+      const hits = JSON.parse(result.content);
+      assert(hits.length === 1 && hits[0].chatId === 'side9' && hits[0].title === 'Birds' && hits[0].role === 'assistant' && hits[0].messageId === 'assistant-7' && hits[0].snippet.includes('zebrafinch'), 'search hits: ' + result.content);
+      return { stop_reason: 'tool_use', content: [use('q2', 'read_conversation', { id: 'side9', around: 'assistant-7', limit: 5 })] };
+    },
+    params => {
+      const result = params.messages.at(-1).content[0];
+      const lines = String(result.content).split('\n').filter(line => /^(▶ )?(You|Barkdown)/.test(line));
+      assert(!result.is_error && lines.length === 5 && lines[2].startsWith('▶ Barkdown') && lines[2].includes('zebrafinch') && lines[0].includes('filler 28') && lines[4].includes('filler 1'), 'around window: ' + result.content);
+      return { stop_reason: 'tool_use', content: [use('q3', 'search_conversations', { query: 'nothing-matches-this' })] };
+    },
+    params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && /^No message/.test(result.content), 'empty search: ' + JSON.stringify(result)); return { stop_reason: 'end_turn', content: [text('Found it.')] }; },
+  ]);
+  fs.rmSync(store.filePath('workspace.json'));
+  console.log('API chat search_conversations returns the side chat hit and nothing from the direct chat');
+}
+
 // 3. Path confinement: the agent cannot read outside the working folder.
 events = await runScenario([
   { stop_reason: 'tool_use', content: [use('r1', 'read_file', { path: '../../outside.txt' })] },
