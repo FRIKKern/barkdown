@@ -75,11 +75,23 @@ jobs:
         # C098 startup investigation: fail before costly Electron journeys and retain
         # phase diagnostics through the existing artifact step. The full chain stays.
         run: node --test app/tests/windows-system-tools.test.mjs
+      - name: A secret service for safeStorage (Linux only)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y -q gnome-keyring libsecret-1-0 dbus
       - name: Build and test (Linux under Xvfb)
         if: runner.os == 'Linux'
+        # The credential durability tour asserts the OS store. The runner has no keyring, so the chain
+        # runs inside its own D-Bus session with a login keyring unlocked by an empty password, and
+        # XDG_CURRENT_DESKTOP=GNOME makes Chromium pick libsecret instead of its plain-text fallback.
         env:
           ELECTRON_DISABLE_SANDBOX: '1'
-        run: xvfb-run -a --server-args="-screen 0 1600x1000x24" npm run test:desktop
+          XDG_CURRENT_DESKTOP: GNOME
+        run: |
+          dbus-run-session -- bash -eo pipefail -c '
+            eval "$(printf "" | gnome-keyring-daemon --login)"
+            eval "$(gnome-keyring-daemon --start --components=secrets)"
+            export GNOME_KEYRING_CONTROL
+            xvfb-run -a --server-args="-screen 0 1600x1000x24" npm run test:desktop'
       - name: Build and test
         if: runner.os != 'Linux'
         shell: bash
