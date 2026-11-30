@@ -229,6 +229,11 @@
       "commit": "c3bfa174b4be5a1c3b5bd2ccd75f52b558c9f519",
       "reason": "Claude Code stop reasons read as sentences in the chat error note (main process provider); no visible layout change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "9c53001807fecd32544c4793cb2c269de1a06273",
+      "reason": "Markdown import turns an Obsidian note embed into a wiki link instead of a missing picture (main process import); no visible layout change",
+      "date": "2026-11-30"
     }
   ]
 }
