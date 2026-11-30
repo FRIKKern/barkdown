@@ -186,7 +186,7 @@ async function executeTool(run, name, input) {
       emit({ type: 'activity', target: { kind: 'review', title: 'Review', path: input.path || '' }, label: 'Opened the code review', detail: `${diff.files.length} changed file(s)` });
       return diff.raw.slice(0, 40000) || 'No uncommitted changes.';
     }
-    default: return `Unknown tool ${name}`;
+    default: throw new Error(`Unknown tool ${name}`);
   }
 }
 
