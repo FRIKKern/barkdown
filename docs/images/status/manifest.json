@@ -284,6 +284,11 @@
       "commit": "92ab05aaccf26c1c9ae0e8956b47824ef154e94e",
       "reason": "Main-process git helper: a path-scoped review diff no longer lists unrelated untracked files. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "03b037e77cc77f2b9bba554247361daa189c7f32",
+      "reason": "Main-process goal scheduler: pausing a goal ready for review is refused. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
