@@ -168,7 +168,7 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
     const dialog = c.state.dialog; if (!dialog) return '';
     c.state.dialog = null;
     if (!dialog.closed) await c.send('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
-    return `A ${dialog.type} dialog said "${dialog.message}" and was dismissed. `;
+    return `${/^[aeiou]/i.test(dialog.type) ? "An" : "A"} ${dialog.type} dialog said "${dialog.message}" and was dismissed. `;
   }
   // The element an action targets, by ref or by point: role, name, and whether it is a password field.
   async function targetInfo(c, { ref, coordinate }) {

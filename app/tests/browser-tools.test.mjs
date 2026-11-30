@@ -170,7 +170,7 @@ assert.equal(siteAllowed({ mode: 'list', list: ['docs.other.org'] }, 'https://do
   // A dialog the page raised is dismissed and reported with the next result.
   contents.get(201).debugger.emit('Page.javascriptDialogOpening', { type: 'alert', message: 'Are you sure?' });
   const after = await tools.call('get_page_text', { chatId: 'c9' });
-  assert.match(after.content[0].text, /^A alert dialog said "Are you sure\?" and was dismissed\. /);
+  assert.match(after.content[0].text, /^An alert dialog said "Are you sure\?" and was dismissed\. /);
   assert.ok(contents.get(201).commands.some(([m]) => m === 'Page.handleJavaScriptDialog'));
 }
 console.log('Browser tools: accessibility lines with refs, key chords, the chat\'s tabs and refusals, the open flow, the MCP child over the bridge with every tool name, sensitive-action pauses, ask mode, the allow-list and dialog dismissal passed.');
