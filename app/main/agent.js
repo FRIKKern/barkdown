@@ -165,7 +165,10 @@ async function executeTool(run, name, input) {
       const start = input.dir ? findDir(tree.children, input.dir) : tree.children;
       if (!start) return `No folder ${input.dir} in the working folder.`;
       walk(start, 0);
-      return lines.slice(0, 600).join('\n') || '(empty)';
+      const shown = lines.slice(0, 600);
+      // A silently cut listing reads as complete, so a missing name looks absent.
+      if (tree.truncated || lines.length > shown.length) shown.push(`(listing cut at ${shown.length} entries; name a dir to see more)`);
+      return shown.join('\n') || '(empty)';
     }
     case 'search_files': {
       const limit = 60;
