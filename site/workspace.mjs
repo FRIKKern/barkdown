@@ -89,7 +89,7 @@ const palette = (() => {
     else if (e.key === 'ArrowUp') { at = (at - 1 + shown.length) % Math.max(1, shown.length); render(); }
     else if (e.key === 'Enter') go(at);
     else if (e.key === 'Escape') close();
-    else return;
+    else if (e.key !== 'Tab') return; // the input is the dialog's only control, so Tab stays on it
     e.preventDefault();
   });
   box.addEventListener('mousedown', e => { if (e.target === box) close(); });
