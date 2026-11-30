@@ -49,7 +49,8 @@ function start({ chatId, prompt, images, context, settings, send, storeDir, sess
       const { Codex } = await loadSdk();
       // The user's own tool (C088 S4): the path from Settings or the login-shell PATH, checked with --version,
       // before anything is asked of the SDK (the import itself resolves no tool).
-      const tool = await require('../provider-tools').createProviderTools({ settings: () => settings, env: async () => run.scope.env }).inspect('codex');
+      const providerTools = require('../provider-tools');
+      const tool = await providerTools.createProviderTools({ settings: () => settings, env: async () => run.scope.env, cache: providerTools.SHARED_CACHE }).inspect('codex');
       if (!tool.ok) throw Object.assign(new Error(tool.problem + (tool.install ? ` Install: ${tool.install}` : '')), { code: 'provider_tool' });
       await require('./runs').preparePaperNavigation(run);
       const spec = mcpServerSpec(storeDir, run.scope, run);

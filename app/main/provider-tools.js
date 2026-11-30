@@ -37,8 +37,10 @@ function runVersion(file, { timeoutMs, env, spawnImpl = spawn }) {
   });
 }
 const firstLine = text => String(text || '').split(/\r?\n/).map(l => l.trim()).find(Boolean) || '';
-function createProviderTools({ settings = () => ({}), env = async () => process.env, home = require('node:os').homedir(), timeoutMs = 10000, spawnImpl = spawn, now = () => Date.now() } = {}) {
-  const cache = new Map();
+// Chat runs build a tools instance per run (their settings and environment are per run), so they
+// pass this one cache; the key below still separates provider, source and file stamp.
+const SHARED_CACHE = new Map();
+function createProviderTools({ settings = () => ({}), env = async () => process.env, home = require('node:os').homedir(), timeoutMs = 10000, spawnImpl = spawn, now = () => Date.now(), cache = new Map() } = {}) {
   const overrideFor = provider => { const value = settings()?.providerBinary?.[provider]; return typeof value === 'string' && value.trim() ? value.trim() : ''; };
   function fileStamp(file) { try { const s = fs.statSync(file); return s.isFile() ? `${file}:${s.mtimeMs}:${s.size}` : null; } catch { return null; } }
   async function inspect(provider, { fresh = false } = {}) {
@@ -73,4 +75,4 @@ function createProviderTools({ settings = () => ({}), env = async () => process.
   async function all({ fresh = false } = {}) { const out = {}; for (const provider of PROVIDERS) out[provider] = await inspect(provider, { fresh }); return out; }
   return Object.freeze({ inspect, all, PROVIDERS });
 }
-module.exports = { createProviderTools, fitOf, compareVersions, TESTED };
+module.exports = { createProviderTools, fitOf, compareVersions, TESTED, SHARED_CACHE };

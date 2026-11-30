@@ -47,6 +47,14 @@ const env = { PATH: bin, HOME: root };
   assert.match((await none.inspect('claude')).problem, /Claude Code was not found on the PATH/);
 }
 {
+  // Each chat run builds its own tools instance with the shared cache: two runs on one install run --version once.
+  const { SHARED_CACHE } = require('../main/provider-tools'); SHARED_CACHE.clear(); let spawns = 0;
+  const run = () => createProviderTools({ settings: () => ({}), env: async () => env, home: root, timeoutMs: 2000, cache: SHARED_CACHE, spawnImpl: (...a) => { spawns++; return fixtureSpawn(...a); } }).inspect('claude');
+  assert.equal((await run()).ok, true); assert.equal((await run()).ok, true);
+  assert.equal(spawns, 1, 'the second chat reuses the first check');
+  SHARED_CACHE.clear();
+}
+{
   // The override reaches the sign-in worker's resolver: an existing absolute file is the answer, anything else is none.
   assert.equal(resolveProviderCli('claude', { env, override: impostor }), impostor);
   assert.equal(resolveProviderCli('claude', { env, override: path.join(root, 'missing') }), null);
