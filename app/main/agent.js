@@ -219,7 +219,7 @@ function offlineReply(run, userText) {
   if (run.context.folder && /review|diff|change|commit/.test(text)) { run.emit({ type: 'activity', target: { kind: 'review', title: 'Review' }, label: 'Opened the code review', detail: 'Offline mode' }); actions.push('opened the code review'); }
   if (run.context.folder && /file|folder|project|editor|\.\w{1,4}\b/.test(text)) { run.emit({ type: 'activity', target: { kind: 'project', path: '', title: 'Project' }, label: 'Opened the project editor', detail: run.context.folder }); actions.push('opened the project editor'); }
   const done = actions.length ? `I ${actions.join(', ')}. ` : '';
-  return `${done}No Claude API key is configured, so I cannot reason about your request yet. Add a key under Settings (Ctrl+,) or set ANTHROPIC_API_KEY, and I will read documents, browse, edit documents and work in your folder.`;
+  return `${done}No Claude API key is configured, so I cannot reason about your request yet. Add a key under Settings (${process.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+,) or set ANTHROPIC_API_KEY, and I will read documents, browse, edit documents and work in your folder.`;
 }
 
 // Attached images as Messages API blocks. Files were written by attachments:save; a missing file is
