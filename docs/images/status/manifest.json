@@ -639,6 +639,11 @@
       "commit": "789b0f5186678cb0bce681eddb9e7ea87c8a0647",
       "reason": "Browser allow-list accepts a bare leading '.' on an entry; main-process logic only, no visible UI change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "c3b004220018d9a1b492560fd4979178f59282f5",
+      "reason": "Login shell probe ended by a signal names the signal instead of exit null; text-only change in the main process",
+      "date": "2026-11-30"
     }
   ]
 }
