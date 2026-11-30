@@ -71,15 +71,21 @@ Also: `__save_ack_mounted.test.mjs` fails on Barkpark `main` untouched. Fix it e
 
 ## Running the suite locally
 
-The live suites need a Barkpark on this machine. On Windows the toolchain is installed by Barkpark's `scripts\setup-windows.ps1` (Scoop: Erlang, Elixir, PostgreSQL, ImageMagick). Two things the script does not say, learned 2026-09-20:
+The live suites need a Barkpark checkout that builds on this machine. On Windows the toolchain is installed by Barkpark's `scripts\setup-windows.ps1` (Scoop: Erlang, Elixir, PostgreSQL, ImageMagick). Two things the script does not say, learned 2026-09-20:
 
 - `argon2_elixir` compiles a C NIF and needs `nmake`; run `mix` inside a Visual Studio `vcvars64` environment (the guide's "no Visual Studio" is wrong for this dependency).
 - Postgres on Windows can start refusing to spawn backends (`could not reserve shared memory region … error 487` in `pg.log`); the migrator then hangs. Restart the cluster with `pg_ctl` and retry. A Barkdown sidecar must detect this and restart rather than wait.
 
-With Phoenix on `:4000` and the `demo` seed (token `barkpark-dev-token`), point `bp` or Barkdown's Settings at `http://localhost:4000`, then:
+A live suite may reach only the Barkpark its own run started (`app/tests/lib/bp-runner.mjs` refuses any other server, and no variable overrides that), so do not point `bp` or Settings at a hand-started server. Run each suite through the isolated harness, which boots a disposable runtime from the Barkpark checkout named by `BARKDOWN_TEST_BP_SOURCE` (default: the sibling `barkpark-editor`) and stops it afterwards:
 
 ```sh
-cd app && npm run test:tables && npm run test:editor && node tests/editor-gaps.live.mjs && npm run test:paper
+cd app && BARKDOWN_TEST_BP_SOURCE=/path/to/barkpark-editor node tests/status-shots-isolated.mjs tests/editor-tables.live.mjs
+```
+
+For several suites on one runtime, hand the harness `tests/run-isolated-chain.mjs` and the suites (a suite that owns the dataset or publishes a fixed slug still needs its own run):
+
+```sh
+cd app && node tests/status-shots-isolated.mjs tests/run-isolated-chain.mjs tests/editor-tables.live.mjs tests/editor.live.mjs tests/editor-code.live.mjs tests/editor-gaps.live.mjs tests/paper.live.mjs
 ```
 
 `test:tables` registers the tags it needs and publishes its scratch paper with a description, because a current Barkpark runs a publish wall on new papers (`label_spine`, `unknown_tag`). The older live suites publish bare papers and will trip that wall on a local server until they do the same.
