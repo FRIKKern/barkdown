@@ -65,9 +65,10 @@ function createGoalService({ registry, profiles, agent, sendEvent = () => {}, se
     }
     return schedulers.get(profileId);
   }
-  function ownerChat(owner) {
+  function ownerChat(owner, creating = false) {
     const profileId = profiles.validate(owner), ws = workspaces.load(profileId), chat = ws.chats[owner.chatId];
-    check(chat && !chat.goalId, 'Goal workers cannot create recursive goals');
+    check(chat, 'This chat is not in this profile');
+    check(!chat.goalId, creating ? 'Goal workers cannot create recursive goals' : "This is a goal's worker chat; its goals are on its coordinator chat");
     return { profileId, chat };
   }
   function owned(owner, id) {
@@ -100,7 +101,7 @@ function createGoalService({ registry, profiles, agent, sendEvent = () => {}, se
   function history(profileId) { return drained.has(profileId) ? structuredClone(drained.get(profileId)) : scheduler(profileId).list(profileId); }
   function create(owner, input) {
     input = structuredClone(input);
-    const { profileId, chat } = ownerChat(owner), settings = profiles.settings(profileId);
+    const { profileId, chat } = ownerChat(owner, true), settings = profiles.settings(profileId);
     profiles.launchAdmission.assertOpen(profileId);
     boundedText(input.objective, 'objective');
     check(Number.isFinite(input.durationMinutes) && input.durationMinutes >= 1 && input.durationMinutes <= 10080, 'Time window must be 1–10080 minutes');

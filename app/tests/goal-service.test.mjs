@@ -97,7 +97,9 @@ test('goal IPC delegates to generation gate and rejects worker coordinators and 
   const f = setup(t), goal = f.service.create(f.owner(), plan), handlers = new Map();
   registerGoalIpc({ register: (name, fn) => handlers.set(name, fn), profiles: f.profiles, service: f.service });
   assert.equal(handlers.get('goals:list')('main')[0].id, goal.id);
-  assert.throws(() => handlers.get('goals:list')(goal.tasks[0].chatId), /recursive goals/);
+  assert.throws(() => handlers.get('goals:list')(goal.tasks[0].chatId), /worker chat; its goals are on its coordinator chat/);
+  assert.throws(() => f.service.create({ ...f.owner(), chatId: goal.tasks[0].chatId }, plan), /recursive goals/);
+  assert.throws(() => handlers.get('goals:list')('missing'), /not in this profile/);
   assert.throws(() => f.service.create(f.owner(), { ...plan, assignments: [] }), /three/);
   const ws = f.profiles.load(f.owner()); ws.chats.other = { ...snapshot('other').chats.main, id: 'other' }; ws.order.push('other'); f.profiles.save(f.owner(), ws);
   await assert.rejects(f.service.command({ ...f.owner(), chatId: 'other' }, goal.id, 'start'), /another coordinator/);
