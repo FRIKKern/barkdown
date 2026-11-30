@@ -464,6 +464,11 @@
       "commit": "b5f4ed41d117bf645a36713b431f7b2622dca7be",
       "reason": "Worker protocol limit error text reads the 512 MiB protocol limit; no visible screen change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "fa2272b4bd4cf860ac4843a8f5bbffd6260c4b79",
+      "reason": "Assistant edits refused before sending count as answered by the writer fence; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
