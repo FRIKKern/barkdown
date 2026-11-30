@@ -13,5 +13,5 @@ test('external resources map only the direct app.asar parent of main', () => {
     assert.equal(externalResource(name, 'C:/portable/app.asar/Barkdown/resources/app.asar/main'), path.join('C:/portable/app.asar/Barkdown/resources/app.asar.unpacked/main', name));
     assert.equal(externalResource(name, 'C:/work/app.asar/barkdown/app/main'), path.join('C:/work/app.asar/barkdown/app/main', name));
   }
-  for (const name of ['../secret.ps1', 'goal-worker.js', 'arbitrary.ps1']) assert.throws(() => externalResource(name), /Unknown/);
+  for (const name of ['../secret.ps1', 'goal-worker.js', 'arbitrary.ps1']) assert.throws(() => externalResource(name), (error) => error.message.startsWith('Unknown external runtime resource') && error.message.includes(name));
 });
