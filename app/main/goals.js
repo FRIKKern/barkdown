@@ -102,7 +102,8 @@ function acquireLease(root) {
     fs.writeFileSync(file, JSON.stringify(owner), { flag: 'wx' });
   } finally { fs.closeSync(fd); fs.unlinkSync(guard); }
   const assertOwned = () => {
-    const current = JSON.parse(fs.readFileSync(file, 'utf8'));
+    let current;
+    try { current = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new Error('Journal lease changed unexpectedly'); }
     assert(current.nonce === owner.nonce && current.pid === owner.pid, 'Journal lease changed unexpectedly');
   };
   const release = () => {
@@ -124,7 +125,7 @@ function openJournal(root) {
   let acknowledgedBytes = null;
   try { if (fs.existsSync(file)) {
     acknowledgedBytes = fs.readFileSync(file);
-    data = JSON.parse(acknowledgedBytes);
+    try { data = JSON.parse(acknowledgedBytes); } catch { throw new Error('Unreadable goal journal; inspect before recovery'); }
     assert(data.version === 1 && Number.isSafeInteger(data.revision) && data.revision >= 0 && Array.isArray(data.goals), 'Unsupported goal journal');
     const keys = new Set();
     for (const g of data.goals) { validateGoal(g); const k = key(g.profileId, g.id); assert(!keys.has(k), 'Duplicate goal ownership'); keys.add(k); }
