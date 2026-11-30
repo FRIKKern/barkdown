@@ -97,6 +97,8 @@ test('arguments: positionals, types, aliases, what is missing and what is unknow
     const log = await call(pointer, 'log', { limit: 10 });
     assert.deepEqual(log.map(entry => entry.command), ['chat.new']);
     assert.equal(log[0].origin, 'cli');
+    // A limit of zero, below zero or with a fraction is refused, not read as the default or the whole log.
+    for (const limit of [0, -5, 1.5]) await refused(call(pointer, 'log', { limit }), 'usage');
     // An assistant's command carries its chat, so "this chat" means its own.
     await t.control.invoke('tab.list', {}, 'assistant', { chatId: 'c9' });
     assert.deepEqual(t.seen.at(-1).context, { chatId: 'c9' });
