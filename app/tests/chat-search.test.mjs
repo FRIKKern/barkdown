@@ -185,3 +185,23 @@ test('a match followed by one long word ends after the match, and a cut start dr
   assert.equal(url.snippet, 'see needle…');
   assert.equal(lead.snippet, '…' + 'y'.repeat(39) + 'needle end.');
 });
+
+test('a quoted phrase matches only adjacent words, from:me skips replies, and the snippet marks the phrase', async () => {
+  const P = profile({
+    boats: { id: 'boats', title: 'Boats', side: false, parent: null, updatedAt: iso(1), messages: [
+      { role: 'user', text: 'Which fjord boat leaves first?' },
+      { role: 'assistant', text: 'The early fjord\n  boat leaves at eight; another boat crosses the fjord later.' },
+      { role: 'assistant', text: 'A boat on the fjord is slower.' },
+    ] },
+  });
+  const { search } = createChatSearch();
+  const phrase = await search(P.store, 'leaves "fjord boat"');
+  assert.deepEqual(phrase.map(h => h.messageId), ['boats-1', 'boats-0'], 'the words must stand side by side');
+  const [reply] = phrase;
+  assert.equal(reply.snippet.slice(reply.match.start, reply.match.start + reply.match.length), 'fjord boat', 'the phrase is marked, its whitespace squashed');
+  assert.deepEqual((await search(P.store, 'boat fjord')).map(h => h.messageId), ['boats-2', 'boats-1', 'boats-0'], 'plain words still match anywhere');
+  assert.deepEqual((await search(P.store, '"fjord boat" from:me')).map(h => [h.messageId, h.role]), [['boats-0', 'user']]);
+  assert.deepEqual((await search(P.store, 'from:assistant "fjord boat"')).map(h => h.messageId), ['boats-1']);
+  assert.deepEqual((await search(P.store, '"boat the fjord')).map(h => h.messageId), ['boats-2', 'boats-1'], 'an unclosed quote reads as plain words');
+  assert.deepEqual(await search(P.store, 'from:me'), [], 'a filter alone finds nothing');
+});

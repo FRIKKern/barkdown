@@ -76,17 +76,19 @@ function createChatSearch({ now = () => Date.now(), cacheBytes = CACHE_BYTES } =
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
-  // Where the first word sits in the original text. toLowerCase can change a string's length
+  // Where the first term sits in the original text. toLowerCase can change a string's length
   // (rare letters such as İ); then the position is found again in the original.
-  function locate(message, word) {
-    const at = message.lower.indexOf(word);
-    if (message.lower.length === message.text.length) return { at, length: word.length };
-    const match = new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu').exec(message.text);
+  function locate(message, term) {
+    if (message.lower.length === message.text.length) {
+      const match = term.exec(message.lower);
+      return match ? { at: match.index, length: match[0].length } : { at: 0, length: 0 };
+    }
+    const match = new RegExp(term.source, 'iu').exec(message.text);
     return match ? { at: match.index, length: match[0].length } : { at: 0, length: 0 };
   }
 
-  function snippet(message, word) {
-    const { at, length } = locate(message, word);
+  function snippet(message, term) {
+    const { at, length } = locate(message, term);
     const text = message.text;
     let start = Math.max(0, at - SNIPPET_BEFORE);
     // Start after the last whitespace before the match (a space, tab or line break), never mid-word.
@@ -106,19 +108,22 @@ function createChatSearch({ now = () => Date.now(), cacheBytes = CACHE_BYTES } =
     return { snippet: before + matched + after, match: { start: before.length, length: matched.length } };
   }
 
-  // Every word of the query must appear in the same message. Newest chat first, newest message first
-  // inside a chat; at most `perChat` hits per chat and `limit` in all.
+  // Every word and "quoted phrase" of the query must appear in the same message; a phrase's words
+  // stand side by side, any whitespace between them. from:me keeps the person's messages and
+  // from:assistant the replies. Newest chat first, newest message first inside a chat; at most
+  // `perChat` hits per chat and `limit` in all.
   async function search(store, query, { limit = 12, perChat = 3 } = {}) {
-    const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
-    if (words.join(' ').length < MIN_QUERY) return [];
+    const { terms, roles } = parse(query);
+    if (terms.map(t => t.text).join(' ').length < MIN_QUERY) return [];
     const hits = [];
     for (const chat of await index(store)) {
       let found = 0;
       for (let n = chat.messages.length - 1; n >= 0 && found < perChat; n--) {
         const message = chat.messages[n];
-        if (!words.every(word => message.lower.includes(word))) continue;
+        if (roles.size && !roles.has(message.role)) continue;
+        if (!terms.every(term => term.pattern.test(message.lower))) continue;
         found++;
-        hits.push({ chatId: chat.id, title: chat.title, side: chat.side, parentTitle: chat.parentTitle, messageId: message.id, role: message.role, ...snippet(message, words[0]) });
+        hits.push({ chatId: chat.id, title: chat.title, side: chat.side, parentTitle: chat.parentTitle, messageId: message.id, role: message.role, ...snippet(message, terms[0].pattern) });
         if (hits.length >= limit) return hits;
       }
     }
@@ -126,6 +131,25 @@ function createChatSearch({ now = () => Date.now(), cacheBytes = CACHE_BYTES } =
   }
 
   return { search, keptBytes: () => [...cache.values()].reduce((sum, entry) => sum + entry.bytes, 0), keptFiles: () => [...cache.keys()] };
+}
+
+// A query's terms, phrases first (the snippet marks the first term), and its role filter. A quote
+// left open reads as plain words.
+function parse(query) {
+  const escape = word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const roles = new Set(), phrases = [], words = [];
+  const rest = String(query || '').toLowerCase().replace(/"([^"]*)"/g, (_, phrase) => {
+    const parts = phrase.split(/\s+/).filter(Boolean);
+    if (parts.length) phrases.push(parts);
+    return ' ';
+  }).replace(/"/g, ' ');
+  for (const word of rest.split(/\s+/).filter(Boolean)) {
+    if (word === 'from:me') roles.add('user');
+    else if (word === 'from:assistant') roles.add('assistant');
+    else words.push([word]);
+  }
+  const terms = [...phrases, ...words].map(parts => ({ text: parts.join(' '), pattern: new RegExp(parts.map(escape).join('\\s+'), 'u') }));
+  return { terms, roles };
 }
 
 module.exports = { createChatSearch, CACHE_BYTES, MESSAGE_BYTES, CHAT_BYTES };
