@@ -2,7 +2,7 @@
   "name": "barkdown-desktop",
   "version": "0.6.0",
   "private": true,
-  "description": "Barkdown desktop prototype: app-wide conversations and documents with agent working folders.",
+  "description": "Barkdown desktop app: notes and agents, powered by Barkpark.",
   "main": "main/main.js",
   "scripts": {
     "build": "node scripts/build.mjs",
