@@ -151,20 +151,28 @@ ${text(870, 174, 'Ticks show proven parts, not whole-stage completion.', 16, '#a
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  // Flags never count as paths; without positionals the defaults follow this script's repo, not the caller's cwd.
-  const [rootArg, outputArg] = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
+  // Only --check and up to two paths are accepted, so a mistyped flag can never rewrite the roadmap or become a path.
+  // Without positionals the defaults follow this script's repo, not the caller's cwd.
+  const args = process.argv.slice(2);
+  const check = args.includes('--check');
+  const positionals = args.filter(arg => arg !== '--check');
+  if (positionals.length > 2 || positionals.some(arg => arg.startsWith('-'))) {
+    console.error('Usage: node scripts/generate-roadmap.mjs [--check] [root] [output.svg]');
+    process.exit(2);
+  }
+  const [rootArg, outputArg] = positionals;
   const root = path.resolve(rootArg || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
   const output = path.resolve(outputArg || path.join(root, 'docs/images/roadmap.svg'));
   const plan = JSON.parse(fs.readFileSync(path.join(root, 'docs/plan.json'), 'utf8'));
   validateSummaries(plan, summaries, file => fs.existsSync(path.join(root, file)));
   const {svg, markdown} = renderRoadmap(plan);
   for (const [file, content] of [[output, svg], [path.join(root, 'docs/ROADMAP.md'), markdown]]) {
-    if (process.argv.includes('--check')) {
+    if (check) {
       if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== content) throw new Error(`Roadmap is stale: ${path.relative(root, file).split(path.sep).join('/')} differs from the current plan. Run npm run build (or node scripts/generate-roadmap.mjs) to regenerate it.`);
     } else {
       fs.mkdirSync(path.dirname(file), {recursive: true});
       fs.writeFileSync(file, content);
     }
   }
-  console.log(process.argv.includes('--check') ? 'Roadmap image and checklist match the current plan.' : 'Generated roadmap image and checklist.');
+  console.log(check ? 'Roadmap image and checklist match the current plan.' : 'Generated roadmap image and checklist.');
 }
