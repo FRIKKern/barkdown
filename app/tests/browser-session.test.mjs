@@ -72,6 +72,14 @@ assert.deepEqual(popupSize('width=10,height=99999'), { width: 200, height: 1600 
 }
 // --- slice E: the browser's own keys, download names, downloads and the context menu reaching the window
 assert.equal(chromeShortcut({ type: 'keyDown', key: 'f', meta: true }), 'cmd+f'); assert.equal(chromeShortcut({ type: 'keyDown', key: 'L', control: true }), 'cmd+l');
+{
+  // A decision that cannot be saved still reaches the page.
+  const logs = [], store = { readJson: () => null, writeJson() { throw new Error('disk full'); } };
+  const session = { getUserAgent: () => 'x', setUserAgent() {}, request: null, setPermissionRequestHandler(fn) { this.request = fn; }, setPermissionCheckHandler() {} };
+  createBrowserSession({ session, partition: 'persist:w', store, ask: async () => 'allow', openBeside: () => {}, log: line => logs.push(line) });
+  const granted = await new Promise((resolve, reject) => { session.request({}, 'media', resolve, { requestingUrl: 'https://a.example/', mediaTypes: ['video'] }); setTimeout(() => reject(new Error('callback never called')), 1000); });
+  assert.equal(granted, true); assert.match(logs.join('\n'), /not remembered: disk full/);
+}
 assert.equal(chromeShortcut({ type: 'keyDown', key: '+', meta: true, shift: true }), 'shift+cmd+='); assert.equal(chromeShortcut({ type: 'keyDown', key: 'Escape' }), 'Escape');
 assert.equal(chromeShortcut({ type: 'keyDown', key: 'f' }), null, 'a plain letter is the page\'s'); assert.equal(chromeShortcut({ type: 'keyUp', key: 'f', meta: true }), null); assert.equal(chromeShortcut({ type: 'keyDown', key: 'f', meta: true, alt: true }), null);
 {
