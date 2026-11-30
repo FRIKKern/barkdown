@@ -134,6 +134,8 @@ function resolveImage(reference, note, plan) {
   let ref = reference.trim();
   if (/^<.*>$/.test(ref)) ref = ref.slice(1, -1);
   if (/^https?:\/\//i.test(ref)) return { remote: ref };
+  // Web exports often write protocol-relative pictures (//cdn/x.png); they are remote, not a root path.
+  if (ref.startsWith('//')) return { remote: 'https:' + ref };
   if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return { reason: 'not a file in the folder' };
   try { ref = decodeURIComponent(ref); } catch {}
   ref = ref.split(/[?#]/)[0];

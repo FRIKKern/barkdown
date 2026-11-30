@@ -54,6 +54,7 @@ test('the plan gives notes parents-first with titles, nesting, images and skips'
   assert(!parsed.body.includes('title:') && !parsed.body.includes('# Alpha'), 'front matter and the duplicate H1 stay out of the body');
   assert.deepEqual(parsed.images.map(i => [i.ref, i.file ? path.basename(i.file) : i.reason]), [['img/a.png', 'a.png'], ['missing.png', 'missing'], ['../../etc/passwd.png', 'outside the chosen folder']]);
   assert.equal(resolveImage('../secret.png', a, plan).reason, 'outside the chosen folder');
+  assert.deepEqual(resolveImage('//cdn.example.com/a.png', a, plan), { remote: 'https://cdn.example.com/a.png' });
   assert.equal(readNote(plan.notes[2], plan).encoding, 'windows-1252');
   assert.equal(readNote(plan.notes[2], plan).body.trim(), 'café');
   assert.equal(readNote(plan.notes[3], plan).body, '');
