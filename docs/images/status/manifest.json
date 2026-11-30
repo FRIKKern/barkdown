@@ -54,6 +54,11 @@
       "commit": "9c61293c5afc03d7aac7279d8eecfd214364c537",
       "reason": "Documentation only: the main-process README explains how the provider PATH is found. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "0f56f9be8fcaef85350899e5975c6d9d88ec0f21",
+      "reason": "MCP tool input check only: read_conversation refuses a limit below 1 or above 500. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
