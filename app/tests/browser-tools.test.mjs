@@ -9,6 +9,7 @@ const screenshotFixture = PNG.sync.write({ width: 3, height: 1, data: Buffer.fro
 const { createBrowserTools, createBrowserBridge, flattenTree, parseKey, sensitivity, siteAllowed } = require('../main/browser-tools');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
+const { COMMANDS } = require('../shared/control-commands');
 
 // --- the tree
 {
@@ -116,6 +117,9 @@ function fakeContents(id, url = 'https://a.example/') {
   await client.connect(new StdioClientTransport({ command: spec.command, args: spec.args, env: { ...process.env, ...spec.env }, stderr: 'pipe' }));
   const listed = (await client.listTools()).tools.map(t => t.name).sort();
   assert.deepEqual(listed, ['app', 'app_commands', 'computer', 'find', 'form_input', 'get_page_text', 'javascript', 'navigate', 'read_console_messages', 'read_network_requests', 'read_page', 'tabs_close', 'tabs_context', 'tabs_create'].sort());
+  // app_commands names every command group of the catalogue, goal and paper among them.
+  const groupHelp = (await client.listTools()).tools.find(t => t.name === 'app_commands').inputSchema.properties.group.description;
+  for (const group of new Set(COMMANDS.filter(c => c.name.includes('.')).map(c => c.name.split('.')[0]))) assert.match(groupHelp, new RegExp(`\\b${group}\\b`), group);
   const result = await client.callTool({ name: 'read_page', arguments: { filter: 'interactive' } });
   assert.equal(result.content[0].text, 'read_page ok for chat-7');
   assert.deepEqual(calls.at(-1), ['read_page', { filter: 'interactive', chatId: 'chat-7' }]);
