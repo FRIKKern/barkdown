@@ -131,12 +131,12 @@ const missingFolder = path.join(repo, 'missing-working-folder');
 const fileFolder = path.join(repo, 'notes.txt');
 const emptyFolder = path.join(repo, 'empty-working-folder');
 fs.mkdirSync(emptyFolder);
-for (const [folder, code] of [[missingFolder, 'ENOENT'], [fileFolder, 'ENOTDIR'], [emptyFolder, null]]) {
+for (const [folder, code] of [[missingFolder, 'Working folder is not a directory'], [fileFolder, 'Working folder is not a directory'], [emptyFolder, null]]) {
   await runScenario([
     { stop_reason: 'tool_use', content: [use('search-root', 'search_files', { query: 'hello' })] },
     params => {
       const result = params.messages.at(-1).content[0];
-      assert(code ? result.is_error && result.content.includes(code) : !result.is_error && result.content === 'No line in the working folder contains "hello".', `search root ${code || 'empty'} reported incorrectly: ${JSON.stringify(result)}`);
+      assert(code ? result.is_error && result.content.includes(code) && !/ENOENT|ENOTDIR/.test(result.content) : !result.is_error && result.content === 'No line in the working folder contains "hello".', `search root ${code || 'empty'} reported incorrectly: ${JSON.stringify(result)}`);
       return { stop_reason: 'end_turn', content: [text('Search handled.')] };
     },
   ], { context: { folder } });
