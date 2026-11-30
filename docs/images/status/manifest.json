@@ -454,6 +454,11 @@
       "commit": "6d5eb677941f5d11c30300c7c779d7141c114948",
       "reason": "CLI control gate refuses a value flag given without a value; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "86b5710b975055e311b9a419baac09b8c7efadbb",
+      "reason": "The app expands a leading ~ in --user-data= to the home folder; no visible screen change",
+      "date": "2026-11-30"
     }
   ]
 }
