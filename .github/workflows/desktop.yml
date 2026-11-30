@@ -1,10 +1,11 @@
 name: Desktop suite
 # The app's own test chain (app/package.json "test"). Local runs are the authority; CI exists for
-# the signal a developer's machine cannot give. Pull requests that touch app/ run Windows and macOS;
+# the signal a developer's machine cannot give. Pull requests that touch app/ or the root package
+# files (they pin the Playwright every live test drives) run Windows and macOS;
 # Linux runs weekly and on dispatch. Documentation and plan changes never trigger this. Artifact uploads are diagnostics and never fail a green run.
 on:
   pull_request:
-    paths: ['app/**', '.github/workflows/desktop.yml']
+    paths: ['app/**', 'package.json', 'package-lock.json', '.github/workflows/desktop.yml']
   schedule:
     - cron: '17 3 * * 0'
   workflow_dispatch:
