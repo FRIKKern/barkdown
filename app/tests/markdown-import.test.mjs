@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
-const { planImport, readNote, noteBlocks, resolveImage } = require('../main/markdown-import.js');
+const { planImport, readNote, noteBlocks, resolveImage, titleAndBody } = require('../main/markdown-import.js');
 const { importOne, readJournal, writeJournal, assignRequests } = require('../main/markdown-import-ipc.js');
 const { createStore } = require('../main/store.js');
 
@@ -376,4 +376,9 @@ test('an Obsidian note embed ![[b]] imports as a wiki link to that note, not a m
   assert.equal(missing, 0);
   assert.ok(json.includes('"type":"wikilink","target":"B","docId":"doc-B"'), json);
   assert.ok(json.includes('"value":"the other"') && !json.includes('missing image'), 'a note outside the import keeps its label: ' + json);
+});
+
+test('a quoted front matter title reads the way YAML does', () => {
+  assert.equal(titleAndBody("---\ntitle: 'It''s done'\n---\nx", 'a.md').title, "It's done");
+  assert.equal(titleAndBody('---\ntitle: "Say \\"hi\\" \\\\ bye"\n---\nx', 'a.md').title, 'Say "hi" \\ bye');
 });

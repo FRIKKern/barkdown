@@ -37,7 +37,9 @@ function splitFrontMatter(text) {
   if (!match) return { title: null, body: text };
   const line = /^title:[ \t]*(.+?)[ \t]*$/m.exec(match[1]);
   let title = line ? line[1] : null;
-  if (title && /^(["']).*\1$/.test(title)) title = title.slice(1, -1);
+  // YAML quoting: '' is one ' inside single quotes; \" and \\ are escapes inside double quotes.
+  if (title && /^'.*'$/.test(title)) title = title.slice(1, -1).replace(/''/g, "'");
+  else if (title && /^".*"$/.test(title)) title = title.slice(1, -1).replace(/\\(["\\])/g, '$1');
   return { title: title ? plainTitle(title) || null : null, body: text.slice(match[0].length) };
 }
 
