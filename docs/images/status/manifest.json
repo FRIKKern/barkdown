@@ -84,6 +84,11 @@
       "commit": "19c4c634006fd59c0468f07ac424b3a6709ed5fb",
       "reason": "Review diff guard only: a base that starts with a dash is refused before git runs. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "26ddadc79757bad534e86615ca2f40c1eeee293d",
+      "reason": "Review status parsing only: a renamed file is listed under its new path and paths are read unquoted. No layout change.",
+      "date": "2026-11-30"
     }
   ]
 }
