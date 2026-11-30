@@ -426,7 +426,9 @@ function createBrowserBridge(tools, { log = () => {}, withOwner = (_owner, invok
       while ((index = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
         if (!line.trim()) continue;
-        let message; try { message = JSON.parse(line); } catch { socket.write(JSON.stringify({ id: null, ok: false, error: 'bad json' }) + '\n'); continue; }
+        let message; try { message = JSON.parse(line); } catch { message = undefined; }
+        // A line parsing to null, a number or a string is refused here so the rest of the chunk is still served.
+        if (typeof message !== 'object' || message === null) { socket.write(JSON.stringify({ id: null, ok: false, error: 'bad json' }) + '\n'); continue; }
         const reply = value => { try { socket.write(JSON.stringify({ id: message.id, ...value }) + '\n'); } catch {} };
         const captured = capabilities.get(message.token);
         if (!captured) { reply({ ok: false, error: 'refused' }); continue; }
