@@ -244,7 +244,12 @@ function makeFolder(filePath, fs) {
   }
   throw new Error('Could not make a new folder for the pictures beside ' + path.basename(filePath));
 }
-const fileName = title => (String(title || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^[\s.-]+|[\s.]+$/g, '').slice(0, 80) || 'Note');
+// Windows reserves device names (CON, AUX, COM1, ...) even with an extension, so 'Con.md' cannot be saved there.
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+const fileName = title => {
+  const name = String(title || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^[\s.-]+|[\s.]+$/g, '').slice(0, 80) || 'Note';
+  return RESERVED.test(name) ? name.replace(/^[^.]+/, stem => stem + '_') : name;
+};
 
 // paper: { title, blocks } as barkpark:get returns it. format: markdown | html | pdf | copy.
 // chooseFile({ defaultName, filters }) -> chosen path or null; printPdf(html) -> Buffer; writeClipboard(text).

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { exportNote, toMarkdown, toHtml, htmlDocument } = require('../main/note-export');
+const { exportNote, toMarkdown, toHtml, htmlDocument, fileName } = require('../main/note-export');
 const { markdownToDoc } = require('../shared/markdown');
 
 const server = 'http://127.0.0.1:4540';
@@ -164,4 +164,12 @@ test('a callout title ending in a space or holding a line break exports as one b
   assert.ok(md.includes('> **Tip**'), md);
   assert.ok(!md.includes('**Tip **'), md);
   assert.ok(toMarkdown([{ type: 'note', title: 'Two\nlines', content: [t('x')] }]).includes('> **Two lines**'));
+});
+
+test('the suggested file name is never a Windows device name', () => {
+  for (const title of ['con', 'COM1', 'Aux', 'nul', 'lpt9', 'PRN']) assert.notEqual(fileName(title).toLowerCase(), title.toLowerCase());
+  assert.equal(fileName('con'), 'con_');
+  assert.equal(fileName('aux.notes'), 'aux_.notes');
+  assert.equal(fileName('Console'), 'Console');
+  assert.equal(fileName('COM10'), 'COM10');
 });
