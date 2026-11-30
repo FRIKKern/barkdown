@@ -39,7 +39,7 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
     const names = Object.entries(command.args).filter(([, spec]) => spec.positional).map(([name]) => name);
     // A name already given as a flag is skipped, so `tab rename --tab 2 Docs` fills title rather than dropping Docs.
     const open = names.filter(name => args[name] === undefined);
-    positional.forEach((value, index) => { const name = open[index]; if (!name) throw fail('usage', `${command.name} takes ${names.length} positional argument${names.length === 1 ? '' : 's'}: ${names.join(', ') || 'none'}`); args[name] = value; });
+    positional.forEach((value, index) => { const name = open[index]; if (!name) throw fail('usage', `${command.name} takes ${names.length ? `${names.length} word${names.length === 1 ? '' : 's'} (${names.join(', ')})` : 'no words'} after its name; "${value}" is extra`); args[name] = value; });
     // A misspelt flag is named before any missing-argument message, so the typo is what the person sees.
     for (const name of Object.keys(args)) if (!(name in command.args)) throw fail('usage', `${command.name} has no argument "${name}". It takes: ${Object.keys(command.args).join(', ') || 'nothing'}`);
     for (const [name, spec] of Object.entries(command.args)) {
