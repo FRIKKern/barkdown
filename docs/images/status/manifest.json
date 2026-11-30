@@ -694,6 +694,11 @@
       "commit": "a67709f8d19ed130aeb2ffb1c0b03b779cff2f6f",
       "reason": "A cut-off note deletion record is named as unreadable and skipped in the Deleted notes list in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "a4c98d079b4f7a120ab4690ecd853c8d482d081c",
+      "reason": "Agent git diff says when it was cut at 40,000 characters in the main process; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
