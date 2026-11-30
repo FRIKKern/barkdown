@@ -97,4 +97,19 @@ function driver() {
   d.packaged = { postgres: { postgres: '15.18' } }; assert.throws(() => d.assertDatabaseCompatible(), /made by PostgreSQL 16, and this runtime brings PostgreSQL 15/);
   } finally { childProcess.execFileSync = originalExec; }
 }
+{
+  // Stalls that each recover, with healthy probes between, never use up the restart budget.
+  const d = driver(); let down = 0, probes = 0;
+  d.healthy = async () => { probes++; if (down > 0) { down--; return false; } return d.up; };
+  const r = new LocalBarkpark(d, { interval: 5, retries: 3 });
+  await r.start();
+  for (let round = 1; round <= 4; round++) {
+    down = 3;
+    for (let i = 0; i < 200 && d.starts < round + 1; i++) await sleep(5);
+    const seen = probes;
+    for (let i = 0; i < 200 && probes < seen + 3; i++) await sleep(5);
+  }
+  assert.equal(d.starts, 5); assert.equal(r.status().phase, 'ready'); assert.equal(r.status().attempts, 4);
+  await r.stop();
+}
 console.log('Local Barkpark lifecycle: duplicate starts, health recovery after three misses, retry budget, cancellation, ownership refusal, Windows worker failure detection and the Postgres major guard passed.');

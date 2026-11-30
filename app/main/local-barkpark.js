@@ -7,14 +7,16 @@ class LocalBarkpark extends EventEmitter {
   // seconds under load is not a runtime that stopped answering.
   constructor(driver, { interval = 5000, startupTimeout = 180000, retries = 3, misses = 3 } = {}) {
     super(); Object.assign(this, { driver, interval, startupTimeout, retries, misses });
-    this.state = { phase: 'stopped', attempts: 0, error: null }; this.missed = 0;
+    // `state.attempts` counts every restart for status; `recoveries` counts restarts in a row and is
+    // the budget, cleared once a monitor probe passes, so stalls days apart never add up to a limit.
+    this.state = { phase: 'stopped', attempts: 0, error: null }; this.missed = 0; this.recoveries = 0;
   }
   status() { return { ...this.state, server: this.driver.server, dataDir: this.driver.dataDir }; }
   update(phase, error = null) { this.state = { ...this.state, phase, error }; this.emit('status', this.status()); }
   start() {
     if (this.operation) return this.operation;
     if (this.state.phase === 'ready') return Promise.resolve(this.status());
-    this.abort = new AbortController(); this.state.attempts = 0;
+    this.abort = new AbortController(); this.state.attempts = 0; this.recoveries = 0;
     this.operation = this.boot(this.abort.signal).finally(() => { this.operation = null; });
     return this.operation;
   }
@@ -41,9 +43,10 @@ class LocalBarkpark extends EventEmitter {
           signal.throwIfAborted();
           // Restarting cannot make a different PostgreSQL major read this profile.
           if (error.code === 'runtime_database_major') throw error;
-          if (++this.state.attempts > this.retries) throw error;
+          this.state.attempts++;
+          if (++this.recoveries > this.retries) throw error;
           this.update('recovering', error.message);
-          await delay(Math.min(this.interval * this.state.attempts, 10000), null, { signal });
+          await delay(Math.min(this.interval * this.recoveries, 10000), null, { signal });
         }
       }
     } catch (error) {
@@ -61,13 +64,14 @@ class LocalBarkpark extends EventEmitter {
     const signal = this.abort.signal;
     this.operation = (async () => {
       try {
-        if (await this.driver.healthy(signal)) { this.missed = 0; this.schedule(); return; }
+        if (await this.driver.healthy(signal)) { this.missed = 0; this.recoveries = 0; this.schedule(); return; }
         signal.throwIfAborted();
         if (++this.missed < this.misses) { this.schedule(true); return; }
         this.missed = 0;
         this.update('recovering', 'Local Barkpark stopped answering; restarting its private runtime.');
         await this.driver.stop();
-        if (++this.state.attempts > this.retries) throw new Error('Local Barkpark recovery limit reached. Retry from Settings.');
+        this.state.attempts++;
+        if (++this.recoveries > this.retries) throw new Error('Local Barkpark recovery limit reached. Retry from Settings.');
         await this.boot(signal);
       } catch (error) {
         if (!signal.aborted) { try { await this.driver.release(); } catch (cleanup) { error = cleanup; } this.update('failed', error.message); }
