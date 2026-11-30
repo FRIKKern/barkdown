@@ -241,12 +241,14 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
       return text(list.length ? JSON.stringify({ tabs: list }, null, 2) : 'This chat has no website tab yet. Open one with tabs_create; it appears beside the person\'s tabs in this chat.');
     },
     async tabs_create({ chatId, url }) {
-      if (url && /^https?:\/\//i.test(url)) await allowSite(chatId, null, url);
+      // A given address that is not http(s) is refused before the tab opens, as navigate does; no url opens a blank tab.
+      if (url && !/^https?:\/\//i.test(String(url))) fail('browser_url', 'Only http(s) addresses can be opened');
+      if (url) await allowSite(chatId, null, url);
       const requestId = crypto.randomUUID();
       const tabId = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => { opening.delete(requestId); reject(Object.assign(new Error('The window did not open a tab in time'), { code: 'browser_open' })); }, OPEN_TIMEOUT_MS);
         opening.set(requestId, value => { clearTimeout(timer); Promise.resolve(value).then(resolve, reject); });
-        send('browser:agent-open', { requestId, chatId, url: url && /^https?:\/\//i.test(url) ? url : null });
+        send('browser:agent-open', { requestId, chatId, url: url || null });
       });
       // The tab exists in the window; its web contents arrive with the next inventory push. A slow first
       // load (Gmail took longer than ten seconds once) is waited for up to the navigation timeout, and the
@@ -254,7 +256,7 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
       for (let i = 0; i < NAVIGATE_TIMEOUT_MS / 100 && !tabsOf(chatId).find(t => t.id === tabId)?.webContentsId; i++) await sleep(100);
       const { tab, contents } = tabIn(chatId, tabId);
       let note = '';
-      if (url && /^https?:\/\//i.test(url)) { try { await navigateTo(contents, url); } catch (error) { log(`[browser] open ${url}: ${error.message}`); note = ` ${error.message}`; } }
+      if (url) { try { await navigateTo(contents, url); } catch (error) { log(`[browser] open ${url}: ${error.message}`); note = ` ${error.message}`; } }
       return text(JSON.stringify({ tab: { ...view(tab), ...describe(contents) } }, null, 2) + note);
     },
     async tabs_close({ chatId, tabId }) {
