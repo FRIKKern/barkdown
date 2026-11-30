@@ -85,8 +85,43 @@ function overview(list = COMMANDS.map(c => ({ ...c, available: true })), only = 
     if (head !== group) { group = head; lines.push(group); }
     lines.push(`  ${command.name.replace('.', ' ').padEnd(20)} ${command.summary}${command.tier === 'admin' ? (command.available ? '  [No approvals]' : '  [needs No approvals]') : ''}`);
   }
-  lines.push('', 'Everywhere: --json for the raw answer, --instance <pid> or --user-data <dir> to pick an app, --timeout <seconds>, --version for the running app\'s version, and --help or -h for one command or group.', 'Text arguments take "-" for standard input and "@file" for a file.', 'Approval mode changes, quitting and restarting belong to the person.');
+  lines.push('', 'Everywhere: --json for the raw answer, --instance <pid> or --user-data <dir> to pick an app, --timeout <seconds>, --version for the running app\'s version, and --help or -h for one command or group.', 'Text arguments take "-" for standard input and "@file" for a file.', 'Tab completion: barkdown completion zsh, bash or fish prints a script for that shell.', 'Approval mode changes, quitting and restarting belong to the person.');
   return lines.join('\n');
+}
+
+// `barkdown completion zsh|bash|fish`: tab completion built from the catalogue, so it cannot drift from the app.
+// Every name in the catalogue is a plain word (letters, digits, dashes), so it sits unquoted in a shell script.
+const SHELLS = ['zsh', 'bash', 'fish'];
+const GLOBAL_FLAGS = ['--json', '--instance', '--user-data', '--timeout', '--help', '--version'];
+function completionWords() {
+  const plain = word => /^[a-z0-9-]+$/i.test(word);
+  const top = new Set(), groups = new Map(), flags = new Map();
+  for (const command of COMMANDS) {
+    const own = Object.keys(command.args).map(name => '--' + name.replace(/[A-Z]/g, c => '-' + c.toLowerCase())).filter(flag => plain(flag.slice(2)));
+    for (const name of [command.name, ...(command.aliases || [])]) {
+      const [head, action] = name.split('.');
+      if (!plain(head) || (action !== undefined && !plain(action))) continue;
+      top.add(head);
+      if (action !== undefined) (groups.get(head) || groups.set(head, []).get(head)).push(action);
+      flags.set(action === undefined ? head : `${head} ${action}`, [...own, ...GLOBAL_FLAGS].join(' '));
+    }
+  }
+  const words = [...top].join(' ');
+  groups.set('help', [...top]); groups.set('completion', SHELLS);
+  return { top: `${words} help completion`, groups: [...groups].map(([group, actions]) => [group, actions.join(' ')]), flags: [...flags].map(([key, list]) => [key, key.includes(' ') ? `'${key}'` : `'${key} '*`, list]) };
+}
+function completionScript(shell) {
+  const { top, groups, flags } = completionWords();
+  if (shell === 'zsh') return ['#compdef barkdown', '# barkdown completion zsh: put it on $fpath as _barkdown, or source it.', '_barkdown() {', '  local -a list', '  if [[ ${words[CURRENT]} == -* ]]; then', '    case "${words[2]} ${words[3]}" in',
+    ...flags.map(([, pattern, list]) => `      ${pattern}) list=(${list}) ;;`), `      *) list=(${GLOBAL_FLAGS.join(' ')}) ;;`, '    esac', '  elif (( CURRENT == 2 )); then', `    list=(${top})`, '  elif (( CURRENT == 3 )); then', '    case ${words[2]} in',
+    ...groups.map(([group, list]) => `      ${group}) list=(${list}) ;;`), '    esac', '  fi', '  if (( ${#list} )); then compadd -- $list; else _files; fi', '}',
+    'if [[ ${zsh_eval_context[-1]} == loadautofunc ]]; then _barkdown "$@"; else compdef _barkdown barkdown; fi'].join('\n');
+  if (shell === 'bash') return ['# barkdown completion bash: source it, e.g. from ~/.bashrc.', '_barkdown() {', '  local cur=${COMP_WORDS[COMP_CWORD]} list=', '  if [[ $cur == -* ]]; then', '    case "${COMP_WORDS[1]} ${COMP_WORDS[2]}" in',
+    ...flags.map(([, pattern, list]) => `      ${pattern}) list='${list}' ;;`), `      *) list='${GLOBAL_FLAGS.join(' ')}' ;;`, '    esac', '  elif (( COMP_CWORD == 1 )); then', `    list='${top}'`, '  elif (( COMP_CWORD == 2 )); then', '    case ${COMP_WORDS[1]} in',
+    ...groups.map(([group, list]) => `      ${group}) list='${list}' ;;`), '    esac', '  fi', '  COMPREPLY=()', '  [[ -n $list ]] && COMPREPLY=($(compgen -W "$list" -- "$cur"))', '  return 0', '}', 'complete -o default -F _barkdown barkdown'].join('\n');
+  return ['# barkdown completion fish: save it as ~/.config/fish/completions/barkdown.fish.', 'function __barkdown_list', '  set -l w (commandline -opc) \'\' \'\'', '  if string match -q -- \'-*\' (commandline -ct)', '    switch "$w[2] $w[3]"',
+    ...flags.map(([, pattern, list]) => `      case ${pattern}\n        printf '%s\\n' ${list}`), `      case '*'\n        printf '%s\\n' ${GLOBAL_FLAGS.join(' ')}`, '    end', '  else if test (count (commandline -opc)) -eq 1', `    printf '%s\\n' ${top}`, '  else if test (count (commandline -opc)) -eq 2', '    switch $w[2]',
+    ...groups.map(([group, list]) => `      case ${group}\n        printf '%s\\n' ${list}`), '    end', '  end', 'end', "complete -c barkdown -f -n 'count (__barkdown_list) >/dev/null' -a '(__barkdown_list)'"].join('\n');
 }
 
 // What may run now, as the running app says; with no app (or no answer) the bare catalogue stands.
@@ -123,6 +158,8 @@ async function main(argv) {
     if (refused) throw refused;
     // A bare --instance or --user-data parses as true, and "--instance=" as "": either would pick the wrong app.
     for (const [key, flag] of [['instance', '--instance'], ['userData', '--user-data']]) if (globals[key] !== undefined && (typeof globals[key] !== 'string' || !globals[key].trim())) throw Object.assign(new Error(`${flag} needs a value: ${flag === '--instance' ? 'the process id of a running app' : 'the folder of a running app'}.`), { code: 'usage' });
+    // Completion is the catalogue's, so it needs no app.
+    if (words[0] === 'completion') { if (!SHELLS.includes(words[1])) throw Object.assign(new Error(`completion needs a shell: zsh, bash or fish${words[1] ? `, not "${words[1]}"` : ''}.`), { code: 'usage' }); process.stdout.write(completionScript(words[1]) + '\n'); return 0; }
     // The version is the running app's, as its pointer records it; with no app there is nothing to name.
     if (globals.version) { const pointer = findInstance({ instance: globals.instance, userData: globals.userData }); return done(json ? { version: pointer.appVersion ?? null, pid: pointer.pid } : String(pointer.appVersion ?? 'unknown')); }
     if (!words.length || (words[0] === 'help' && words.length === 1)) {
@@ -159,4 +196,4 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then(code => { process.exitCode = code; });
-module.exports = { main, parse, resolve, expand, print, helpFor, overview, EXIT };
+module.exports = { main, parse, resolve, expand, print, helpFor, overview, completionScript, EXIT };

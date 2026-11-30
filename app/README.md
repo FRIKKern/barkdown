@@ -63,6 +63,8 @@ No-folder conversations remain valid. A folder selected in the composer never sc
 
 Bare `barkdown` (or `barkdown help`) prints the catalogue even with no app running; `commands` needs a running app.
 
+`barkdown completion zsh` (or `bash`, `fish`) prints a tab-completion script for groups, actions and each command's flags, built from the same catalogue and with no app running; for example `barkdown completion zsh > _barkdown` in a folder on `$fpath`, or `barkdown completion bash >> ~/.bashrc`.
+
 Global flags: `--json` for the raw answer, `--instance <pid>` or `--user-data <dir>` to pick an app, `--timeout <seconds>`, `--version` for the running app's version, and `--help` or `-h` for one command or group. Admin commands need the No approvals mode; approval mode changes, quitting and restarting stay with the person.
 
 Text arguments take `-` for standard input and `@file` for a file's contents, and `\n` in a word or flag value becomes a line break. A folder or file argument is resolved like a shell resolves it, from the current folder or from `~`, and keeps its backslashes, so `C:\new\notes` stays a Windows folder; a folder given as `none` stays that word.
