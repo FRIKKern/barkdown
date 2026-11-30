@@ -574,6 +574,11 @@
       "commit": "3603465fa06c6f801a2a6b4492b18388236d54af",
       "reason": "Goal journal parse errors ask for inspection; no visible UI change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "462d5c4aafd05f5619eba81af00a9d5539738950",
+      "reason": "Goal worker receipt parse errors report an invalid receipt; no visible UI change",
+      "date": "2026-11-30"
     }
   ]
 }
