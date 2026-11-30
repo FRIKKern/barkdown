@@ -71,7 +71,8 @@ async function fetchReadable(url) {
   const body = await response.text();
   if (!/html/i.test(type)) return body.slice(0, 20000);
   const title = /<title[^>]*>([^<]*)<\/title>/i.exec(body)?.[1]?.trim() || url;
-  const text = body.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<nav[\s\S]*?<\/nav>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+  // &amp; is decoded last so '&amp;lt;' stays the text '&lt;' instead of becoming '<'.
+  const text = body.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<nav[\s\S]*?<\/nav>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
   return `Title: ${title}\n\n${text.slice(0, 16000)}`;
 }
 
