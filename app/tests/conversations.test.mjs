@@ -43,6 +43,11 @@ assert(t.includes('open beside it: Overview, Bergen guide') && t.includes('side 
 assert(t.includes('[tools: read_document · opened: Opened Overview]'), 'tool and event notes: ' + t);
 assert(t.includes('[1 image(s) attached]') && t.includes('(still writing)'), 'image note and streaming marker');
 assert(conversations.readConversation('nope') === null, 'unknown id is null');
+for (const id of ['direct', 'constructor', '__proto__']) {
+  let read;
+  try { read = conversations.readConversation(id); } catch (error) { read = 'threw ' + error.message; }
+  assert(read === null, `'${id}' is no conversation: ` + read);
+}
 assert(conversations.readConversation('main1', { limit: 1 }).split('\n').filter(l => /^(You|Barkdown) \(/.test(l)).length === 1, 'limit applies');
 const spoken = opts => conversations.readConversation('main1', opts).split('\n').filter(l => /^(You|Barkdown) \(/.test(l)).join('\n');
 assert(spoken({ limit: -2 }) === spoken({ limit: 1 }) && spoken({ limit: 0 }) === spoken({ limit: 1 }), 'a limit below 1 reads the latest message only');
