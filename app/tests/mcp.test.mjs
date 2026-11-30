@@ -31,6 +31,11 @@ assert(!tools.includes('create_document') && !tools.includes('propose_document_e
   assert(transcript.includes('# Trip to Bergen') && transcript.includes('Bryggen') && transcript.includes('opened: Opened Overview'), 'read_conversation transcript wrong: ' + transcript.slice(0, 200));
   const unknown = await client.callTool({ name: 'read_conversation', arguments: { id: 'nope' } });
   assert(unknown.isError === true && unknown.content[0].text.startsWith('No conversation'), 'unknown id should be a tool error');
+  // A missing document and a paper read with no Barkpark connection (none in this fixture) are tool errors, not normal reads.
+  const missingDoc = await client.callTool({ name: 'read_document', arguments: { id: 'nope' } });
+  assert(missingDoc.isError === true && missingDoc.content[0].text.startsWith('No document with id'), 'unknown document id should be a tool error');
+  const offline = await client.callTool({ name: 'read_document', arguments: { id: 'bp:x' } });
+  assert(offline.isError === true && offline.content[0].text.startsWith('Barkpark is not connected'), 'paper read without a connection should be a tool error');
   for (const limit of [0, -5]) {
     const refused = await client.callTool({ name: 'read_conversation', arguments: { id: 'main1', limit } }).then(r => r.isError === true, () => true);
     assert(refused, `read_conversation limit ${limit} should be a schema error`);
