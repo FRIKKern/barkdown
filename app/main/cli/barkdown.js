@@ -114,8 +114,11 @@ async function main(argv) {
     // A folder is named the way a shell names it: relative to here, or from the home folder.
     for (const [key, spec] of Object.entries(command?.args || {})) if (spec.type === 'path' && typeof args[key] === 'string' && args[key] !== 'none') args[key] = path.resolve(args[key].replace(/^~(?=$|[\\/])/, os.homedir()));
       else if (spec.type === 'paths' && Array.isArray(args[key])) args[key] = args[key].map(file => path.resolve(String(file).replace(/^~(?=$|[\\/])/, os.homedir())));
+    // A timeout that is not a positive number of seconds would expire at once ("within NaN s").
+    const seconds = globals.timeout === undefined ? null : Number(globals.timeout);
+    if (seconds !== null && (typeof globals.timeout !== 'string' || !Number.isFinite(seconds) || seconds <= 0)) throw Object.assign(new Error(`--timeout needs a positive number of seconds, not "${globals.timeout}".`), { code: 'usage' });
     const pointer = findInstance({ instance: globals.instance, userData: globals.userData });
-    const timeoutMs = globals.timeout ? Number(globals.timeout) * 1000 : (command?.timeoutMs || 30000) + 5000;
+    const timeoutMs = seconds !== null ? seconds * 1000 : (command?.timeoutMs || 30000) + 5000;
     const result = await call(pointer, name, args, { timeoutMs });
     return done(json ? { ok: true, result } : result);
   } catch (error) { return failed(error); }
