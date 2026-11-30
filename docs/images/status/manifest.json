@@ -699,6 +699,11 @@
       "commit": "a4c98d079b4f7a120ab4690ecd853c8d482d081c",
       "reason": "Agent git diff says when it was cut at 40,000 characters in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "72a02527749162bba171bcb5b0bf7dbfae5bc8ac",
+      "reason": "A declined project file write reaches the API chat as a tool error in the main process; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
