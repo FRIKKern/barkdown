@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Editorial summaries, not a second task queue. Stage status comes only from plan.json.
 // Each demonstrated item names its bounded acceptance evidence; unfinished foundations
@@ -151,8 +151,10 @@ ${text(870, 174, 'Ticks show proven parts, not whole-stage completion.', 16, '#a
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const root = path.resolve(process.argv[2] || '.');
-  const output = path.resolve(process.argv[3] || 'docs/images/roadmap.svg');
+  // Flags never count as paths; without positionals the defaults follow this script's repo, not the caller's cwd.
+  const [rootArg, outputArg] = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
+  const root = path.resolve(rootArg || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
+  const output = path.resolve(outputArg || path.join(root, 'docs/images/roadmap.svg'));
   const plan = JSON.parse(fs.readFileSync(path.join(root, 'docs/plan.json'), 'utf8'));
   validateSummaries(plan, summaries, file => fs.existsSync(path.join(root, file)));
   const {svg, markdown} = renderRoadmap(plan);
