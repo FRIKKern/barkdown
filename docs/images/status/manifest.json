@@ -209,6 +209,11 @@
       "commit": "4b89bfefa6397ce0f46809cbdda87a166729b275",
       "reason": "barkdown log refuses a limit that is not a positive whole number; control-surface rule with no visible change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "e422f24faad8320aa1685b925d3508292d5733ab",
+      "reason": "The command line turns \\n into a line break in every positional word (main process command line); no visible layout change",
+      "date": "2026-11-30"
     }
   ]
 }
