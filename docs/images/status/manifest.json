@@ -451,7 +451,7 @@
       "date": "2026-11-30"
     },
     {
-      "commit": "6bf10cf76a681609bb79c894e9e3754442b1b48f",
+      "commit": "6d5eb677941f5d11c30300c7c779d7141c114948",
       "reason": "CLI control gate refuses a value flag given without a value; no visible change",
       "date": "2026-11-30"
     }
