@@ -201,7 +201,11 @@ async function executeTool(run, name, input) {
       const diff = await git.diff(root, { path: input.path });
       if (!diff.repo) return 'The working folder is not a git repository.';
       emit({ type: 'activity', target: { kind: 'review', title: 'Review', path: input.path || '' }, label: 'Opened the code review', detail: `${diff.files.length} changed file(s)` });
-      return diff.raw.slice(0, 40000) || 'No uncommitted changes.';
+      const limit = 40000;
+      if (!diff.raw) return 'No uncommitted changes.';
+      // A silently cut diff reads as the whole change, so the rest goes unreviewed.
+      if (diff.raw.length <= limit) return diff.raw;
+      return `${diff.raw.slice(0, limit)}\n(diff cut at 40,000 of ${diff.raw.length.toLocaleString('en-US')} characters; pass path to see one file)`;
     }
     default: throw new Error(`Unknown tool ${name}`);
   }
