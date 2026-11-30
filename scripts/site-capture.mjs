@@ -13,6 +13,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const appDir = path.join(root, 'app');
 const require = createRequire(path.join(appDir, 'package.json'));
 import { _electron as electron } from '../app/tests/lib/playwright.mjs';
+// The launch check accepts only a profile from fixtureFolder(); one under the temp folder is refused before it starts.
+import { fixtureFolder } from '../app/tests/lib/fixture-folder.mjs';
 // Names on the command line pick recordings; a typo would otherwise match nothing and exit 0 having made nothing.
 const NAMES = ['settings-storage', 'goal-new', 'settings-providers', 'work-tabs'];
 const only = process.argv.slice(2);
@@ -48,7 +50,7 @@ fs.writeFileSync(path.join(home, '.zshrc'), "PROMPT='%F{green}%1~%f $ '\n");
 
 // The loop is cut from the moment the drive starts to the moment it ends, measured on the recording's own clock.
 async function record(name, drive) {
-  const userData = path.join(work, `user-data-${name}`), video = path.join(work, `video-${name}`);
+  const userData = fixtureFolder(`site-capture-${name}-`), video = path.join(work, `video-${name}`);
   const started = Date.now();
   const app = await electron.launch({ executablePath: require('electron'), args: [appDir, '--legacy', `--user-data=${userData}`], recordVideo: { dir: video, size: { width: 1440, height: 900 } },
     env: { ...process.env, HOME: home, ZDOTDIR: home, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: 'sk-ant-site-capture', BARKDOWN_MOCK_KEYCHAIN: '1' } });
@@ -85,7 +87,7 @@ async function record(name, drive) {
 
 // A picture of the real app (a profile of its own, --profiles, dark), saved as a compact JPEG.
 async function picture(name, drive, env = {}) {
-  const userData = path.join(work, `user-data-${name}`), png = path.join(work, `${name}.png`);
+  const userData = fixtureFolder(`site-capture-${name}-`), png = path.join(work, `${name}.png`);
   const app = await electron.launch({ executablePath: require('electron'), args: [appDir, '--profiles', `--user-data=${userData}`],
     env: { ...process.env, HOME: home, ZDOTDIR: home, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: 'sk-ant-site-capture', BARKDOWN_MOCK_KEYCHAIN: '1', ...env } });
   try {
