@@ -24,6 +24,9 @@ function defaultModel() {
 }
 
 const ALWAYS_ALLOW = new Set(['Read', 'Glob', 'Grep', 'LS', 'WebFetch', 'WebSearch', 'TodoWrite', 'TodoRead', 'Task', 'ToolSearch', 'BashOutput', 'KillShell', 'NotebookRead']);
+const MAX_TURNS = 60;
+// Plain sentences for the SDK's non-success result subtypes; an unknown subtype is still shown raw.
+const STOP_REASONS = { error_max_turns: `Claude Code stopped after ${MAX_TURNS} turns; send again to continue.`, error_during_execution: 'Claude Code stopped with an error.' };
 const NEEDS_APPROVAL = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash']);
 
 const SYSTEM_APPEND = `You are working inside Barkdown, a desktop workspace where the person sees documents, websites, files and code reviews beside this chat.
@@ -72,7 +75,7 @@ function start({ chatId, prompt, images, context, settings, send, storeDir, sess
         return approved ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'The person declined this action. Ask before retrying.' };
       };
       const options = {
-        cwd, env, canUseTool, includePartialMessages: true, permissionMode: 'default', abortController: run.abort, maxTurns: 60, pathToClaudeCodeExecutable: tool.path,
+        cwd, env, canUseTool, includePartialMessages: true, permissionMode: 'default', abortController: run.abort, maxTurns: MAX_TURNS, pathToClaudeCodeExecutable: tool.path,
         systemPrompt: { type: 'preset', preset: 'claude_code', append: SYSTEM_APPEND + (folder ? `\nThe working folder is ${folder}.` : '\nThis chat has no working folder, so do not read or write files; work with library documents and the web.') + (workspaceNote ? `\n\n[Workspace context]\n${workspaceNote}\n[End of context]` : '') },
         mcpServers: { barkdown: { type: 'stdio', ...spec }, ...(browser ? { 'barkdown-browser': { type: 'stdio', ...browser } } : {}) },
         hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [async input => OTHER_BROWSER.test(String(input.tool_input?.command || '')) ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Barkdown is your browser: use the barkdown-browser tools (tabs_context first). Do not launch another browser.' } } : {}] }] },
@@ -140,7 +143,7 @@ function start({ chatId, prompt, images, context, settings, send, storeDir, sess
         } else if (message.type === 'result') {
           sessionId = message.session_id || sessionId;
           if (message.subtype === 'success' && typeof message.result === 'string') finalMessage = { source: 'claude.result.success', id: message.uuid || null, text: message.result };
-          if (message.subtype !== 'success') run.emit({ type: 'error_note', message: `Claude Code stopped: ${message.subtype}` });
+          if (message.subtype !== 'success') run.emit({ type: 'error_note', message: (Object.hasOwn(STOP_REASONS, message.subtype) && STOP_REASONS[message.subtype]) || `Claude Code stopped: ${message.subtype}` });
           else if (message.result && !finalText) run.emit({ type: 'text_delta', text: message.result });
           const u = message.usage || {};
           run.emit({ type: 'usage', cost: message.total_cost_usd, turns: message.num_turns, durationMs: message.duration_ms, tokens: { input: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), output: u.output_tokens || 0 } });

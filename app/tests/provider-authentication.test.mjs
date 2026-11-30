@@ -113,3 +113,18 @@ test('actual CLI failures preserve captured owner and only authentication failur
     } finally {transport.setSdkLoader(null);}
   }
 });
+
+test('a Claude Code run that hits its turn limit says so in plain words',async()=>{
+  const {captureScope}=require('../main/providers/run-scope'),transport=require('../main/providers/claude');
+  for(const [subtype,expected] of [['error_max_turns',/after 60 turns/],['error_during_execution',/^Claude Code stopped with an error\.$/],['error_new_kind',/^Claude Code stopped: error_new_kind$/]]) {
+    const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-turns-')),profileId=crypto.randomUUID();require('../main/store').createStore(root);
+    const scope=captureScope({profileId,storeDir:root,context:{chatId:'turns',folder:null},connection:{enabled:false}}),events=[];
+    transport.setSdkLoader(async()=>({query(){return(async function*(){yield{type:'result',subtype,usage:{}};})();}}));
+    try {
+      const run=await agent.start({profileId,storeDir:root,scope,chatId:'turns',context:scope.context,provider:'claude',prompt:'Keep going',messages:[],settings:{},send:event=>events.push(event)});
+      await agent.waitForRunFinish(run.runId);
+      const notes=events.filter(event=>event.type==='error_note').map(event=>event.message);
+      assert.equal(notes.length,1);assert.match(notes[0],expected);
+    } finally {transport.setSdkLoader(null);}
+  }
+});
