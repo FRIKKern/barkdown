@@ -152,6 +152,17 @@ const wildcardAndPort = { mode: 'list', list: ['*.example.com', 'localhost:3000'
 assert.equal(siteAllowed(wildcardAndPort, 'https://shop.example.com/'), true);
 assert.equal(siteAllowed(wildcardAndPort, 'http://localhost:3000/'), true);
 assert.equal(siteAllowed(wildcardAndPort, 'https://notexample.com/'), false);
+// An entry with a port lets the browser in on that port only; an entry without one keeps matching every port.
+assert.equal(siteAllowed({ mode: 'list', list: ['localhost:3000'] }, 'http://localhost:3000/'), true);
+assert.equal(siteAllowed({ mode: 'list', list: ['localhost:3000'] }, 'http://localhost:3001/'), false);
+assert.equal(siteAllowed({ mode: 'list', list: ['localhost:3000'] }, 'http://localhost:4000/'), false);
+assert.equal(siteAllowed({ mode: 'list', list: ['localhost:3000'] }, 'http://localhost/'), false);
+assert.equal(siteAllowed({ mode: 'list', list: ['example.com:443'] }, 'https://example.com/'), true);
+assert.equal(siteAllowed({ mode: 'list', list: ['example.com:443'] }, 'http://example.com/'), false);
+assert.equal(siteAllowed({ mode: 'list', list: ['localhost'] }, 'http://localhost:3001/'), true);
+assert.equal(siteAllowed({ mode: 'list', list: ['localhost'] }, 'http://localhost/'), true);
+assert.equal(siteAllowed({ mode: 'list', list: ['[::1]:3000'] }, 'http://[::1]:3000/'), true);
+assert.equal(siteAllowed({ mode: 'list', list: ['[::1]:3000'] }, 'http://[::1]:3001/'), false);
 {
   const asked = []; let answer = false; let mode = 'auto', sites = { mode: 'all', list: [] };
   const contents = new Map([[201, fakeContents(201, 'https://shop.example/cart')]]);
