@@ -314,6 +314,11 @@
       "commit": "8c6582a5360e1f376a30a953b6d2456c5f60cc73",
       "reason": "Main-process browser tools: a scroll in an unknown direction is a tool error and nothing scrolls. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "3f590dfba3161da064d9f76d8437549e4bfe380e",
+      "reason": "Goal start refusal names the blocking goal; main-process message only, no visible layout change",
+      "date": "2026-11-30"
     }
   ]
 }
