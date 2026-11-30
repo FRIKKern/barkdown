@@ -1,12 +1,16 @@
-The owner requested one approval mode and the local Codex executable fix on 22 November. The `codex/approval-mode-codex` branch keeps this change separate from recovery and Windows custody.
+# Current handoff
+
+## Approval mode and Codex path — merged in PR #177
+
+The owner requested one approval mode and the local Codex executable fix on 22 November. The `codex/approval-mode-codex` branch kept this change separate from recovery and Windows custody.
 
 - The installed nightly saved the requested Codex path in Settings. The CLI reported `0.167.0-alpha.3.2`, and a new Barkdown chat recorded `codex` and `gpt-6.2-sol` and answered `437` to a multiplication prompt.
-- The approval and command checks passed in disposable Electron profiles. The background-run regression confirmed that switching profiles could change an active run’s approval rules, then verified the fix in both directions. Delivery requires green hosted checks, a merge commit, and a packaged launch. [Validation ledger](VALIDATION.md)
-- Temporary fourth active lane owned by Codex for this request. Retire it after integration and a branch-tip check. The checkout has 7 registered worktrees and other local branch refs. Classify those against their unique commits and open PRs at the next branch inventory. The C108 acceptance route and migration estimate stay current.
+- The approval and command checks passed in disposable Electron profiles. The background-run regression confirmed that switching profiles could change an active run’s approval rules, then verified the fix in both directions. The change merged to main as PR #177 (merge commit f745731e). A packaged launch remains unproved. [Validation ledger](VALIDATION.md)
+- The `codex/approval-mode-codex` lane is merged; retire it after a branch-tip check. The checkout has 7 registered worktrees and other local branch refs. Classify those against their unique commits and open PRs at the next branch inventory. The C108 acceptance route and migration estimate stay current.
+
+## Windows custody — 17 October 2026 UTC
 
 Owner-authorized integration: PR80 is merged346d1389. PR79 is refreshed from main in its existing installer worktree; combined check chains retain packaging and custody tests, active C108 route takes precedence over historical C106. Full combined verification passes127741ms; refreshed PR79 commit/push/hosted/merge next. No app/pin/package execution or stage acceptance.
-
-# Current handoff — 17 October 2026 UTC
 
 PR80 merged346d1389 at owner request; source checkpoint73890500: [combined held refusal](cycles/evidence/C108/guard-held-01/README.md) passes6checks/HTTP200200503. Real cold320JPEG/native whole-record positive and holder checkout/exact revision BEFORE actual hold/awaitHeld/trusted held0 then undo503/admission_closed/exact message/request-id. Checked-out whole doc/revision/cache/native original/media row unchanged/no release-delete hook/config restored/natural DOWN normal/trusted held0/owned backendPG stopped/held journal retained/tokens capability private/no reopen/recovery/cleanup. FOUR1345 full+post-start loaded MD5/exports/24 carried originals/source38. Fixture9987ms/lifecycle69009ms/root55 118611ms/hosted38984428618 exact checkout/tree/5 remote blobs/all67 artifact hashes pass. Actual JPEG/dark1381/1382 inspected; no full drain/native completion/census/policy/adoption acceptance.
 
