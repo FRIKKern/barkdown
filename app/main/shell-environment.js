@@ -30,7 +30,12 @@ function runCapture(file, args, { timeoutMs, env, spawnImpl = spawn }) {
     child.on('error', error => finish({ ok: false, error: error.message }));
     child.stdout.on('data', chunk => { out += chunk; });
     child.stderr.on('data', chunk => { err += chunk; });
-    child.on('close', code => finish(code === 0 ? { ok: true, stdout: out } : { ok: false, error: `exit ${code}: ${err.trim().slice(0, 200)}` }));
+    // A shell ended by a signal closes with code null; name the signal instead of 'exit null'.
+    child.on('close', (code, signal) => {
+      if (code === 0) return finish({ ok: true, stdout: out });
+      const detail = err.trim().slice(0, 200);
+      finish({ ok: false, error: code === null && signal ? `stopped by ${signal}${detail ? `: ${detail}` : ''}` : `exit ${code}: ${detail}` });
+    });
   });
 }
 // A login shell is told to print its environment after a sentinel line, so banners from rc files
