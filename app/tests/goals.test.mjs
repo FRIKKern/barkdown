@@ -217,6 +217,15 @@ test('unparseable journal lease asks for inspection and releases the guard', () 
   assert.equal(fs.existsSync(path.join(root, 'goals.lease-guard')), false);
 });
 
+test('empty goal journal asks for inspection and leaves no lease', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-empty-'));
+  fs.writeFileSync(path.join(root, 'goals.json'), '');
+  assert.throws(() => openJournal(root), error => /Unreadable goal journal; inspect before recovery/.test(error.message) && !/JSON/.test(error.message));
+  assert.equal(fs.existsSync(path.join(root, 'goals.lease')), false);
+  fs.writeFileSync(path.join(root, 'goals.json'), JSON.stringify({ version: 1, revision: 0, goals: [] }));
+  openJournal(root).close();
+});
+
 test('real three-process execution integrates independent outputs with the persistent scheduler', async t => {
   let active = 0, max = 0;
   const children = [];
