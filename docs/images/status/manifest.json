@@ -264,6 +264,11 @@
       "commit": "a882635a7c1ae5787df5a1ad7b262f5d815f957f",
       "reason": "Project files refuse a path that leaves the working folder through a link (main process file access); no visible layout change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "eb4220c421f77da01eff323f043cb593a4c72f15",
+      "reason": "read_conversation flags an unknown id as a tool error; MCP server reply only, no UI change",
+      "date": "2026-11-30"
     }
   ]
 }
