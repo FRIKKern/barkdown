@@ -51,437 +51,437 @@
       "date": "2026-11-22"
     },
     {
-      "commit": "9c61293c5afc03d7aac7279d8eecfd214364c537",
+      "commit": "6ff901457d13a17195e6ac94a5e49d0d437ec11f",
       "reason": "Documentation only: the main-process README explains how the provider PATH is found. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "0f56f9be8fcaef85350899e5975c6d9d88ec0f21",
+      "commit": "62b1aa58cb21b635fab6d79826afb6b0727348dc",
       "reason": "MCP tool input check only: read_conversation refuses a limit below 1 or above 500. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "c7ae782c12d830ba77d48bd6619b183906d04e6e",
+      "commit": "bbf16017617be42b07a2f632e98982dfd75063d7",
       "reason": "CLI argument check only: a yes/no flag with any other value is refused with a usage error. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "c9e1cfb954735b4742cb7f236d9d70bcfbbfd259",
+      "commit": "1b0d33ed1f7ad793f595bd79096758bcd86799e7",
       "reason": "Update download guard only: after a failed check, download asks to check first instead of calling the updater. Status text only, no layout change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "90a54ab7be677dd1a8da1dedeacbd98cb0a84508",
+      "commit": "8685456c6b10584f95683ef6dcbc035e4cd3c11f",
       "reason": "Login shell probe only: a shell that timed out is retried once with a longer budget before the next candidate. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "818295c1150cccdc83db9f7e65c969330c9fb472",
+      "commit": "3c64115435152a275ba48bca078645e4bcd2e660",
       "reason": "Main-process fix: the browser bridge answers every buffered line after a refused call. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "19c4c634006fd59c0468f07ac424b3a6709ed5fb",
+      "commit": "27614826f6c6bd8cec5bf91a3440530a4bec78d5",
       "reason": "Review diff guard only: a base that starts with a dash is refused before git runs. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "26ddadc79757bad534e86615ca2f40c1eeee293d",
+      "commit": "cb9dcba7c7ab0acf4857d818b0fb2f8d9e31c4cd",
       "reason": "Review status parsing only: a renamed file is listed under its new path and paths are read unquoted. No layout change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "22886a24d667fddfb88e48bdeb7b1bb53559b4d2",
+      "commit": "a7f65998922d7796e986851776c39841f0b9dd86",
       "reason": "Created documents drop a leading H1 that repeats the title; main-process markdown handling with no visible layout change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "8e35ad67db95aa8a2b36d2e7b632f152f21942f5",
+      "commit": "5e883dd1c992a762f8c93a69eccd1d204a8e7931",
       "reason": "The barkdown command line answers a group name with that group’s commands; terminal output only, no visible app change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "2b8988a8fff7a82802c01aa5a9a76001bcf6a0c6",
+      "commit": "9c02c384b7ccd44a6ed43b46eb8f40369995bebe",
       "reason": "The edit_document tool description explains hard line breaks; agent tool text only, with no visible layout change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "b28ae193578cfb2140b35dcae103a85aab12927e",
+      "commit": "83c4fbe65974d461f6f3c1ef70b262adef6fd6e3",
       "reason": "The barkdown command line refuses a --timeout that is not a positive number; terminal text only, with no visible layout change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "8ad41b324871bc548d8074030b0f07b883f88dbd",
+      "commit": "f8be8e1f9793d846f0a6ea6297f2c6add2680a24",
       "reason": "The unknown external runtime resource error names the requested resource; log text only, with no visible layout change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "e76967587864ce28d86d6ca14a412a6ed7a64eac",
+      "commit": "b3d39d11a2eff25166cc73db6b946cb969db0355",
       "reason": "The browser key action knows F1-F12 and the plus key; agent tool input only, with no visible layout change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "d6e35b27453393a4e5dcb47f79e80113804e172c",
+      "commit": "191821c27907228a6d0694513860fd7d93cde670",
       "reason": "Markdown import keeps protocol-relative pictures as remote links; import logic only, with no visible layout change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "1913521cdba950f750780013cdd5cf4f47f13874",
+      "commit": "adfe587818d07a1668577e7299e2cd444b14ec1d",
       "reason": "The control client skips a leftover pointer whose socket file is gone; command-line lookup only, with no visible layout change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "c18075fc29db673c1260bc67981f30f324a7b66e",
+      "commit": "286ca27c6a774c20798276e4d5903164e5e29bb1",
       "reason": "barkdown commands with an unknown group is a CLI usage error; no visible UI change",
       "date": "2026-11-30"
     },
     {
-      "commit": "9b063d4f4214722711b8ab4eb550b514be4708a6",
+      "commit": "dd53db035c08b56e9c94736054343e6adb7b564b",
       "reason": "Project file search skips hidden folders like the file tree; main-process rule with no visible change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "00fc79fe82ca37e05e6cc877ab93b6ca46a2f341",
+      "commit": "0da37aa84674f3fccc359840820af851c303f0ac",
       "reason": "Project file search returns nothing for an empty query; main-process rule with no visible change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "b00b13182e53eaf487faf66a6e8a4c6990de9a06",
+      "commit": "4a425b0648ffceae96f5ea80b6ee22ad7fa78f54",
       "reason": "barkdown --version prints the running app's version; command-line change with no visible change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "d8f460de02e353848c061202e306b95c394866a0",
+      "commit": "7985831f8c5ac026af017296d5bfc5efffefe9c8",
       "reason": "Browser form input reports a missing option or non-form element as a tool error; main-process rule with no visible change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "9d252161a5e00fc5ae24c07e7562755c30e29eec",
+      "commit": "adcacc525a0a8a2ed26f59ea1ffef41ace76841a",
       "reason": "Markdown export writes a heading with a line break as one heading line; no visible UI change",
       "date": "2026-11-30"
     },
     {
-      "commit": "6a1af4c02b43a6961d9b9b6f29305eb9206f40eb",
+      "commit": "c42848451d4f8db8fb21f15f68f23c49155bb576",
       "reason": "Note export writes the title unless the note opens with a level-1 heading; export-file change with no visible change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "ad0ebfdf072b41657f76f137806cb5bb5c5c1d33",
+      "commit": "09871b99a722d61e1df3f86fc1b9c64106206913",
       "reason": "Browser console and network reads fail with a plain error on a bad pattern; agent tool change with no visible UI change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "e7184a5e72f0888718456097d939056b57f9539b",
+      "commit": "40cb871cff198362efc6902abd3de1f7557451db",
       "reason": "A storage lease held by another user's process reads as busy instead of a raw kill EPERM; storage lease change with no visible UI change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "ece05051f6302e95dbffdd96a3c23935699066f0",
+      "commit": "446bd30a91215de7c33d8d5e6708c0cb90651aa9",
       "reason": "Chat search snippet start (main process text logic); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "9d7b13f691518e8b8df0619c41af475e51522334",
+      "commit": "0baeddadc6cba98dc0edce2c86beb4c2dfa053a9",
       "reason": "Agent tabs refuse non-http(s) addresses (main process browser tools); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "f2960a5e12ff99e37a765234947b33edd488ca64",
+      "commit": "0acf3fdd478f5fecfaf50d4409c7538fe908044b",
       "reason": "Project file read names folders and the file in size errors (main process file access); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "046493ca1cc00818048363bd7195f1c965fbecea",
+      "commit": "cb0bba60eb9f6dc6dabd65fe32ad833f4b5cf987",
       "reason": "read_document flags a missing document or disconnected Barkpark as a tool error (main process agent tools); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "e69f03983a5b6a13345265a167ba89c30abb4170",
+      "commit": "79eb1ff55609c8f350b3136afc0358a7d0c9658b",
       "reason": "barkdown CLI keeps backslashes in --folder paths (main process command line); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "dc2ce4f1832b71b525c1608e8a0c32821441a3fd",
+      "commit": "a23a7709e9aa2b67d155ac5ba02eb3e3ddade21a",
       "reason": "The command line exits 2 for an unknown command or an ambiguous running app (main process command line); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "4b89bfefa6397ce0f46809cbdda87a166729b275",
+      "commit": "5be617b4d661852e9849c0e27e2a1b58c2bd6901",
       "reason": "barkdown log refuses a limit that is not a positive whole number; control-surface rule with no visible change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "e422f24faad8320aa1685b925d3508292d5733ab",
+      "commit": "722f7afede493351b7ad63ea798041e81bdbcfee",
       "reason": "The command line turns \\n into a line break in every positional word (main process command line); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "a83b956e8ffadd95ca588e89e0967212ba4e4eba",
+      "commit": "4f0dabafbb8022658e03d85ee0b3edb1fcf22c01",
       "reason": "Command-line --user-data expands a leading ~; no visible app change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "d32c0ad106331fd0bee24d3772520eb16faa7ebb",
+      "commit": "3942a6351a5994216f55c7e6224166a2dadf3b9e",
       "reason": "The command line names a misspelt flag before any missing-argument message (main process control); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "c3bfa174b4be5a1c3b5bd2ccd75f52b558c9f519",
+      "commit": "b9777c29cc965dff6333e674cf0cc40a27143b47",
       "reason": "Claude Code stop reasons read as sentences in the chat error note (main process provider); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "9c53001807fecd32544c4793cb2c269de1a06273",
+      "commit": "71b488d8a96ac6332c128dceda7cc80f9d0d7015",
       "reason": "Markdown import turns an Obsidian note embed into a wiki link instead of a missing picture (main process import); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "5878f31a3d49a387cd5ad856769fca149ac61855",
+      "commit": "0ea00c4e458aadd178e9681ba058cb01b44b1083",
       "reason": "Choosing a folder that is not a migration backup gives a plain error instead of a raw file path (main process original history); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "b89a0b7e3646361b43a0811a55741f97bac61571",
+      "commit": "cc87e23a07e8ba8586169d0ae00be8fbbc5ffc14",
       "reason": "A control command positional after a flag fills the next argument instead of being dropped (main process control); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "f6d206ee9ff133ca090542da1739277808572757",
+      "commit": "a958483282a52c5138a33a800047b4e40aa06ef7",
       "reason": "Codex's default model and effort are read only from the top of config.toml, not a profile table (main process provider); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "a9980b9d745d4ef20dd5b4b01d0467f4b5bfb90c",
+      "commit": "37877279a4be56f5ab6e4e320700caac9633eca0",
       "reason": "A project file whose name starts with two dots counts as inside the working folder (main process folder check); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "34ae6147e5afa7b3cebb3b2131b1fc3cdc14b807",
+      "commit": "1f10890ecf1ca01c7f04bd7231bfef14015f4f94",
       "reason": "Browser console and network reads say when a pattern matches nothing (main process browser tools); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "a882635a7c1ae5787df5a1ad7b262f5d815f957f",
+      "commit": "da11178dcbdcc0ab6b8e0bdf44e09f2dbe6852f3",
       "reason": "Project files refuse a path that leaves the working folder through a link (main process file access); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "eb4220c421f77da01eff323f043cb593a4c72f15",
+      "commit": "ee83633ab694fa308077a87a99715c783f990423",
       "reason": "read_conversation flags an unknown id as a tool error; MCP server reply only, no UI change",
       "date": "2026-11-30"
     },
     {
-      "commit": "7564f072fc36bb693ca690cb45a99b8e043a330a",
+      "commit": "826d130a91c1218417a67abcf048b117fb7e615c",
       "reason": "Undo of a staged assistant change restores the committed version (main process git); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "94bd82eb551c0668a894e12ab1f5fa0d9c27b957",
+      "commit": "75c6f4cbc6960fe05f57297edb55f9766c3dbcc5",
       "reason": "Dismissed alert dialog report reads 'An alert dialog' (main process browser tools); no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "92ab05aaccf26c1c9ae0e8956b47824ef154e94e",
+      "commit": "0991f3c6ae60f7f26bbf416623ea1e1c5bb09f02",
       "reason": "Main-process git helper: a path-scoped review diff no longer lists unrelated untracked files. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "03b037e77cc77f2b9bba554247361daa189c7f32",
+      "commit": "2284989b2a5aa0a2a333bbc637fa8b907cb8b4ed",
       "reason": "Main-process goal scheduler: pausing a goal ready for review is refused. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "9c06de4e2f9930bd3baa1492fcde6e5dd09f7e35",
+      "commit": "24ed8765c4a8449026ae251832debc3b16ba4e09",
       "reason": "Command line: a command group's overview asks the running app which commands need No approvals. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "21bc9e7b584623673951dd16ee6471181051bc83",
+      "commit": "18103f3632aeba7d68bf8e2e9c0d8f97e2bbc67e",
       "reason": "Main-process profile runtime: a start blocked by another profile's broken runtime descriptor names that profile. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "32924255e6f950a389e36a2ad0138b9c22c9316c",
+      "commit": "1806417cfae4f18c5e3d0e0d5f6f0a11819ca4a1",
       "reason": "Main-process conversation context: a side chat's note keeps the Barkpark line when the main chat's messages are long. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "065011968796dc00c3619be7eb99008f26c0e9d1",
+      "commit": "9a48fe6751760593a9096c7f3cb66911b45a0afd",
       "reason": "Main-process provider tools: chat runs share one --version check per install. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "8c6582a5360e1f376a30a953b6d2456c5f60cc73",
+      "commit": "a277d21f03d288ca549b0e5e1e05d11a08906b24",
       "reason": "Main-process browser tools: a scroll in an unknown direction is a tool error and nothing scrolls. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "3f590dfba3161da064d9f76d8437549e4bfe380e",
+      "commit": "39ce2ea5a534064ea3e2c1006fdd9a2b2b14537e",
       "reason": "Goal start refusal names the blocking goal; main-process message only, no visible layout change",
       "date": "2026-11-30"
     },
     {
-      "commit": "6aa49234130d3f069abca4bea2de36d81e84943e",
+      "commit": "5dc2d5f6cf601cfca709ef3826c11a4ab7fd912c",
       "reason": "Main-process API assistant: reading an unknown document is a tool error. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "2ba1c036deac6825e5baad432603bbb8b6139529",
+      "commit": "5afb299e46d7f5abb19dcbd5d661ca010c5d35a1",
       "reason": "Main-process conversation reader: read_conversation clamps its message limit to 1-500. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "f2f621e6ff2d1f89e7e2fb797e6a467afbd064e6",
+      "commit": "32508810147b86a0d02968114899f532f8ea7dbf",
       "reason": "Main-process browser allow-list: wildcard and port entries match their host. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "f8f6d1222fb7882f058dca922c3b896912d1ca28",
+      "commit": "091fcb6a86c390703105054e741ec9c08b93dd30",
       "reason": "Main-process browser tools: hover, scroll and wait report a page dialog they dismissed. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "971a699164154e6ca608c33d3b383f273a4935d6",
+      "commit": "3072a6e186c9c2d0ff100ef6bdcd14d8a76e193c",
       "reason": "Main-process chat search: a cut-off snippet ends at a word boundary. No layout change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "4b0cf06594dabc6833dbd7bb43a33f85a57219ac",
+      "commit": "81c47a7504070bedd9fafec0dc563eb8938002be",
       "reason": "Main-process goal service: goal commands on a worker chat say its goals are on its coordinator chat. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "5759bfa0f84c03a4b9467fabbf7d6b172e58babc",
+      "commit": "b59b4b2910ba93c8341f2222c7d87fe46026c7e3",
       "reason": "Main-process note export: emphasis ending in a space exports with the space outside the marks. No interface change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "d23c322a9578bb02fe7beb7ba7b43e395b590969",
+      "commit": "09cad83de1bd8f7f02d827b239c16393ed996798",
       "reason": "Conversation transcript text omits the age of undated messages; no visible UI change",
       "date": "2026-11-30"
     },
     {
-      "commit": "aff5780145f4d27c561d459f39e32072705f16a6",
+      "commit": "7bc0daba8ca172549a244ec8b2c2090d964c7358",
       "reason": "Goal status text names an oversized coordinator reply; no visible UI change",
       "date": "2026-11-30"
     },
     {
-      "commit": "fc46ad62fed6585361125a8c37791db0ad69dc64",
+      "commit": "dc4b58c4e2c3200f32d4f14b147ce91808ac13f6",
       "reason": "Conversation list for the agent leaves out the internal direct chat; no visible UI change",
       "date": "2026-11-30"
     },
     {
-      "commit": "c6ca11a23f52c45922f7d06192af59837b955169",
+      "commit": "80a7bcaba00c9bc184f17f51fb45a480a9305a3f",
       "reason": "A site permission answer reaches the page even when saving it fails; main-process permission handling only, no visible change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "f84f3abd254c60f5c097d7b560a5754ff6f5848c",
+      "commit": "190bbc0d443102168f6c07de93443e439b59f553",
       "reason": "Command-line folder words are resolved where the command was typed; no visible UI change",
       "date": "2026-11-30"
     },
     {
-      "commit": "8ca0765b0ca5cbda71024deb4465a8d20970124f",
+      "commit": "bdd72aee4e784b8aa04f37c3ceb70829ab656cd3",
       "reason": "Refused table edits and Undo requests leave no pending writer; no visible UI change",
       "date": "2026-11-30"
     },
     {
-      "commit": "ba3d036dd5f0a01ddbe910f2895d009722c88244",
+      "commit": "3b579b6a39c04eb098df84ac495045101a453b1d",
       "reason": "The assistant's app_commands group help lists every catalogue group; no visible UI change",
       "date": "2026-11-30"
     },
     {
-      "commit": "6a51e6153d03d68f9d350a0ecb4e02aa40540ddd",
+      "commit": "c7e7f8af5d762c5d7a63798c8098efe5d7670eaf",
       "reason": "Offline reply text names Cmd+, for Settings on macOS; no visible layout change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "178d59d682f6ea860e32b8b84b1435e1e00041ae",
+      "commit": "c6deb7d6b7193099491a755fe4c4c832f0b7ae36",
       "reason": "list_files tool answers a missing folder in words; no visible UI change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "116192331ecdb6a69ee4ff791107a267af3bb907",
+      "commit": "03412a8e4cce0dc46556baf810991fac19d9edcb",
       "reason": "Review diff keeps accented file names and untracked diffs; no captured screen changes.",
       "date": "2026-11-30"
     },
     {
-      "commit": "479816ea063e6d74ad670fcf805aa6ca4cf75462",
+      "commit": "4adf95f4210d803fd64feae181d1e4de36fa79c3",
       "reason": "Browser key action shift+letter types the capital letter; no captured screen changes.",
       "date": "2026-11-30"
     },
     {
-      "commit": "971c7dfd0c7aec15c8d6a747c1c67d33fdee8e65",
+      "commit": "227eccdc3352f064d811a64850caf73edad69c5a",
       "reason": "CLI names an unknown action in a known group and points to its command list; no captured screen changes.",
       "date": "2026-11-30"
     },
     {
-      "commit": "c5e434743996d3f687a9e0a40467122080b13e1d",
+      "commit": "608b35f7a14cd860e7c1faffc3bfbf96ff98de58",
       "reason": "barkdown commands app lists the commands without a dot; no captured screen changes.",
       "date": "2026-11-30"
     },
     {
-      "commit": "825aeefdcb7ce66d66b3667d5a6c9af287153dcb",
+      "commit": "0e37fbb2276e7d82d5cb105c0aaf20e24fdcefa5",
       "reason": "An unreadable goal journal lease reports the inspection message; no captured screen changes.",
       "date": "2026-11-30"
     },
     {
-      "commit": "8e226f17fdee5e511c175fcba0402a447cb5c210",
+      "commit": "ede206a79b2ab8cff042366fc6ae4b04376336db",
       "reason": "Control gate refuses a zero, negative or fractional chat read --last and terminal read --lines; no visible UI change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "2c62d027649e6ebc2fb0e8df117d3ff316ac35fb",
+      "commit": "c017dc63c19ec9f1cab1e44125316a577f8db945",
       "reason": "A refused note deletion settles its writer instead of leaving it uncertain; no captured screen changes.",
       "date": "2026-11-30"
     },
     {
-      "commit": "a75f3df8e86191618c084aa594696f7041fb0862",
+      "commit": "0afdb9301f1e4c3eb94129b7c852ffc44a872671",
       "reason": "A goal worker with a removed assignment picture fails naming the unavailable picture instead of a file system error; no visible UI change.",
       "date": "2026-11-30"
     },
     {
-      "commit": "eb857e7e7dcd9da24e0989e400453e5d166c9e8f",
+      "commit": "01d24482884208a70569073b1fbedda35582239e",
       "reason": "Claude API read_conversation reports an unknown chat id as a tool error; no visible screen change",
       "date": "2026-11-30"
     },
     {
-      "commit": "d6141a3243029d0ad4877575ee4b9163c0df6b5f",
+      "commit": "1592009380998c05a1e7652c96296d39569dc9aa",
       "reason": "A --version check that timed out or failed to start is retried instead of cached; no visible screen change",
       "date": "2026-11-30"
     },
     {
-      "commit": "6d5eb677941f5d11c30300c7c779d7141c114948",
+      "commit": "396f29d3e75aac97dc9f56ddd7bef28136f1767a",
       "reason": "CLI control gate refuses a value flag given without a value; no visible change",
       "date": "2026-11-30"
     },
     {
-      "commit": "86b5710b975055e311b9a419baac09b8c7efadbb",
+      "commit": "a82f244111749fe1b843ff330319680fc2759256",
       "reason": "The app expands a leading ~ in --user-data= to the home folder; no visible screen change",
       "date": "2026-11-30"
     },
     {
-      "commit": "b5f4ed41d117bf645a36713b431f7b2622dca7be",
+      "commit": "f114cfefd90e31ffd8a1c9fc4db3dfc2663d0039",
       "reason": "Worker protocol limit error text reads the 512 MiB protocol limit; no visible screen change",
       "date": "2026-11-30"
     },
     {
-      "commit": "fa2272b4bd4cf860ac4843a8f5bbffd6260c4b79",
+      "commit": "bec38077d5806313a7de825b8ad749db1609aa07",
       "reason": "Assistant edits refused before sending count as answered by the writer fence; no visible change",
       "date": "2026-11-30"
     },
     {
-      "commit": "77d1dd3ebbd450615243d8891ccff37ec3a27f2a",
+      "commit": "f18b64082447d89fcc97d743648364902358e0fe",
       "reason": "Saving onto a folder path reports it is a folder instead of a raw EISDIR error; no visible change",
       "date": "2026-11-30"
     },
     {
-      "commit": "f5ada1e41fff26347b3efdfc3b7da6842b46e2ca",
+      "commit": "3261844e56587da3c55fa62564cff72b2dc20623",
       "reason": "Shell-environment status reads 'off' when the probe is switched off; no visible screen change",
       "date": "2026-11-30"
     },
     {
-      "commit": "cd84f5b9b5d24be58c9450694d6cf8c00c86b98b",
+      "commit": "7ea70b4c5c2817baca94c0d5917d5afe0895314d",
       "reason": "Local Barkpark restart budget resets after a healthy probe; no visible change",
       "date": "2026-11-30"
     }
