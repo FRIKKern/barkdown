@@ -13,7 +13,8 @@ const path = require('node:path');
 const { findInstance, call } = require('../control-client');
 const { COMMANDS, FORBIDDEN, find } = require('../../shared/control-commands');
 
-const EXIT = { ok: 0, failed: 1, usage: 2, not_running: 3, full_yolo_required: 4, forbidden: 4 };
+// An unknown command and a choice between running apps are usage mistakes, as in `barkdown help`.
+const EXIT = { ok: 0, failed: 1, usage: 2, unknown_command: 2, ambiguous: 2, not_running: 3, full_yolo_required: 4, forbidden: 4 };
 const GLOBAL = new Set(['json', 'instance', 'user-data', 'timeout', 'help', 'version']);
 
 // "chat send hello" and "chat.send hello" name the same command; the longest match wins, so "commands chat"
