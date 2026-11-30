@@ -309,7 +309,10 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
         if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) { const proto = Object.getPrototypeOf(el); const set = Object.getOwnPropertyDescriptor(proto, 'value')?.set; el.focus(); set ? set.call(el, String(v)) : (el.value = String(v)); fire('input'); fire('change'); return 'value set'; }
         if (el.isContentEditable) { el.focus(); el.textContent = String(v); fire('input'); return 'text set'; }
         return 'not a form control: ' + el.tagName; }`, arguments: [{ value }] });
-      return text(String(r.result?.value));
+      const answer = String(r.result?.value);
+      // The page function reports a missing option or a non-form element in words; nothing was set, so it is a failure.
+      if (/^(no option |not a form control: )/.test(answer)) fail('browser_form', answer);
+      return text(answer);
     },
     async computer({ chatId, tabId, action, coordinate, ref, text: typed, scroll_direction, scroll_amount, duration }) {
       const { tab, contents } = await active(chatId, tabId); const c = await cdp(contents);
