@@ -15,7 +15,8 @@ const readPointer = file => { try { const p = JSON.parse(fs.readFileSync(file, '
 
 // Which app to talk to: the one named, else the one this shell was started by, else the only one running.
 function findInstance({ instance, userData, env = process.env, pointerDir = POINTER_DIR } = {}) {
-  if (userData) { const p = readPointer(path.join(path.resolve(userData), 'control.json')); if (!p || !live(p)) throw fail('not_running', `No Barkdown is running on ${userData}.`); return p; }
+  // Shells leave ~ alone after --user-data=, so expand it here as the CLI does for folder arguments.
+  if (userData) { const p = readPointer(path.join(path.resolve(String(userData).replace(/^~(?=$|[\\/])/, os.homedir())), 'control.json')); if (!p || !live(p)) throw fail('not_running', `No Barkdown is running on ${userData}.`); return p; }
   if (!instance && env.BARKDOWN_CONTROL) { const p = readPointer(env.BARKDOWN_CONTROL); if (p && live(p)) return p; }
   let running = [];
   try { running = fs.readdirSync(pointerDir).filter(name => name.endsWith('.json')).map(name => readPointer(path.join(pointerDir, name))).filter(p => p && live(p)); } catch {}
