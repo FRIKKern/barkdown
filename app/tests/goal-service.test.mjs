@@ -132,3 +132,9 @@ test('recovered reservation cannot be reviewed or retried until trusted shutdown
   assert.equal(service.list(owner).find(g => g.id === goal.id).tasks[0].status, 'pending');
   assert.equal(runs.runs.size, 0);
 });
+
+test('an empty or too long goal objective is refused with what is wrong', t => {
+  const f = setup(t);
+  assert.throws(() => f.service.create(f.owner(), { ...plan, objective: '' }), /The objective is empty/);
+  assert.throws(() => f.service.create(f.owner(), { ...plan, objective: 'x'.repeat(20001) }), /The objective is longer than 20000 characters/);
+});

@@ -397,3 +397,9 @@ test('a wiki link to a front matter alias points at the aliased note; a title eq
   assert.ok(json.includes('"type":"wikilink","target":"Kept","docId":"doc-Kept"'), 'the note titled Kept keeps the link: ' + json);
   assert.ok(!json.includes('[['), 'no link stays plain text: ' + json);
 });
+
+test('a heading indented by up to three spaces is the note title', () => {
+  const { title, body } = titleAndBody('  # Plan\n\ntext', 'x.md');
+  assert.equal(title, 'Plan');
+  assert.ok(!body.includes('# Plan'), body);
+});

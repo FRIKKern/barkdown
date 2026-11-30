@@ -121,5 +121,13 @@ const createShellEnvironment = options => createEnvironment({ spawnImpl: fixture
   assert.equal(got.source, 'registry');
   assert.equal(got.env.Path, 'C:\\Windows;C:\\Windows\\System32;C:\\Users\\me\\AppData\\Roaming\\npm;C:\\Stale');
 }
+{
+  // A shell ended by a signal closes with code null: the probe names the signal, not 'exit null'.
+  const { EventEmitter } = require('node:events');
+  const killed = () => { const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.kill = () => {}; setImmediate(() => child.emit('close', null, 'SIGTERM')); return child; };
+  const shell = createShellEnvironment({ platform: 'linux', env: { ...base, SHELL: '/fixture/killed-sh' }, home, timeoutMs: 1000, exists: f => f === '/fixture/killed-sh', spawnImpl: killed });
+  const result = await shell.hydrate();
+  assert.equal(result.probed[0].shell, '/fixture/killed-sh'); assert.equal(result.probed[0].error, 'stopped by SIGTERM');
+}
 fs.rmSync(home, { recursive: true, force: true });
 console.log('Shell environment: login-shell PATH leads and merges, hung and strict shells are skipped within budget, launchctl and registry fallbacks, parsers and the pre-hydration floor passed.');
