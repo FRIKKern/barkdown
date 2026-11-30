@@ -111,7 +111,8 @@ async function revertFile(root, rel) {
   if (inHead) { await run(root, ['checkout', 'HEAD', '--', inside]); return { path: inside, action: 'restored' }; }
   let staged = true;
   try { await run(root, ['ls-files', '--error-unmatch', '--', inside]); } catch { staged = false; }
-  if (staged) await run(root, ['rm', '--cached', '--quiet', '--', inside]);
+  // --force: a new file staged and then edited again has staged content unlike both disk and HEAD, which plain 'rm --cached' refuses.
+  if (staged) await run(root, ['rm', '--cached', '--force', '--quiet', '--', inside]);
   if (fs.existsSync(abs)) { fs.rmSync(abs, { force: true }); return { path: inside, action: 'removed' }; }
   return { path: inside, action: 'absent' };
 }
