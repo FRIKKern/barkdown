@@ -99,6 +99,10 @@ function search(root, query, limit = 60) {
   const results = [];
   // An empty needle matches every line; a missing one would throw on lowercase.
   if (typeof query !== 'string' || query === '') return results;
+  // Same plain words as tree and write instead of readdir's raw ENOENT/ENOTDIR with the full path.
+  let rootStat = null;
+  try { rootStat = fs.statSync(absoluteRoot); } catch { /* reported below */ }
+  if (!rootStat?.isDirectory()) throw new Error('Working folder is not a directory: ' + root);
   const needle = query.toLowerCase();
   const walk = dir => {
     if (results.length >= limit) return;

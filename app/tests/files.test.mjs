@@ -48,3 +48,9 @@ test('search skips hidden folders but keeps .github', () => {
   const hits = files.search(root, 'needle').map(hit => hit.path);
   assert.deepEqual(hits, ['.github/ci.yml']);
 });
+
+test('search in a missing working folder says the folder is gone', () => {
+  const gone = path.join(root, 'gone');
+  assert.throws(() => files.search(gone, 'x'), { message: 'Working folder is not a directory: ' + gone });
+  assert.throws(() => files.search(gone, 'x'), error => !error.message.includes('ENOENT'));
+});
