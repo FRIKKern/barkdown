@@ -126,10 +126,12 @@ function blockMd(block, image) {
 // An empty heading or paragraph (a new note's blank title row and first line) is left out rather than written
 // as a bare `#` or a blank line, so the first heading with words decides whether the title is added.
 const content = blocks => (Array.isArray(blocks) ? blocks : []).filter(b => !(['heading', 'paragraph'].includes(b?.type) && !blocksToText([b]).trim()));
+// Only a leading level-1 heading stands in for the title; a note that opens on '## Section' still gets its title.
+const opensWithTitle = list => list[0]?.type === 'heading' && (Number(list[0].level) || 2) === 1;
 function toMarkdown(blocks, { title, image = () => null } = {}) {
   const list = content(blocks);
   const parts = list.map(b => blockMd(b, image)).filter(Boolean);
-  if (title && list[0]?.type !== 'heading') parts.unshift('# ' + mdText(title));
+  if (title && !opensWithTitle(list)) parts.unshift('# ' + mdText(title));
   return parts.join('\n\n') + '\n';
 }
 
@@ -191,7 +193,7 @@ const STYLE = 'body{font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",He
 function htmlDocument({ title, blocks, image, remote = true }) {
   const list = content(blocks);
   const csp = `default-src 'none'; img-src data:${remote ? ' https: http:' : ''}; style-src 'unsafe-inline'`;
-  const heading = title && list[0]?.type !== 'heading' ? `<h1>${escapeHtml(title)}</h1>\n` : '';
+  const heading = title && !opensWithTitle(list) ? `<h1>${escapeHtml(title)}</h1>\n` : '';
   return `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${escapeHtml(title || 'Note')}</title>\n<style>${STYLE}</style>\n</head>\n<body>\n<article>\n${heading}${toHtml(list, { image })}\n</article>\n</body>\n</html>\n`;
 }
 
