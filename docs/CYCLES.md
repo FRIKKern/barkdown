@@ -150,7 +150,7 @@ Keep the cycle `active` when unfinished, or `blocked` with the concrete dependen
 
 ## Record fields and checks
 
-`cycle.json` requires an ID, stage, status (`planned`, `active`, `blocked`, `done`), goal, scope, acceptance, checkpoint timestamp, handoff, next action, evidence and review notes. `npm run check:cycle` validates these records and local evidence paths; it cannot determine whether prose is truthful or tests really passed. Root verification enforces the structure. Human/agent inspection supplies the evidence.
+`cycle.json` requires `version: 1`, an ID (`C` plus digits), a stage or gate from the plan, status (`planned`, `active`, `blocked`, `done`), goal, non-empty scope and acceptance lists, a checkpoint date (`YYYY-MM-DD`, no time), handoff, next action, an evidence list and both review fields (`truthReview`, `screenshotReview`). A blocked cycle needs a `reason`; a done cycle needs evidence and non-empty reviews. `delivery` needs a `phase` (`implementing`, `validating`, `integrating`, `delivered`), an `owner` and a `remaining` list that is non-empty until the phase is `delivered` and empty once it is. The handoff and every non-URL evidence entry must be a file inside the repository. `npm run check:cycle` validates these records and local evidence paths; it cannot determine whether prose is truthful or tests really passed. Root verification enforces the structure. Human/agent inspection supplies the evidence.
 
 ## Visual closeout
 
