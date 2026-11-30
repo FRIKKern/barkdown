@@ -106,7 +106,7 @@ for (const [folder, code] of [[missingFolder, 'ENOENT'], [fileFolder, 'ENOTDIR']
     { stop_reason: 'tool_use', content: [use('search-root', 'search_files', { query: 'hello' })] },
     params => {
       const result = params.messages.at(-1).content[0];
-      assert(code ? result.is_error && result.content.includes(code) : !result.is_error && result.content === '[]', `search root ${code || 'empty'} reported incorrectly: ${JSON.stringify(result)}`);
+      assert(code ? result.is_error && result.content.includes(code) : !result.is_error && result.content === 'No line in the working folder contains "hello".', `search root ${code || 'empty'} reported incorrectly: ${JSON.stringify(result)}`);
       return { stop_reason: 'end_turn', content: [text('Search handled.')] };
     },
   ], { context: { folder } });

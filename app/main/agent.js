@@ -167,7 +167,14 @@ async function executeTool(run, name, input) {
       walk(start, 0);
       return lines.slice(0, 600).join('\n') || '(empty)';
     }
-    case 'search_files': return JSON.stringify(files.search(root, input.query), null, 1);
+    case 'search_files': {
+      const limit = 60;
+      const hits = files.search(root, input.query, limit);
+      // '[]' reads as a broken tool, and a full page looks like the whole answer.
+      if (!hits.length) return `No line in the working folder contains "${input.query}".`;
+      const listed = JSON.stringify(hits, null, 1);
+      return hits.length >= limit ? `${listed}\nStopped at ${limit} hits; more lines may match. Search for something narrower to see them.` : listed;
+    }
     case 'read_file': {
       const file = files.read(root, input.path);
       emit({ type: 'activity', target: { kind: 'project', path: input.path, title: path.basename(input.path) }, label: 'Opened a project file', detail: input.path });
