@@ -47,10 +47,10 @@ function takesValue(key, words) {
   return !spec || spec.type !== 'boolean';
 }
 // "-" is standard input and "@file" is a file, for text that does not fit a command line.
-function expand(value) {
+function expand(value, literal = false) {
   if (value === '-') return fs.readFileSync(0, 'utf8');
   if (typeof value === 'string' && value.startsWith('@') && value.length > 1) { try { return fs.readFileSync(value.slice(1), 'utf8'); } catch (error) { throw Object.assign(new Error(`Could not read ${value.slice(1)}: ${error.message}`), { code: 'usage' }); } }
-  return typeof value === 'string' ? value.replace(/\\n/g, '\n') : value;
+  return typeof value === 'string' && !literal ? value.replace(/\\n/g, '\n') : value;
 }
 
 const usageOf = command => `barkdown ${command.name.replace('.', ' ')}${Object.entries(command.args).map(([name, spec]) => spec.positional ? (spec.required ? ` <${name}>` : ` [${name}]`) : '').join('')}${Object.entries(command.args).some(([, spec]) => !spec.positional) ? ' [flags]' : ''}`;
@@ -111,7 +111,8 @@ async function main(argv) {
     const { name, rest } = resolve(words);
     const command = find(name);
     const args = { ...flags };
-    for (const key of Object.keys(args)) args[key] = Array.isArray(args[key]) ? args[key] : expand(args[key]);
+    // A path keeps its backslashes: "C:\new\notes" is a Windows folder, not a line break.
+    for (const key of Object.keys(args)) args[key] = Array.isArray(args[key]) ? args[key] : expand(args[key], command?.args[key]?.type === 'path');
     if (rest.length) args._ = rest.map(expand);
     // A folder is named the way a shell names it: relative to here, or from the home folder.
     for (const [key, spec] of Object.entries(command?.args || {})) if (spec.type === 'path' && typeof args[key] === 'string' && args[key] !== 'none') args[key] = path.resolve(args[key].replace(/^~(?=$|[\\/])/, os.homedir()));
