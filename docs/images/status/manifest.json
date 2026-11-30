@@ -71,7 +71,7 @@
       "date": "2026-11-30"
     },
     {
-      "commit": "569bb5cd1e8283b1e9f4b98ee6943f5847020024",
+      "commit": "90a54ab7be677dd1a8da1dedeacbd98cb0a84508",
       "reason": "Login shell probe only: a shell that timed out is retried once with a longer budget before the next candidate. No interface change.",
       "date": "2026-11-30"
     }
