@@ -346,7 +346,7 @@
       "date": "2026-11-30"
     },
     {
-      "commit": "e2044347be49bdfb9bbcf57608db61e703a2bc89",
+      "commit": "4b0cf06594dabc6833dbd7bb43a33f85a57219ac",
       "reason": "Main-process goal service: goal commands on a worker chat say its goals are on its coordinator chat. No interface change.",
       "date": "2026-11-30"
     }
