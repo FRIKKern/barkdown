@@ -519,6 +519,11 @@
       "commit": "dfe0896788a5e0c84b4b209ae9f1a1eba615c98f",
       "reason": "Agent tool descriptions only: the API chat's edit_document and create_document text now match the MCP server. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "e290026abbac3f6518c38f203968410c90e70a0f",
+      "reason": "Command argument check only: a blank number flag is refused with a usage message. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
