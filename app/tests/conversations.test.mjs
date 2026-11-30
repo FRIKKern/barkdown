@@ -68,6 +68,16 @@ const longSide = conversations.contextNote('side1');
 assert(longSide.length <= 3500 && longSide.includes('Barkpark:') && longSide.endsWith(conversations.contextNote('main1').split('\n').pop()), 'long parent keeps the Barkpark line within budget: ' + longSide.length);
 console.log('ok context notes');
 
+// undated: a message without 'at' and a chat without updatedAt show no age, never decades
+const undated = JSON.parse(fs.readFileSync(path.join(dir, 'workspace.json'), 'utf8'));
+undated.chats.main1.messages = [{ role: 'user', text: 'No time here.' }, { role: 'assistant', text: 'Nor here.', at: 'not a date' }];
+delete undated.chats.main1.updatedAt; delete undated.chats.side1.updatedAt;
+fs.writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify(undated));
+const undatedText = conversations.readConversation('main1') + '\n' + conversations.contextNote('side1') + '\n' + conversations.contextNote('main1');
+assert(undatedText.split('\n').includes('You: No time here.') && undatedText.includes('Barkdown: Nor here.'), 'undated lines carry no age: ' + undatedText);
+assert(!/updated\s*(·|$)/m.test(undatedText) && !undatedText.includes(', )') && !/\d{5,} d ago/.test(undatedText), 'no empty or epoch-based age: ' + undatedText);
+console.log('ok undated messages');
+
 // Claude Code and the API take the note as workspaceNote (their system channel); Codex keeps it ahead of the
 // message, in prompt and in the last user turn; the raw params are untouched either way (C089 F5)
 const raw = { chatId: 'side1', prompt: 'And Ulriken?', messages: [{ role: 'user', content: 'earlier' }, { role: 'assistant', content: 'ok' }, { role: 'user', content: [{ type: 'image', source: {} }, { type: 'text', text: 'And Ulriken?' }] }] };

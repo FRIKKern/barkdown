@@ -14,8 +14,10 @@ function clip(text, max) {
   return value.length > max ? value.slice(0, max - 1) + '…' : value;
 }
 
+// '' when the time is missing or unreadable, so an undated message never reads as decades old.
 function ago(iso) {
-  const ms = Date.now() - new Date(iso || 0).getTime();
+  if (!iso) return '';
+  const ms = Date.now() - new Date(iso).getTime();
   if (!Number.isFinite(ms) || ms < 0) return '';
   const m = Math.round(ms / 60000);
   if (m < 1) return 'just now';
@@ -58,14 +60,16 @@ function listConversations() {
 }
 
 function messageLine(m, perMessage) {
-  if (m.role === 'user') return `You (${ago(m.at)}): ${clip(m.text || '', perMessage)}${m.images?.length ? ` [${m.images.length} image(s) attached]` : ''}`;
+  const age = ago(m.at);
+  const when = age ? ` (${age})` : '';
+  if (m.role === 'user') return `You${when}: ${clip(m.text || '', perMessage)}${m.images?.length ? ` [${m.images.length} image(s) attached]` : ''}`;
   const tools = (m.tools || []).map(t => t.tool).filter(Boolean);
   const events = (m.events || []).map(e => e.label).filter(Boolean);
   const notes = [];
   if (tools.length) notes.push(`tools: ${[...new Set(tools)].slice(0, 8).join(', ')}`);
   if (events.length) notes.push(`opened: ${[...new Set(events)].slice(0, 6).join('; ')}`);
   const body = clip(m.text || (m.streaming ? '(still writing)' : ''), perMessage);
-  return `Barkdown (${ago(m.at)}): ${body}${notes.length ? ` [${notes.join(' · ')}]` : ''}`;
+  return `Barkdown${when}: ${body}${notes.length ? ` [${notes.join(' · ')}]` : ''}`;
 }
 
 // One conversation as a readable transcript: the last `limit` messages (a whole number 1-500,
@@ -81,7 +85,7 @@ function readConversation(id, { limit = 24, perMessage = 1500 } = {}) {
   const messages = (chat.messages || []).slice(-count);
   const lines = [
     `# ${chat.title} (${head.kind}${head.parent ? `, opened from "${head.parent.title}"` : ''})`,
-    `id: ${chat.id} · ${head.messages} message(s) · updated ${ago(chat.updatedAt)}${chat.folder ? ` · working folder ${chat.folder}` : ''}${head.running ? ' · a run is in progress' : ''}`,
+    `id: ${chat.id} · ${head.messages} message(s)${ago(chat.updatedAt) ? ` · updated ${ago(chat.updatedAt)}` : ''}${chat.folder ? ` · working folder ${chat.folder}` : ''}${head.running ? ' · a run is in progress' : ''}`,
     head.tabs.length ? `open beside it: ${head.tabs.join(', ')}` : '',
     head.sideChats.length ? `side chats: ${head.sideChats.map(s => `${s.title} (${s.id})`).join(', ')}` : '',
     '',
@@ -100,7 +104,7 @@ function contextNote(chatId, { budget = 3500 } = {}) {
   if (!chat) return '';
   const parts = [];
   const newestFirst = list => [...list].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
-  const sideLine = (side, marker) => { const d = describe(side, all); return `  ${marker}"${side.title}" (id ${side.id}, ${d.messages} message${d.messages === 1 ? '' : 's'}, ${ago(side.updatedAt)})${d.lastQuestion ? `: last question "${d.lastQuestion}"` : ': nothing said yet'}${d.lastReply ? ` · last reply "${clip(d.lastReply, 160)}"` : ''}`; };
+  const sideLine = (side, marker) => { const d = describe(side, all); return `  ${marker}"${side.title}" (id ${side.id}, ${d.messages} message${d.messages === 1 ? '' : 's'}${ago(side.updatedAt) ? `, ${ago(side.updatedAt)}` : ''})${d.lastQuestion ? `: last question "${d.lastQuestion}"` : ': nothing said yet'}${d.lastReply ? ` · last reply "${clip(d.lastReply, 160)}"` : ''}`; };
   if (chat.side && all[chat.parent]) {
     const parent = all[chat.parent];
     const recent = (parent.messages || []).filter(m => m.text || m.images?.length).slice(-6);
