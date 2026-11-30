@@ -469,6 +469,11 @@
       "commit": "fa2272b4bd4cf860ac4843a8f5bbffd6260c4b79",
       "reason": "Assistant edits refused before sending count as answered by the writer fence; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "77d1dd3ebbd450615243d8891ccff37ec3a27f2a",
+      "reason": "Saving onto a folder path reports it is a folder instead of a raw EISDIR error; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
