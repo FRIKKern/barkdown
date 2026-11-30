@@ -41,7 +41,8 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
     const open = names.filter(name => args[name] === undefined);
     positional.forEach((value, index) => { const name = open[index]; if (!name) throw fail('usage', `${command.name} takes ${names.length ? `${names.length} word${names.length === 1 ? '' : 's'} (${names.join(', ')})` : 'no words'} after its name; "${value}" is extra`); args[name] = value; });
     // A misspelt flag is named before any missing-argument message, so the typo is what the person sees.
-    for (const name of Object.keys(args)) if (!(name in command.args)) throw fail('usage', `${command.name} has no argument "${name}". It takes: ${Object.keys(command.args).join(', ') || 'nothing'}`);
+    // Own names only: an inherited name like constructor or toString is not an argument.
+    for (const name of Object.keys(args)) if (!Object.hasOwn(command.args, name)) throw fail('usage', `${command.name} has no argument "${name}". It takes: ${Object.keys(command.args).join(', ') || 'nothing'}`);
     for (const [name, spec] of Object.entries(command.args)) {
       if (args[name] === undefined) { if (spec.required) throw fail('usage', `${command.name} needs ${name}: ${spec.help}. Example: ${command.example}`); continue; }
       // A bare flag (--limit with nothing after it) arrives as true; only a yes/no or JSON argument can mean that.
