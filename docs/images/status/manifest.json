@@ -134,6 +134,11 @@
       "commit": "c18075fc29db673c1260bc67981f30f324a7b66e",
       "reason": "barkdown commands with an unknown group is a CLI usage error; no visible UI change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "9b063d4f4214722711b8ab4eb550b514be4708a6",
+      "reason": "Project file search skips hidden folders like the file tree; main-process rule with no visible change.",
+      "date": "2026-11-30"
     }
   ]
 }
