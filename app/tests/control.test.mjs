@@ -106,6 +106,9 @@ test('arguments: positionals, types, aliases, what is missing and what is unknow
     // An assistant's command carries its chat, so "this chat" means its own.
     await t.control.invoke('tab.list', {}, 'assistant', { chatId: 'c9' });
     assert.deepEqual(t.seen.at(-1).context, { chatId: 'c9' });
+    // A positional after a flag that named the first argument fills the next one.
+    assert.deepEqual((await call(pointer, 'tab.rename', { tab: '2', _: ['Docs'] })).args, { tab: '2', title: 'Docs' });
+    await refused(call(pointer, 'tab.rename', { tab: '2', _: ['Docs', 'extra'] }), 'usage');
   } finally { t.control.close(); }
 });
 
