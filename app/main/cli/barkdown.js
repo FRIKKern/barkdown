@@ -53,6 +53,8 @@ function expand(value, literal = false) {
   if (typeof value === 'string' && value.startsWith('@') && value.length > 1) { try { return fs.readFileSync(value.slice(1), 'utf8'); } catch (error) { throw Object.assign(new Error(`Could not read ${value.slice(1)}: ${error.message}`), { code: 'usage' }); } }
   return typeof value === 'string' && !literal ? value.replace(/\\n/g, '\n') : value;
 }
+// A folder is named the way a shell names it: relative to here, or from the home folder; "none" stays a word.
+const resolvePath = (value, word = 'none') => typeof value !== 'string' || value === word ? value : path.resolve(value.replace(/^~(?=$|[\\/])/, os.homedir()));
 
 const usageOf = command => `barkdown ${command.name.replace('.', ' ')}${Object.entries(command.args).map(([name, spec]) => spec.positional ? (spec.required ? ` <${name}>` : ` [${name}]`) : '').join('')}${Object.entries(command.args).some(([, spec]) => !spec.positional) ? ' [flags]' : ''}`;
 function helpFor(command) {
@@ -116,10 +118,13 @@ async function main(argv) {
     const args = { ...flags };
     // A path keeps its backslashes: "C:\new\notes" is a Windows folder, not a line break.
     for (const key of Object.keys(args)) args[key] = Array.isArray(args[key]) ? args[key] : expand(args[key], command?.args[key]?.type === 'path');
-    if (rest.length) args._ = rest.map(word => expand(word));
+    // A word fills the next positional not already given as a flag, as the app does (main/control.js), so a
+    // word landing on a folder keeps its backslashes and is resolved here rather than in the app's folder.
+    const open = Object.entries(command?.args || {}).filter(([key, spec]) => spec.positional && args[key] === undefined).map(([, spec]) => spec);
+    if (rest.length) args._ = rest.map((word, index) => open[index]?.type === 'path' ? resolvePath(expand(word, true)) : expand(word));
     // A folder is named the way a shell names it: relative to here, or from the home folder.
-    for (const [key, spec] of Object.entries(command?.args || {})) if (spec.type === 'path' && typeof args[key] === 'string' && args[key] !== 'none') args[key] = path.resolve(args[key].replace(/^~(?=$|[\\/])/, os.homedir()));
-      else if (spec.type === 'paths' && Array.isArray(args[key])) args[key] = args[key].map(file => path.resolve(String(file).replace(/^~(?=$|[\\/])/, os.homedir())));
+    for (const [key, spec] of Object.entries(command?.args || {})) if (spec.type === 'path' && typeof args[key] === 'string') args[key] = resolvePath(args[key]);
+      else if (spec.type === 'paths' && Array.isArray(args[key])) args[key] = args[key].map(file => resolvePath(String(file), null));
     // A timeout that is not a positive number of seconds would expire at once ("within NaN s").
     const seconds = globals.timeout === undefined ? null : Number(globals.timeout);
     if (seconds !== null && (typeof globals.timeout !== 'string' || !Number.isFinite(seconds) || seconds <= 0)) throw Object.assign(new Error(`--timeout needs a positive number of seconds, not "${globals.timeout}".`), { code: 'usage' });

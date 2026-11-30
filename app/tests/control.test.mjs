@@ -124,6 +124,10 @@ test('the barkdown CLI: words to commands, flags, standard input, exit codes, he
     r = await t.run('chat', 'new', '--folder', 'C:\\new\\notes', '--message', 'a\\nb', '--json');
     assert.equal(JSON.parse(r.out).result.args.folder, path.resolve('C:\\new\\notes'), 'a path keeps its backslashes');
     assert.equal(JSON.parse(r.out).result.args.message, 'a\nb', 'text still turns \\n into a line break');
+    r = await t.run('profile', 'export', 'backups', '--json');
+    assert.equal(r.code, 0, r.out + r.err); assert.equal(JSON.parse(r.out).result.args.folder, path.resolve('backups'), 'a folder given as a word is resolved here');
+    r = await t.run('profile', 'import', 'C:\\new\\x', '--json');
+    assert.equal(JSON.parse(r.out).result.args.folder, path.resolve('C:\\new\\x'), 'a folder given as a word keeps its backslashes');
     r = await t.run('note', 'edit', 'Standup', '- a\\n- b', '--json');
     assert.equal(JSON.parse(r.out).result.args.markdown, '- a\n- b', 'a later word turns \\n into a line break too');
     r = await t.run('status'); assert.equal(r.code, 0); assert.match(r.out, /app: Barkdown/);
