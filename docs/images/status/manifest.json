@@ -409,6 +409,11 @@
       "commit": "479816ea063e6d74ad670fcf805aa6ca4cf75462",
       "reason": "Browser key action shift+letter types the capital letter; no captured screen changes.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "971c7dfd0c7aec15c8d6a747c1c67d33fdee8e65",
+      "reason": "CLI names an unknown action in a known group and points to its command list; no captured screen changes.",
+      "date": "2026-11-30"
     }
   ]
 }
