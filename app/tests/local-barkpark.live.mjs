@@ -4,10 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { LocalBarkpark } = require('../main/local-barkpark');
 const { SourceDriver } = require('../main/local-barkpark-source');
-const source = path.resolve(process.env.BARKDOWN_TEST_BP_SOURCE || '../../barkpark-editor');
+// Same default checkout as scripts/chain.mjs, resolved from this file so the current folder does not matter.
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const source = path.resolve(process.env.BARKDOWN_TEST_BP_SOURCE || path.join(repoRoot, '..', 'barkpark-worktrees', 'barkdown-ref'));
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-sidecar-'));
 const secrets = { password: crypto.randomBytes(32).toString('hex'), token: 'bp_admin_' + crypto.randomBytes(24).toString('base64url') };
 const driver = new SourceDriver({ source, port: 4549, pgPort: 5549 }, data, secrets);
