@@ -629,6 +629,11 @@
       "commit": "b864e5edfc142ec753f21faf3dc01ba9e7208aeb",
       "reason": "Website fetch decodes each HTML entity once; text-only change in the main process",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "da3d0873a0278812ac894da8d14003844d33d50b",
+      "reason": "barkdown CLI refusal names the extra word after a command; text-only change in the main process",
+      "date": "2026-11-30"
     }
   ]
 }
