@@ -55,4 +55,4 @@ Follow [the cycle protocol](docs/CYCLES.md), the single workflow reference for o
 
 ## Review what the code looks like
 
-Use the [visual health pages](docs/visual/README.md) and [capture/review rules](docs/visual/RULES.md). Run `npm run visual:capture`, `npm run visual:compare`, inspect the actual report images, then explicitly approve. `npm run check:visual` rejects stale source fingerprints or altered evidence. New visible journeys require corresponding motion evidence and behavior checks; CI never blesses differences automatically.
+Use the [visual health pages](docs/visual/README.md) and [capture/review rules](docs/visual/RULES.md). Run `npm run visual:capture`, `npm run visual:compare`, inspect the actual report images, then explicitly approve with `npm run visual:approve -- --reviewer "Your name or agent" --note "What changed and what was checked"`. `npm run visual:retain` inventories older pictures in place without deleting or rewriting them. `npm run check:visual` rejects stale source fingerprints or altered evidence. New visible journeys require corresponding motion evidence and behavior checks; CI never blesses differences automatically.
