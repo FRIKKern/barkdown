@@ -39,6 +39,8 @@ test('a client finds the app through its pointer and is refused without the toke
     await refused(call({ ...pointer, token: 'x'.repeat(48) }, 'status'), 'refused');
     await refused(call({ ...pointer, token: '' }, 'status'), 'refused');
     assert.equal(findInstance({ pointerDir: t.pointerDir, env: {} }).pid, process.pid, 'the only running app is found without naming it');
+    const fromHome = path.relative(os.homedir(), t.userDataDir);
+    if (!fromHome.startsWith('..') && !path.isAbsolute(fromHome)) assert.equal(findInstance({ userData: '~/' + fromHome }).socket, pointer.socket, '--user-data=~/folder finds the app in the home folder');
     assert.equal(findInstance({ pointerDir: path.join(t.userDataDir, 'none'), env: { BARKDOWN_CONTROL: pointer.file } }).pid, process.pid, 'a shell the app started finds it through BARKDOWN_CONTROL');
     if (process.platform !== 'win32') {
       fs.writeFileSync(path.join(t.pointerDir, 'stale.json'), JSON.stringify({ version: 1, pid: process.pid, socket: path.join(t.userDataDir, 'gone.sock'), token: 'x'.repeat(48), userData: 'stale' }));
