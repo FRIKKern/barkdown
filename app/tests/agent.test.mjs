@@ -139,6 +139,15 @@ await runScenario([
 ], { context: { folder: repo } });
 console.log('list_files ok: ./src and a missing folder');
 
+// A model that still asks for tools on the 24th turn ends with a note, not a reply that looks finished.
+// Exactly 24 scripted turns: a 25th call would end the run with an error event instead of done.
+events = await runScenario(Array.from({ length: 24 }, (_, i) => ({ stop_reason: 'tool_use', content: [use('s' + i, 'list_conversations', {})] })));
+const capped = events.at(-1);
+assert(capped.type === 'done' && !capped.cancelled, 'step cap did not finish as done: ' + JSON.stringify(capped).slice(0, 200));
+assert(capped.text.endsWith('(Stopped after 24 steps; send again to continue.)'), 'step cap note missing: ' + JSON.stringify(capped.text.slice(-120)));
+assert(events.filter(e => e.type === 'tool_start').length === 24, 'expected 24 tool steps');
+console.log('step cap ok: stopped after 24 steps says so');
+
 // 4. Cancellation stops the loop and resolves pending approvals as declined.
 let cancelledEvents = [];
 agent.setClientFactory(() => fakeClient([{ stop_reason: 'tool_use', content: [use('w3', 'write_file', { path: 'x.txt', contents: 'x', summary: 'x' })] }, { stop_reason: 'end_turn', content: [text('after cancel')] }]));
