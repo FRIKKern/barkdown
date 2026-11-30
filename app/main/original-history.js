@@ -51,7 +51,9 @@ function createOriginalHistory({ store, profileId }) {
   function add(backupDir) {
     if (typeof backupDir !== 'string' || !path.isAbsolute(backupDir)) fail('history_path', 'Choose a migration backup folder.');
     const backupStore = createStore(backupDir, { create: false });
-    const bytes = fs.readFileSync(backupStore.filePath('manifest.json'));
+    let bytes;
+    try { bytes = fs.readFileSync(backupStore.filePath('manifest.json')); }
+    catch { fail('backup_commit', 'This folder is not a migration backup.'); } // Never surface the raw path error.
     let manifest;
     try { manifest = JSON.parse(bytes); } catch { fail('backup_commit', 'The backup manifest is unreadable.'); }
     const item = { backupDir: path.resolve(backupDir), sourceHash: manifest.sourceHash, manifestHash: require('node:crypto').createHash('sha256').update(bytes).digest('hex') };
