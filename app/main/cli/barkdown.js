@@ -48,7 +48,9 @@ function takesValue(key, words) {
   return !spec || spec.type !== 'boolean';
 }
 // "-" is standard input and "@file" is a file, for text that does not fit a command line.
+// A path is taken as written: "@archive" and "-" are folder names, not reads.
 function expand(value, literal = false) {
+  if (literal) return value;
   if (value === '-') return fs.readFileSync(0, 'utf8');
   if (typeof value === 'string' && value.startsWith('@') && value.length > 1) { try { return fs.readFileSync(value.slice(1), 'utf8'); } catch (error) { throw Object.assign(new Error(`Could not read ${value.slice(1)}: ${error.message}`), { code: 'usage' }); } }
   return typeof value === 'string' && !literal ? value.replace(/\\n/g, '\n') : value;
