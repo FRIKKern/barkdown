@@ -40,6 +40,10 @@ test('a client finds the app through its pointer and is refused without the toke
     await refused(call({ ...pointer, token: '' }, 'status'), 'refused');
     assert.equal(findInstance({ pointerDir: t.pointerDir, env: {} }).pid, process.pid, 'the only running app is found without naming it');
     assert.equal(findInstance({ pointerDir: path.join(t.userDataDir, 'none'), env: { BARKDOWN_CONTROL: pointer.file } }).pid, process.pid, 'a shell the app started finds it through BARKDOWN_CONTROL');
+    if (process.platform !== 'win32') {
+      fs.writeFileSync(path.join(t.pointerDir, 'stale.json'), JSON.stringify({ version: 1, pid: process.pid, socket: path.join(t.userDataDir, 'gone.sock'), token: 'x'.repeat(48), userData: 'stale' }));
+      assert.equal(findInstance({ pointerDir: t.pointerDir, env: {} }).socket, pointer.socket, 'a leftover pointer with a live pid but no socket is not counted');
+    }
   } finally { t.control.close(); }
   assert.throws(() => findInstance({ userData: t.userDataDir }), /No Barkdown is running/);
   assert.equal(fs.existsSync(path.join(t.userDataDir, 'control.json')), false, 'closing removes the pointer');
