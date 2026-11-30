@@ -72,6 +72,9 @@ function fakeContents(id, url = 'https://a.example/') {
   assert.deepEqual(keys, [['rawKeyDown', 'a', ['selectAll']], ['keyUp', 'a', undefined], ['keyDown', 'Enter', undefined], ['keyUp', 'Enter', undefined]]);
   assert.match((await tools.call('get_page_text', { chatId: 'c1' })).content[0].text, /hello world/);
   await assert.rejects(tools.call('computer', { chatId: 'c1', action: 'fly' }), { code: 'browser_action' });
+  const wheels = () => contents.get(101).commands.filter(([m, p]) => m === 'Input.dispatchMouseEvent' && p.type === 'mouseWheel').length, wheelsBefore = wheels();
+  await assert.rejects(tools.call('computer', { chatId: 'c1', action: 'scroll', scroll_direction: 'sideways' }), { code: 'browser_action', message: 'Scroll up, down, left or right' });
+  assert.equal(wheels(), wheelsBefore, 'an unknown scroll direction sends no wheel event');
   for (const name of ['read_console_messages', 'read_network_requests']) await assert.rejects(tools.call(name, { chatId: 'c1', pattern: '(' }), { code: 'browser_pattern', message: /^Not a valid pattern: / }, `${name} names a bad pattern plainly`);
   contents.get(101).debugger.emit('Runtime.consoleAPICalled', { type: 'log', args: [{ value: 'hello' }] });
   const missed = (await tools.call('read_console_messages', { chatId: 'c1', pattern: 'nomatch' })).content[0].text;

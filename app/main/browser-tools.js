@@ -353,8 +353,10 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
           return say(`pressed ${chords.join(' ')}; now ${describe(contents).url}`);
         }
         case 'scroll': {
+          const dir = String(scroll_direction || 'down').toLowerCase();
+          if (!['up', 'down', 'left', 'right'].includes(dir)) fail('browser_action', 'Scroll up, down, left or right');
           const p = Array.isArray(coordinate) && coordinate.length === 2 ? { x: Math.round(coordinate[0]), y: Math.round(coordinate[1]) } : ref ? await pointOf(c, c.state, ref) : await viewport(c).then(v => ({ x: Math.round(v.width / 2), y: Math.round(v.height / 2) }));
-          const amount = Math.max(1, Math.min(Number(scroll_amount) || 3, 30)) * 120, dir = String(scroll_direction || 'down').toLowerCase();
+          const amount = Math.max(1, Math.min(Number(scroll_amount) || 3, 30)) * 120;
           await mouse(c, 'mouseWheel', p.x, p.y, { deltaX: dir === 'right' ? amount : dir === 'left' ? -amount : 0, deltaY: dir === 'down' ? amount : dir === 'up' ? -amount : 0 });
           await sleep(150);
           const vp = await viewport(c);
