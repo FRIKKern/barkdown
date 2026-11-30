@@ -169,6 +169,11 @@
       "commit": "ad0ebfdf072b41657f76f137806cb5bb5c5c1d33",
       "reason": "Browser console and network reads fail with a plain error on a bad pattern; agent tool change with no visible UI change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "e7184a5e72f0888718456097d939056b57f9539b",
+      "reason": "A storage lease held by another user's process reads as busy instead of a raw kill EPERM; storage lease change with no visible UI change.",
+      "date": "2026-11-30"
     }
   ]
 }
