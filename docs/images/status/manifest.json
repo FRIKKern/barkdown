@@ -139,6 +139,11 @@
       "commit": "9b063d4f4214722711b8ab4eb550b514be4708a6",
       "reason": "Project file search skips hidden folders like the file tree; main-process rule with no visible change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "00fc79fe82ca37e05e6cc877ab93b6ca46a2f341",
+      "reason": "Project file search returns nothing for an empty query; main-process rule with no visible change.",
+      "date": "2026-11-30"
     }
   ]
 }
