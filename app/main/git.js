@@ -73,7 +73,9 @@ async function diff(root, options = {}) {
   let raw = await run(root, args);
   const untracked = [];
   if (!options.base && !options.staged) {
-    const porcelain = await run(root, ['status', '--porcelain=v1', '--untracked-files=all']);
+    const statusArgs = ['status', '--porcelain=v1', '--untracked-files=all'];
+    if (options.path) statusArgs.push('--', options.path);
+    const porcelain = await run(root, statusArgs);
     for (const line of porcelain.split('\n')) {
       if (line.startsWith('??')) untracked.push(line.slice(3).replace(/^"|"$/g, ''));
     }
