@@ -354,6 +354,11 @@
       "commit": "5759bfa0f84c03a4b9467fabbf7d6b172e58babc",
       "reason": "Main-process note export: emphasis ending in a space exports with the space outside the marks. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "d23c322a9578bb02fe7beb7ba7b43e395b590969",
+      "reason": "Conversation transcript text omits the age of undated messages; no visible UI change",
+      "date": "2026-11-30"
     }
   ]
 }
