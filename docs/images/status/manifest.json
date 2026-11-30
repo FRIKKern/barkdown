@@ -444,6 +444,11 @@
       "commit": "eb857e7e7dcd9da24e0989e400453e5d166c9e8f",
       "reason": "Claude API read_conversation reports an unknown chat id as a tool error; no visible screen change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "d6141a3243029d0ad4877575ee4b9163c0df6b5f",
+      "reason": "A --version check that timed out or failed to start is retried instead of cached; no visible screen change",
+      "date": "2026-11-30"
     }
   ]
 }
