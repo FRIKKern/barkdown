@@ -89,5 +89,23 @@ const env = { PATH: bin, HOME: root };
   assert.equal(fitOf('codex', TESTED.codex.cli).fit, 'tested'); assert.equal(fitOf('claude', null).fit, 'unknown');
 }
 console.log('Provider versions: the stamp matches the pinned SDKs and the fit classification passed.');
+{
+  // Codex's default model is a top-level key of ~/.codex/config.toml; a [profiles.*] model is not the default.
+  const { defaultModel, defaultEffort } = require('../main/providers/codex');
+  const home = path.join(root, 'codex-home'); fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+  const config = path.join(home, '.codex', 'config.toml');
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = home; process.env.USERPROFILE = home;
+  try {
+    fs.writeFileSync(config, '[profiles.x]\nmodel = "o3"\nmodel_reasoning_effort = "high"\n');
+    assert.equal(defaultModel(), null, 'a profile table model is not Codex default');
+    assert.equal(defaultEffort(), 'medium');
+    fs.writeFileSync(config, "model = 'gpt-5'\n\n[profiles.x]\nmodel = \"o3\"\n");
+    assert.equal(defaultModel(), 'gpt-5');
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+}
+console.log('Codex config: only top-level keys above the first table set the default model and effort.');
 fs.rmSync(root, { recursive: true, force: true });
 console.log('Provider tools: PATH and Settings resolution, --version sanity run with impostor, broken, slow and missing files, caching, and the resolver override passed.');
