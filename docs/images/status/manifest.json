@@ -89,6 +89,11 @@
       "commit": "26ddadc79757bad534e86615ca2f40c1eeee293d",
       "reason": "Review status parsing only: a renamed file is listed under its new path and paths are read unquoted. No layout change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "22886a24d667fddfb88e48bdeb7b1bb53559b4d2",
+      "reason": "Created documents drop a leading H1 that repeats the title; main-process markdown handling with no visible layout change.",
+      "date": "2026-11-30"
     }
   ]
 }
