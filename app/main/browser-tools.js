@@ -339,7 +339,7 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
           await sleep(120);
           return say(`${action.replace('_', ' ')} at ${p.x},${p.y}${ref ? ` (${ref})` : ''}; now ${describe(contents).url}`);
         }
-        case 'mouse_move': case 'hover': { const p = await where(); await showCursor(c, p.x, p.y); await mouse(c, 'mouseMoved', p.x, p.y); return text(`moved to ${p.x},${p.y}`); }
+        case 'mouse_move': case 'hover': { const p = await where(); await showCursor(c, p.x, p.y); await mouse(c, 'mouseMoved', p.x, p.y); return say(`moved to ${p.x},${p.y}`); }
         case 'type': {
           if (typeof typed !== 'string' || !typed) fail('browser_type', 'Give the text to type');
           await guarded();
@@ -361,9 +361,9 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
           await mouse(c, 'mouseWheel', p.x, p.y, { deltaX: dir === 'right' ? amount : dir === 'left' ? -amount : 0, deltaY: dir === 'down' ? amount : dir === 'up' ? -amount : 0 });
           await sleep(150);
           const vp = await viewport(c);
-          return text(`scrolled ${dir} by ${amount}px; now at ${vp.scrollX},${vp.scrollY}`);
+          return say(`scrolled ${dir} by ${amount}px; now at ${vp.scrollX},${vp.scrollY}`);
         }
-        case 'wait': { const ms = Math.max(0, Math.min((Number(duration) || 1) * 1000, 15000)); await sleep(ms); return text(`waited ${ms / 1000}s; now ${describe(contents).url}`); }
+        case 'wait': { const ms = Math.max(0, Math.min((Number(duration) || 1) * 1000, 15000)); await sleep(ms); return say(`waited ${ms / 1000}s; now ${describe(contents).url}`); }
         default: fail('browser_action', `Unknown action ${action}. Use screenshot, left_click, right_click, double_click, triple_click, mouse_move, type, key, scroll or wait.`);
       }
     },

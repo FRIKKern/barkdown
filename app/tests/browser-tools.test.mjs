@@ -179,5 +179,9 @@ assert.equal(siteAllowed(wildcardAndPort, 'https://notexample.com/'), false);
   const after = await tools.call('get_page_text', { chatId: 'c9' });
   assert.match(after.content[0].text, /^An alert dialog said "Are you sure\?" and was dismissed\. /);
   assert.ok(contents.get(201).commands.some(([m]) => m === 'Page.handleJavaScriptDialog'));
+  // Scroll, hover and wait report a dismissed dialog too.
+  contents.get(201).debugger.emit('Page.javascriptDialogOpening', { type: 'confirm', message: 'Leave page?' });
+  const scrolled = await tools.call('computer', { chatId: 'c9', action: 'scroll', coordinate: [10, 10] });
+  assert.match(scrolled.content[0].text, /^A confirm dialog said "Leave page\?" and was dismissed\. scrolled down/);
 }
 console.log('Browser tools: accessibility lines with refs, key chords, the chat\'s tabs and refusals, the open flow, the MCP child over the bridge with every tool name, sensitive-action pauses, ask mode, the allow-list and dialog dismissal passed.');
