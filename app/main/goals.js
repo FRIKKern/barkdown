@@ -206,7 +206,8 @@ class GoalScheduler {
   start(profileId, id, { contexts = {} } = {}) {
     assert(!this.draining, 'Scheduler is preparing for migration');
     const g = this.change(profileId, id, g => {
-      assert(['planned', 'paused'].includes(g.status), 'Goal cannot start from this state');
+      // Keep the message start; callers match it. The tail names the state the person sees.
+      assert(['planned', 'paused'].includes(g.status), `Goal cannot start from this state; it is ${{ active: 'running', review: 'ready for review' }[g.status] || g.status}`);
       assert(!g.tasks.some(t => ['running', 'interrupted'].includes(t.status) || t.needsPerson), 'Reconcile unresolved attempts before resume');
       assert(![...this.live.values()].some(r => r.profileId === profileId && r.goalId === id), 'Prior runs have not stopped');
       assert(this.now() < g.deadline, 'Deadline already passed');
@@ -219,7 +220,7 @@ class GoalScheduler {
   stop(profileId, id, status) {
     assert(['paused', 'cancelled', 'expired'].includes(status), 'Invalid stop state');
     this.change(profileId, id, g => {
-      assert(!['completed', 'cancelled', 'expired'].includes(g.status), 'Goal is terminal');
+      assert(!['completed', 'cancelled', 'expired'].includes(g.status), `Goal is terminal; it is already ${g.status}`);
       // Resuming a reviewed goal would make it active with nothing to dispatch and no way to complete.
       assert(!(status === 'paused' && g.status === 'review'), 'Goal is ready for review; complete or cancel it');
       g.status = status;

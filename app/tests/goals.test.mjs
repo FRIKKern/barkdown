@@ -37,6 +37,7 @@ test('missing authentication persists assistance without retrying or marking wor
 test('three reserved workers run concurrently, snapshots cannot mutate owners, results require review', async t => {
   const f = fixture(t); const g = f.create(); f.scheduler.start(A, g.id); f.scheduler.tick(); await flush();
   assert.equal(f.calls.length, 3);
+  assert.throws(() => f.scheduler.start(A, g.id), /cannot start.*running/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(f.root, 'goals.json'))).goals[0].tasks.filter(t => t.status === 'running').length, 3);
   f.calls[0].request.context.folder = '/tampered';
   assert.equal(f.scheduler.get(A, g.id).tasks[0].context.folder, '/captured');
@@ -48,6 +49,7 @@ test('three reserved workers run concurrently, snapshots cannot mutate owners, r
   assert.throws(() => f.scheduler.stop(A, g.id, 'paused'), /ready for review/);
   assert.equal(f.scheduler.get(A, g.id).status, 'review');
   assert.equal(f.scheduler.complete(A, g.id, { note: 'All acceptance checked', evidence: ['integration output'] }).status, 'completed');
+  assert.throws(() => f.scheduler.stop(A, g.id, 'paused'), /terminal.*completed/);
 });
 
 test('dependencies wait for evidence, cap is global, same chat is serialized across goals', async t => {
