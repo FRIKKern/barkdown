@@ -27,6 +27,13 @@ npm run test:desktop
 
 From `app/`, `npm start` builds and launches; `npm run dev` also opens DevTools. Start the dev app only this way: launched any other way outside a packaged build, it refuses to start the Barkpark CLI unless a test runtime is recorded. Requires Node 22.13.1+, npm 11 and a desktop session. Install Playwright Chromium from the root before the Electron test suite. Live runtime/editor suites have additional prerequisites in [validation](../docs/VALIDATION.md).
 
+Other `app/` scripts:
+
+- `npm run watch` rebuilds the renderer bundle whenever a renderer source changes; it needs installed dependencies and launches nothing.
+- `npm run dist` builds, then writes an unpacked electron-builder directory to `app/release/`; it needs installed dependencies and makes no installer.
+- `npm run hosts` checks `host-profile/barkdown.json` against the pinned editor surface (`tests/host-profile.test.mjs`, 300-second timeout); it needs installed dependencies.
+- `npm run test:live` runs the live chain: providers, Paper, Paper proposal, editor, code editor, images and side chat. It needs a built app, existing provider logins and a reachable Barkpark server; see [validation](../docs/VALIDATION.md).
+
 ## What runs today
 
 | Surface | Implementation |
