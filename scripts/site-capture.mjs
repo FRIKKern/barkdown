@@ -21,6 +21,11 @@ if (unknown.length) {
   console.error(`site-capture: unknown recording ${unknown.join(', ')}; valid names: ${NAMES.join(', ')}`);
   process.exit(2);
 }
+// Checked before Electron starts, so a missing ffmpeg is not found only after a full recording.
+try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch {
+  console.error('site-capture: ffmpeg is needed on PATH (brew install ffmpeg)');
+  process.exit(2);
+}
 const out = path.join(root, 'site', 'media');
 const work = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-site-capture-'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
