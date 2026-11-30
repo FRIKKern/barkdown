@@ -74,7 +74,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       snapshot=JSON.parse(fs.readFileSync(values['--input'],'utf8'));
     } else {
       const limit=Number(values['--limit'] ?? 12);
-      if (!/^[\w.-]+\/[\w.-]+$/.test(values['--repo'] ?? '') || !values['--branch'] || !Number.isInteger(limit) || limit<1 || limit>30) throw new Error('Provide --repo owner/repo --branch branch; limit must be1–30');
+      if (!/^[\w.-]+\/[\w.-]+$/.test(values['--repo'] ?? '') || !values['--branch'] || !Number.isInteger(limit) || limit<1 || limit>30) throw new Error('Provide --repo owner/repo --branch branch; limit must be 1–30');
       snapshot=await collect(values['--repo'],values['--branch'],limit);
     }
     if (values['--output']) fs.writeFileSync(values['--output'],JSON.stringify(snapshot,null,2)+'\n',{flag:'wx'});
