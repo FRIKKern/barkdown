@@ -9,6 +9,15 @@ const { refusedForGood } = require('../shared/error-code');
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const flights = new Map();
 const invalid = message => Object.assign(new Error(message), { code: 'draft_identity' });
+// The locked title block already shows the title, so a body opening with the same H1 drops it (#127,
+// the rule of markdown-import.js titleAndBody).
+function withoutTitleHeading(markdown, title) {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n'), first = lines.findIndex(line => line.trim());
+  const h1 = first >= 0 && /^#\s+\S/.test(lines[first]) ? lines[first].replace(/^#\s+/, '').replace(/\s+#+\s*$/, '').trim() : null;
+  if (!h1 || !title.trim() || h1.toLowerCase() !== title.trim().toLowerCase()) return markdown;
+  lines.splice(first, 1);
+  return lines.join('\n').replace(/^\n+/, '');
+}
 
 function exactDraft(document, id, content = true) {
   if (typeof id !== 'string' || !/^drafts\.[a-zA-Z0-9_-]+$/.test(id) || !document ||
@@ -45,7 +54,8 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
     if (!uuid.test(requestId || '')) throw invalid('Creation request identity required.');
     if (typeof title !== 'string' || typeof markdown !== 'string') throw new TypeError('Note title and markdown must be strings.');
     const contentHash = crypto.createHash('sha256').update(JSON.stringify(native ? [title, native] : [title, markdown])).digest('hex');
-    const body = markdown ? require('../shared/portabledoc').markdownToBlocks(markdown).map((b, i) => ({ ...b, id: `initial-${i}` })) : [];
+    const shown = markdown && withoutTitleHeading(markdown, title);
+    const body = shown ? require('../shared/portabledoc').markdownToBlocks(shown).map((b, i) => ({ ...b, id: `initial-${i}` })) : [];
     const blocks = native ? native.blocks : body.length ? [{ id: 'tpl-title', type: 'heading', level: 1, role: 'title', locked: true, text: title }, ...body] : [];
     const name = `paper-creation/${requestId}.json`, file = store.filePath(name), flightKey = `${file}:${profileId}:${paperOwner}:${contentHash}`;
     // Same-process calls coalesce; the request lease also serializes MCP processes.
@@ -157,4 +167,4 @@ function ownedDraftNotes(store, config, profileId = config?.managedProfileId) {
   return createDraftNotes({ store, config, profileId, paperOwner,
     assertOwned: () => { store.filePath('paper-creation'); navigation.assert(paperOwner, config); } });
 }
-module.exports = { createDraftNotes, exactDraft, ownedDraftNotes };
+module.exports = { createDraftNotes, exactDraft, ownedDraftNotes, withoutTitleHeading };

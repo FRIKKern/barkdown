@@ -92,7 +92,7 @@ server.registerTool('edit_table', { description: 'Edit existing cells in a Barkp
 
 // Offered only when a library can take a note: without a managed runtime the call could only refuse, and the
 // text the model wrote was lost with it (C089 F1).
-if (paper.managed) server.registerTool('create_document', { description: 'Create a new document in the Barkdown library from markdown. It opens beside the chat.', inputSchema: { title: z.string(), markdown: z.string(), requestId: z.string().uuid().optional().describe('Reuse an uncertain creation request UUID with its original content; never retry as a new creation.') } }, async ({ title, markdown, requestId }) => {
+if (paper.managed) server.registerTool('create_document', { description: 'Create a new document in the Barkdown library from markdown. The title is added as its heading, so start the markdown with the body. It opens beside the chat.', inputSchema: { title: z.string(), markdown: z.string(), requestId: z.string().uuid().optional().describe('Reuse an uncertain creation request UUID with its original content; never retry as a new creation.') } }, async ({ title, markdown, requestId }) => {
   if (paper.managed) {
     try {
       const doc = await paper.create({ title, markdown, requestId }), id = 'bp:' + doc.id;

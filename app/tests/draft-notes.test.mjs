@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { createDraftNotes } = require('../main/draft-notes');
+const { createDraftNotes, withoutTitleHeading } = require('../main/draft-notes');
 const { createStore } = require('../main/store');
 
 function fixture() {
@@ -187,4 +187,11 @@ test('draft ops require an exact row and integer Paper revision, and reject inva
   assert.equal(calls[0][2], '/v1/plugins/bulldocs/papers/drafts.good/ops');
   assert.deepEqual(calls[0][3], { ifRev: 0, ops });
   await assert.rejects(createDraftNotes({ ...f.options, request: async () => ({ rev: '1' }) }).apply('drafts.good', ops, 0), /acknowledge/);
+});
+
+test('a body opening with the title as H1 drops it; another H1 stays (#127)', () => {
+  assert.equal(withoutTitleHeading('# Plan\n\nBody', 'Plan'), 'Body');
+  assert.equal(withoutTitleHeading('\n# plan #\nBody', 'Plan'), 'Body');
+  assert.equal(withoutTitleHeading('# Other\n\nBody', 'Plan'), '# Other\n\nBody');
+  assert.equal(withoutTitleHeading('Intro\n# Plan', 'Plan'), 'Intro\n# Plan');
 });
