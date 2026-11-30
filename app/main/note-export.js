@@ -96,7 +96,8 @@ function tableMd(block) {
 function blockMd(block, image) {
   if (!block || typeof block !== 'object') return '';
   switch (block.type) {
-    case 'heading': return '#'.repeat(Math.min(6, Math.max(1, Number(block.level) || 2))) + ' ' + inlineMd(inlineOf(block));
+    // A Markdown heading is one line: a line break inside it becomes a space, so the rest stays in the heading.
+    case 'heading': return '#'.repeat(Math.min(6, Math.max(1, Number(block.level) || 2))) + ' ' + inlineMd(inlineOf(block)).replace(/[ \t]*\n[ \t]*/g, ' ');
     case 'paragraph': case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': {
       const body = inlineMd(inlineOf(block)) || (Array.isArray(block.items) ? mdText(block.items.filter(i => typeof i === 'string').join(' · ')) : '');
       return mdLineStarts(body);

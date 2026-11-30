@@ -135,3 +135,9 @@ test('Markdown links and pictures stay one link: no javascript: under CommonMark
   assert.ok(urls(md).some(u => decodeURIComponent(u) === 'https://en.wikipedia.org/wiki/Mercury_(planet)'), md);
   assert.ok(hrefs(md).some(h => decodeURIComponent(h) === 'https://en.wikipedia.org/wiki/Mercury_(planet)'), JSON.stringify(hrefs(md)));
 });
+
+test('a heading with a line break exports as one Markdown heading line', () => {
+  const md = toMarkdown([{ type: 'heading', level: 2, content: [t('a'), { type: 'hardBreak' }, t('b')] }, { type: 'paragraph', content: [t('c\nd')] }]);
+  assert.equal(md.split('\n')[0], '## a b');
+  assert.ok(md.includes('c  \nd'), 'a paragraph keeps its line break');
+});
