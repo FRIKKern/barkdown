@@ -61,7 +61,7 @@
       "date": "2026-11-30"
     },
     {
-      "commit": "68dc809b887f7db010f88cb694aa9280caad4d81",
+      "commit": "c7ae782c12d830ba77d48bd6619b183906d04e6e",
       "reason": "CLI argument check only: a yes/no flag with any other value is refused with a usage error. No interface change.",
       "date": "2026-11-30"
     }
