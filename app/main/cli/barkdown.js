@@ -62,11 +62,15 @@ function helpFor(command) {
   lines.push('', '  Example: ' + command.example);
   return lines.join('\n');
 }
-function overview(list = COMMANDS.map(c => ({ ...c, available: true }))) {
-  const lines = ['barkdown: control the running Barkdown app', '', 'Usage: barkdown <group> <action> [arguments] [--flag value] [--json]', ''];
+const headOf = command => command.name.includes('.') ? command.name.split('.')[0] : 'app';
+// "barkdown chat" names a group, not a command: it is answered with that group's part of the overview.
+const groupNamed = name => !find(name) && !FORBIDDEN[name] && COMMANDS.some(command => headOf(command) === name) ? name : null;
+function overview(list = COMMANDS.map(c => ({ ...c, available: true })), only = null) {
+  const lines = ['barkdown: control the running Barkdown app', '', `Usage: barkdown ${only || '<group>'} <action> [arguments] [--flag value] [--json]`, ''];
   let group = null;
   for (const command of list) {
-    const head = command.name.includes('.') ? command.name.split('.')[0] : 'app';
+    const head = headOf(command);
+    if (only && head !== only) continue;
     if (head !== group) { group = head; lines.push(group); }
     lines.push(`  ${command.name.replace('.', ' ').padEnd(20)} ${command.summary}${command.tier === 'admin' ? (command.available ? '  [No approvals]' : '  [needs No approvals]') : ''}`);
   }
@@ -98,7 +102,10 @@ async function main(argv) {
       let list; try { list = await call(findInstance({ instance: globals.instance, userData: globals.userData }), 'commands', {}, { timeoutMs: 5000 }); } catch {}
       process.stdout.write(overview(list) + '\n'); return 0;
     }
-    if (words[0] === 'help' || globals.help) { const { name } = resolve(words[0] === 'help' ? words.slice(1) : words); if (FORBIDDEN[name]) return failed(Object.assign(new Error(FORBIDDEN[name]), { code: 'forbidden' })); const command = find(name); if (!command) return failed(Object.assign(new Error(`There is no command "${name}". Run "barkdown commands".`), { code: 'usage' })); process.stdout.write(helpFor(command) + '\n'); return 0; }
+    const asked = words[0] === 'help' ? words.slice(1) : words;
+    const group = asked.length === 1 ? groupNamed(asked[0].toLowerCase()) : null;
+    if (group) { const help = words[0] === 'help' || globals.help; (help ? process.stdout : process.stderr).write(overview(undefined, group) + '\n'); return help ? 0 : EXIT.usage; }
+    if (words[0] === 'help' || globals.help) { const { name } = resolve(asked); if (FORBIDDEN[name]) return failed(Object.assign(new Error(FORBIDDEN[name]), { code: 'forbidden' })); const command = find(name); if (!command) return failed(Object.assign(new Error(`There is no command "${name}". Run "barkdown commands".`), { code: 'usage' })); process.stdout.write(helpFor(command) + '\n'); return 0; }
     const { name, rest } = resolve(words);
     const command = find(name);
     const args = { ...flags };
