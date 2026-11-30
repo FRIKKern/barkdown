@@ -769,6 +769,11 @@
       "commit": "0cd2b3d2075fad6d689be81ffc5af9ec2a712226",
       "reason": "The website tab's context menu gains Copy as Markdown and Save page as Markdown file; the status screens do not show this menu.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "0925d89fa8ee58ab77bf7829d4582cc8c78c8fef",
+      "reason": "Import Markdown also accepts a .zip export in the file dialog; the status screens do not show this dialog.",
+      "date": "2026-11-30"
     }
   ]
 }
