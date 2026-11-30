@@ -66,6 +66,16 @@ const env = { PATH: bin, HOME: root };
   assert.deepEqual([again.ok, again.version, spawns], [true, '2.1.276', 2], 'a timeout is tried again, not cached');
 }
 {
+  // A --version stopped by a signal (crash, out of memory) names the signal and is not remembered.
+  let spawns = 0; const { EventEmitter } = require('node:events');
+  const spawnImpl = () => { spawns++; const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.kill = () => {};
+    setImmediate(() => child.emit('close', null, 'SIGSEGV')); return child; };
+  const tools = createProviderTools({ settings: () => ({}), env: async () => env, home: root, timeoutMs: 2000, spawnImpl });
+  const first = await tools.inspect('claude');
+  assert.equal(first.ok, false); assert.match(first.problem, /--version was stopped by SIGSEGV/); assert.doesNotMatch(first.problem, /exited null/);
+  await tools.inspect('claude'); assert.equal(spawns, 2, 'a signal end is tried again, not cached');
+}
+{
   // The override reaches the sign-in worker's resolver: an existing absolute file is the answer, anything else is none.
   assert.equal(resolveProviderCli('claude', { env, override: impostor }), impostor);
   assert.equal(resolveProviderCli('claude', { env, override: path.join(root, 'missing') }), null);

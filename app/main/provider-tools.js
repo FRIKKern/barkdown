@@ -33,7 +33,7 @@ function runVersion(file, { timeoutMs, env, spawnImpl = spawn }) {
     const take = chunk => { if (out.length < 2048) out += chunk; };
     child.stdout.on('data', take); child.stderr.on('data', take);
     child.on('error', error => finish({ code: null, output: out, error: error.message }));
-    child.on('close', code => finish({ code, output: out }));
+    child.on('close', (code, signal) => finish({ code, signal: code === null ? signal || null : null, output: out }));
   });
 }
 const firstLine = text => String(text || '').split(/\r?\n/).map(l => l.trim()).find(Boolean) || '';
@@ -65,13 +65,15 @@ function createProviderTools({ settings = () => ({}), env = async () => process.
     const line = firstLine(ran.output);
     if (ran.timedOut) result.problem = `--version did not finish within ${Math.round(timeoutMs / 1000)} seconds.`;
     else if (ran.error) result.problem = `Could not run it: ${ran.error}`;
+    else if (ran.signal) result.problem = `--version was stopped by ${ran.signal}${line ? `: ${line}` : ''}`;
     else if (ran.code !== 0) result.problem = `--version exited ${ran.code}${line ? `: ${line}` : ''}`;
     // The real tools name themselves ("2.1.37 (Claude Code)", "codex-cli 0.155.0"); a version alone is any program.
     else if (!LOOKS_LIKE[provider].test(ran.output)) result.problem = `Not ${provider === 'claude' ? 'Claude Code' : 'Codex'}: --version answered “${line.slice(0, 120)}”`;
     else { result.ok = true; result.version = (VERSION.exec(ran.output) || [null])[0]; result.answer = line.slice(0, 160); Object.assign(result, fitOf(provider, result.version)); }
-    // Only an answer the file gave is remembered; a timeout or a failed start (cold disk, first
-    // launch) is tried again on the next check instead of sticking until the file changes.
-    if (!ran.timedOut && !ran.error) cache.set(stamp, { ...result });
+    // Only an answer the file gave is remembered; a timeout, a failed start (cold disk, first
+    // launch) or a signal end (crash, out of memory) is tried again on the next check instead of
+    // sticking until the file changes.
+    if (!ran.timedOut && !ran.error && !ran.signal) cache.set(stamp, { ...result });
     return result;
   }
   async function all({ fresh = false } = {}) { const out = {}; for (const provider of PROVIDERS) out[provider] = await inspect(provider, { fresh }); return out; }
