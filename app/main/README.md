@@ -24,6 +24,12 @@ Resolve profile identity in main before using a store, connection or run. A fore
 
 Run the affected real-adapter tests and the required desktop/visual/root gates in [the visual rules](../../docs/visual/RULES.md). The conservative tripwire includes this directory; screenshots require named review, while storage and process claims require behavior evidence.
 
+## Shell environment for provider tools
+
+Started from Finder, the Dock or a launcher, Barkdown inherits a minimal PATH, so Claude Code and Codex can look absent. `shell-environment.js` finds the user's PATH once per launch: on macOS and Linux it asks the login shell (`$SHELL`, the account's shell, then `/bin/zsh` or `/bin/bash`, then `/bin/sh`), each with a bounded wait, and falls back to `launchctl getenv PATH` on macOS; on Windows it reads the machine and user `Path` from the registry. The answer is merged with the inherited PATH and known tool folders. It is used only to find and run the user's tools, never the packaged runtime.
+
+Each step logs a `[shell-env]` line to stderr: the shell tried with `ok` or its error and time, `launchctl PATH used`, a failed registry read, or `hydration failed`. `providers:shellEnvironment` reports the source and probed shells, never their values. Set `BARKDOWN_SHELL_ENV=off` to skip the probe; tools then see the inherited PATH plus the known folders.
+
 ## Current authority and recovery checkpoints
 
 ### 2026-10-08 — Windows carried runtime driver (C098)
