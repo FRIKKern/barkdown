@@ -25,6 +25,7 @@ fs.writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify({ version: 1, 
     { role: 'assistant', text: 'Yes, the funicular runs in any weather.', at: iso(1) },
   ] },
   side2: { id: 'side2', title: 'Empty side', side: true, parent: 'main1', updatedAt: iso(10), tabs: [], messages: [] },
+  direct: { id: 'direct', title: 'Direct', side: false, parent: null, updatedAt: iso(0), tabs: [], messages: [{ role: 'user', text: 'internal', at: iso(0) }] },
 } }));
 
 // list: newest first, kinds and links right, empty side chat still listed
@@ -32,6 +33,7 @@ const rows = conversations.listConversations();
 assert(rows.map(r => r.id).join(',') === 'side1,main1,side2', 'order newest first: ' + rows.map(r => r.id).join(','));
 assert(rows[1].kind === 'main chat' && rows[1].sideChats.length === 2 && rows[1].tabs.join('|') === 'Overview|Bergen guide' && rows[1].running === false, 'main row shape');
 assert(rows[0].parent.id === 'main1' && rows[0].lastQuestion.includes('Fløyen') && rows[0].lastReply.includes('funicular'), 'side row shape');
+assert(!rows.some(r => r.id === 'direct'), 'internal direct chat left out');
 console.log('ok list_conversations');
 
 // read: transcript carries tools, opened targets, image note, a streaming reply

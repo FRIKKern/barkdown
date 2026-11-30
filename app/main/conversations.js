@@ -6,6 +6,8 @@
 function createConversations(store) {
 
 const LIST_MAX = 30;
+// The window's internal chat for notes opened outside a chat; not a conversation (chat search skips it too).
+const DIRECT = 'direct';
 
 function workspace() { return store.readJson('workspace.json', null) || { chats: {}, order: [] }; }
 
@@ -37,7 +39,7 @@ function describe(chat, all) {
     title: chat.title,
     kind: chat.side ? 'side chat' : 'main chat',
     parent: parent ? { id: parent.id, title: parent.title } : undefined,
-    sideChats: Object.values(all).filter(c => c.side && c.parent === chat.id).map(c => ({ id: c.id, title: c.title })),
+    sideChats: Object.values(all).filter(c => c.side && c.parent === chat.id && c.id !== DIRECT).map(c => ({ id: c.id, title: c.title })),
     folder: chat.folder || null,
     updated: chat.updatedAt,
     messages: messages.length,
@@ -53,7 +55,7 @@ function listConversations() {
   const ws = workspace();
   const all = ws.chats || {};
   return Object.values(all)
-    .filter(c => c && Array.isArray(c.messages))
+    .filter(c => c && c.id !== DIRECT && Array.isArray(c.messages))
     .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
     .slice(0, LIST_MAX)
     .map(c => describe(c, all));
