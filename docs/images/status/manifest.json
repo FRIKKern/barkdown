@@ -809,6 +809,11 @@
       "commit": "32082f18b83955e5a4296d6cb0a1157c1e8525aa",
       "reason": "Merge main into fix/notelink-entity-colon (main-process changes only); no visible change on the status screens",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "2fbede162f62fd21980c42bb77ae4cdc54103255",
+      "reason": "Merge of PR #182 (Markdown export note-link entity fix, main process only); no visible change on the status screens",
+      "date": "2026-11-30"
     }
   ]
 }
