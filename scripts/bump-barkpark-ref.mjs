@@ -12,9 +12,21 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 const [upstream, commit, ...flags] = process.argv.slice(2);
-if (!upstream || !/^[0-9a-f]{40}$/.test(commit || '')) throw Error('Usage: bump-barkpark-ref.mjs <upstream-worktree> <full commit sha> [--write]');
+const usage = problem => {
+  console.error(`bump-barkpark-ref: ${problem}
+Usage:
+  node scripts/bump-barkpark-ref.mjs <upstream-worktree> <commit> [--write]
+  node scripts/bump-barkpark-ref.mjs <upstream-worktree> <commit> --editor-upgrade --built <rebuilt bundle.js> [--write]
+<commit> is a full 40-character lowercase sha.`);
+  process.exit(2);
+};
+if (!upstream) usage('missing <upstream-worktree>');
+if (!/^[0-9a-f]{40}$/.test(commit || '')) usage(commit ? `"${commit}" is not a full 40-character lowercase commit sha` : 'missing <commit>');
 const write = flags.includes('--write'), upgrade = flags.includes('--editor-upgrade');
-const builtPath = flags.includes('--built') ? flags[flags.indexOf('--built') + 1] : null;
+const builtIndex = flags.indexOf('--built');
+const builtPath = builtIndex < 0 ? null : flags[builtIndex + 1];
+if (builtIndex >= 0 && !upgrade) usage('--built only applies to --editor-upgrade');
+if (builtIndex >= 0 && (!builtPath || builtPath.startsWith('--'))) usage('--built needs a path to the rebuilt bundle');
 const sha1 = bytes => crypto.createHash('sha1').update(bytes).digest('hex');
 const root = path.resolve(import.meta.dirname, '..');
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
