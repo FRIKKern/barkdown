@@ -459,6 +459,11 @@
       "commit": "86b5710b975055e311b9a419baac09b8c7efadbb",
       "reason": "The app expands a leading ~ in --user-data= to the home folder; no visible screen change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "b5f4ed41d117bf645a36713b431f7b2622dca7be",
+      "reason": "Worker protocol limit error text reads the 512 MiB protocol limit; no visible screen change",
+      "date": "2026-11-30"
     }
   ]
 }
