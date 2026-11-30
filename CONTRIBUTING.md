@@ -33,7 +33,7 @@ The desktop runs with existing Claude Code/Codex logins or an API key configured
 | Command, from repository root | What it proves |
 |---|---|
 | `npm run verify` | Roadmap integrity, documentation links, types, generated sources, screenshot provenance and historical concept tests. It runs `npm run build`; commit the regenerated `docs/PRD.md`, `preview/` and `evidence/artifact-manifest.json` with your change, because CI fails when they differ from source |
-| `npm run check` | The fast gate inside `verify`, without the build or concept tests: types, roadmap and release-script tests, `check:cycle` and the visual checks |
+| `npm run check` | The fast gate inside `verify`, without the build or concept tests: types, demo names, `scripts/check.cjs` (local links, source references and fresh status screenshots; a commit under `app/main` fails here until it has a `uiExemptions` row in `docs/images/status/manifest.json` or new pictures), roadmap and release-script tests, `check:cycle` and the visual checks |
 | `npm test` | Concept and handoff checks only (`scripts/test.cjs`); logs land in `test-results/` |
 | `npm run check:cycle` | The current cycle record, handoff route and its tracked evidence paths |
 | `npm run preview` | Serves the built `preview/` on `127.0.0.1` (port 4173, or `PORT`) for a look in a browser; proves nothing by itself |
