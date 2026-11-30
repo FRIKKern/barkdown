@@ -7,12 +7,12 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 const runner = fileURLToPath(new URL('./parity.mjs', import.meta.url));
-function run({ summary = '11/11 green', exit = 0, report, mocked, row = 'tables', raw } = {}) {
+function run({ summary = '11/11 green', exit = 0, report, mocked, row = 'tables', raw, hang } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-parity-runner-'));
   fs.mkdirSync(path.join(root, 'tests'));
   fs.copyFileSync(runner, path.join(root, 'tests/parity.mjs'));
   const body = report ?? (summary === null ? {} : { summary });
-  fs.writeFileSync(path.join(root, 'tests', row === 'paper' ? 'paper.live.mjs' : row === 'opaque' ? 'editor-opaque.live.mjs' : row === 'gaps' ? 'editor-gaps.live.mjs' : 'editor-tables.live.mjs'), `console.log(${JSON.stringify(raw ?? JSON.stringify(body, null, 1))}); process.exitCode=${exit};`);
+  fs.writeFileSync(path.join(root, 'tests', row === 'paper' ? 'paper.live.mjs' : row === 'opaque' ? 'editor-opaque.live.mjs' : row === 'gaps' ? 'editor-gaps.live.mjs' : 'editor-tables.live.mjs'), `console.log(${JSON.stringify(raw ?? JSON.stringify(body, null, 1))}); process.exitCode=${exit};${hang ? 'setInterval(()=>{},1e3);' : ''}`);
   const args = [];
   if (mocked) {
     // Exercise actual runner with a platform-independent signal/spawn-result boundary.
@@ -21,6 +21,7 @@ function run({ summary = '11/11 green', exit = 0, report, mocked, row = 'tables'
     args.push('--require', shim);
   }
   const env = { ...process.env }; delete env.PARITY_ROWS; delete env.GITHUB_STEP_SUMMARY; delete env.NODE_OPTIONS;
+  if (hang) env.PARITY_ROW_TIMEOUT_MS = '500';
   const child = spawnSync(process.execPath, [...args, path.join(root, 'tests/parity.mjs'), row], { env, encoding: 'utf8' });
   const result = JSON.parse(fs.readFileSync(path.join(root, 'test-results/parity.json'), 'utf8'));
   return { child, result, root };
@@ -31,6 +32,8 @@ const cases = [
   ['green summary then cleanup exit 1', { exit: 1 }, false],
   ['green summary then signal', { mocked: { status: null, signal: 'SIGTERM' } }, false],
   ['signal overrides even zero status', { mocked: { status: 0, signal: 'SIGTERM' } }, false],
+  ['timeout reported', { mocked: { status: null, signal: 'SIGTERM', error: { message: 'spawnSync ETIMEDOUT', code: 'ETIMEDOUT' } } }, false],
+  ['hung row cut off', { hang: true }, false],
   ['spawn error', { mocked: { status: null, error: { message: 'spawn failed', code: 'ENOENT' } } }, false],
   ['partial', { summary: '1/2 green' }, false],
   ['missing', { summary: null }, false],
@@ -58,5 +61,10 @@ for (const [name, options, green] of cases) test(name, () => {
   assert.equal(result.rows[0].green, green);
   assert.equal(result.greens, green ? 1 : 0);
   if (options.mocked?.signal) assert.equal(result.rows[0].signal, options.mocked.signal);
+  if (options.hang || options.mocked?.error?.code === 'ETIMEDOUT') {
+    assert.match(result.rows[0].summary, /^timed out after \d+s; /);
+    assert.equal(result.rows[0].timedOut, true);
+    assert.match(fs.readFileSync(path.join(root, 'test-results/parity.md'), 'utf8'), /🔴 `tables` .*timed out/);
+  }
   if (options.exit === 1) assert.match(result.rows[0].summary, /exit 1/);
 });
