@@ -1,0 +1,37 @@
+// status() reads porcelain -z: a rename reports its new path, and odd untracked names come through raw, not C-quoted.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const git = require('../main/git.js');
+
+test('status lists a rename by its new path and keeps a quoted untracked name unescaped', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-git-status-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const run = args => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+  run(['init', '-q']);
+  run(['config', 'user.email', 'test@example.invalid']);
+  run(['config', 'user.name', 'Test']);
+  fs.writeFileSync(path.join(root, 'old.js'), 'module.exports = 1;\n');
+  fs.writeFileSync(path.join(root, 'm.txt'), 'one\n');
+  run(['add', 'old.js', 'm.txt']);
+  run(['commit', '-q', '-m', 'base']);
+  run(['mv', 'old.js', 'new.js']);
+  fs.writeFileSync(path.join(root, 'm.txt'), 'two\n');
+  const odd = 'sp ace "q".txt';
+  fs.writeFileSync(path.join(root, odd), 'x\n');
+
+  const result = await git.status(root);
+  assert.equal(result.repo, true);
+  const byPath = new Map(result.files.map(file => [file.path, file.status]));
+  assert.equal(byPath.get('new.js'), 'R', 'a staged rename reports its new path');
+  assert.equal(byPath.has('old.js'), false, 'the original path is not listed as its own entry');
+  assert.equal(byPath.get('m.txt'), 'M');
+  assert.equal(byPath.get(odd), '??', 'an untracked name with spaces and quotes stays raw');
+  assert.equal(result.files.length, 3);
+});
