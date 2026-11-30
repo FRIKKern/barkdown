@@ -89,7 +89,8 @@ function acquireFileLease(file, { busy = 'Storage is owned by another writer', c
       if (fd === undefined) {
         if (!Number.isSafeInteger(owner?.pid) || owner.pid <= 0) throw new Error('Storage lease has no valid owner');
         if (completeOwner && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(owner.lease)) throw new Error('Storage lease has no valid owner token; inspect it before recovery');
-        try { process.kill(owner.pid, 0); throw new Error(busy); } catch (probe) { if (probe.code !== 'ESRCH') throw probe; }
+        // EPERM means the owner exists under another user: it is alive, so report busy.
+        try { process.kill(owner.pid, 0); throw new Error(busy); } catch (probe) { if (probe.code === 'EPERM') throw new Error(busy); if (probe.code !== 'ESRCH') throw probe; }
         checkpoint('stale-owner-read');
         fs.renameSync(file, file + '.abandoned-' + crypto.randomUUID());
         try { fd = open(); } catch (raced) { if (raced.code === 'EEXIST') throw new Error(busy); throw raced; }

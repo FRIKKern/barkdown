@@ -48,4 +48,11 @@ fs.writeFileSync(blocked, JSON.stringify({ pid: 2147483647 })); fs.writeFileSync
 assert.throws(() => acquireFileLease(blocked), /inspect retained recovery lease/);
 assert.equal(JSON.parse(fs.readFileSync(blocked)).pid, 2147483647);
 console.log('PASS interrupted recovery gate remains explicit instead of guessing ownership');
+const foreign = path.join(root, 'foreign.json'), kill = process.kill;
+fs.writeFileSync(foreign, JSON.stringify({ pid: 4242 }));
+process.kill = (pid, signal) => { if (pid === 4242 && signal === 0) throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' }); return kill.call(process, pid, signal); };
+try { assert.throws(() => acquireFileLease(foreign, { busy: 'fixture lease busy' }), /^Error: fixture lease busy$/); }
+finally { process.kill = kill; }
+assert.equal(JSON.parse(fs.readFileSync(foreign)).pid, 4242, 'live foreign owner keeps its lease');
+console.log('PASS owner of another user (EPERM probe) reads as busy');
 console.log('Lease fixtures retained:', root);
