@@ -148,6 +148,20 @@ assert(capped.text.endsWith('(Stopped after 24 steps; send again to continue.)')
 assert(events.filter(e => e.type === 'tool_start').length === 24, 'expected 24 tool steps');
 console.log('step cap ok: stopped after 24 steps says so');
 
+// open_website on a page that answers 404 says so before the text it read.
+{
+  const http = require('http');
+  const server = http.createServer((req, res) => { res.writeHead(404, { 'content-type': 'text/html' }); res.end('<title>Missing</title><p>Nothing here</p>'); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await runScenario([
+      { stop_reason: 'tool_use', content: [use('o1', 'open_website', { url: `http://127.0.0.1:${server.address().port}/gone` })] },
+      params => { const result = params.messages.at(-1).content[0]; assert(String(result.content).startsWith('The site answered 404 Not Found.') && String(result.content).includes('Nothing here'), 'open_website 404 result: ' + JSON.stringify(result).slice(0, 200)); return { stop_reason: 'end_turn', content: [text('Seen.')] }; },
+    ]);
+  } finally { server.close(); }
+  console.log('open_website ok: an HTTP error status leads the result');
+}
+
 // 4. Cancellation stops the loop and resolves pending approvals as declined.
 let cancelledEvents = [];
 agent.setClientFactory(() => fakeClient([{ stop_reason: 'tool_use', content: [use('w3', 'write_file', { path: 'x.txt', contents: 'x', summary: 'x' })] }, { stop_reason: 'end_turn', content: [text('after cancel')] }]));
