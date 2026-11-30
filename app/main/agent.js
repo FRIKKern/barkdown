@@ -326,6 +326,12 @@ async function startApi({ chatId, messages, context, settings, send, images, ori
         finalText += '\n';
         run.emit({ type: 'text_break' });
       }
+      // The loop condition only fails after the 24th turn left work pending; say so instead of looking finished.
+      if (turns > 24 && !run.cancelled) {
+        const note = '(Stopped after 24 steps; send again to continue.)';
+        finalText += '\n\n' + note;
+        run.emit({ type: 'text_delta', text: '\n\n' + note });
+      }
       if (tokens.input || tokens.output) run.emit({ type: 'usage', tokens });
       run.emit({ type: 'done', cancelled: run.cancelled, text: finalText.trim(), history, finalMessage });
     } catch (error) {
