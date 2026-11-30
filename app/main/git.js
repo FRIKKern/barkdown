@@ -66,7 +66,8 @@ function parseDiff(raw) {
       const m = /@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)/.exec(line);
       hunk = { header: line, oldStart: m ? Number(m[1]) : 0, newStart: m ? Number(m[2]) : 0, context: m ? m[3].trim() : '', lines: [] };
       file.hunks.push(hunk);
-    } else if (hunk && (line.startsWith('+') || line.startsWith('-') || line.startsWith(' ') || line === '')) {
+    } else if (hunk && (line.startsWith('+') || line.startsWith('-') || line.startsWith(' '))) {
+      // Git writes a blank context line as ' '; a bare '' is only the text after the final newline.
       if (line.startsWith('+++') || line.startsWith('---')) continue;
       const kind = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : 'ctx';
       if (kind === 'add') file.additions++;

@@ -219,3 +219,8 @@ test('a page with two sub-pages exports Parent.md and Parent/Child.md with a rel
   const again = await exportTree({ tree: { id: 'other', title: 'Parent', children: [] }, ...deps(dir, ''), chooseFolder: async () => dir, readNote: async () => ({ title: 'Parent', blocks: [{ type: 'paragraph', content: [t('x')] }] }) });
   assert.equal(again.filePath, path.join(dir, 'Parent 2.md'));
 });
+
+test('a heading that ends in " #" keeps its "#" when read back as Markdown', () => {
+  const md = toMarkdown([{ type: 'heading', level: 2, text: 'Ranked #' }]);
+  assert.ok(md.includes('## Ranked \\#'), md);
+});

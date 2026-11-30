@@ -192,6 +192,47 @@ console.log('step cap ok: stopped after 24 steps says so');
   console.log('open_website ok: an HTTP error status leads the result');
 }
 
+// open_website decodes each HTML entity once: a page's literal '&lt;b&gt;' stays text, and quotes are decoded.
+{
+  const http = require('http');
+  const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<title>Entities</title><p>a &amp;lt;b&amp;gt; &quot;c&quot;</p>'); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await runScenario([
+      { stop_reason: 'tool_use', content: [use('e1', 'open_website', { url: `http://127.0.0.1:${server.address().port}/` })] },
+      params => { const result = params.messages.at(-1).content[0]; assert(String(result.content).includes('a &lt;b&gt; "c"'), 'open_website entities: ' + JSON.stringify(result).slice(0, 300)); return { stop_reason: 'end_turn', content: [text('Read.')] }; },
+    ]);
+  } finally { server.close(); }
+  console.log('open_website ok: each entity decoded once');
+}
+
+// A tool name the loop does not know is a tool error, not a result that reads as success.
+await runScenario([
+  { stop_reason: 'tool_use', content: [use('x1', 'no_such_tool', {})] },
+  params => { const result = params.messages.at(-1).content[0]; assert(result.is_error === true && String(result.content).startsWith('Error: Unknown tool'), 'unknown tool result: ' + JSON.stringify(result)); return { stop_reason: 'end_turn', content: [text('Unknown.')] }; },
+]);
+console.log('unknown tool ok: reported as a tool error');
+
+// list_files and git_diff say when they were cut short, so a cut answer does not read as the whole.
+{
+  const many = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-many-'));
+  for (let i = 0; i < 700; i++) fs.writeFileSync(path.join(many, `f${String(i).padStart(3, '0')}.txt`), '');
+  await runScenario([
+    { stop_reason: 'tool_use', content: [use('lc', 'list_files', {})] },
+    params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && /\(listing cut at 600 entries; name a dir to see more\)$/.test(result.content), 'list_files cut line: ' + String(result.content).slice(-200)); return { stop_reason: 'end_turn', content: [text('Listed.')] }; },
+  ], { context: { folder: many } });
+  const big = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-diff-'));
+  const gitIn = (...args) => require('child_process').execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: big });
+  gitIn('init', '-q'); fs.writeFileSync(path.join(big, 'big.txt'), 'start\n'); gitIn('add', 'big.txt'); gitIn('commit', '-q', '-m', 'start');
+  fs.writeFileSync(path.join(big, 'big.txt'), ('x'.repeat(99) + '\n').repeat(500));
+  await runScenario([
+    { stop_reason: 'tool_use', content: [use('gd', 'git_diff', {})] },
+    params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && String(result.content).includes('\n(diff cut at 40,000 of '), 'git_diff cut line: ' + String(result.content).slice(-200)); return { stop_reason: 'end_turn', content: [text('Reviewed.')] }; },
+  ], { context: { folder: big } });
+  fs.rmSync(many, { recursive: true, force: true }); fs.rmSync(big, { recursive: true, force: true });
+  console.log('list_files and git_diff ok: a cut answer says so');
+}
+
 // 4. Cancellation stops the loop and resolves pending approvals as declined.
 let cancelledEvents = [];
 agent.setClientFactory(() => fakeClient([{ stop_reason: 'tool_use', content: [use('w3', 'write_file', { path: 'x.txt', contents: 'x', summary: 'x' })] }, { stop_reason: 'end_turn', content: [text('after cancel')] }]));

@@ -238,3 +238,23 @@ test('the wider catalogue: what needs No approvals, what stays a person\'s, and 
     const help = await t.run('help', 'note', 'edit'); assert.match(help.out, /--rev/); assert.match(help.out, /required for replace/);
   } finally { t.control.close(); }
 });
+
+test('regressions: empty --instance and --user-data, an @ folder, a stray word and a socket line that is not an object', async () => {
+  const t = setup();
+  try {
+    let r = await t.run('status', '--instance'); assert.equal(r.code, 2, r.err); assert.match(r.err, /--instance needs a value/);
+    r = await t.run('status', '--user-data='); assert.equal(r.code, 2, r.err); assert.match(r.err, /--user-data needs a value/);
+    r = await t.run('chat', 'new', '--folder', '@archive', '--json'); assert.equal(r.code, 0, r.err);
+    assert.equal(JSON.parse(r.out).result.args.folder, path.join(process.cwd(), '@archive'), 'a folder named @archive is not a file read');
+    await assert.rejects(call(t.pointer(), 'status', { _: ['now'] }), error => error.code === 'usage' && /"now" is extra/.test(error.message));
+    const pointer = t.pointer(), socket = net.connect(pointer.socket);
+    const lines = await new Promise((resolve, reject) => {
+      let buffer = ''; socket.on('error', reject);
+      socket.on('data', chunk => { buffer += chunk; const got = buffer.split('\n').filter(Boolean); if (got.length >= 2) resolve(got.map(line => JSON.parse(line))); });
+      socket.write('null\n' + JSON.stringify({ id: 2, token: pointer.token, command: 'status', args: {} }) + '\n');
+    });
+    socket.destroy();
+    assert.deepEqual([lines[0].ok, lines[0].error.code], [false, 'bad_request']);
+    assert.deepEqual([lines[1].id, lines[1].ok, lines[1].result.app], [2, true, 'Barkdown'], 'the connection keeps answering after a null line');
+  } finally { t.control.close(); }
+});

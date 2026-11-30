@@ -167,6 +167,14 @@ assert.equal(siteAllowed({ mode: 'list', list: ['localhost'] }, 'http://localhos
 assert.equal(siteAllowed({ mode: 'list', list: ['localhost'] }, 'http://localhost/'), true);
 assert.equal(siteAllowed({ mode: 'list', list: ['[::1]:3000'] }, 'http://[::1]:3000/'), true);
 assert.equal(siteAllowed({ mode: 'list', list: ['[::1]:3000'] }, 'http://[::1]:3001/'), false);
+// Ad-blocking allow entries go through the same matcher, so '*.example.com' allows the site and its subdomains.
+assert.equal(siteAllowed({ mode: 'list', list: ['*.example.com'] }, 'https://www.example.com'), true);
+assert.equal(siteAllowed({ mode: 'list', list: ['*.example.com'] }, 'https://example.com/'), true);
+{
+  const source = require('node:fs').readFileSync(new URL('../main/main.js', import.meta.url), 'utf8');
+  const blocking = source.slice(source.indexOf('function attachBlocking('), source.indexOf('blocker().then(', source.indexOf('function attachBlocking(')));
+  assert.match(blocking, /siteAllowed\(\{ mode: 'list', list: policy\.allow \|\| \[\] \}, page\)/, 'attachBlocking matches allow entries with siteAllowed');
+}
 {
   const asked = []; let answer = false; let mode = 'auto', sites = { mode: 'all', list: [] };
   const contents = new Map([[201, fakeContents(201, 'https://shop.example/cart')]]);
