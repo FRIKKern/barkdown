@@ -119,6 +119,11 @@
       "commit": "e76967587864ce28d86d6ca14a412a6ed7a64eac",
       "reason": "The browser key action knows F1-F12 and the plus key; agent tool input only, with no visible layout change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "d6e35b27453393a4e5dcb47f79e80113804e172c",
+      "reason": "Markdown import keeps protocol-relative pictures as remote links; import logic only, with no visible layout change.",
+      "date": "2026-11-30"
     }
   ]
 }
