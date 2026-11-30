@@ -166,6 +166,15 @@ test('a callout title ending in a space or holding a line break exports as one b
   assert.ok(toMarkdown([{ type: 'note', title: 'Two\nlines', content: [t('x')] }]).includes('> **Two lines**'));
 });
 
+test('a notelink node with a javascript: href in paper blocks exports as plain text', () => {
+  for (const href of ['javascript:alert(1)', 'JavaScript:x.md', 'https://example.com/a.md', '/etc/a.md']) {
+    const md = toMarkdown([{ type: 'paragraph', content: [{ type: 'notelink', href, label: 'x' }] }]);
+    assert.ok(!md.includes(href) && !/javascript:/i.test(md), md);
+    assert.equal(md.trim(), 'x');
+  }
+  assert.ok(toMarkdown([{ type: 'paragraph', content: [{ type: 'notelink', href: '../Parent.md', label: 'up' }] }]).includes('[up](../Parent.md)'));
+});
+
 test('the suggested file name is never a Windows device name', () => {
   for (const title of ['con', 'COM1', 'Aux', 'nul', 'lpt9', 'PRN']) assert.notEqual(fileName(title).toLowerCase(), title.toLowerCase());
   assert.equal(fileName('con'), 'con_');

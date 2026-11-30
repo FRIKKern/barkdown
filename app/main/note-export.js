@@ -42,6 +42,8 @@ function itemParts(item) {
 }
 
 // ---------- Markdown ----------
+// A relative path to an exported note, as relink makes it: encoded segments, no scheme, not rooted, ends .md.
+const isNotePath = href => typeof href === 'string' && /^(?![\/\\])[^:\\]*\.md$/i.test(href);
 // Backslash-escape every character that could start markup, so note text never becomes a link, HTML or emphasis.
 // A `(` right after a `]` (or opening a run that may follow one) is escaped too: Barkdown's own small Markdown
 // reader ignores backslashes, and `\](` must not read back as a link there either.
@@ -78,7 +80,9 @@ function inlineMd(nodes, ctx = {}) {
       case 'link': { const href = safeHref(n.href), body = inner(); return href && body ? `[${body}](${mdUrl(href)})` : body; }
       case 'wikilink': return mdText(n.alias || n.target || '');
       // A link to another note in the same folder export (exportTree): href is the relative path made there.
-      case 'notelink': return `[${mdText(n.label)}](${mdUrl(n.href)})`;
+      // A notelink that arrives in a paper's own blocks may carry any address, so only a relative .md path with
+      // no scheme becomes a link; anything else (javascript:, http:, /abs) is written as its label text.
+      case 'notelink': return isNotePath(n.href) ? `[${mdText(n.label)}](${mdUrl(n.href)})` : mdText(n.label ?? '');
       case 'tag': return mdText('#' + (n.name || ''));
       default: return Array.isArray(n.children) ? inner() : mdText(n.value ?? n.text ?? n.fallback ?? '');
     }
