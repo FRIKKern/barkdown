@@ -114,7 +114,9 @@ function suggest(places, query, limit = 8) {
     const url = place.url.toLowerCase(), title = (place.title || '').toLowerCase();
     const at = url.indexOf(q), inTitle = title.indexOf(q);
     if (at < 0 && inTitle < 0) continue;
-    const hostStart = url.indexOf('://') + 3, atHost = at >= 0 && at >= hostStart && at < url.indexOf('/', hostStart) + 1;
+    // A bookmark kept as 'https://example.com' has no '/' after the host, so its host runs to the end.
+    const hostStart = url.indexOf('://') + 3, slash = url.indexOf('/', hostStart), hostEnd = slash < 0 ? url.length : slash + 1;
+    const atHost = at >= 0 && at >= hostStart && at < hostEnd;
     out.push({ place, rank: (atHost ? 100 : 0) + (at === hostStart ? 50 : 0) + (inTitle === 0 ? 20 : 0) + score(place) });
   }
   return out.sort((a, b) => b.rank - a.rank).slice(0, limit).map(({ place }) => ({ url: place.url, title: place.title, bookmark: Boolean(place.bookmark) }));
