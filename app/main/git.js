@@ -3,8 +3,10 @@ const { execFile } = require('child_process');
 
 function run(root, args, maxBuffer = 20 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
-    execFile('git', args, { cwd: root, maxBuffer, windowsHide: true }, (error, stdout, stderr) => {
-      if (error) reject(new Error((stderr || error.message || '').trim() || 'git failed'));
+    // quotePath=false keeps accented names as written instead of "\303\245.md" escapes.
+    execFile('git', ['-c', 'core.quotePath=false', ...args], { cwd: root, maxBuffer, windowsHide: true }, (error, stdout, stderr) => {
+      // stdout rides along: 'diff --no-index' exits 1 whenever the files differ.
+      if (error) reject(Object.assign(new Error((stderr || error.message || '').trim() || 'git failed'), { stdout }));
       else resolve(stdout);
     });
   });
@@ -80,7 +82,7 @@ async function diff(root, options = {}) {
       if (line.startsWith('??')) untracked.push(line.slice(3).replace(/^"|"$/g, ''));
     }
     for (const file of untracked.slice(0, 40)) {
-      try { raw += '\n' + (await run(root, ['diff', '--no-color', '--no-index', '--', '/dev/null', file]).catch(e => e.message.startsWith('diff --git') ? e.message : '')); } catch {}
+      try { raw += '\n' + (await run(root, ['diff', '--no-color', '--no-index', '--', '/dev/null', file]).catch(e => String(e.stdout || '').startsWith('diff --git') ? e.stdout : '')); } catch {}
     }
   }
   const files = parseDiff(raw);
