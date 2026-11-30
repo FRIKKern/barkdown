@@ -153,9 +153,16 @@ async function executeTool(run, name, input) {
       return `Created document ${doc.id} ("${doc.title}") at rev 1.`;
     }
     case 'open_website': {
-      let url = input.url;
-      if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-      emit({ type: 'activity', target: { kind: 'web', url, title: new URL(url).hostname }, label: 'Opened the website', detail: url });
+      let url = String(input.url || '').trim();
+      // Only a bare host gets https://; any other scheme (ftp:, javascript:) is refused, as agent tabs do.
+      // A scheme-like prefix followed by a digit is a host:port, so it stays bare.
+      if (!/^https?:\/\//i.test(url)) {
+        if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(url)) throw new Error('Only http(s) addresses can be opened');
+        url = 'https://' + url;
+      }
+      let host;
+      try { host = new URL(url).hostname; } catch { throw new Error(`Could not read ${JSON.stringify(String(input.url || ''))} as a web address`); }
+      emit({ type: 'activity', target: { kind: 'web', url, title: host }, label: 'Opened the website', detail: url });
       try { return await fetchReadable(url); } catch (error) { return `Opened ${url} in a tab, but could not fetch its text: ${error.message}`; }
     }
     case 'list_files': {
