@@ -604,6 +604,11 @@
       "commit": "81ae245aa484252a3d1623efad0269ada1eb946a",
       "reason": "Main-process README describes note embeds and protocol-relative pictures in Markdown import; documentation only",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "9d148bbf7942c082901a4b80fd5ab82bcd3710d7",
+      "reason": "Callout titles export to Markdown trimmed onto one bold line; no visible UI change",
+      "date": "2026-11-30"
     }
   ]
 }
