@@ -94,6 +94,8 @@ test('arguments: positionals, types, aliases, what is missing and what is unknow
     await refused(call(pointer, 'chat.send', {}), 'usage');
     await refused(call(pointer, 'chat.read', { nope: 1 }), 'usage');
     await refused(call(pointer, 'chat.open', { _: ['a', 'b'] }), 'usage');
+    // A misspelt flag is named, not hidden behind the missing argument it was meant to fill.
+    await assert.rejects(call(pointer, 'chat.open', { chatt: 'x' }), error => error.code === 'usage' && /no argument "chatt"/.test(error.message));
     await refused(call(pointer, 'chat.frobnicate', {}), 'unknown_command');
     // What changed something is logged; reads are not.
     const log = await call(pointer, 'log', { limit: 10 });

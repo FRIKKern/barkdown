@@ -38,6 +38,8 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
     const args = { ...raw }, positional = Array.isArray(args._) ? args._ : []; delete args._;
     const names = Object.entries(command.args).filter(([, spec]) => spec.positional).map(([name]) => name);
     positional.forEach((value, index) => { const name = names[index]; if (!name) throw fail('usage', `${command.name} takes ${names.length} positional argument${names.length === 1 ? '' : 's'}: ${names.join(', ') || 'none'}`); if (args[name] === undefined) args[name] = value; });
+    // A misspelt flag is named before any missing-argument message, so the typo is what the person sees.
+    for (const name of Object.keys(args)) if (!(name in command.args)) throw fail('usage', `${command.name} has no argument "${name}". It takes: ${Object.keys(command.args).join(', ') || 'nothing'}`);
     for (const [name, spec] of Object.entries(command.args)) {
       if (args[name] === undefined) { if (spec.required) throw fail('usage', `${command.name} needs ${name}: ${spec.help}. Example: ${command.example}`); continue; }
       if (spec.type === 'number') { const n = Number(args[name]); if (!Number.isFinite(n)) throw fail('usage', `${name} must be a number`); args[name] = n; }
@@ -51,7 +53,6 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
       if (spec.type === 'paths') { const list = (Array.isArray(args[name]) ? args[name] : [args[name]]).map(String).filter(Boolean); if (!list.length) throw fail('usage', `${name} needs a file path`); args[name] = list; }
       if (spec.type === 'json' && typeof args[name] === 'string') { try { args[name] = JSON.parse(args[name]); } catch { /* a bare word is a string */ } }
     }
-    for (const name of Object.keys(args)) if (!(name in command.args)) throw fail('usage', `${command.name} has no argument "${name}". It takes: ${Object.keys(command.args).join(', ') || 'nothing'}`);
     return args;
   }
 
