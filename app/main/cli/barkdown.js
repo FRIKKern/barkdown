@@ -68,6 +68,12 @@ function helpFor(command) {
 const headOf = command => command.name.includes('.') ? command.name.split('.')[0] : 'app';
 // "barkdown chat" names a group, not a command: it is answered with that group's part of the overview.
 const groupNamed = name => !find(name) && !FORBIDDEN[name] && COMMANDS.some(command => headOf(command) === name) ? name : null;
+// "chat frobnicate" names a group that exists with an action it lacks: both words are reported, with the group's list.
+function unknownIn(name, words) {
+  const group = words.length > 1 ? groupNamed(words[0].toLowerCase()) : null;
+  const message = group ? `There is no command "${group} ${words[1]}". Run "barkdown commands ${group}".` : `There is no command "${name}". Run "barkdown commands".`;
+  return Object.assign(new Error(message), { code: 'usage' });
+}
 function overview(list = COMMANDS.map(c => ({ ...c, available: true })), only = null) {
   const lines = ['barkdown: control the running Barkdown app', '', `Usage: barkdown ${only || '<group>'} <action> [arguments] [--flag value] [--json]`, ''];
   let group = null;
@@ -112,9 +118,10 @@ async function main(argv) {
     const asked = words[0] === 'help' ? words.slice(1) : words;
     const group = asked.length === 1 ? groupNamed(asked[0].toLowerCase()) : null;
     if (group) { const help = words[0] === 'help' || globals.help; (help ? process.stdout : process.stderr).write(overview(await available(globals), group) + '\n'); return help ? 0 : EXIT.usage; }
-    if (words[0] === 'help' || globals.help) { const { name } = resolve(asked); if (FORBIDDEN[name]) return failed(Object.assign(new Error(FORBIDDEN[name]), { code: 'forbidden' })); const command = find(name); if (!command) return failed(Object.assign(new Error(`There is no command "${name}". Run "barkdown commands".`), { code: 'usage' })); process.stdout.write(helpFor(command) + '\n'); return 0; }
+    if (words[0] === 'help' || globals.help) { const { name } = resolve(asked); if (FORBIDDEN[name]) return failed(Object.assign(new Error(FORBIDDEN[name]), { code: 'forbidden' })); const command = find(name); if (!command) return failed(unknownIn(name, asked)); process.stdout.write(helpFor(command) + '\n'); return 0; }
     const { name, rest } = resolve(words);
     const command = find(name);
+    if (!command && !FORBIDDEN[name] && name === words[0].toLowerCase() && groupNamed(name)) throw unknownIn(name, words);
     const args = { ...flags };
     // A path keeps its backslashes: "C:\new\notes" is a Windows folder, not a line break.
     for (const key of Object.keys(args)) args[key] = Array.isArray(args[key]) ? args[key] : expand(args[key], command?.args[key]?.type === 'path');
