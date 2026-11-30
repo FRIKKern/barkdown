@@ -163,6 +163,7 @@ test('the barkdown CLI: words to commands, flags, standard input, exit codes, he
     r = await t.run('chat', 'frobnicate'); assert.equal(r.code, 2, 'an unknown command is a usage mistake'); assert.match(r.err, /no command "chat frobnicate".*barkdown commands chat/);
     r = await t.run('help', 'chat', 'frobnicate'); assert.equal(r.code, 2); assert.match(r.err, /no command "chat frobnicate".*barkdown commands chat/);
     r = await t.run('status', '--timeout', 'abc'); assert.equal(r.code, 2); assert.match(r.err, /--timeout needs a positive number/);
+    r = await t.run('status', '--timeout', '3000000'); assert.equal(r.code, 2); assert.match(r.err, /--timeout needs at most 2147483 seconds/);
     r = await t.run('chat', 'send', 'hi', '--wait=sure'); assert.equal(r.code, 2); assert.match(r.err, /wait must be yes or no/);
     r = await t.run('chat', 'send', 'hi', '--wait=off', '--json'); assert.equal(r.code, 0, r.err); assert.equal(JSON.parse(r.out).result.args.wait, false);
     r = await t.run('help', 'chat', 'send'); assert.equal(r.code, 0); assert.match(r.out, /barkdown chat send <message>/); assert.match(r.out, /--wait/);

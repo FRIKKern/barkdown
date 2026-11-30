@@ -137,6 +137,8 @@ async function main(argv) {
     // A timeout that is not a positive number of seconds would expire at once ("within NaN s").
     const seconds = globals.timeout === undefined ? null : Number(globals.timeout);
     if (seconds !== null && (typeof globals.timeout !== 'string' || !Number.isFinite(seconds) || seconds <= 0)) throw Object.assign(new Error(`--timeout needs a positive number of seconds, not "${globals.timeout}".`), { code: 'usage' });
+    // A timer cannot wait past 2147483647 ms; a longer one fires at once and reports a false "did not answer".
+    if (seconds !== null && seconds > 2147483) throw Object.assign(new Error(`--timeout needs at most 2147483 seconds (about 24 days), not "${globals.timeout}".`), { code: 'usage' });
     const pointer = findInstance({ instance: globals.instance, userData: globals.userData });
     const timeoutMs = seconds !== null ? seconds * 1000 : (command?.timeoutMs || 30000) + 5000;
     const result = await call(pointer, name, args, { timeoutMs });
