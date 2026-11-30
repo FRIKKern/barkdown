@@ -69,6 +69,11 @@
       "commit": "c9e1cfb954735b4742cb7f236d9d70bcfbbfd259",
       "reason": "Update download guard only: after a failed check, download asks to check first instead of calling the updater. Status text only, no layout change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "569bb5cd1e8283b1e9f4b98ee6943f5847020024",
+      "reason": "Login shell probe only: a shell that timed out is retried once with a longer budget before the next candidate. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
