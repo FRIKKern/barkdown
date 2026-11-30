@@ -29,7 +29,8 @@ assert(!tools.includes('create_document') && !tools.includes('propose_document_e
   assert(rows.length === 2 && rows[0].id === 'side1' && rows[0].kind === 'side chat' && rows[0].parent?.id === 'main1', 'list_conversations rows wrong: ' + JSON.stringify(rows).slice(0, 200));
   const transcript = (await client.callTool({ name: 'read_conversation', arguments: { id: 'main1' } })).content[0].text;
   assert(transcript.includes('# Trip to Bergen') && transcript.includes('Bryggen') && transcript.includes('opened: Opened Overview'), 'read_conversation transcript wrong: ' + transcript.slice(0, 200));
-  assert((await client.callTool({ name: 'read_conversation', arguments: { id: 'nope' } })).content[0].text.startsWith('No conversation'), 'unknown id should say so');
+  const unknown = await client.callTool({ name: 'read_conversation', arguments: { id: 'nope' } });
+  assert(unknown.isError === true && unknown.content[0].text.startsWith('No conversation'), 'unknown id should be a tool error');
   for (const limit of [0, -5]) {
     const refused = await client.callTool({ name: 'read_conversation', arguments: { id: 'main1', limit } }).then(r => r.isError === true, () => true);
     assert(refused, `read_conversation limit ${limit} should be a schema error`);

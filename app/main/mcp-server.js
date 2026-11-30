@@ -108,7 +108,7 @@ server.registerTool('list_conversations', { description: 'List the conversations
 
 server.registerTool('read_conversation', { description: 'Read another conversation\'s transcript (the main chat from a side chat, or a side chat from the main chat) by id from list_conversations. Returns the last messages with what each reply opened or used.', inputSchema: { id: z.string(), limit: z.number().int().positive().max(500).optional().describe('How many latest messages to include, 1 to 500 (default 24)') } }, async ({ id, limit }) => {
   const transcript = conversations.readConversation(id, { limit: limit || 24 });
-  return text(transcript || `No conversation with id ${id}. Use list_conversations for the ids.`);
+  return transcript ? text(transcript) : { ...text(`No conversation with id ${id}. Use list_conversations for the ids.`), isError: true };
 });
 
 server.registerTool('open_website', { description: 'Open a website in a work tab beside the chat so the person can see it. Use your own web tools to read its content.', inputSchema: { url: z.string() } }, async ({ url }) => text(`Opened ${url} beside the chat.`));
