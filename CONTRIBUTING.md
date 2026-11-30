@@ -41,6 +41,8 @@ The desktop runs with existing Claude Code/Codex logins or an API key configured
 | `npm --prefix app run test:local` | Real isolated Windows database/runtime startup, recovery, Paper save and restart; requires the built checkout |
 | `npm --prefix app run test:parity` | Live editor/server comparisons; requires a deliberately selected test Barkpark and CLI target |
 
+On a pull request, Verify repository (`verify.yml`) always runs. Desktop suite (`desktop.yml`) adds Windows and macOS lanes only when the pull request touches `app/**`, `package.json`, `package-lock.json` or that workflow file, so a documentation-only pull request waits for Verify alone. Editor parity (`parity.yml`) runs weekly or on dispatch; Visual candidates (`visual.yml`) and Terminal on Windows (`terminal-windows.yml`) run only on dispatch. Dispatch them from the Actions tab when a change needs their proof.
+
 Documentation-only changes do not require a live provider run. Mocked orchestration is not proof of real storage, cloud sync or cross-machine portability. Keep failing cases visible with their tested baseline.
 
 For changes under `app/main`, `app/renderer` or `app/shared`: commit the code, run `npm --prefix app run shots`, then commit the updated screenshots, manifest and README links. A commit confined to `app/main` may instead add a `{commit, reason, date}` row under `uiExemptions` in `docs/images/status/manifest.json`; renderer and shared changes always need fresh screenshots. Do not alter old screenshots to imply a new capability; the gallery shows the actual app. Edit `docs/prd.source.html` rather than generated `docs/PRD.md`/`preview/prd.html`, then run `npm run build`.
