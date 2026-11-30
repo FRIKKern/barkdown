@@ -14,7 +14,7 @@ Mac Apple silicon and Intel have the packaged runtime and a hosted, signed and n
 
 A machine whose `TMPDIR` is on an external volume refuses `hdiutil attach` there ("Permission denied"), and the disk image rehearsal fails: run the release with `TMPDIR=/tmp/` (found 2026-10-05).
 
-`node scripts/chain.mjs` runs `npm run check` and the full `npm test` on the exact commit at HEAD, stdin closed, and writes a receipt to `.release/chain/<sha>.json` (ignored; the release uploads it). `node scripts/release.mjs <nightly|stable>` then:
+`node scripts/chain.mjs` runs `npm run check` and the full `npm test` on the exact commit at HEAD, stdin closed, and writes a receipt to `.release/chain/<sha>.json` (ignored; the release uploads it). It sets `TMPDIR` to the resolved real temp path and, unless `BARKDOWN_TEST_BP_SOURCE` is already set, points it at the Barkpark checkout `../barkpark-worktrees/barkdown-ref` beside this repository; on a machine without that checkout the Paper suites fail, so set `BARKDOWN_TEST_BP_SOURCE=<path to a Barkpark checkout>` first. `node scripts/release.mjs <nightly|stable>` then:
 
 1. refuse a dirty tree and a commit without a green full-chain receipt in the cycle evidence;
 2. build the runtime stamp, `Barkdown.app` and the disk image (`scripts/build-mac-app.mjs --dmg`);
