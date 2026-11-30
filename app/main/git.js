@@ -35,14 +35,27 @@ async function status(root) {
   return { repo: true, branch: branch.trim(), files };
 }
 
+// Git C-quotes a name holding a quote, backslash or control character even with quotePath=false.
+function unquotePath(text) {
+  const bytes = [];
+  const escapes = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 };
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '\\') { const ch = String.fromCodePoint(text.codePointAt(i)); bytes.push(...Buffer.from(ch)); i += ch.length - 1; continue; }
+    const next = text[++i];
+    if (/[0-7]/.test(next)) { bytes.push(parseInt(text.slice(i, i + 3), 8)); i += 2; } else bytes.push(escapes[next] ?? next.charCodeAt(0));
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
 function parseDiff(raw) {
   const files = [];
   let file = null;
   let hunk = null;
   for (const line of raw.split('\n')) {
     if (line.startsWith('diff --git')) {
-      const m = /diff --git a\/(.*?) b\/(.*)$/.exec(line);
-      file = { path: m ? m[2] : line, hunks: [], additions: 0, deletions: 0, binary: false };
+      const quoted = /"b\/((?:[^"\\]|\\.)*)"$/.exec(line);
+      const m = quoted ? null : /diff --git a\/(.*?) b\/(.*)$/.exec(line);
+      file = { path: quoted ? unquotePath(quoted[1]) : m ? m[2] : line, hunks: [], additions: 0, deletions: 0, binary: false };
       files.push(file);
       hunk = null;
     } else if (!file) {
@@ -75,11 +88,14 @@ async function diff(root, options = {}) {
   let raw = await run(root, args);
   const untracked = [];
   if (!options.base && !options.staged) {
-    const statusArgs = ['status', '--porcelain=v1', '--untracked-files=all'];
+    // -z keeps names unquoted, so a name holding a quote or backslash reaches git below as written.
+    const statusArgs = ['status', '--porcelain=v1', '-z', '--untracked-files=all'];
     if (options.path) statusArgs.push('--', options.path);
-    const porcelain = await run(root, statusArgs);
-    for (const line of porcelain.split('\n')) {
-      if (line.startsWith('??')) untracked.push(line.slice(3).replace(/^"|"$/g, ''));
+    const entries = (await run(root, statusArgs)).split('\0');
+    for (let i = 0; i < entries.length; i++) {
+      const code = entries[i].slice(0, 2);
+      if (code === '??') untracked.push(entries[i].slice(3));
+      else if (code.includes('R') || code.includes('C')) i++;
     }
     for (const file of untracked.slice(0, 40)) {
       try { raw += '\n' + (await run(root, ['diff', '--no-color', '--no-index', '--', '/dev/null', file]).catch(e => String(e.stdout || '').startsWith('diff --git') ? e.stdout : '')); } catch {}
