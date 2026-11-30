@@ -168,7 +168,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const {svg, markdown} = renderRoadmap(plan);
   for (const [file, content] of [[output, svg], [path.join(root, 'docs/ROADMAP.md'), markdown]]) {
     if (check) {
-      if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== content) throw new Error(`Roadmap is stale: ${path.relative(root, file).split(path.sep).join('/')} differs from the current plan. Run npm run build (or node scripts/generate-roadmap.mjs) to regenerate it.`);
+      if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== content) {
+        // One readable line, not a stack trace, so npm run check shows only the fix.
+        console.error(`Roadmap is stale: ${path.relative(root, file).split(path.sep).join('/')} differs from the current plan. Run npm run build (or node scripts/generate-roadmap.mjs) to regenerate it.`);
+        process.exit(1);
+      }
     } else {
       fs.mkdirSync(path.dirname(file), {recursive: true});
       fs.writeFileSync(file, content);
