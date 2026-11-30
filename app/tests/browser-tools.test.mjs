@@ -152,6 +152,10 @@ const wildcardAndPort = { mode: 'list', list: ['*.example.com', 'localhost:3000'
 assert.equal(siteAllowed(wildcardAndPort, 'https://shop.example.com/'), true);
 assert.equal(siteAllowed(wildcardAndPort, 'http://localhost:3000/'), true);
 assert.equal(siteAllowed(wildcardAndPort, 'https://notexample.com/'), false);
+// A bare leading dot, '.example.com', covers the site and its subdomains like '*.example.com' does.
+assert.equal(siteAllowed({ mode: 'list', list: ['.example.com'] }, 'https://www.example.com/'), true);
+assert.equal(siteAllowed({ mode: 'list', list: ['.example.com'] }, 'https://example.com/'), true);
+assert.equal(siteAllowed({ mode: 'list', list: ['.example.com'] }, 'https://notexample.com/'), false);
 // An entry with a port lets the browser in on that port only; an entry without one keeps matching every port.
 assert.equal(siteAllowed({ mode: 'list', list: ['localhost:3000'] }, 'http://localhost:3000/'), true);
 assert.equal(siteAllowed({ mode: 'list', list: ['localhost:3000'] }, 'http://localhost:3001/'), false);

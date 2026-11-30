@@ -53,8 +53,8 @@ function sensitivity({ name = '', role = '', password = false } = {}) {
   return null;
 }
 const hostOf = url => { try { return new URL(url).hostname.toLowerCase(); } catch { return ''; } };
-// Is this address on the allow-list? Entries match the host or any subdomain of it; a leading '*.' on an entry is
-// dropped. An entry with a ':port' matches only on that port (a visit with no port is on 80 or 443 by its scheme);
+// Is this address on the allow-list? Entries match the host or any subdomain of it; a leading '*.' or '.' on an entry
+// is dropped. An entry with a ':port' matches only on that port (a visit with no port is on 80 or 443 by its scheme);
 // an entry without one matches every port.
 const defaultPort = { 'http:': '80', 'https:': '443' };
 function siteAllowed(sites, url) {
@@ -63,7 +63,7 @@ function siteAllowed(sites, url) {
   const host = parsed.hostname.toLowerCase(); if (!host) return false;
   const port = parsed.port || defaultPort[parsed.protocol] || '';
   return (sites.list || []).some(entry => {
-    let e = String(entry).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^\*\./, ''), want = '';
+    let e = String(entry).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^\*?\./, ''), want = '';
     const m = e.match(/^(\[[^\]]*\]|[^:]*):(\d*)$/); if (m) { e = m[1]; want = m[2]; }
     return e && (host === e || host.endsWith('.' + e)) && (!want || want === port);
   });
