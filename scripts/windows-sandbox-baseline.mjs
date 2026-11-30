@@ -65,8 +65,8 @@ export function prepareBaseline(outputDirectory) {
   return result;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    if (process.argv.length !== 3) throw Error('Usage: node scripts/windows-sandbox-baseline.mjs <absolute-new-output-directory>');
+  if (process.argv.length !== 3) { console.error('Usage: node scripts/windows-sandbox-baseline.mjs <absolute-new-output-directory>'); process.exitCode = 2; }
+  else try {
     console.log(JSON.stringify(prepareBaseline(process.argv[2])));
   } catch (error) {console.error(error.message);process.exitCode=1;}
 }

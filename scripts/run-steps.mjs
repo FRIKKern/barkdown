@@ -75,8 +75,8 @@ export function runSteps(plan, output, root = repository) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    if (process.argv.length !== 4) throw Error('Usage: node scripts/run-steps.mjs <plan.json> <new-output-directory>');
+  if (process.argv.length !== 4) { console.error('Usage: node scripts/run-steps.mjs <plan.json> <new-output-directory>'); process.exitCode = 2; }
+  else try {
     const report = runSteps(JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), process.argv[3]);
     process.exitCode = report.status === 'passed' ? 0 : 1;
   } catch (error) { console.error(error.message); process.exitCode = 1; }
