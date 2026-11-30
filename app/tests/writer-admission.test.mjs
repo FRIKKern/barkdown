@@ -224,3 +224,23 @@ test('refused table edits and unavailable Undo count as answered and leave nothi
   await assert.rejects(edits.apply({ id: 'bp:x', baseRev: 1, mode: 'append', markdown: 'x' }, { enabled: true, writes: false, server: 'http://127.0.0.1:9', dataset: 'test' }), { status: 409, message: /Live editing is off/ });
   assert.deepEqual(control.inspect().pending, []);
 });
+
+test('an edit whose Markdown or table cells cannot convert is refused before sending and leaves nothing pending', async () => {
+  const { store, control } = fixture(), documents = createDocuments(store), edits = createAgentEdits({ store, documents });
+  const text = value => [{ type: 'text', value }];
+  const paper = { _id: 'fixture', rev: 3, blocks: [{ id: 'intro', type: 'paragraph', content: text('Keep prose') }, { id: 'table', type: 'table', rows: [{ cells: [text('Cell')] }] }] };
+  let posts = 0;
+  const server = http.createServer((request, response) => {
+    response.setHeader('content-type', 'application/json');
+    if (request.method === 'GET') response.end(JSON.stringify({ result: paper }));
+    else { posts++; response.statusCode = 500; response.end('{}'); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const config = { enabled: true, writes: true, server: 'http://127.0.0.1:' + server.address().port, dataset: 'test' };
+  try {
+    await assert.rejects(edits.apply({ id: 'bp:fixture', baseRev: 3, mode: 'append', markdown: '> > Nested quote', summary: 'Nested' }, config), { status: 409, message: /nested blockquote/ });
+    await assert.rejects(edits.applyTable({ id: 'bp:fixture', baseRev: 3, blockId: 'table', cells: [{ row: -1, column: 0, text: 'Bad row' }] }, config), { status: 409, message: /Invalid cell coordinates/ });
+    assert.equal(posts, 0, 'nothing was sent');
+    assert.deepEqual(control.inspect().pending, []);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
