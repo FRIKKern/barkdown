@@ -18,9 +18,18 @@ async function status(root) {
   if (!(await isRepo(root))) return { repo: false };
   const [branch, porcelain] = await Promise.all([
     run(root, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => ''),
-    run(root, ['status', '--porcelain=v1', '--untracked-files=all']),
+    run(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
   ]);
-  const files = porcelain.split('\n').filter(Boolean).map(line => ({ status: line.slice(0, 2).trim() || '??', path: line.slice(3).replace(/^"|"$/g, '') }));
+  // -z keeps paths unquoted; a rename or copy lists its new path first, then the original as an extra field.
+  const entries = porcelain.split('\0');
+  const files = [];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (!entry) continue;
+    const code = entry.slice(0, 2);
+    files.push({ status: code.trim() || '??', path: entry.slice(3) });
+    if (code.includes('R') || code.includes('C')) i++;
+  }
   return { repo: true, branch: branch.trim(), files };
 }
 
