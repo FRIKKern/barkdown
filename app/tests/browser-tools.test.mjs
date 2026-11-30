@@ -34,6 +34,8 @@ assert.deepEqual(parseKey('a'), { key: 'a', code: 'KeyA', windowsVirtualKeyCode:
 assert.deepEqual(parseKey('cmd+a'), { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 4, text: undefined, commands: ['selectAll'] });
 assert.deepEqual(parseKey('shift+Tab').modifiers, 8); assert.equal(parseKey('ctrl+alt+Delete').modifiers, 3); assert.equal(parseKey('ArrowDown').key, 'ArrowDown');
 assert.throws(() => parseKey(''), /Name a key/);
+assert.equal(parseKey('F5').windowsVirtualKeyCode, 116); assert.equal(parseKey('f12').key, 'F12');
+assert.equal(parseKey('cmd++').key, '+'); assert.equal(parseKey('cmd++').modifiers, 4); assert.equal(parseKey('+').text, '+'); assert.equal(parseKey('shift+plus').key, '+');
 
 // --- the tools with fakes: inventory, refusals, open flow
 function fakeContents(id, url = 'https://a.example/') {

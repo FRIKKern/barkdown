@@ -31,7 +31,8 @@ const TEXT_LIMIT = 60000, CONSOLE_LIMIT = 500, NETWORK_LIMIT = 500, NAVIGATE_TIM
 // [key, code, virtual key, character]: Enter and Space carry a character so pages see keypress and submit forms.
 const KEYS = { enter: ['Enter', 'Enter', 13, '\r'], return: ['Enter', 'Enter', 13, '\r'], tab: ['Tab', 'Tab', 9], escape: ['Escape', 'Escape', 27], esc: ['Escape', 'Escape', 27], backspace: ['Backspace', 'Backspace', 8], delete: ['Delete', 'Delete', 46],
   arrowup: ['ArrowUp', 'ArrowUp', 38], arrowdown: ['ArrowDown', 'ArrowDown', 40], arrowleft: ['ArrowLeft', 'ArrowLeft', 37], arrowright: ['ArrowRight', 'ArrowRight', 39], up: ['ArrowUp', 'ArrowUp', 38], down: ['ArrowDown', 'ArrowDown', 40], left: ['ArrowLeft', 'ArrowLeft', 37], right: ['ArrowRight', 'ArrowRight', 39],
-  home: ['Home', 'Home', 36], end: ['End', 'End', 35], pageup: ['PageUp', 'PageUp', 33], pagedown: ['PageDown', 'PageDown', 34], space: [' ', 'Space', 32, ' '] };
+  home: ['Home', 'Home', 36], end: ['End', 'End', 35], pageup: ['PageUp', 'PageUp', 33], pagedown: ['PageDown', 'PageDown', 34], space: [' ', 'Space', 32, ' '], plus: ['+', 'Equal', 187, '+'], '+': ['+', 'Equal', 187, '+'] };
+for (let n = 1; n <= 12; n++) KEYS['f' + n] = ['F' + n, 'F' + n, 111 + n];
 const MODIFIERS = { alt: 1, option: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, super: 4, shift: 8 };
 // Editing commands Chromium performs for the mac shortcuts (dispatchKeyEvent's `commands`).
 const COMMANDS = { a: 'selectAll', c: 'copy', v: 'paste', x: 'cut', z: 'undo' };
@@ -62,7 +63,9 @@ const clip = (value, limit = TEXT_LIMIT) => { const s = String(value ?? ''); ret
 
 // A key chord like "cmd+shift+p", "Return", "a" → the DevTools key events to send.
 function parseKey(chord) {
-  const parts = String(chord || '').split('+').map(p => p.trim()).filter(Boolean);
+  // A trailing empty part is the plus key itself: "+" and "cmd++".
+  const split = String(chord || '').split('+').map(p => p.trim());
+  const parts = split.filter(Boolean); if (split.length > 1 && split.at(-1) === '') parts.push('+');
   if (!parts.length) fail('browser_key', 'Name a key, like Return, Tab or cmd+a');
   let modifiers = 0; const names = [];
   for (const part of parts) { const m = MODIFIERS[part.toLowerCase()]; if (m !== undefined && parts.length > 1 && part !== parts.at(-1)) modifiers |= m; else names.push(part); }
