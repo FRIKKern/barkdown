@@ -774,6 +774,21 @@
       "commit": "0925d89fa8ee58ab77bf7829d4582cc8c78c8fef",
       "reason": "Import Markdown also accepts a .zip export in the file dialog; the status screens do not show this dialog.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "5732808c943c358c4a506ad22ac23b2a72f88e80",
+      "reason": "Chat search reads a quoted phrase and from:me or from:assistant in the main process; no visible change on the status screens",
+      "date": "2026-11-30"
+    },
+    {
+      "commit": "140dc7bebb22aec831d7cb6ed96a1b255d8efec7",
+      "reason": "Markdown import links wiki links to front matter aliases in the main process; no visible change on the status screens",
+      "date": "2026-11-30"
+    },
+    {
+      "commit": "b6f7eb4f7cae72258a756c9d70184affad2bf1e5",
+      "reason": "The API chat gains a search_conversations tool in the main process; no visible change on the status screens",
+      "date": "2026-11-30"
     }
   ]
 }
