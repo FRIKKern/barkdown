@@ -148,7 +148,7 @@ export function verifyBundle(root) {
 }
 if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   try {
-    const [command,output]=process.argv.slice(2),root=process.cwd();
+    const [command,output]=process.argv.slice(2),root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
     if(command==='verify' && output) { console.log(JSON.stringify({status:verifyBundle(output).status})); }
     else if(output && ['prepare','pack'].includes(command)) {
       const head=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
