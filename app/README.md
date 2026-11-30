@@ -43,7 +43,7 @@ Other `app/` scripts:
 | Workspaces | Per-chat working folders and tabs for notes, project files, websites, terminal, reviews and side chats. Favorites reopen individual destinations. |
 | Pages | Human-controlled nesting and order. Cloud discovery stays in Cloud archive; opening a paper does not place it. |
 | Agent work | Document read/search/create/direct-edit tools, visible activity, revision checks and Undo. File/command permissions retain their provider-specific boundaries. |
-| Local runtime | Windows source setup uses a built Barkpark checkout and an owned PostgreSQL cluster. The [C098 unsigned Windows package](../docs/cycles/evidence/C098/pty-package-review.md) carries the runtime and proves Paper save/restart, bounded forced-host recovery, reader and PowerShell terminal on the developer host. macOS nightlies also carry a runtime. Clean Windows installation remains open. |
+| Local runtime | Windows source setup uses a built Barkpark checkout and an owned PostgreSQL cluster. The [C098 unsigned Windows package](../docs/cycles/evidence/C098/pty-package-review.md) carries the runtime and proves Paper save/restart, bounded forced-host recovery, reader and PowerShell terminal on the developer host. macOS nightlies also carry a runtime. From source on Apple silicon, `npm start` fetches the packaged runtime for `app/BARKPARK_REF` into `runtime/` and starts Electron with `BARKDOWN_CARRIED_RUNTIME` ([source runtime](../docs/LOCAL-BARKPARK.md#from-source-on-apple-silicon)). Clean Windows installation remains open. |
 
 ## Providers
 
