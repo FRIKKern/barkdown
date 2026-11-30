@@ -2,7 +2,7 @@ import fs from 'node:fs';import path from 'node:path';import crypto from 'node:c
 // Reproduce exact notices from the editor's locked installed dependency closure.
 // node scripts/editor-notices.mjs <upstream-worktree> [--verify]
 const upstream=path.resolve(process.argv[2]||''),verify=process.argv.includes('--verify');
-if(!process.argv[2]||process.argv[2].startsWith('--'))throw Error('Provide an isolated, npm-ci installed upstream worktree');
+if(!process.argv[2]||process.argv[2].startsWith('--')){console.error('Usage: node scripts/editor-notices.mjs <upstream-worktree> [--verify]');process.exit(2);}
 // Docs paths belong to this repository, whatever the current directory.
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const editor=path.join(upstream,'api/assets/paper-editor'),out=path.join(root,'docs/third-party/paper-editor');
