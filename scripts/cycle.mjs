@@ -34,4 +34,6 @@ export function printCycle() {
   if (['validating','integrating'].includes(c.delivery.phase)) console.log('Scope frozen: finish this checkpoint before dependent features. See docs/CYCLES.md#finish-before-expanding.');
   console.log('Tripwire plan: record affected boundaries, fast checks and ready-checkpoint proof in the handoff. Batch related code/README edits before captures. Rerun for changed inputs or unresolved failures; never bypass a gate. See docs/CYCLES.md#plan-the-tripwires-before-editing.');
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) printCycle();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try { printCycle(); } catch (error) { console.error(error.message); process.exitCode = 1; }
+}
