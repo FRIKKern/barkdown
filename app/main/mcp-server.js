@@ -56,7 +56,7 @@ server.registerTool('search_documents', { description: 'Search the Barkdown libr
 
 server.registerTool('read_document', { description: 'Read a Barkdown document (or a Barkpark paper, id bp:<slug>) as markdown with its revision and block indexes. Opens it beside the chat for the person.', inputSchema: { id: z.string(), format: z.enum(['markdown', 'structured']).optional().describe('Structured returns exact PortableDoc blocks and revision for Paper export and table edits.') } }, async ({ id, format }) => {
   if (isPaper(id)) {
-    if (!barkparkOn()) return text('Barkpark is not connected.');
+    if (!barkparkOn()) return { ...text('Barkpark is not connected.'), isError: true };
     const p = await paper.get(slugOf(id));
     readRevisions.set(id, p.rev);
     if (format === 'structured') return text(barkpark.readablePaper(p, format));
@@ -66,7 +66,7 @@ server.registerTool('read_document', { description: 'Read a Barkdown document (o
   documents.loadAll({ seed: false });
   const doc = documents.get(id);
   if (doc) readRevisions.set(id, doc.rev);
-  return text(doc ? describe(doc) : `No document with id ${id}. Use list_documents.`);
+  return doc ? text(describe(doc)) : { ...text(`No document with id ${id}. Use list_documents.`), isError: true };
 });
 
 // Keep the old tool name as an alias for resumed provider sessions.
