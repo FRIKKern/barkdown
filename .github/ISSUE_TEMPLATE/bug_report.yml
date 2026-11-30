@@ -20,7 +20,7 @@ body:
     id: environment
     attributes:
       label: Build and environment
-      description: Commit/version, operating system, provider and Barkpark connection mode. Do not include tokens or private document contents.
+      description: Version (installed build, Settings › About; source run, the commit and the output of `npm run doctor`), operating system, provider and Barkpark connection mode. Do not include tokens or private document contents.
     validations:
       required: true
   - type: textarea
