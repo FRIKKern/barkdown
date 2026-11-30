@@ -55,6 +55,17 @@ const env = { PATH: bin, HOME: root };
   SHARED_CACHE.clear();
 }
 {
+  // A --version that timed out is not remembered: the next check runs the tool again and can be ok.
+  let spawns = 0; const { EventEmitter } = require('node:events');
+  const spawnImpl = () => { spawns++; const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.kill = () => {};
+    if (spawns > 1) setImmediate(() => { child.stdout.emit('data', '2.1.276 (Claude Code)\n'); child.emit('close', 0); });
+    return child; };
+  const tools = createProviderTools({ settings: () => ({}), env: async () => env, home: root, timeoutMs: 200, spawnImpl });
+  assert.match((await tools.inspect('claude')).problem, /did not finish/);
+  const again = await tools.inspect('claude');
+  assert.deepEqual([again.ok, again.version, spawns], [true, '2.1.276', 2], 'a timeout is tried again, not cached');
+}
+{
   // The override reaches the sign-in worker's resolver: an existing absolute file is the answer, anything else is none.
   assert.equal(resolveProviderCli('claude', { env, override: impostor }), impostor);
   assert.equal(resolveProviderCli('claude', { env, override: path.join(root, 'missing') }), null);

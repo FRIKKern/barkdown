@@ -69,7 +69,9 @@ function createProviderTools({ settings = () => ({}), env = async () => process.
     // The real tools name themselves ("2.1.37 (Claude Code)", "codex-cli 0.155.0"); a version alone is any program.
     else if (!LOOKS_LIKE[provider].test(ran.output)) result.problem = `Not ${provider === 'claude' ? 'Claude Code' : 'Codex'}: --version answered “${line.slice(0, 120)}”`;
     else { result.ok = true; result.version = (VERSION.exec(ran.output) || [null])[0]; result.answer = line.slice(0, 160); Object.assign(result, fitOf(provider, result.version)); }
-    cache.set(stamp, { ...result });
+    // Only an answer the file gave is remembered; a timeout or a failed start (cold disk, first
+    // launch) is tried again on the next check instead of sticking until the file changes.
+    if (!ran.timedOut && !ran.error) cache.set(stamp, { ...result });
     return result;
   }
   async function all({ fresh = false } = {}) { const out = {}; for (const provider of PROVIDERS) out[provider] = await inspect(provider, { fresh }); return out; }
