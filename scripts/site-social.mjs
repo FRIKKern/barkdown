@@ -21,9 +21,22 @@ const html = `<!doctype html><meta charset="utf-8">
 </style>
 <div class="card"><div class="brand"><img src="${icon}" alt="">Barkdown for Mac</div><h1>Notes your agent can edit.</h1><p class="edit">Claude Code rewrote this headline. <u>Undo</u></p></div>`;
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
-await page.setContent(html);
-await page.evaluate(() => document.fonts.ready);
-await page.screenshot({ path: path.join(root, 'site', 'social.png') });
-await browser.close();
-console.log('site-social: wrote site/social.png');
+try {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
+  await page.setContent(html);
+  await page.evaluate(() => document.fonts.ready);
+  // fonts.ready also resolves when the stylesheet failed to load (offline, blocked); never commit a preview in the
+  // fallback sans.
+  try {
+    await page.waitForFunction(() => document.fonts.check('500 112px "Schibsted Grotesk"'), null, { timeout: 15000 });
+  } catch {
+    console.error('site-social: Schibsted Grotesk did not load; site/social.png left unchanged');
+    process.exitCode = 1;
+  }
+  if (!process.exitCode) {
+    await page.screenshot({ path: path.join(root, 'site', 'social.png') });
+    console.log('site-social: wrote site/social.png');
+  }
+} finally {
+  await browser.close();
+}
