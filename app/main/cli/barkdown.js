@@ -114,7 +114,7 @@ async function main(argv) {
     const args = { ...flags };
     // A path keeps its backslashes: "C:\new\notes" is a Windows folder, not a line break.
     for (const key of Object.keys(args)) args[key] = Array.isArray(args[key]) ? args[key] : expand(args[key], command?.args[key]?.type === 'path');
-    if (rest.length) args._ = rest.map(expand);
+    if (rest.length) args._ = rest.map(word => expand(word));
     // A folder is named the way a shell names it: relative to here, or from the home folder.
     for (const [key, spec] of Object.entries(command?.args || {})) if (spec.type === 'path' && typeof args[key] === 'string' && args[key] !== 'none') args[key] = path.resolve(args[key].replace(/^~(?=$|[\\/])/, os.homedir()));
       else if (spec.type === 'paths' && Array.isArray(args[key])) args[key] = args[key].map(file => path.resolve(String(file).replace(/^~(?=$|[\\/])/, os.homedir())));
