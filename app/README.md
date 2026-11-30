@@ -61,14 +61,16 @@ No-folder conversations remain valid. A folder selected in the composer never sc
 
 `barkdown` controls the running app; it carries nothing out itself. From source, run `node app/main/cli/barkdown.js commands` to list what there is and what may run now, and `node app/main/cli/barkdown.js help <command>` for one command in full.
 
-Global flags: `--json` for the raw answer, `--instance <pid>` or `--user-data <dir>` to pick an app, `--timeout <seconds>`. Admin commands need the No approvals mode; approval mode changes, quitting and restarting stay with the person.
+Bare `barkdown` (or `barkdown help`) prints the catalogue even with no app running; `commands` needs a running app.
+
+Global flags: `--json` for the raw answer, `--instance <pid>` or `--user-data <dir>` to pick an app, `--timeout <seconds>`, `--version` for the running app's version, and `--help` or `-h` for one command or group. Admin commands need the No approvals mode; approval mode changes, quitting and restarting stay with the person.
 
 | Exit code | Meaning |
 |---|---|
 | 0 | OK |
 | 1 | The command failed |
-| 2 | Usage error |
-| 3 | No running app found |
+| 2 | Usage error, an unknown command, or more than one running app (pick one with `--instance` or `--user-data`) |
+| 3 | No running app found, including for `commands` and `--version` |
 | 4 | Needs No approvals, or the command is forbidden |
 
 ## Source map
