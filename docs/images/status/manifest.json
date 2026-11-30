@@ -754,6 +754,11 @@
       "commit": "ae464679ed39feb37f63098927fa13523fad9fcc",
       "reason": "The command line reads --json, --help and --version as yes/no switches; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "ed5635d655436ce90e65c215af135db0a5e2d06d",
+      "reason": "Markdown import reads quoted front matter titles the way YAML does in the main process; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
