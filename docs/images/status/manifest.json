@@ -74,6 +74,11 @@
       "commit": "90a54ab7be677dd1a8da1dedeacbd98cb0a84508",
       "reason": "Login shell probe only: a shell that timed out is retried once with a longer budget before the next candidate. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "818295c1150cccdc83db9f7e65c969330c9fb472",
+      "reason": "Main-process fix: the browser bridge answers every buffered line after a refused call. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
