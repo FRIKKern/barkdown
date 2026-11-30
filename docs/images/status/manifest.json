@@ -614,6 +614,11 @@
       "commit": "b0488273ba39964a6d50adb181deb8f5da6db492",
       "reason": "barkdown CLI refuses a --timeout longer than a timer can wait; text-only change in the main process",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "074550843efa29160b3f53b05637d0205651af71",
+      "reason": "Tool servers and website fetch report the app version from package.json; no visible UI change",
+      "date": "2026-11-30"
     }
   ]
 }
