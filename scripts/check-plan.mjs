@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { loadPlan, nextStage, validatePlan, root } from './plan.mjs';
 const plan = loadPlan();
 const acceptance = fs.readFileSync(path.join(root, 'docs/ACCEPTANCE.md'), 'utf8');
@@ -30,6 +30,12 @@ console.log('Active roadmap: structure, dependencies, acceptance links, evidence
 
 // Standalone check refuses a stale roadmap without rewriting it.
 execFileSync(process.execPath, [path.join(root, 'scripts/generate-roadmap.mjs'), root, path.join(root, 'docs/images/roadmap.svg'), '--check'], {stdio:'inherit'});
+// A mistyped flag exits 2 and leaves the roadmap files untouched instead of regenerating them.
+const roadmapFiles = ['docs/ROADMAP.md', 'docs/images/roadmap.svg'].map(file => path.join(root, file));
+const roadmapBefore = roadmapFiles.map(file => fs.readFileSync(file));
+const typo = spawnSync(process.execPath, [path.join(root, 'scripts/generate-roadmap.mjs'), '--chek'], {encoding:'utf8'});
+assert.equal(typo.status, 2, `generate-roadmap.mjs must refuse an unknown flag: ${typo.stderr}`);
+roadmapFiles.forEach((file, i) => assert.ok(fs.readFileSync(file).equals(roadmapBefore[i]), `Unknown flag rewrote ${path.relative(root, file)}`));
 
 // Keep the compact illustration honest without adding another CI job.
 const { summaries, validateSummaries } = await import('./generate-roadmap.mjs');
