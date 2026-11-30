@@ -92,6 +92,10 @@ Text arguments take `-` for standard input and `@file` for a file's contents, an
 | `main/local-barkpark*` | Private runtime lifecycle and Windows source bootstrap |
 | `main/barkpark.js`, `canvas-bundle.js`, `agent-edits.js` | Barkpark adapter, editor delivery and edit receipts |
 | `main/providers/`, `agent.js`, `mcp-server.js` | Provider orchestration and document tools |
+| `main/goals.js`, `goal-service.js`, `goal-provider.js`, `goal-process.js`, `goal-coordinator.js`, `goal-coordination.js`, `goal-worker.js`, `goal-worker-agent.js` | Durable, bounded goal orchestration: profile journals and side chats, the bridge to the provider runtime, coordinator replies that never choose ownership, and owned worker processes (Windows job or POSIX process group) |
+| `main/control.js`, `control-client.js`, `main/cli/barkdown.js`, `cli-spawn.js` | Command line: the private local control socket and its command gate, the `barkdown` CLI that sends one command to the running app, and the one place the Barkpark CLI is started |
+| `main/files.js`, `git.js`, `chat-search.js` | Project files and review: working-folder access confined to the chat's folder, read-only git for code review tabs, and read-only search inside one profile's chats |
+| `main/provider-tools.js`, `provider-cli.js`, `provider-discovery.js`, `provider-login*.js` | Provider discovery: locating and verifying the user's own Claude Code and Codex, fixed authentication commands, CLI-reported login status, and owned short-lived login processes |
 | `renderer/src/state.js`, `index.js`, `composer.js`, `tabs/` | Workspace state, shared composer and tab hosts |
 | `shared/` | PortableDoc/Markdown and operation helpers |
 | `tests/` | Unit, Electron and live adapter/editor checks |
