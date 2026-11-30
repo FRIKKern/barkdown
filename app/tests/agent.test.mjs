@@ -73,6 +73,14 @@ assert(fs.readFileSync(path.join(repo, 'sub', 'new.txt'), 'utf8') === 'created\n
 assert(events.filter(e => e.type === 'approval').length === 2, 'two approvals expected');
 console.log('scenario 2 ok: approval gate');
 
+// An unknown document id is a tool error, as in the signed-in providers' tool server.
+events = await runScenario([
+  { stop_reason: 'tool_use', content: [use('m1', 'read_document', { id: 'nope' })] },
+  params => { const result = params.messages.at(-1).content[0]; assert(result.is_error === true && /No document with id nope/.test(result.content), 'missing document was not a tool error: ' + JSON.stringify(result)); return { stop_reason: 'end_turn', content: [text('Not found.')] }; },
+]);
+assert(events.some(e => e.type === 'tool_result' && e.tool === 'read_document' && e.ok === false), 'missing document tool_result was not ok false');
+console.log('scenario 2b ok: missing document is a tool error');
+
 // 3. Path confinement: the agent cannot read outside the working folder.
 events = await runScenario([
   { stop_reason: 'tool_use', content: [use('r1', 'read_file', { path: '../../outside.txt' })] },

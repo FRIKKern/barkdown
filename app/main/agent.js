@@ -109,7 +109,7 @@ async function executeTool(run, name, input) {
     case 'read_document': {
       const remote = isPaper(input.id);
       const doc = remote ? await paperTools(run).get(input.id.slice(3)) : documents.get(input.id);
-      if (!doc) return `No document with id ${input.id}. Use list_documents.`;
+      if (!doc) throw new Error(`No document with id ${input.id}. Use list_documents.`);
       emit({ type: 'activity', target: documentTarget(input.id, doc.title), label: `Opened ${doc.title}`, detail: 'Reading the document' });
       (run.readRevisions ||= new Map()).set(input.id, doc.rev);
       (run.readTitles ||= new Map()).set(input.id, doc.title);
