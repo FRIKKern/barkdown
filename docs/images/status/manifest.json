@@ -714,6 +714,11 @@
       "commit": "299d6ed6682d9c1e40096541cf0933dd7ab60897",
       "reason": "Profile export names settings.json when it cannot be read in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "5e7fc19d1e19bd1f17405806da9ea91b0e5ed05c",
+      "reason": "Markdown import takes an indented '   # Title' as the note's title in the main process; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
