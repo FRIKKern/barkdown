@@ -10,15 +10,20 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
+const usage = 'Usage: node scripts/audit-paper-deletion.mjs --source ABSOLUTE_BUILT_CHECKOUT --output NEW_DIRECTORY';
+const flags = {}, argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i += 2) {
+  const [flag, value] = [argv[i], argv[i + 1]];
+  if (!['--source', '--output'].includes(flag) || flag in flags || value === undefined || value.startsWith('--')) flags.bad = true;
+  else flags[flag] = value;
+}
+if (flags.bad || !flags['--source'] || !flags['--output']) { console.error(usage); process.exit(2); }
 const require = createRequire(import.meta.url);
 const { LocalBarkpark } = require('../app/main/local-barkpark');
 const { SourceDriver } = require('../app/main/local-barkpark-source');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const args = process.argv.slice(2);
-assert.equal(args.length, 4, 'Usage: node scripts/audit-paper-deletion.mjs --source ABSOLUTE_BUILT_CHECKOUT --output NEW_DIRECTORY');
-assert.equal(args[0], '--source'); assert.equal(args[2], '--output');
-assert(path.isAbsolute(args[1]), 'Source must be explicit and absolute');
-const source = path.resolve(args[1]), output = path.resolve(args[3]);
+assert(path.isAbsolute(flags['--source']), 'Source must be explicit and absolute');
+const source = path.resolve(flags['--source']), output = path.resolve(flags['--output']);
 assert(!fs.existsSync(output), 'Refusing to overwrite audit evidence');
 const git = (argv, cwd = root) => execFileSync('git', argv, { cwd, encoding: 'utf8' }).trim();
 assert.equal(git(['status', '--porcelain'], source), '', 'Consumed upstream checkout must be clean');
