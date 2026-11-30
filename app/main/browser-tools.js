@@ -332,7 +332,7 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
       const { tab, contents } = await active(chatId, tabId); const c = await cdp(contents);
       const where = async () => { if (ref) return pointOf(c, c.state, ref); if (Array.isArray(coordinate) && coordinate.length === 2) return { x: Math.round(coordinate[0]), y: Math.round(coordinate[1]) }; fail('browser_target', 'Give a ref from read_page/find or a [x, y] coordinate from the last screenshot'); };
       const dialog = await settleDialog(c);
-      const guarded = async () => { if (['left_click', 'right_click', 'double_click', 'triple_click', 'type', 'form_input'].includes(action) && (ref || coordinate)) await allow(chatId, tab, contents, action, await targetInfo(c, { ref, coordinate }), action === 'type' ? { value: String(typed || '').slice(0, 80) } : {}); else if (action === 'key' && (policy() || {}).mode === 'ask') await allow(chatId, tab, contents, action, { role: 'keyboard', name: String(typed || '') }); };
+      const guarded = async () => { if (['left_click', 'right_click', 'double_click', 'triple_click', 'type', 'form_input'].includes(action) && (ref || coordinate)) await allow(chatId, tab, contents, action, await targetInfo(c, { ref, coordinate }), action === 'type' ? { value: String(typed || '').slice(0, 80) } : {}); else if (action === 'type' && (policy() || {}).mode === 'ask') await allow(chatId, tab, contents, action, { role: 'keyboard' }, { value: String(typed || '').slice(0, 80) }); else if (action === 'key' && (policy() || {}).mode === 'ask') await allow(chatId, tab, contents, action, { role: 'keyboard', name: String(typed || '') }); };
       const say = value => text(dialog + value);
       switch (action) {
         case 'screenshot': {
