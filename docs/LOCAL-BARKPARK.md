@@ -34,6 +34,6 @@ For Windows package prerequisite preparation, run `node scripts/audit-windows-im
 
 `cd app; npm run test:local` boots isolated temporary clusters and the real checkout. It checks authenticated reads, database termination and recovery, restart, Electron paper editing across recovery, Settings status, and quit cleanup. It leaves the temporary data for diagnosis. Set `BARKDOWN_TEST_BP_SOURCE` to use another built checkout. No cloud documents or development database are modified.
 
-`npm test` includes lifecycle tests for single-flight startup, retry limits, cancellation and ownership refusal. Windows worker-failure detection can be injected in the unit suite; actually provoking OS error 487 is not a reliable test precondition.
+`cd app; npm test` includes lifecycle tests for single-flight startup, retry limits, cancellation and ownership refusal. Windows worker-failure detection can be injected in the unit suite; actually provoking OS error 487 is not a reliable test precondition.
 
 Follow the [current handoff](NEXT-AGENT.md) for integration and migration work; the [plan](PLAN.md) owns the remaining recovery, portability, sync and installation sequence. Mac packages carry a runtime; C098 now proves the carried Windows runtime in an unsigned application directory, including generated reader assets, restart and owned recovery. Complete Windows notices, ordinary runtime prerequisites and clean installation remain open. Use disposable profiles and an isolated user-data root for tests; never use a person's library as a runtime fixture.
