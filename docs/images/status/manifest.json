@@ -484,6 +484,11 @@
       "commit": "7ea70b4c5c2817baca94c0d5917d5afe0895314d",
       "reason": "Local Barkpark restart budget resets after a healthy probe; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "e6379ce779811442999c40e88a683fb7f7c35bd0",
+      "reason": "Allowed-site entries with a port match only that port; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
