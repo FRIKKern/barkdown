@@ -137,7 +137,7 @@ At audited candidate `3ce6b21`, the coordinator reports full desktop52348 passed
 | Switch profiles and recover explicit missing data | [C016 two-runtime restart/Undo GIF](../docs/visual/profiles/isolation-runs/README.md), [C012 missing/corrupt workspace stills](../docs/visual/workspace-recovery/README.md), [C022 repeated cold-adoption GIF](../docs/visual/adoption-repeat/README.md). No automatic repair or cross-machine portability claim. |
 | Launch the packaged Windows application | [C035 Electron38.8.6 gallery and original videos](../docs/visual/packaging38/README.md), source89a0fd2. Unpacked EXE terminal switch/crash/restart passed; this is not a clean-machine installer or bundled-runtime proof. |
 
-C034’s [actual Codex read/edit/read and stopped Job receipt](../docs/cycles/evidence/C034/codex-7e07099/manifest.json) is a local-document test at7e07099, not a screenshot tour, Claude pass or remote Paper proof. Device CLI login and environment API keys remain separate from profile-owned encrypted secrets. Electron43/44 upgrades remain unconsumed; E012's bf23f773 editor baseline was subsequently consumed in C008.
+C034’s [actual Codex read/edit/read and stopped Job receipt](../docs/cycles/evidence/C034/codex-7e07099/manifest.json) is a local-document test at7e07099, not a screenshot tour, Claude pass or remote Paper proof. Device CLI login and environment API keys remain separate from profile-owned encrypted secrets. E012's bf23f773 editor baseline was subsequently consumed in C008.
 
 ### C039 authentication recovery work
 
