@@ -58,6 +58,8 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
     return args;
   }
 
+  // Counts the log and the window turn into slice(-n).
+  const COUNT_ARGS = { log: 'limit', 'chat.read': 'last', 'terminal.read': 'lines' };
   async function invoke(name, rawArgs = {}, origin = 'cli', context = {}) {
     const key = String(name || '').toLowerCase();
     if (FORBIDDEN[key]) throw fail('forbidden', FORBIDDEN[key]);
@@ -83,9 +85,10 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
       if (group && !listed.length) throw fail('usage', `There is no command group "${args.group}". Groups: ${[...new Set(COMMANDS.map(headOf))].join(', ')}`);
       return listed.map(c => describe(c, yolo));
     }
+    // slice(-0) is everything and slice(-(-5)) drops the first five, so only a positive whole number is a count.
+    const countArg = COUNT_ARGS[command.name];
+    if (countArg && args[countArg] !== undefined && !(Number.isInteger(args[countArg]) && args[countArg] > 0)) throw fail('usage', `${countArg} must be a positive whole number, not ${args[countArg]}`);
     if (command.name === 'log') {
-      // slice(-0) is the whole log and slice(-(-5)) drops the first five lines, so only a positive whole number is a limit.
-      if (args.limit !== undefined && !(Number.isInteger(args.limit) && args.limit > 0)) throw fail('usage', `limit must be a positive whole number, not ${args.limit}`);
       let lines = []; try { lines = fs.readFileSync(auditFile, 'utf8').trim().split('\n').filter(Boolean); } catch {} return lines.slice(-(args.limit ?? 20)).map(line => { try { return JSON.parse(line); } catch { return { raw: line }; } });
     }
     const started = Date.now();

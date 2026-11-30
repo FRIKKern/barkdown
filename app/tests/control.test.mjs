@@ -104,6 +104,9 @@ test('arguments: positionals, types, aliases, what is missing and what is unknow
     assert.equal(log[0].origin, 'cli');
     // A limit of zero, below zero or with a fraction is refused, not read as the default or the whole log.
     for (const limit of [0, -5, 1.5]) await refused(call(pointer, 'log', { limit }), 'usage');
+    // The window's counts slice the same way.
+    for (const last of [0, -3, 1.5]) await assert.rejects(call(pointer, 'chat.read', { last }), error => error.code === 'usage' && /last must be a positive whole number/.test(error.message));
+    for (const lines of [0, -3, 1.5]) await assert.rejects(call(pointer, 'terminal.read', { lines }), error => error.code === 'usage' && /lines must be a positive whole number/.test(error.message));
     // An assistant's command carries its chat, so "this chat" means its own.
     await t.control.invoke('tab.list', {}, 'assistant', { chatId: 'c9' });
     assert.deepEqual(t.seen.at(-1).context, { chatId: 'c9' });
