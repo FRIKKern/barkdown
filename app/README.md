@@ -104,7 +104,7 @@ Use [the local-runtime guide](../docs/LOCAL-BARKPARK.md) for setup and [the acce
 
 - [Workspace navigation](../docs/visual/workspace/README.md): renderer shell, sidebar, tabs and quick open.
 - [Main chat](../docs/visual/chat/README.md) and [side chat](../docs/visual/side-chat/README.md): shared composer and conversation controls.
-- [Local documents](../docs/visual/documents/README.md): the legacy editor retained pending P2; live Paper evidence remains in the root gallery.
+- [Local documents](../docs/visual/documents/README.md): retained legacy documents in the read-only viewer (legacy editing is retired); live Paper evidence remains in the root gallery.
 - [Settings](../docs/visual/settings/README.md): preferences and connection controls.
 - [Goals](../docs/visual/goals/README.md): component stills/GIFs; [actual coordinator recovery](../docs/visual/coordinator-recovery/README.md) and [authenticated C015 execution](../docs/goals/evidence/61eea4d/README.md) are separate evidence.
 
