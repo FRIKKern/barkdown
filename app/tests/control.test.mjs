@@ -114,6 +114,7 @@ test('the barkdown CLI: words to commands, flags, standard input, exit codes, he
     assert.equal(JSON.parse(r.out).result.args.folder, process.cwd());
     r = await t.run('status'); assert.equal(r.code, 0); assert.match(r.out, /app: Barkdown/);
     r = await t.run('commands', 'chat'); assert.equal(r.code, 0); assert.match(r.out, /chat\.send/); assert.doesNotMatch(r.out, /note\.new/);
+    r = await t.run('commands', 'chats'); assert.equal(r.code, 2); assert.match(r.err, /no command group "chats"\. Groups: .*\bchat\b/);
     r = await t.run('settings', 'set', 'theme', 'dark'); assert.equal(r.code, 0, r.err);
     r = await t.run('settings', 'set', 'approvals', 'ask'); assert.equal(r.code, 4); assert.match(r.err, /only be changed in the Barkdown window/);
     t.state.yolo = false;

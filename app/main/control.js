@@ -71,7 +71,13 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
       if (APPROVAL_SETTINGS.test(settingKey)) throw fail('forbidden', FORBIDDEN['fullyolo.set']);
       if (SETTINGS_NEVER.some(rule => rule.test(settingKey))) throw fail('forbidden', `Change the protected setting "${settingKey}" in the Barkdown window.`);
     }
-    if (command.name === 'commands') return COMMANDS.filter(c => !args.group || c.name.startsWith(String(args.group).toLowerCase() + '.') || c.name === String(args.group).toLowerCase()).map(c => describe(c, yolo));
+    if (command.name === 'commands') {
+      const group = args.group ? String(args.group).toLowerCase() : '';
+      const listed = COMMANDS.filter(c => !group || c.name.startsWith(group + '.') || c.name === group);
+      // A misspelt group ("chats") is a usage mistake, not an empty catalogue.
+      if (group && !listed.length) throw fail('usage', `There is no command group "${args.group}". Groups: ${[...new Set(COMMANDS.map(c => c.name.split('.')[0]))].join(', ')}`);
+      return listed.map(c => describe(c, yolo));
+    }
     if (command.name === 'log') { let lines = []; try { lines = fs.readFileSync(auditFile, 'utf8').trim().split('\n').filter(Boolean); } catch {} return lines.slice(-(args.limit || 20)).map(line => { try { return JSON.parse(line); } catch { return { raw: line }; } }); }
     const started = Date.now();
     try {
