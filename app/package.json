@@ -94,6 +94,7 @@
     "test:migration-native-source:isolated": "npm run build && node tests/status-shots-isolated.mjs tests/migration-native-source.live.mjs",
     "test:migration-workspace:isolated": "npm run build && node tests/status-shots-isolated.mjs tests/migration-workspace.live.mjs",
     "test:paper-catalog": "node --test tests/paper-catalog.test.mjs tests/library-refresh.test.mjs tests/control-library.test.mjs",
+    "test:control-library": "npm run build && node tests/control-library.live.mjs",
     "test:paper-catalog:isolated": "npm run build && node tests/status-shots-isolated.mjs tests/paper-catalog.live.mjs",
     "test:paper-connection": "node --test tests/paper-connection.test.mjs",
     "test:paper-connection:isolated": "npm run build && node tests/status-shots-isolated.mjs tests/paper-connection.live.mjs",
