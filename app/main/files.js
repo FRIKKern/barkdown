@@ -22,7 +22,11 @@ function resolveInside(root, relative) {
   try { realRoot = fs.realpathSync(absoluteRoot); } catch { return target; }
   let probe = target;
   while (probe !== absoluteRoot) {
-    try { fs.lstatSync(probe); break; } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    try { fs.lstatSync(probe); break; } catch (error) {
+      // A file used as a folder ('notes.md/x') would otherwise surface Node's raw ENOTDIR with the full path.
+      if (error.code === 'ENOTDIR') throw new Error(`${relative} runs through a file, not a folder`);
+      if (error.code !== 'ENOENT') throw error;
+    }
     probe = path.dirname(probe);
   }
   let realProbe;
