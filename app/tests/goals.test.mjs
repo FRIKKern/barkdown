@@ -141,7 +141,7 @@ test('offline and failed runs cannot satisfy dependencies', async t => {
 test('corrupt journal fails closed without replacing original data', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-corrupt-'));
   const file = path.join(root, 'goals.json'); fs.writeFileSync(file, '{truncated');
-  assert.throws(() => openJournal(root), /JSON|position|property/i);
+  assert.throws(() => openJournal(root), /Unreadable goal journal; inspect before recovery/);
   assert.equal(fs.readFileSync(file, 'utf8'), '{truncated');
 });
 
