@@ -2,7 +2,7 @@
 // Barkdown from source (no runtime needed: --legacy notes) with a throwaway profile, dark theme and a small sample
 // project, drives it the way a person would, records the window, and writes compact loops to site/media through
 // ffmpeg (same budget as scripts/site-media.mjs). Run on a Mac with a desktop session; outputs are committed.
-//   node scripts/site-capture.mjs
+//   node scripts/site-capture.mjs [settings-storage|goal-new|settings-providers|work-tabs ...]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +13,14 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const appDir = path.join(root, 'app');
 const require = createRequire(path.join(appDir, 'package.json'));
 import { _electron as electron } from '../app/tests/lib/playwright.mjs';
+// Names on the command line pick recordings; a typo would otherwise match nothing and exit 0 having made nothing.
+const NAMES = ['settings-storage', 'goal-new', 'settings-providers', 'work-tabs'];
+const only = process.argv.slice(2);
+const unknown = only.filter(name => !NAMES.includes(name));
+if (unknown.length) {
+  console.error(`site-capture: unknown recording ${unknown.join(', ')}; valid names: ${NAMES.join(', ')}`);
+  process.exit(2);
+}
 const out = path.join(root, 'site', 'media');
 const work = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-site-capture-'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -84,7 +92,6 @@ async function picture(name, drive, env = {}) {
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', png, '-vf', 'scale=1440:-2', '-q:v', '4', path.join(out, `${name}.jpg`)]);
   console.log(`site-capture: ${name}.jpg ${Math.round(fs.statSync(path.join(out, `${name}.jpg`)).size / 1024)} KB`);
 }
-const only = process.argv.slice(2);
 const wanted = name => !only.length || only.includes(name);
 
 try {
