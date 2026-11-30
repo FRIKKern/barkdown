@@ -103,7 +103,7 @@ async function revertFile(root, rel) {
   const fs = require('fs');
   const abs = path.resolve(root, rel);
   const inside = path.relative(root, abs);
-  if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) throw Object.assign(new Error('That path is outside the working folder'), { code: 'outside_folder' });
+  if (!inside || inside === '..' || inside.startsWith('..' + path.sep) || path.isAbsolute(inside)) throw Object.assign(new Error('That path is outside the working folder'), { code: 'outside_folder' });
   if (!(await isRepo(root))) throw Object.assign(new Error('The working folder is not a git repository, so there is no known previous version to restore'), { code: 'not_a_repo' });
   // 'checkout -- file' would restore the staged copy, so a change the agent already added would stay.
   let inHead = true;

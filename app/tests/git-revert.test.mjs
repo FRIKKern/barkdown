@@ -50,3 +50,16 @@ test('revertFile unstages and removes a staged file that was never committed', a
   assert.equal(run(['ls-files', '--', 'new.md']), '', 'the new file is no longer in the index');
   assert.equal(run(['status', '--porcelain']), '', 'the repository is back to the last commit');
 });
+
+test('revertFile restores a file whose name starts with two dots and still refuses a parent path', async t => {
+  const { root, run } = repo(t);
+  fs.writeFileSync(path.join(root, '..notes.md'), 'committed notes\n');
+  run(['add', '..notes.md']);
+  run(['commit', '-q', '-m', 'notes']);
+  fs.writeFileSync(path.join(root, '..notes.md'), 'assistant edit\n');
+
+  const result = await git.revertFile(root, '..notes.md');
+  assert.deepEqual(result, { path: '..notes.md', action: 'restored' });
+  assert.equal(fs.readFileSync(path.join(root, '..notes.md'), 'utf8'), 'committed notes\n');
+  await assert.rejects(git.revertFile(root, '../x'), { code: 'outside_folder' });
+});
