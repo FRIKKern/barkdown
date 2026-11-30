@@ -74,6 +74,8 @@ function exists(root, relative) {
 function search(root, query, limit = 60) {
   const absoluteRoot = path.resolve(root);
   const results = [];
+  // An empty needle matches every line; a missing one would throw on lowercase.
+  if (typeof query !== 'string' || query === '') return results;
   const needle = query.toLowerCase();
   const walk = dir => {
     if (results.length >= limit) return;
