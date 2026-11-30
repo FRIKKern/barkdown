@@ -749,6 +749,11 @@
       "commit": "c8891768ac90463e54e7c46ab2b4e808306e20d3",
       "reason": "Goal start and stop refusals name the goal's current state in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "ae464679ed39feb37f63098927fa13523fad9fcc",
+      "reason": "The command line reads --json, --help and --version as yes/no switches; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
