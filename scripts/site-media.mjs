@@ -14,6 +14,11 @@ const CLIPS = {
   'notebook': ['docs/visual/agent-notes/runs/2026-11-19T10-34-17-290Z-notebook/readme-notebook.gif', 1200, 0, 16],
 };
 const BUDGET = 600 * 1024;
+// Checked before any output is written, so a missing ffmpeg is a plain message instead of a spawn ENOENT.
+try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch {
+  console.error('site-media: ffmpeg is needed on PATH (brew install ffmpeg)');
+  process.exit(2);
+}
 fs.mkdirSync(out, { recursive: true });
 const ff = args => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { stdio: 'inherit' });
 for (const [name, [source, width, start, seconds]] of Object.entries(CLIPS)) {
