@@ -579,6 +579,11 @@
       "commit": "462d5c4aafd05f5619eba81af00a9d5539738950",
       "reason": "Goal worker receipt parse errors report an invalid receipt; no visible UI change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "bb8edb1a1a594a23b8e65e738cf087ee3b0305c6",
+      "reason": "Chat search excerpts end after the match before a long word; text-only change in the main process",
+      "date": "2026-11-30"
     }
   ]
 }
