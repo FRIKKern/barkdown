@@ -1,5 +1,6 @@
 // The chat list in the sidebar and each chat's menu: right-click a row, or its "…" button (shown on hover or
-// keyboard focus). Rename…, Pin to top / Unpin, Save as a note, Export as Markdown…, Delete…. The menu opens
+// keyboard focus). Rename…, Pin to top / Unpin, Save as a note, Export as Markdown…, Export with side chats… (a
+// main chat that has side chats), Delete…. The menu opens
 // through menus.js, so Escape, arrows, outside clicks and the look match every other menu.
 //
 // - Rename sets `named`, so the first message never replaces a title the person chose (shared/chat-menu.js).
@@ -28,12 +29,13 @@ export function createChatMenu(deps) {
   const { state, api } = deps;
   let menu = null, rendered = '';
   const parentTitle = chat => state.chats[chat.parent]?.title || chat.parentTitle || null;
-  const markdown = (chat, target) => chatMarkdown(chat, { target, parentTitle: parentTitle(chat) });
+  const sideChatsOf = chat => chat.parent ? [] : Object.values(state.chats).filter(other => other && other.parent === chat.id);
+  const markdown = (chat, target, sideChats = []) => chatMarkdown(chat, { target, parentTitle: parentTitle(chat), sideChats });
   const libraryReady = () => Boolean(state.profileId && state.settings?.barkpark?.local?.enabled);
   const blocked = (chat, act) => {
-    if (act !== 'note' && act !== 'export') return null;
+    if (act !== 'note' && act !== 'export' && act !== 'export-sides') return null;
     if (!chat.messages?.length) return 'empty';
-    if (chat.runId) return 'running';
+    if (chat.runId || (act === 'export-sides' && sideChatsOf(chat).some(side => side.runId))) return 'running';
     return act === 'note' && !libraryReady() ? 'library' : null;
   };
 
@@ -72,9 +74,9 @@ export function createChatMenu(deps) {
     deps.render();
   }
 
-  async function exportFile(chat) {
+  async function exportFile(chat, withSides = false) {
     try {
-      const result = await api.chats.exportMarkdown({ title: chat.title, markdown: markdown(chat, 'file') });
+      const result = await api.chats.exportMarkdown({ title: chat.title, markdown: markdown(chat, 'file', withSides ? sideChatsOf(chat) : []) });
       if (result) toast('Exported to ' + basename(result.filePath));
     } catch (error) { toast('Could not export: ' + errorMessage(error), 'error'); }
   }
@@ -90,6 +92,7 @@ export function createChatMenu(deps) {
     if (act === 'pin') return togglePin(chat);
     if (act === 'note') return saveNote(async () => ({ title: chat.title, markdown: markdown(chat, 'paper') }), chat.id);
     if (act === 'export') return exportFile(chat);
+    if (act === 'export-sides') return exportFile(chat, true);
     if (act === 'delete') return remove(chat);
   }
 
@@ -100,6 +103,7 @@ export function createChatMenu(deps) {
     };
     return item('rename', 'square-pen', 'Rename…') + item('pin', chat.pinnedAt ? 'pin-off' : 'pin', chat.pinnedAt ? 'Unpin' : 'Pin to top')
       + '<hr>' + item('note', 'notebook-pen', 'Save as a note') + item('export', 'download', 'Export as Markdown…')
+      + (sideChatsOf(chat).length ? item('export-sides', 'download', 'Export with side chats…') : '')
       + '<hr>' + item('delete', 'trash', 'Delete…', 'class="danger"');
   }
 

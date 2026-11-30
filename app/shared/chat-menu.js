@@ -110,15 +110,25 @@ function capNote(parts, intro) {
   return sent(kept) <= NOTE_MAX_BYTES ? kept : [cutLine(parts.length)];
 }
 
+// A side chat appended to its parent's exported file: its own heading, a date line (the day it started), then its
+// messages, labelled and fence-closed exactly like the main transcript's.
+function sideChatMarkdown(side, quote, target) {
+  const started = side.createdAt && !Number.isNaN(new Date(side.createdAt).getTime()) ? `Started ${day(new Date(side.createdAt))} · ` : '';
+  const messages = side.messages || [];
+  return [`## Side chat: ${quote(side.title || 'Side chat')}`, started + count(messages.length), ...messages.map(message => messageMarkdown(message, quote, target))];
+}
+
 // chat: { title, messages, parent? }. parentTitle names a side chat's parent. now: the date on the date line.
+// sideChats (file target only): this chat's side chats, written after its transcript, oldest first.
 // The note's Markdown ('paper') is capped at NOTE_MAX_BYTES.
-function chatMarkdown(chat, { target = 'file', parentTitle = null, now = new Date() } = {}) {
+function chatMarkdown(chat, { target = 'file', parentTitle = null, now = new Date(), sideChats = [] } = {}) {
   const quote = target === 'file' ? escapeFile : text => String(text ?? '');
   const messages = chat.messages || [];
   const saved = `saved from Barkdown on ${day(now)} · ${count(messages.length)}`;
   const intro = chat.parent ? `Side chat from “${quote(parentTitle || 'deleted conversation')}” · ${saved}` : saved[0].toUpperCase() + saved.slice(1);
   const body = messages.map(message => messageMarkdown(message, quote, target));
-  const parts = target === 'file' ? [`# ${quote(chat.title || 'Chat')}`, intro, ...body] : [intro, ...capNote(body, intro)];
+  const sides = target === 'file' ? [...(sideChats || [])].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))) : [];
+  const parts = target === 'file' ? [`# ${quote(chat.title || 'Chat')}`, intro, ...body, ...sides.flatMap(side => sideChatMarkdown(side, quote, target))] : [intro, ...capNote(body, intro)];
   return parts.join('\n\n') + '\n';
 }
 
