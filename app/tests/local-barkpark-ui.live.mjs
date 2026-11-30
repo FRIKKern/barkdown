@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
 const require = createRequire(import.meta.url);
 const { execFileSync } = require('child_process');
+const { toolchain } = require('../main/local-barkpark-source');
 const userData = fixtureFolder('bd-local-ui-');
 const dataDir = path.join(userData, 'barkdown'); fs.mkdirSync(dataDir);
 const source = path.resolve(process.env.BARKDOWN_TEST_BP_SOURCE || '../../barkpark-editor');
@@ -16,7 +17,8 @@ page.on('pageerror', error => errors.push(error.message));
 page.on('console', message => { if (message.text().startsWith('LOCAL ')) console.log(message.text()); });
 await page.evaluate(() => window.barkdown.barkpark.onLocalStatus(s => console.log('LOCAL ' + JSON.stringify(s))));
 const pgData = path.join(dataDir, 'local-barkpark', 'default', 'pgdata');
-const pgCtl = path.join(process.env.SCOOP || path.join(process.env.USERPROFILE, 'scoop'), 'apps/postgresql/current/bin/pg_ctl.exe');
+const tools = toolchain({ source });
+const pgCtl = path.join(tools.pgBin, 'pg_ctl' + tools.exe);
 async function waitFor(predicate, timeout = 180000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) { if (await predicate()) return; await new Promise(r => setTimeout(r, 300)); }
