@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { exportNote, toMarkdown, toHtml } = require('../main/note-export');
+const { exportNote, toMarkdown, toHtml, htmlDocument } = require('../main/note-export');
 const { markdownToDoc } = require('../shared/markdown');
 
 const server = 'http://127.0.0.1:4540';
@@ -110,6 +110,15 @@ test('nothing existing is written over: a cancelled dialog writes nothing; an ea
   assert.deepEqual({ folder: missing.folder, images: missing.images, missing: missing.missing }, { folder: null, images: 0, missing: 1 });
   assert.ok(fs.readFileSync(missing.filePath, 'utf8').includes('![Route map](http://127.0.0.1:4540/media/files/map.png)'));
   assert.deepEqual(fs.readdirSync(dir2), ['n.md']);
+});
+
+test('a note that opens on an h2 still exports its title as an H1 first; a leading h1 is not repeated', () => {
+  const blocks = [{ type: 'heading', level: 2, content: [t('Section')] }, { type: 'paragraph', content: [t('Body')] }];
+  assert.ok(toMarkdown(blocks, { title: 'Trip plan' }).startsWith('# Trip plan\n\n## Section'));
+  assert.ok(htmlDocument({ title: 'Trip plan', blocks }).includes('<article>\n<h1>Trip plan</h1>\n<h2>Section</h2>'));
+  const h1 = [{ type: 'heading', level: 1, content: [t('Trip plan')] }];
+  assert.equal(toMarkdown(h1, { title: 'Trip plan' }), '# Trip plan\n');
+  assert.ok(!htmlDocument({ title: 'Trip plan', blocks: h1 }).includes('<h1>Trip plan</h1>\n<h1>'));
 });
 
 test('a picture elsewhere is fetched without the token; unknown blocks keep their text; a note stored as HTML says so', async () => {
