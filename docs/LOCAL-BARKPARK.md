@@ -6,7 +6,9 @@ Barkdown owns a real Barkpark process and private PostgreSQL cluster for each lo
 
 `npm run desktop` goes through `app/scripts/start.mjs`. It uses `runtime/barkpark-<pin9>-darwin-arm64` when that folder holds a release stamped with `app/BARKPARK_REF`, the folder `scripts/build-runtime-release.mjs` writes by default. Otherwise it downloads the `runtime-<pin9>` release asset, checks its SHA-256 and moves it into place. It then starts Electron with `BARKDOWN_CARRIED_RUNTIME` naming the folder, so a profile without a saved Barkpark choice runs on it, as in the installed app. A caller's own `BARKDOWN_CARRIED_RUNTIME` is left alone. `.github/workflows/runtime.yml` publishes the asset when the pin changes on `main`. Until it has, the launcher names the build command and starts the app without a runtime. `npm run doctor` checks Node, Electron and that same runtime lookup, printing one row for each. It exits non-zero when any row fails. Only darwin-arm64 has a published runtime, so on Windows and Intel Macs the runtime row always reads FAIL and doctor exits 1; that is expected there. Choose a built checkout in Settings → Barkpark to run the app on it. Doctor does not read that setting.
 
-## Start it
+## Start it from a Windows source checkout
+
+On macOS or Linux, a built source checkout instead uses `mix` and `pg_ctl` from the inherited PATH, falling back to the Homebrew (and, for PostgreSQL, Debian) install locations; a runtime folder that carries `postgres/bin` uses its own PostgreSQL.
 
 1. Prepare a Barkpark checkout with its Windows toolchain and build `api` in the required Visual Studio compiler environment. The launcher uses the Scoop Erlang, Elixir and PostgreSQL installations, avoiding stale system versions. It does not install tools or compile dependencies during desktop startup.
 2. In Settings → Barkpark, choose **Local Barkpark**, select that checkout, enable the library and save. Enable fenced writes to edit its papers.
