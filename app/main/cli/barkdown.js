@@ -83,7 +83,7 @@ function overview(list = COMMANDS.map(c => ({ ...c, available: true })), only = 
     if (head !== group) { group = head; lines.push(group); }
     lines.push(`  ${command.name.replace('.', ' ').padEnd(20)} ${command.summary}${command.tier === 'admin' ? (command.available ? '  [No approvals]' : '  [needs No approvals]') : ''}`);
   }
-  lines.push('', 'Everywhere: --json for the raw answer, --instance <pid> or --user-data <dir> to pick an app, --timeout <seconds>.', 'Text arguments take "-" for standard input and "@file" for a file.', 'Approval mode changes, quitting and restarting belong to the person.');
+  lines.push('', 'Everywhere: --json for the raw answer, --instance <pid> or --user-data <dir> to pick an app, --timeout <seconds>, --version for the running app\'s version, and --help or -h for one command or group.', 'Text arguments take "-" for standard input and "@file" for a file.', 'Approval mode changes, quitting and restarting belong to the person.');
   return lines.join('\n');
 }
 
