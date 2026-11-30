@@ -71,6 +71,10 @@ function read(root, relative) {
 function write(root, relative, text, expectedMtime) {
   if (!fs.statSync(path.resolve(root)).isDirectory()) throw new Error('Working folder is not a directory: ' + root);
   const target = resolveInside(root, relative);
+  // Say so before the conflict check reads it or the write hits Node's raw EISDIR.
+  let existing = null;
+  try { existing = fs.statSync(target); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (existing?.isDirectory()) throw new Error(`${relative} is a folder, not a file`);
   if (expectedMtime != null) {
     try {
       const stat = fs.statSync(target);
