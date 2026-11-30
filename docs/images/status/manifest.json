@@ -599,6 +599,11 @@
       "commit": "a0aade464b66761caea4f25a325f8d33e9246bfb",
       "reason": "Browser javascript and form_input report a dismissed page dialog; text-only change in the main process",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "81ae245aa484252a3d1623efad0269ada1eb946a",
+      "reason": "Main-process README describes note embeds and protocol-relative pictures in Markdown import; documentation only",
+      "date": "2026-11-30"
     }
   ]
 }
