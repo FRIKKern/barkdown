@@ -549,6 +549,11 @@
       "commit": "66edf0bc2aa1fc0df663292be6502e58bc3842a1",
       "reason": "Command line check only: a bare or empty --instance or --user-data exits 2 with a usage message. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "0d1e65512d6ad74be148935b4ae7fb018fc284f3",
+      "reason": "Chat reply text only: an API run that uses all 24 steps ends with a sentence saying it stopped. No layout change.",
+      "date": "2026-11-30"
     }
   ]
 }
