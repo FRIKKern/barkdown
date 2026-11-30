@@ -304,6 +304,11 @@
       "commit": "32924255e6f950a389e36a2ad0138b9c22c9316c",
       "reason": "Main-process conversation context: a side chat's note keeps the Barkpark line when the main chat's messages are long. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "065011968796dc00c3619be7eb99008f26c0e9d1",
+      "reason": "Main-process provider tools: chat runs share one --version check per install. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
