@@ -247,7 +247,27 @@ export function mountControl(ctx) {
     'tab.rename': async ({ tab: ref, title }, context) => { const chat = chatOf(null, context); const tab = tabOf(chat, ref); await ctx.renameTab(chat, tab.id, title); if (tab.title !== String(title).trim()) throw fail('failed', 'The tab was not renamed (a note must be open and saved before its title changes).'); ctx.save(); return tabRow(chat, tab, chat.tabs.indexOf(tab)); },
     'tab.close': async ({ tab: ref }, context) => { const chat = chatOf(null, context); const tab = tabOf(chat, ref); await ctx.closeTab(chat, tab.id); if (chat.tabs.includes(tab)) throw fail('failed', 'The tab stayed open: it has unsaved work or a shell that could not be verified stopped.'); return { closed: tab.id, title: tab.title }; },
 
-    'terminal.run': async ({ command, wait }, context) => { const chat = chatOf(null, context); const controller = await terminalOf(chat); await api.term.write(controller.session(), String(command) + '\r'); await sleep(Math.min(110, Math.max(0, wait ?? 2)) * 1000); return { chat: chat.id, text: tail(controller.text(), 40) }; },
+    'terminal.run': async ({ command, wait, until }, context) => {
+      let pattern = null;
+      if (until !== undefined) {
+        if (!String(until)) throw fail('usage', 'until needs a pattern, e.g. --until "passing|failing"');
+        try { pattern = new RegExp(String(until)); } catch (error) { throw fail('usage', `until is not a regular expression: ${error.message}`); }
+      }
+      const chat = chatOf(null, context); const controller = await terminalOf(chat); const line = String(command);
+      const before = controller.text();
+      await api.term.write(controller.session(), line + '\r');
+      if (!pattern) { await sleep(Math.min(110, Math.max(0, wait ?? 2)) * 1000); return { chat: chat.id, text: tail(controller.text(), 40) }; }
+      // Only output after the typed line counts, so an earlier run's "passing" on screen does not end this one.
+      // A line the terminal wrapped is not found; then the whole changed screen is searched.
+      const fresh = text => { const at = text.lastIndexOf(line); return at >= 0 ? text.slice(at + line.length) : text; };
+      const deadline = Date.now() + Math.min(590, Math.max(0, wait ?? 110)) * 1000;
+      for (;;) {
+        const text = controller.text();
+        if (text !== before && pattern.test(fresh(text))) return { chat: chat.id, matched: true, text: tail(text, 40) };
+        if (Date.now() >= deadline) return { chat: chat.id, matched: false, text: tail(text, 40) };
+        await sleep(Math.min(200, Math.max(0, deadline - Date.now())));
+      }
+    },
     'terminal.read': ({ lines }, context) => { const chat = chatOf(null, context); const tab = chat.tabs.find(t => t.type === 'terminal'); const controller = tab && controllers.get(tab.id); if (!controller) throw fail('not_found', 'This chat has no terminal tab on screen. Open one: barkdown tab open terminal'); return { chat: chat.id, text: tail(controller.text(), lines) }; },
 
     'favorite.list': () => state.favorites.map(f => ({ id: f.id, label: f.label, kind: f.target.kind, where: f.target.url || f.target.path || f.target.id || '' })),

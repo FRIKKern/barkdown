@@ -53,7 +53,7 @@ const COMMANDS = [
   { name: 'tab.close', tier: 'act', where: 'renderer', summary: 'Close a tab', args: { tab: arg('string', 'tab id, title or position', { required: true, positional: true }) }, example: 'barkdown tab close 2' },
 
   // ── the terminal tab ─────────────────────────────────────────────────────────────────────────────────
-  { name: 'terminal.run', tier: 'act', where: 'renderer', summary: 'Type a command into the chat\'s terminal tab (opening one if needed) and press Enter', args: { command: arg('text', 'the command line', { required: true, positional: true }), wait: arg('number', 'seconds to wait before reading the screen back (default 2)') }, example: 'barkdown terminal run "git status"', timeoutMs: 120 * 1000 },
+  { name: 'terminal.run', tier: 'act', where: 'renderer', summary: 'Type a command into the chat\'s terminal tab (opening one if needed) and press Enter', args: { command: arg('text', 'the command line', { required: true, positional: true }), wait: arg('number', 'seconds to wait before reading the screen back (default 2); with --until, the longest to wait (default 110, at most 590)'), until: arg('string', 'read the screen back as soon as this regular expression shows in the new output') }, example: 'barkdown terminal run "npm test" --until "passing|failing" --wait 300', timeoutMs: 10 * 60 * 1000 },
   { name: 'terminal.read', tier: 'read', where: 'renderer', summary: 'What the chat\'s terminal tab shows', args: { lines: arg('number', 'only the last N lines') }, example: 'barkdown terminal read --lines 20' },
 
   // ── goals: bounded work a chat coordinates, each worker in a side chat ─────────────────────────────────
