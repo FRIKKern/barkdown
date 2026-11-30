@@ -11,7 +11,10 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 if (git('status', '--porcelain', '--untracked-files=no')) { console.error('The tree has tracked changes; commit them first so the receipt names one commit.'); process.exit(2); }
 const sha = git('rev-parse', 'HEAD');
-const env = { ...process.env, TMPDIR: fs.realpathSync(os.tmpdir()) + path.sep, BARKDOWN_TEST_BP_SOURCE: process.env.BARKDOWN_TEST_BP_SOURCE || path.resolve(root, '..', 'barkpark-worktrees', 'barkdown-ref') };
+const bpSource = process.env.BARKDOWN_TEST_BP_SOURCE || path.resolve(root, '..', 'barkpark-worktrees', 'barkdown-ref');
+// The app tests need this Barkpark checkout; fail here, not ten minutes in.
+if (!fs.existsSync(bpSource)) { console.error(`The Barkpark test source ${bpSource} does not exist; set BARKDOWN_TEST_BP_SOURCE to a Barkpark checkout.`); process.exit(2); }
+const env = { ...process.env, TMPDIR: fs.realpathSync(os.tmpdir()) + path.sep, BARKDOWN_TEST_BP_SOURCE: bpSource };
 const dir = path.join(root, '.release', 'chain'); fs.mkdirSync(dir, { recursive: true });
 const receipt = { version: 1, sha, host: `${os.hostname()} ${process.platform} ${os.release()} ${process.arch}`, startedAt: new Date().toISOString(), steps: {} };
 const file = path.join(dir, sha + '.json');
