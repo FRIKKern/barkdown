@@ -584,6 +584,11 @@
       "commit": "bb8edb1a1a594a23b8e65e738cf087ee3b0305c6",
       "reason": "Chat search excerpts end after the match before a long word; text-only change in the main process",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "42fc54e5484c4f804a20c32e7b58b1cbd29fb134",
+      "reason": "Goal text checks say empty or over the character limit; no visible UI change",
+      "date": "2026-11-30"
     }
   ]
 }
