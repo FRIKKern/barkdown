@@ -234,6 +234,11 @@
       "commit": "9c53001807fecd32544c4793cb2c269de1a06273",
       "reason": "Markdown import turns an Obsidian note embed into a wiki link instead of a missing picture (main process import); no visible layout change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "5878f31a3d49a387cd5ad856769fca149ac61855",
+      "reason": "Choosing a folder that is not a migration backup gives a plain error instead of a raw file path (main process original history); no visible layout change",
+      "date": "2026-11-30"
     }
   ]
 }
