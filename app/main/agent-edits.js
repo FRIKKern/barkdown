@@ -101,13 +101,13 @@ async function apply(input, config, persist) {
   return receipt;
 }
 async function applyTable(input, config, persist) {
-  if (typeof input.id !== 'string' || !input.id.startsWith('bp:')) throw new Error('Structured table edits require a Barkpark paper.');
+  if (typeof input.id !== 'string' || !input.id.startsWith('bp:')) throw refused('Structured table edits require a Barkpark paper.');
   config = structuredClone(config);
   const paperOwner = ownership.identify(config, { create: true });
   const api = remote(config), slug = input.id.slice(3), before = await api.get(slug);
   guard(before.rev, input.baseRev);
   const matches = (before.blocks || []).map((block, index) => ({ block, index })).filter(item => item.block.id === input.blockId);
-  if (typeof input.blockId !== 'string' || !input.blockId || matches.length !== 1) throw new Error('Table identity no longer resolves uniquely. Read it again.');
+  if (typeof input.blockId !== 'string' || !input.blockId || matches.length !== 1) throw refused('Table identity no longer resolves uniquely. Read it again.');
   const { block, index } = matches[0];
   const patch = require('../shared/table-edits').tablePatch(block, input.cells);
   const result = await api.apply(slug, [{ op: 'patch-block', id: block.id, patch }], input.baseRev);
@@ -120,8 +120,10 @@ async function applyTable(input, config, persist) {
 async function undo(id, editId, config, persist) {
   config = config && structuredClone(config);
   const edit = latest(id, config);
+  const gone = () => refused('This edit is no longer available to undo.');
+  if (!edit) throw gone();
   if (id.startsWith('bp:')) ownership.assert(edit, config);
-  if (!edit || edit.id !== editId || edit.undone) throw new Error('This edit is no longer available to undo.');
+  if (edit.id !== editId || edit.undone) throw gone();
   let result;
   if (id.startsWith('bp:')) {
     const api = remote(config), slug = id.slice(3), current = await api.get(slug);

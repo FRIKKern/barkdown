@@ -19,7 +19,7 @@ function restoreBlocks(current, before) {
   const target = editableBody(before);
   editableBody(current);
   const oldTitle = before.find(b => b.locked), title = current.find(b => b.locked);
-  if (!equal(oldTitle, title)) throw new Error('The locked title changed. Undo was not applied.');
+  if (!equal(oldTitle, title)) throw Object.assign(new Error('The locked title changed. Undo was not applied.'), { status: 409 });
   return replaceBody(current, target);
 }
 

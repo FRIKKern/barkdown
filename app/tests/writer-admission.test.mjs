@@ -213,3 +213,13 @@ test('writes of a departed host are settled for runtime operations only, never f
   assert.deepEqual(later.settleDeparted({ alive: () => false }), { settled: 1, remaining: 1 });
   assert.deepEqual(later.inspect().pending.map(p => p.operation), ['docs:update'], 'a local write stays for inspection');
 });
+
+test('refused table edits and unavailable Undo count as answered and leave nothing pending', async () => {
+  const { store, control } = fixture(), documents = createDocuments(store);
+  const doc = documents.create({ title: 'Original', markdown: 'Keep me' });
+  const edits = createAgentEdits({ store, documents, retiredLegacyWrites: true });
+  await assert.rejects(edits.applyTable({ id: doc.id, baseRev: doc.rev, blockId: 'b', cells: [] }), { status: 409, message: /require a Barkpark paper/ });
+  await assert.rejects(edits.undo(doc.id, 'unknown-edit'), { status: 409, message: /no longer available/ });
+  await assert.rejects(edits.undo('bp:missing', 'unknown-edit', { server: 'http://127.0.0.1:9', dataset: 'test' }), { status: 409, message: /no longer available/ });
+  assert.deepEqual(control.inspect().pending, []);
+});
