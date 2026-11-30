@@ -32,6 +32,8 @@ const { COMMANDS } = require('../shared/control-commands');
 assert.deepEqual(parseKey('Return'), { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 0, text: '\r', commands: undefined }, 'Enter carries its character so forms submit');
 assert.equal(parseKey('Tab').text, undefined); assert.equal(parseKey('space').text, ' ');
 assert.deepEqual(parseKey('a'), { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 0, text: 'a', commands: undefined });
+assert.deepEqual(parseKey('shift+a'), { key: 'A', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 8, text: 'A', commands: undefined }, 'shift on a letter types the capital');
+assert.equal(parseKey('cmd+shift+a').key, 'a');
 assert.deepEqual(parseKey('cmd+a'), { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 4, text: undefined, commands: ['selectAll'] });
 assert.deepEqual(parseKey('shift+Tab').modifiers, 8); assert.equal(parseKey('ctrl+alt+Delete').modifiers, 3); assert.equal(parseKey('ArrowDown').key, 'ArrowDown');
 assert.throws(() => parseKey(''), /Name a key/);

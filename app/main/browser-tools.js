@@ -72,10 +72,12 @@ function parseKey(chord) {
   for (const part of parts) { const m = MODIFIERS[part.toLowerCase()]; if (m !== undefined && parts.length > 1 && part !== parts.at(-1)) modifiers |= m; else names.push(part); }
   const name = names.at(-1) || parts.at(-1);
   const known = KEYS[name.toLowerCase()];
-  const [key, code, vk, character] = known || (name.length === 1 ? [name, (/[a-z]/i.test(name) ? 'Key' + name.toUpperCase() : /[0-9]/.test(name) ? 'Digit' + name : ''), name.toUpperCase().charCodeAt(0)] : [name, name, 0]);
+  // Shift alone on a letter types the capital letter, as a keyboard does.
+  const letter = !known && modifiers === 8 && /^[a-z]$/i.test(name) ? name.toUpperCase() : name;
+  const [key, code, vk, character] = known || (name.length === 1 ? [letter, (/[a-z]/i.test(name) ? 'Key' + name.toUpperCase() : /[0-9]/.test(name) ? 'Digit' + name : ''), name.toUpperCase().charCodeAt(0)] : [name, name, 0]);
   const printable = (known ? Boolean(character) : name.length === 1) && !(modifiers & ~8);
   const commands = (modifiers & 4) && name.length === 1 && COMMANDS[name.toLowerCase()] ? [COMMANDS[name.toLowerCase()]] : undefined;
-  return { key, code, windowsVirtualKeyCode: vk, modifiers, text: printable ? (character || name) : undefined, commands };
+  return { key, code, windowsVirtualKeyCode: vk, modifiers, text: printable ? (character || letter) : undefined, commands };
 }
 
 // The accessibility tree as lines with refs, the shape the models were trained on. A node keeps its ref
