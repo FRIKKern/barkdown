@@ -140,7 +140,7 @@ Agent decision under the retirement go (R3). A profile that has never been confi
 
 ## D-profiles-default — Profiles are the ordinary launch (2026-09-30)
 
-Agent decision under the retirement go (R2). An ordinary launch opens profiles; `--legacy` keeps the single legacy library for development tours until R4 removes it. A legacy library found at an ordinary launch, with no profile registry beside it, is offered for adoption at once (prepare or quit), through the adoption window that already exists; nothing is adopted without that choice, and nothing legacy is deleted.
+Agent decision under the retirement go (R2). An ordinary launch opens profiles; `--legacy` still opens the single legacy library for development tours (R4 stopped legacy writes, not the flag). A legacy library found at an ordinary launch, with no profile registry beside it, is offered for adoption at once through the adoption window that already exists, with three choices: Adopt existing library, Not now (start an empty profile and leave the legacy library for the next launch) or Quit. A requested adoption offers only Adopt or Quit. Nothing is adopted without that choice, and nothing legacy is deleted.
 
 ## D-cloud-references — A reference to the cloud stays a reference; a copy is ours (2026-09-30)
 
