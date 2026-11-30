@@ -564,6 +564,11 @@
       "commit": "5605205ba5193cfb40c45e651742fc52d852f95d",
       "reason": "Main-process error text only: a project file path through a file says it runs through a file. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "7cce01580baa6ac1951f399936bac37fc6d071fd",
+      "reason": "Main-process browser tool only: an untargeted type asks first in ask-every-action mode, through the existing approval prompt. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
