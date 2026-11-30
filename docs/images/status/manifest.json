@@ -794,6 +794,11 @@
       "commit": "80888665588a68315bcd085b61f518c5a74aa5fe",
       "reason": "Markdown export links a note only for a relative .md path in the main process; no visible change on the status screens",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "e5cef5a9a1fce68d39462021b698d2337fe2efe6",
+      "reason": "Review diff parsing drops the empty text after git output’s final newline in the main process; no visible change on the status screens",
+      "date": "2026-11-30"
     }
   ]
 }
