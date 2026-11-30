@@ -8,6 +8,12 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+// A typo must not start a ten-minute chain: only --retry-once is accepted.
+const usage = 'Usage: node scripts/chain.mjs [--retry-once]  runs `npm run check`, then `npm test` in app/, and writes the receipt to .release/chain/<sha>.json; --retry-once retries the test step once.';
+const flags = process.argv.slice(2);
+if (flags.includes('--help') || flags.includes('-h')) { console.log(usage); process.exit(0); }
+const unknown = flags.filter((flag) => flag !== '--retry-once');
+if (unknown.length) { console.error(`Unknown argument: ${unknown.join(' ')}\n${usage}`); process.exit(2); }
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 if (git('status', '--porcelain', '--untracked-files=no')) { console.error('The tree has tracked changes; commit them first so the receipt names one commit.'); process.exit(2); }
 const sha = git('rev-parse', 'HEAD');
@@ -29,7 +35,7 @@ const run = (name, command, args, cwd, { retry = false } = {}) => {
   if (result.status !== 0) { receipt.status = 'failed'; receipt.finishedAt = new Date().toISOString(); fs.writeFileSync(file, JSON.stringify(receipt, null, 2) + '\n'); console.error(`${name} failed; receipt at ${file}`); process.exit(1); }
 };
 run('check', 'npm', ['run', 'check'], root);
-run('test', 'npm', ['test'], path.join(root, 'app'), { retry: process.argv.includes('--retry-once') });
+run('test', 'npm', ['test'], path.join(root, 'app'), { retry: flags.includes('--retry-once') });
 if (git('rev-parse', 'HEAD') !== sha || git('status', '--porcelain', '--untracked-files=no')) { console.error('The commit or the tree changed while the chain ran; no receipt.'); fs.unlinkSync(file); process.exit(1); }
 receipt.status = 'passed'; receipt.finishedAt = new Date().toISOString();
 fs.writeFileSync(file, JSON.stringify(receipt, null, 2) + '\n');
