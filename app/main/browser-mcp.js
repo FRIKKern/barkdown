@@ -38,7 +38,7 @@ async function call(tool, args) {
 // A refusal reads as a tool error the model can act on, never as a crash.
 const run = (tool, args) => call(tool, args).catch(error => ({ content: [{ type: 'text', text: `${error.message}` }], isError: true }));
 
-const server = new McpServer({ name: 'barkdown-browser', version: '0.6.0' });
+const server = new McpServer({ name: 'barkdown-browser', version: require('../package.json').version });
 const tab = z.string().optional().describe('Tab id from tabs_context. Defaults to the active website tab of this chat.');
 server.registerTool('tabs_context', { title: 'List the browser tabs of this chat', description: 'Your browser is Barkdown\'s: the website tabs of this chat, beside the person\'s own. Call this first to see what is open (tab ids, addresses, titles, which is active, which you opened). Tab ids are only valid for this run.', inputSchema: {} }, () => run('tabs_context', {}));
 server.registerTool('tabs_create', { title: 'Open a new browser tab', description: 'Open a new website tab in this chat, optionally at an address, and return its tab id. Prefer a tab of your own over navigating the person\'s tab away.', inputSchema: { url: z.string().optional().describe('http(s) address to open') } }, ({ url }) => run('tabs_create', { url }));

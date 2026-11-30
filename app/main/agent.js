@@ -66,7 +66,7 @@ function toolDefinitions(context) {
 }
 
 async function fetchReadable(url) {
-  const response = await fetch(url, { headers: { 'user-agent': 'Barkdown/0.6 (+desktop prototype)' }, redirect: 'follow', signal: AbortSignal.timeout(15000) });
+  const response = await fetch(url, { headers: { 'user-agent': `Barkdown/${require('../package.json').version} (+desktop)` }, redirect: 'follow', signal: AbortSignal.timeout(15000) });
   const type = response.headers.get('content-type') || '';
   const body = await response.text();
   if (!/html/i.test(type)) return body.slice(0, 20000);

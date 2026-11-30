@@ -39,7 +39,7 @@ function describe(doc) {
   return [`# ${doc.title}`, `id: ${doc.id} · rev ${doc.rev} · updated ${doc.updatedAt}`, `references: ${(doc.references || []).join(', ') || 'none'} · backlinks: ${(doc.backlinks || []).map(b => b.id).join(', ') || 'none'}`, '', 'Top-level blocks: ' + blocks.join(', '), '', docToMarkdown(doc.content)].join('\n');
 }
 
-const server = new McpServer({ name: 'barkdown', version: '0.6.0' });
+const server = new McpServer({ name: 'barkdown', version: require('../package.json').version });
 
 server.registerTool('list_documents', { description: 'List the documents in the Barkdown library with ids, titles and excerpts. Ids starting with bp: are Barkpark papers on the connected server; the rest are local documents.', inputSchema: {} }, async () => {
   documents.loadAll({ seed: false });
