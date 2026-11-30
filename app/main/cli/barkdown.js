@@ -105,12 +105,22 @@ function print(value, indent = '') {
   return indent + String(value);
 }
 
+// --json, --help and --version are yes/no switches: "--json=no" turns JSON off, and a word that is neither is refused.
+function switchOf(value, key) {
+  if (value === undefined || typeof value === 'boolean') return Boolean(value);
+  if (/^(1|true|yes|on)$/i.test(value)) return true;
+  if (/^(0|false|no|off)$/i.test(value)) return false;
+  throw Object.assign(new Error(`--${key} must be yes or no (1/true/yes/on or 0/false/no/off), not "${value}".`), { code: 'usage' });
+}
+
 async function main(argv) {
   const { words, flags, globals } = parse(argv);
-  const json = Boolean(globals.json);
+  let json = false, refused = null;
+  try { json = switchOf(globals.json, 'json'); for (const key of ['help', 'version']) globals[key] = switchOf(globals[key], key); } catch (error) { refused = error; }
   const done = (value, code = 0) => { const text = json ? JSON.stringify(value, null, 2) : print(value); if (text) process.stdout.write(text + '\n'); return code; };
   const failed = error => { const code = EXIT[error.code] ?? 1; if (json) process.stdout.write(JSON.stringify({ ok: false, error: { code: error.code || 'failed', message: error.message } }, null, 2) + '\n'); else process.stderr.write(`barkdown: ${error.message}\n`); return code; };
   try {
+    if (refused) throw refused;
     // A bare --instance or --user-data parses as true, and "--instance=" as "": either would pick the wrong app.
     for (const [key, flag] of [['instance', '--instance'], ['userData', '--user-data']]) if (globals[key] !== undefined && (typeof globals[key] !== 'string' || !globals[key].trim())) throw Object.assign(new Error(`${flag} needs a value: ${flag === '--instance' ? 'the process id of a running app' : 'the folder of a running app'}.`), { code: 'usage' });
     // The version is the running app's, as its pointer records it; with no app there is nothing to name.

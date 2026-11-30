@@ -163,6 +163,10 @@ test('the barkdown CLI: words to commands, flags, standard input, exit codes, he
     r = await t.run('note', 'edit', 'Standup', '- a\\n- b', '--json');
     assert.equal(JSON.parse(r.out).result.args.markdown, '- a\n- b', 'a later word turns \\n into a line break too');
     r = await t.run('status'); assert.equal(r.code, 0); assert.match(r.out, /app: Barkdown/);
+    r = await t.run('status', '--json=no'); assert.equal(r.code, 0, r.err); assert.match(r.out, /app: Barkdown/, '--json=no prints plain text');
+    r = await t.run('status', '--json=sure'); assert.equal(r.code, 2); assert.match(r.err, /--json must be yes or no/);
+    r = await t.run('--version=off', 'status'); assert.equal(r.code, 0, r.err); assert.match(r.out, /app: Barkdown/, '--version=off runs the command');
+    r = await t.run('status', '--help=maybe'); assert.equal(r.code, 2); assert.match(r.err, /--help must be yes or no/);
     r = await t.run('--version'); assert.equal(r.code, 0, r.err); assert.equal(r.out, 'test\n', 'the running app\'s version from its pointer');
     r = await t.run('--version', '--json'); assert.deepEqual(JSON.parse(r.out), { version: 'test', pid: process.pid });
     r = await t.run('commands', 'chat'); assert.equal(r.code, 0); assert.match(r.out, /chat\.send/); assert.doesNotMatch(r.out, /note\.new/);
