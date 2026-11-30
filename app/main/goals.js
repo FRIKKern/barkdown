@@ -218,6 +218,8 @@ class GoalScheduler {
     assert(['paused', 'cancelled', 'expired'].includes(status), 'Invalid stop state');
     this.change(profileId, id, g => {
       assert(!['completed', 'cancelled', 'expired'].includes(g.status), 'Goal is terminal');
+      // Resuming a reviewed goal would make it active with nothing to dispatch and no way to complete.
+      assert(!(status === 'paused' && g.status === 'review'), 'Goal is ready for review; complete or cancel it');
       g.status = status;
       for (const t of g.tasks) if (t.status === 'running') {
         t.status = 'interrupted'; Object.assign(t.attempts.at(-1), { status: 'interrupted', reason: `${status}; cancellation requested, effects need reconciliation` });

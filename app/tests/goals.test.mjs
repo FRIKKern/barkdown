@@ -45,6 +45,8 @@ test('three reserved workers run concurrently, snapshots cannot mutate owners, r
   assert.throws(() => f.scheduler.complete(A, g.id, { note: 'done', evidence: ['test'] }), /Unfinished/);
   for (const task of g.tasks) f.scheduler.reviewTask(A, g.id, task.id, { accepted: true, note: 'Observed output verified', evidence: ['test-output'] });
   assert.equal(f.scheduler.get(A, g.id).status, 'review');
+  assert.throws(() => f.scheduler.stop(A, g.id, 'paused'), /ready for review/);
+  assert.equal(f.scheduler.get(A, g.id).status, 'review');
   assert.equal(f.scheduler.complete(A, g.id, { note: 'All acceptance checked', evidence: ['integration output'] }).status, 'completed');
 });
 
