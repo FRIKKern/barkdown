@@ -49,6 +49,11 @@
       "commit": "1e9a291da67538a67876c608e47ac566640ad1ba",
       "reason": "Background approval requests use the run’s captured profile. The Paper views retain their reviewed renderer, and the current macOS tour checks the approval controls.",
       "date": "2026-11-22"
+    },
+    {
+      "commit": "9c61293c5afc03d7aac7279d8eecfd214364c537",
+      "reason": "Documentation only: the main-process README explains how the provider PATH is found. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
