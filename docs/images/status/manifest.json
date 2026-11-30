@@ -619,6 +619,11 @@
       "commit": "074550843efa29160b3f53b05637d0205651af71",
       "reason": "Tool servers and website fetch report the app version from package.json; no visible UI change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "8ca487bbd53fc02249ac34179c012d68ef6c36cf",
+      "reason": "barkdown CLI takes '@name' and '-' in folder arguments as folder names; no visible UI change",
+      "date": "2026-11-30"
     }
   ]
 }
