@@ -419,6 +419,11 @@
       "commit": "c5e434743996d3f687a9e0a40467122080b13e1d",
       "reason": "barkdown commands app lists the commands without a dot; no captured screen changes.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "825aeefdcb7ce66d66b3667d5a6c9af287153dcb",
+      "reason": "An unreadable goal journal lease reports the inspection message; no captured screen changes.",
+      "date": "2026-11-30"
     }
   ]
 }
