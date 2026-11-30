@@ -53,11 +53,12 @@ function sensitivity({ name = '', role = '', password = false } = {}) {
   return null;
 }
 const hostOf = url => { try { return new URL(url).hostname.toLowerCase(); } catch { return ''; } };
-// Is this address on the allow-list? Entries match the host or any subdomain of it.
+// Is this address on the allow-list? Entries match the host or any subdomain of it; a leading '*.' and a
+// trailing ':port' on an entry are dropped, since the comparison is by host name.
 function siteAllowed(sites, url) {
   if (!sites || sites.mode !== 'list') return true;
   const host = hostOf(url); if (!host) return false;
-  return (sites.list || []).some(entry => { const e = String(entry).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''); return e && (host === e || host.endsWith('.' + e)); });
+  return (sites.list || []).some(entry => { const e = String(entry).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^\*\./, '').replace(/:\d*$/, ''); return e && (host === e || host.endsWith('.' + e)); });
 }
 const clip = (value, limit = TEXT_LIMIT) => { const s = String(value ?? ''); return s.length > limit ? s.slice(0, limit) + `\n… (${s.length - limit} more characters not shown)` : s; };
 

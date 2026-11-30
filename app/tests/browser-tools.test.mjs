@@ -142,6 +142,10 @@ assert.equal(siteAllowed({ mode: 'all' }, 'https://x.example/'), true);
 assert.equal(siteAllowed({ mode: 'list', list: ['example.com', 'https://docs.other.org/x'] }, 'https://shop.example.com/cart'), true);
 assert.equal(siteAllowed({ mode: 'list', list: ['example.com'] }, 'https://notexample.com/'), false);
 assert.equal(siteAllowed({ mode: 'list', list: ['docs.other.org'] }, 'https://docs.other.org/'), true);
+const wildcardAndPort = { mode: 'list', list: ['*.example.com', 'localhost:3000'] };
+assert.equal(siteAllowed(wildcardAndPort, 'https://shop.example.com/'), true);
+assert.equal(siteAllowed(wildcardAndPort, 'http://localhost:3000/'), true);
+assert.equal(siteAllowed(wildcardAndPort, 'https://notexample.com/'), false);
 {
   const asked = []; let answer = false; let mode = 'auto', sites = { mode: 'all', list: [] };
   const contents = new Map([[201, fakeContents(201, 'https://shop.example/cart')]]);
