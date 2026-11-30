@@ -30,6 +30,11 @@ function createPaperDeletions(options) {
     if (r.copyId && r.copyId !== `drafts.bd-note-${r.recoveryRequest}`) throw fail('The recovered copy identity does not match its request.');
     return r;
   }
+  // A record cut off by a crash is named, not reported as a raw parse error.
+  function parseRecord(bytes, key) {
+    try { return JSON.parse(bytes); }
+    catch { throw fail(`Deletion record ${key} is unreadable; inspect it before recovery.`); }
+  }
   function fileFor(key) {
     assertOwned();
     if (!/^[a-f0-9]{64}$/.test(key || '')) throw fail('Invalid recovery record identity.');
@@ -40,8 +45,8 @@ function createPaperDeletions(options) {
     const lease = acquireFileLease(store.filePath(`paper-deletions/${key}.lock`), { completeOwner: true, busy: 'This note recovery request is already running.' });
     try {
       let bytes = null, record = null;
-      try { bytes = fs.readFileSync(file); record = validate(JSON.parse(bytes), key); }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      try { bytes = fs.readFileSync(file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (bytes) record = validate(parseRecord(bytes, key), key);
       const save = value => {
         validate(value, key); assertOwned(); lease.assertOwned();
         const next = Buffer.from(JSON.stringify(value, null, 2) + '\n');
@@ -117,7 +122,9 @@ function createPaperDeletions(options) {
     const dir = store.filePath('paper-deletions'); let files;
     try { files = fs.readdirSync(dir); } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
     return files.filter(name => name.endsWith('.json')).map(name => {
-      const key = name.slice(0, -5), r = JSON.parse(fs.readFileSync(fileFor(key), 'utf8'));
+      const key = name.slice(0, -5), text = fs.readFileSync(fileFor(key), 'utf8'); let r;
+      // One cut-off file must not hide every other retained record.
+      try { r = JSON.parse(text); } catch { return null; }
       // Different library bindings in one profile retain separate evidence.
       if (r.profileId === profileId && r.paperOwner !== paperOwner) return null;
       return view(validate(r, key));
