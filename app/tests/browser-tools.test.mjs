@@ -189,7 +189,11 @@ assert.equal(siteAllowed({ mode: 'list', list: ['[::1]:3000'] }, 'http://[::1]:3
   mode = 'ask'; answer = true; const n = asked.length;
   await tools.call('get_page_text', { chatId: 'c9' }); assert.equal(asked.length, n, 'reading is free');
   await tools.call('computer', { chatId: 'c9', action: 'key', text: 'Return' }); assert.equal(asked.length, n + 1); assert.match(asked.at(-1).reason, /ask-before-every-action/);
-  mode = 'auto';
+  // Typing with no ref or coordinate still asks first; a refusal sends no text.
+  answer = false; const inserts = () => contents.get(201).commands.filter(([m]) => m === 'Input.insertText').length, insertsBefore = inserts();
+  await assert.rejects(tools.call('computer', { chatId: 'c9', action: 'type', text: 'hi' }), { code: 'browser_declined' });
+  assert.equal(asked.length, n + 2); assert.equal(inserts(), insertsBefore, 'declined untargeted typing sends no Input.insertText');
+  answer = true; mode = 'auto';
   // The allow-list: a site off the list asks; a listed one does not.
   sites = { mode: 'list', list: ['shop.example'] }; const m = asked.length;
   await tools.call('navigate', { chatId: 'c9', url: 'https://shop.example/checkout' }); assert.equal(asked.length, m);
