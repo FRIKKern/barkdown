@@ -244,6 +244,11 @@
       "commit": "b89a0b7e3646361b43a0811a55741f97bac61571",
       "reason": "A control command positional after a flag fills the next argument instead of being dropped (main process control); no visible layout change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "f6d206ee9ff133ca090542da1739277808572757",
+      "reason": "Codex's default model and effort are read only from the top of config.toml, not a profile table (main process provider); no visible layout change",
+      "date": "2026-11-30"
     }
   ]
 }
