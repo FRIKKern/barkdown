@@ -759,6 +759,11 @@
       "commit": "ed5635d655436ce90e65c215af135db0a5e2d06d",
       "reason": "Markdown import reads quoted front matter titles the way YAML does in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "bae92d02b392702d062456f610461bf2ab23a468",
+      "reason": "The command line prints a shell completion script; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
