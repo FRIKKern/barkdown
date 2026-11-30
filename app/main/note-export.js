@@ -60,7 +60,11 @@ function inlineMd(nodes, ctx = {}) {
   return (nodes || []).map(n => {
     if (!n || typeof n !== 'object') return mdText(String(n ?? ''));
     const inner = () => inlineMd(n.children, ctx);
-    const wrap = (mark, body) => body ? mark + body + mark : '';
+    // White space at either end goes outside the marks: CommonMark reads no closing `**` right after a space.
+    const wrap = (mark, body) => {
+      const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(body);
+      return core ? lead + mark + core + mark + trail : body;
+    };
     switch (n.type) {
       case 'text': return mdText(textOf(n)).replace(/\n/g, ctx.table ? '<br>' : '  \n');
       case 'hardBreak': return ctx.table ? '<br>' : '  \n';

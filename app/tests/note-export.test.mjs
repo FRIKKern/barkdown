@@ -150,3 +150,11 @@ test('a heading with a line break exports as one Markdown heading line', () => {
   assert.equal(md.split('\n')[0], '## a b');
   assert.ok(md.includes('c  \nd'), 'a paragraph keeps its line break');
 });
+
+test('emphasis ending or starting in a space keeps the space outside its marks', () => {
+  const md = toMarkdown([{ type: 'paragraph', content: [{ type: 'strong', children: [t('boots ')] }, t('here '), { type: 'em', children: [t(' and')] }, { type: 'strikethrough', children: [t(' gone ')] }, t('.')] }]);
+  assert.ok(md.includes('**boots** here'), md);
+  assert.ok(!md.includes('**boots **'), md);
+  assert.ok(md.includes('here  *and* ~~gone~~ .'), md);
+  assert.equal(toMarkdown([{ type: 'paragraph', content: [t('a'), { type: 'strong', children: [t(' ')] }, t('b')] }]).trim(), 'a b');
+});
