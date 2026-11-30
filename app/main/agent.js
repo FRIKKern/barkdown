@@ -158,7 +158,8 @@ async function executeTool(run, name, input) {
       const lines = [];
       const walk = (nodes, depth) => nodes.forEach(n => { lines.push('  '.repeat(depth) + (n.type === 'dir' ? n.name + '/' : n.name)); if (n.children) walk(n.children, depth + 1); });
       const start = input.dir ? findDir(tree.children, input.dir) : tree.children;
-      walk(start || [], 0);
+      if (!start) return `No folder ${input.dir} in the working folder.`;
+      walk(start, 0);
       return lines.slice(0, 600).join('\n') || '(empty)';
     }
     case 'search_files': return JSON.stringify(files.search(root, input.query), null, 1);
@@ -185,7 +186,8 @@ async function executeTool(run, name, input) {
 }
 
 function findDir(nodes, dir) {
-  const parts = dir.split('/').filter(Boolean);
+  // './src' must find 'src'; '.' parts name the folder they are in.
+  const parts = dir.split('/').filter(part => part && part !== '.');
   let current = nodes;
   for (const part of parts) {
     const next = current.find(n => n.type === 'dir' && n.name === part);

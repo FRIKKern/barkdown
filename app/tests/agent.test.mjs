@@ -121,6 +121,16 @@ try {
 } finally { fs.readdirSync = originalReadDir; }
 console.log('working-folder search roots ok: missing, non-directory, empty and controlled denial');
 
+// list_files: './src' lists src, and a folder that does not exist says so instead of '(empty)'.
+fs.mkdirSync(path.join(repo, 'src'));
+fs.writeFileSync(path.join(repo, 'src', 'a.txt'), 'a\n');
+await runScenario([
+  { stop_reason: 'tool_use', content: [use('l1', 'list_files', { dir: './src' })] },
+  params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && result.content === 'a.txt', './src did not list a.txt: ' + JSON.stringify(result)); return { stop_reason: 'tool_use', content: [use('l2', 'list_files', { dir: 'nope' })] }; },
+  params => { const result = params.messages.at(-1).content[0]; assert(result.content === 'No folder nope in the working folder.', 'missing folder answer: ' + JSON.stringify(result)); return { stop_reason: 'end_turn', content: [text('Listed.')] }; },
+], { context: { folder: repo } });
+console.log('list_files ok: ./src and a missing folder');
+
 // 4. Cancellation stops the loop and resolves pending approvals as declined.
 let cancelledEvents = [];
 agent.setClientFactory(() => fakeClient([{ stop_reason: 'tool_use', content: [use('w3', 'write_file', { path: 'x.txt', contents: 'x', summary: 'x' })] }, { stop_reason: 'end_turn', content: [text('after cancel')] }]));
