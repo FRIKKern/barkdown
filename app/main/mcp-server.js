@@ -106,9 +106,18 @@ if (paper.managed) server.registerTool('create_document', { description: 'Create
 
 server.registerTool('list_conversations', { description: 'List the conversations in this Barkdown workspace: the main chat and its side chats, each with its last question and reply, open tabs and working folder. Use it to see what another chat is doing.', inputSchema: {} }, async () => text(conversations.listConversations()));
 
-server.registerTool('read_conversation', { description: 'Read another conversation\'s transcript (the main chat from a side chat, or a side chat from the main chat) by id from list_conversations. Returns the last messages with what each reply opened or used.', inputSchema: { id: z.string(), limit: z.number().int().positive().max(500).optional().describe('How many latest messages to include, 1 to 500 (default 24)') } }, async ({ id, limit }) => {
-  const transcript = conversations.readConversation(id, { limit: limit || 24 });
+server.registerTool('read_conversation', { description: 'Read another conversation\'s transcript (the main chat from a side chat, or a side chat from the main chat) by id from list_conversations or search_conversations. Returns the last messages, or those around one message, with what each reply opened or used.', inputSchema: { id: z.string(), limit: z.number().int().positive().max(500).optional().describe('How many messages to include, 1 to 500 (default 24)'), around: z.string().optional().describe('A messageId from search_conversations; the transcript is centred on that message, marked with ▶.') } }, async ({ id, limit, around }) => {
+  let transcript;
+  try { transcript = conversations.readConversation(id, { limit: limit || 24, around }); } catch (error) { return { ...text(error.message), isError: true }; }
   return transcript ? text(transcript) : { ...text(`No conversation with id ${id}. Use list_conversations for the ids.`), isError: true };
+});
+
+// The same search as quick open, over this server's own store: only this profile's chats, the internal direct chat skipped.
+const chatSearch = require('./chat-search').createChatSearch();
+server.registerTool('search_conversations', { description: 'Find words in this workspace\'s chats (main and side chats, the person\'s messages and the replies). Every word and "quoted phrase" must appear in one message; from:me or from:assistant filters by who wrote it. Returns chat id, title, side chat or not with its parent\'s title, message id, role and a snippet, newest chat first. Pass the messageId to read_conversation as around to read the messages near it.', inputSchema: { query: z.string(), limit: z.number().int().positive().max(50).optional().describe('At most this many hits, 1 to 50 (default 12)') } }, async ({ query, limit }) => {
+  const hits = await chatSearch.search(store, query, { limit: limit || 12 });
+  if (!hits.length) return text(`No message in this workspace's chats matches "${query}".`);
+  return text(hits.map(h => ({ chatId: h.chatId, title: h.title, side: h.side, parentTitle: h.parentTitle || undefined, messageId: h.messageId, role: h.role, snippet: h.snippet })));
 });
 
 server.registerTool('open_website', { description: 'Open a website in a work tab beside the chat so the person can see it. Use your own web tools to read its content.', inputSchema: { url: z.string() } }, async ({ url }) => text(`Opened ${url} beside the chat.`));
