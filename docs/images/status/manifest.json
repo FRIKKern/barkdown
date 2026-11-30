@@ -689,6 +689,11 @@
       "commit": "74aed2ec283ab2d2a9a440c81c1f80bc92aa76c3",
       "reason": "Project file search in a missing working folder says the folder is not a directory in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "a67709f8d19ed130aeb2ffb1c0b03b779cff2f6f",
+      "reason": "A cut-off note deletion record is named as unreadable and skipped in the Deleted notes list in the main process; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
