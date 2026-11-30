@@ -68,6 +68,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (!['--input','--repo','--branch','--limit','--output'].includes(args[i]) || !args[i+1] || values[args[i]] !== undefined) throw new Error('Use --input snapshot.json, or --repo owner/repo --branch branch [--limit 12]; optional --output snapshot.json');
       values[args[i]] = args[i+1];
     }
+    if (values['--output'] && fs.existsSync(values['--output'])) throw new Error('output exists; snapshots are never overwritten');
     let snapshot;
     if (values['--input']) {
       if (values['--repo'] || values['--branch'] || values['--limit']) throw new Error('Offline input and live collection are separate modes');
