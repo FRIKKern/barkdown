@@ -529,6 +529,11 @@
       "commit": "1761f5673cfb52a93d265128d7f1b1ab7b4446f3",
       "reason": "Agent tool lookup only: read_conversation refuses the internal direct chat and inherited ids. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "26b4e52159ce773f95bb2cd7de8a07ff3cda8c99",
+      "reason": "Shell environment guard only: installing no instance with hydration on no longer throws. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
