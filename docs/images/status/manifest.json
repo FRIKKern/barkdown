@@ -479,6 +479,11 @@
       "commit": "f5ada1e41fff26347b3efdfc3b7da6842b46e2ca",
       "reason": "Shell-environment status reads 'off' when the probe is switched off; no visible screen change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "cd84f5b9b5d24be58c9450694d6cf8c00c86b98b",
+      "reason": "Local Barkpark restart budget resets after a healthy probe; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
