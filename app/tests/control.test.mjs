@@ -57,6 +57,7 @@ test('administrative commands run by default and Ask first blocks them before th
     const pointer = t.pointer(), admin = COMMANDS.filter(c => c.tier === 'admin');
     assert.ok(admin.some(c => c.name === 'settings.set') && admin.some(c => c.name === 'profile.switch') && admin.some(c => c.name === 'chat.delete'));
     const listed = await call(pointer, 'commands');
+    assert.deepEqual((await call(pointer, 'commands', { group: 'app' })).map(c => c.name), ['status', 'commands', 'log']);
     assert.equal(listed.find(c => c.name === 'settings.set').available, true);
     assert.equal(listed.find(c => c.name === 'chat.new').available, true);
     assert.deepEqual((await call(pointer, 'settings.set', { _: ['theme', 'dark'] })).args, { key: 'theme', value: 'dark' });
@@ -135,6 +136,8 @@ test('the barkdown CLI: words to commands, flags, standard input, exit codes, he
     r = await t.run('--version', '--json'); assert.deepEqual(JSON.parse(r.out), { version: 'test', pid: process.pid });
     r = await t.run('commands', 'chat'); assert.equal(r.code, 0); assert.match(r.out, /chat\.send/); assert.doesNotMatch(r.out, /note\.new/);
     r = await t.run('commands', 'chats'); assert.equal(r.code, 2); assert.match(r.err, /no command group "chats"\. Groups: .*\bchat\b/);
+    assert.match(r.err, /Groups: app,/); assert.doesNotMatch(r.err, /\bstatus\b/, 'a command without a dot is listed as group app');
+    r = await t.run('commands', 'app'); assert.equal(r.code, 0, r.err); assert.match(r.out, /status/); assert.match(r.out, /log/); assert.doesNotMatch(r.out, /chat\.send/);
     r = await t.run('settings', 'set', 'theme', 'dark'); assert.equal(r.code, 0, r.err);
     r = await t.run('settings', 'set', 'approvals', 'ask'); assert.equal(r.code, 4); assert.match(r.err, /only be changed in the Barkdown window/);
     t.state.yolo = false;

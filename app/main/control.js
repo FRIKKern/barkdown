@@ -76,9 +76,11 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
     }
     if (command.name === 'commands') {
       const group = args.group ? String(args.group).toLowerCase() : '';
-      const listed = COMMANDS.filter(c => !group || c.name.startsWith(group + '.') || c.name === group);
+      // A name without a dot (status, commands, log) belongs to group "app", as the CLI overview shows it.
+      const headOf = c => c.name.includes('.') ? c.name.split('.')[0] : 'app';
+      const listed = COMMANDS.filter(c => !group || headOf(c) === group || c.name === group);
       // A misspelt group ("chats") is a usage mistake, not an empty catalogue.
-      if (group && !listed.length) throw fail('usage', `There is no command group "${args.group}". Groups: ${[...new Set(COMMANDS.map(c => c.name.split('.')[0]))].join(', ')}`);
+      if (group && !listed.length) throw fail('usage', `There is no command group "${args.group}". Groups: ${[...new Set(COMMANDS.map(headOf))].join(', ')}`);
       return listed.map(c => describe(c, yolo));
     }
     if (command.name === 'log') {
