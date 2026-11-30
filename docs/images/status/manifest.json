@@ -429,6 +429,11 @@
       "commit": "8e226f17fdee5e511c175fcba0402a447cb5c210",
       "reason": "Control gate refuses a zero, negative or fractional chat read --last and terminal read --lines; no visible UI change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "2c62d027649e6ebc2fb0e8df117d3ff316ac35fb",
+      "reason": "A refused note deletion settles its writer instead of leaving it uncertain; no captured screen changes.",
+      "date": "2026-11-30"
     }
   ]
 }
