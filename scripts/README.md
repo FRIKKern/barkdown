@@ -84,6 +84,29 @@ The [isolated ExPTY prototype](../docs/cycles/evidence/C098/pty-lifecycle-review
 
 [demo-identity.cjs](demo-identity.cjs) holds the one made-up person and workspace that demo pages show. The concepts carry `{{demo.*}}` tokens that [build.cjs](build.cjs) fills into the previews, and the status screenshots take their quote attribution from it. [demo-names.cjs](demo-names.cjs), run by `npm run check`, reads each badge, avatar, byline, workspace title and quote attribution whole (all its text, plus aria-label and title) and allows only the demo forms it lists. A page that no longer shows a place it should fails, as does an unfilled token in a built preview. The status screenshots' published quote attributions are judged the same way. It is an allow-list: it never names what to refuse. A name held in script data is not read.
 
+## Editor pin and notices
+
+[bump-barkpark-ref.mjs](bump-barkpark-ref.mjs) moves the Barkpark pin in `app/BARKPARK_REF` to a merged upstream commit and rewrites the recorded source commit in the editor provenance, consumption audit and notices manifests. It refuses when a consumed or preserved editor asset differs at the target, unless the move is declared an editor upgrade with a rebuilt bundle that matches the committed one byte for byte. A changed dependency lock needs the full notices procedure. Without `--write` it only reports.
+
+```
+node scripts/bump-barkpark-ref.mjs <upstream-worktree> <commit> [--write]
+node scripts/bump-barkpark-ref.mjs <upstream-worktree> <commit> --editor-upgrade --built <rebuilt bundle.js> [--write]
+```
+
+`<commit>` is a full 40-character lowercase sha.
+
+[editor-notices.mjs](editor-notices.mjs) reproduces the editor's third-party notices in `docs/third-party/paper-editor/` from its locked installed dependency closure; `--verify` instead checks the retained notices, lock and bundle hashes against the upstream worktree. It refuses to overwrite a different retained notice.
+
+```
+node scripts/editor-notices.mjs <upstream-worktree> [--verify]
+```
+
+[collect-runtime-notices.mjs](collect-runtime-notices.mjs) writes `docs/third-party/runtime/NOTICES.md` and one licence text per component for what a built runtime folder carries. It refuses incomplete inputs before removing the existing notices; a component without a findable licence text is listed as such.
+
+```
+node scripts/collect-runtime-notices.mjs <runtime folder> <barkpark checkout>
+```
+
 ## Media observations
 
 [media-ownership-observations.mjs](media-ownership-observations.mjs) compares explicitly supplied raw row/file observations. [report-media-observations.mjs](report-media-observations.mjs) reads one bounded JSON input and creates one new absolute output path; existing output refuses. It operates on the observation files only. The report preserves stored physical keys, raw scope, null-key fallback, unclaimed/unobserved/absent/uncertain files and potential aliases, always partial and without recovery/deletion authority. [Actual observations and refusal proof](../docs/cycles/evidence/C101/review.md) retain the input format. A trusted full database/filesystem/exclusion collector and durable media repair are not implemented.
