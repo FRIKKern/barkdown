@@ -159,6 +159,11 @@
       "commit": "9d252161a5e00fc5ae24c07e7562755c30e29eec",
       "reason": "Markdown export writes a heading with a line break as one heading line; no visible UI change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "6a1af4c02b43a6961d9b9b6f29305eb9206f40eb",
+      "reason": "Note export writes the title unless the note opens with a level-1 heading; export-file change with no visible change.",
+      "date": "2026-11-30"
     }
   ]
 }
