@@ -764,6 +764,11 @@
       "commit": "ef6518c85acf523d03096451a7fa973fbfba8158",
       "reason": "The command line prints a shell completion script; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "0cd2b3d2075fad6d689be81ffc5af9ec2a712226",
+      "reason": "The website tab's context menu gains Copy as Markdown and Save page as Markdown file; the status screens do not show this menu.",
+      "date": "2026-11-30"
     }
   ]
 }
