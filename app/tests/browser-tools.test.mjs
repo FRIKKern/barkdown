@@ -106,6 +106,9 @@ function fakeContents(id, url = 'https://a.example/') {
   const net = await import('node:net');
   const answer = await new Promise(resolve => { const s = net.createConnection(bridge.socketPath, () => s.write(JSON.stringify({ id: 1, token: 'nope', chatId: 'x', tool: 'tabs_context' }) + '\n')); s.once('data', d => { resolve(JSON.parse(d.toString().trim())); s.end(); }); });
   assert.deepEqual(answer, { id: 1, ok: false, error: 'refused' });
+  // A refused line does not stop the bridge from answering the lines after it in the same chunk.
+  const both = await new Promise(resolve => { const got = []; let rest = ''; const s = net.createConnection(bridge.socketPath, () => s.write(JSON.stringify({ id: 2, token: 'nope', tool: 'tabs_context' }) + '\n' + JSON.stringify({ id: 3, token: spec.env.BARKDOWN_BROWSER_TOKEN, tool: 'tabs_context' }) + '\n')); s.on('data', d => { rest += d.toString(); const lines = rest.split('\n'); rest = lines.pop(); got.push(...lines.filter(Boolean).map(l => JSON.parse(l))); if (got.length === 2) { resolve(got); s.end(); } }); });
+  assert.deepEqual(both.map(m => [m.id, m.ok]), [[2, false], [3, true]]);
   await client.close(); bridge.close();
 }
 // --- slice C: sensitivity, the allow-list, pauses, dialogs

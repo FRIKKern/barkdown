@@ -403,7 +403,7 @@ function createBrowserBridge(tools, { log = () => {}, withOwner = (_owner, invok
         let message; try { message = JSON.parse(line); } catch { socket.write(JSON.stringify({ id: null, ok: false, error: 'bad json' }) + '\n'); continue; }
         const reply = value => { try { socket.write(JSON.stringify({ id: message.id, ...value }) + '\n'); } catch {} };
         const captured = capabilities.get(message.token);
-        if (!captured) { reply({ ok: false, error: 'refused' }); return; }
+        if (!captured) { reply({ ok: false, error: 'refused' }); continue; }
         const args = { ...(message.args || {}), chatId: captured.chatId };
         delete args.profileOwner;
         if (captured.owner) args.profileOwner = captured.owner;
