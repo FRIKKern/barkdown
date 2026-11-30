@@ -140,5 +140,5 @@ let installed = null, enabled = true;
 function providerEnv() { return installed ? installed.current() : process.env; }
 // The same, after the probe has finished (bounded by its timeouts); the first caller pays the wait.
 async function providerEnvReady() { if (installed && enabled) await installed.hydrate(); return providerEnv(); }
-function install(instance, { hydrate = true } = {}) { installed = instance; enabled = hydrate; if (hydrate) instance.hydrate().catch(() => {}); else instance?.disable?.(); return instance; }
+function install(instance, { hydrate = true } = {}) { installed = instance; enabled = hydrate; if (hydrate) instance?.hydrate?.()?.catch(() => {}); else instance?.disable?.(); return instance; }
 module.exports = { createShellEnvironment, providerEnv, providerEnvReady, install, mergePath, parsePrintenv, parseRegistryPath };

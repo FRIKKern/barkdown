@@ -65,6 +65,13 @@ const createShellEnvironment = options => createEnvironment({ spawnImpl: fixture
   assert.equal(on.status().source, 'pending'); await on.hydrate(); assert.equal(on.status().source, `login-shell:${path.join(shells, 'good.sh')}`);
 }
 {
+  // Installing no instance, with hydration off or on, does not throw and leaves the process's own environment.
+  const mod = require('../main/shell-environment');
+  assert.equal(mod.install(null, { hydrate: false }), null); assert.equal(mod.providerEnv(), process.env);
+  assert.equal(mod.install(null), null); assert.equal(mod.providerEnv(), process.env);
+  assert.equal(await mod.providerEnvReady(), process.env);
+}
+{
   // A hanging shell is skipped within its budget, a shell that rejects -ilc is skipped, and the next candidate answers.
   const env = { ...base, SHELL: path.join(shells, 'slow.sh') };
   const fellBack = [];
