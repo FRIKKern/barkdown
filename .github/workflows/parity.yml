@@ -45,8 +45,10 @@ jobs:
       - uses: actions/checkout@v4
       - id: ref
         name: Resolve the Barkpark ref
+        env:
+          BARKPARK_REF_INPUT: ${{ github.event.inputs.barkpark_ref }}
         run: |
-          ref="${{ github.event.inputs.barkpark_ref }}"
+          ref="$BARKPARK_REF_INPUT"
           [ -n "$ref" ] || ref="$(tr -d '[:space:]' < app/BARKPARK_REF)"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "Barkpark @ $ref"
