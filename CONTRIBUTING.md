@@ -33,6 +33,10 @@ The desktop runs with existing Claude Code/Codex logins or an API key configured
 | Command, from repository root | What it proves |
 |---|---|
 | `npm run verify` | Roadmap integrity, documentation links, types, generated sources, screenshot provenance and historical concept tests. It runs `npm run build`; commit the regenerated `docs/PRD.md`, `preview/` and `evidence/artifact-manifest.json` with your change, because CI fails when they differ from source |
+| `npm run check` | The fast gate inside `verify`, without the build or concept tests: types, roadmap and release-script tests, `check:cycle` and the visual checks |
+| `npm test` | Concept and handoff checks only (`scripts/test.cjs`); logs land in `test-results/` |
+| `npm run check:cycle` | The current cycle record, handoff route and its tracked evidence paths |
+| `npm run preview` | Serves the built `preview/` on `127.0.0.1` (port 4173, or `PORT`) for a look in a browser; proves nothing by itself |
 | `npm run test:desktop` | Builds the renderer, then runs desktop unit and Electron regression suites |
 | `npm --prefix app run test:local` | Real isolated Windows database/runtime startup, recovery, Paper save and restart; requires the built checkout |
 | `npm --prefix app run test:parity` | Live editor/server comparisons; requires a deliberately selected test Barkpark and CLI target |
