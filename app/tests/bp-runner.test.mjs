@@ -161,7 +161,7 @@ const ALLOWED = [
   ['app/tests/paper-rich-clipboard.live.mjs', 'b34daec4803e5417', GUARDED], // line 31
   ['app/tests/paper-rich-takeover.live.mjs', 'b34daec4803e5417', GUARDED], // line 41
   ['app/tests/paper-rich-takeover.live.mjs', '0308e921b7893e7c', GUARDED], // line 55
-  ['app/tests/paper-shot.mjs', '42793c170b351ffc', GUARDED], // line 17
+  ['app/tests/paper-shot.mjs', '2d577f9f692582e2', GUARDED], // line 23
   ['app/tests/paper-structured-table.live.mjs', 'b34daec4803e5417', GUARDED], // line 35
   ['app/tests/paper-upload-history.live.mjs', 'b34daec4803e5417', GUARDED], // line 31
   ['app/tests/portabledoc.test.mjs', 'be1694d4448c6047', UNIT], // line 74
