@@ -374,6 +374,11 @@
       "commit": "c6ca11a23f52c45922f7d06192af59837b955169",
       "reason": "A site permission answer reaches the page even when saving it fails; main-process permission handling only, no visible change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "f84f3abd254c60f5c097d7b560a5754ff6f5848c",
+      "reason": "Command-line folder words are resolved where the command was typed; no visible UI change",
+      "date": "2026-11-30"
     }
   ]
 }
