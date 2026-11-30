@@ -314,6 +314,8 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
       const { contents } = await active(chatId, tabId); const c = await cdp(contents);
       const backendNodeId = c.state.refs.get(ref); if (!backendNodeId) fail('browser_ref', `Unknown ref ${ref}. Read the page first.`);
       const tab = tabIn(chatId, tabId).tab;
+      // An open dialog blocks every page call until it closes, the password check included.
+      const dialog = await settleDialog(c);
       await allow(chatId, tab, contents, 'form_input', await targetInfo(c, { ref }), { value: typeof value === 'string' ? value.slice(0, 80) : value });
       const { object } = await c.send('DOM.resolveNode', { backendNodeId });
       const r = await c.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true, functionDeclaration: `function (v) {
@@ -326,7 +328,7 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
       const answer = String(r.result?.value);
       // The page function reports a missing option or a non-form element in words; nothing was set, so it is a failure.
       if (/^(no option |not a form control: )/.test(answer)) fail('browser_form', answer);
-      return text(answer);
+      return text(dialog + answer);
     },
     async computer({ chatId, tabId, action, coordinate, ref, text: typed, scroll_direction, scroll_amount, duration }) {
       const { tab, contents } = await active(chatId, tabId); const c = await cdp(contents);
@@ -380,8 +382,9 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
     async javascript({ chatId, tabId, code }) {
       const { contents } = tabIn(chatId, tabId); const c = await cdp(contents);
       if (typeof code !== 'string' || !code.trim()) fail('browser_js', 'Give the JavaScript to run');
+      const dialog = await settleDialog(c);
       const value = await evaluate(c, code);
-      return text(clip(typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? 'undefined'));
+      return text(dialog + clip(typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? 'undefined'));
     },
     async read_console_messages({ chatId, tabId, pattern, clear }) {
       const { contents } = tabIn(chatId, tabId); const c = await cdp(contents);

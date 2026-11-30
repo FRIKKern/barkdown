@@ -200,5 +200,14 @@ assert.equal(siteAllowed({ mode: 'list', list: ['[::1]:3000'] }, 'http://[::1]:3
   contents.get(201).debugger.emit('Page.javascriptDialogOpening', { type: 'confirm', message: 'Leave page?' });
   const scrolled = await tools.call('computer', { chatId: 'c9', action: 'scroll', coordinate: [10, 10] });
   assert.match(scrolled.content[0].text, /^A confirm dialog said "Leave page\?" and was dismissed\. scrolled down/);
+  // javascript and form_input dismiss and report it before they touch the page.
+  await tools.call('read_page', { chatId: 'c9', filter: 'interactive' }); // navigating cleared the refs
+  for (const [tool, args] of [['javascript', { code: '1 + 1' }], ['form_input', { ref: 'ref_1', value: 'x' }]]) {
+    answer = true; const sentBefore = contents.get(201).commands.filter(([m]) => m === 'Page.handleJavaScriptDialog').length;
+    contents.get(201).debugger.emit('Page.javascriptDialogOpening', { type: 'alert', message: 'Saved' });
+    const result = await tools.call(tool, { chatId: 'c9', ...args });
+    assert.match(result.content[0].text, /^An alert dialog said "Saved" and was dismissed\. /, tool);
+    assert.equal(contents.get(201).commands.filter(([m]) => m === 'Page.handleJavaScriptDialog').length, sentBefore + 1, tool);
+  }
 }
 console.log('Browser tools: accessibility lines with refs, key chords, the chat\'s tabs and refusals, the open flow, the MCP child over the bridge with every tool name, sensitive-action pauses, ask mode, the allow-list and dialog dismissal passed.');
