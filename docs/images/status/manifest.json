@@ -734,6 +734,11 @@
       "commit": "b5e64a768f8c9ff0243d460e3d7c0df928fe9464",
       "reason": "A provider --version check stopped by a signal names the signal and is tried again in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "ec17bafbb244b8ec944e17c73980babb9e38f00c",
+      "reason": "open_website prefixes the HTTP error status to fetched text; no visible UI change",
+      "date": "2026-11-30"
     }
   ]
 }
