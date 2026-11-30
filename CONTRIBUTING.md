@@ -38,7 +38,7 @@ The desktop runs with existing Claude Code/Codex logins or an API key configured
 | `npm run check:cycle` | The current cycle record, handoff route and its tracked evidence paths |
 | `npm run preview` | Serves the built `preview/` on `127.0.0.1` (port 4173, or `PORT`) for a look in a browser; proves nothing by itself |
 | `npm run test:desktop` | Builds the renderer, then runs desktop unit and Electron regression suites |
-| `npm --prefix app run test:local` | Real isolated Windows database/runtime startup, recovery, Paper save and restart; requires the built checkout |
+| `npm --prefix app run test:local` | Real isolated database/runtime startup, recovery, Paper save and restart on Windows, macOS or Linux, on ports 4549/5549; needs a built Barkpark checkout at `../barkpark-worktrees/barkdown-ref` beside this repository, or set `BARKDOWN_TEST_BP_SOURCE` |
 | `npm --prefix app run test:parity` | Live editor/server comparisons; requires a deliberately selected test Barkpark and CLI target |
 
 On a pull request, Verify repository (`verify.yml`) always runs. Desktop suite (`desktop.yml`) adds Windows and macOS lanes only when the pull request touches `app/**`, `package.json`, `package-lock.json` or that workflow file, so a documentation-only pull request waits for Verify alone. Editor parity (`parity.yml`) runs weekly or on dispatch; Visual candidates (`visual.yml`) and Terminal on Windows (`terminal-windows.yml`) run only on dispatch. Dispatch them from the Actions tab when a change needs their proof.
