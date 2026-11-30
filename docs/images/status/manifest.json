@@ -114,6 +114,11 @@
       "commit": "8ad41b324871bc548d8074030b0f07b883f88dbd",
       "reason": "The unknown external runtime resource error names the requested resource; log text only, with no visible layout change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "55b32c326b20a435f89cdf9356b891e38dda900d",
+      "reason": "The browser key action knows F1-F12 and the plus key; agent tool input only, with no visible layout change.",
+      "date": "2026-11-30"
     }
   ]
 }
