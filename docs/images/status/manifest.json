@@ -294,6 +294,11 @@
       "commit": "9c06de4e2f9930bd3baa1492fcde6e5dd09f7e35",
       "reason": "Command line: a command group's overview asks the running app which commands need No approvals. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "21bc9e7b584623673951dd16ee6471181051bc83",
+      "reason": "Main-process profile runtime: a start blocked by another profile's broken runtime descriptor names that profile. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
