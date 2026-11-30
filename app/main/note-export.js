@@ -42,8 +42,11 @@ function itemParts(item) {
 }
 
 // ---------- Markdown ----------
-// A relative path to an exported note, as relink makes it: encoded segments, no scheme, not rooted, ends .md.
-const isNotePath = href => typeof href === 'string' && /^(?![\/\\])[^:\\]*\.md$/i.test(href);
+// A relative path to an exported note, as relink makes it: encodeURIComponent segments joined by '/', not
+// rooted, ends .md. Only the characters encodeURIComponent leaves (plus '/' and %XX) pass, so no ':', '&' or
+// white space: a Markdown reader decodes entities in a link target, and 'javascript&#58;x.md' would become
+// a live 'javascript:' link.
+const isNotePath = href => typeof href === 'string' && /^(?!\/)(?:[A-Za-z0-9\-_.!~*'()\/]|%[0-9A-Fa-f]{2})*\.md$/i.test(href);
 // Backslash-escape every character that could start markup, so note text never becomes a link, HTML or emphasis.
 // A `(` right after a `]` (or opening a run that may follow one) is escaped too: Barkdown's own small Markdown
 // reader ignores backslashes, and `\](` must not read back as a link there either.
@@ -141,7 +144,8 @@ function blockMd(block, image) {
 // `image(block)` gives the address to write for a picture block (or null).
 // An empty heading or paragraph (a new note's blank title row and first line) is left out rather than written
 // as a bare `#` or a blank line, so the first heading with words decides whether the title is added.
-const content = blocks => (Array.isArray(blocks) ? blocks : []).filter(b => !(['heading', 'paragraph'].includes(b?.type) && !blocksToText([b]).trim()));
+// A paragraph that holds only a link to a note (a wikilink or notelink, whose words are its label) is not blank.
+const content = blocks => (Array.isArray(blocks) ? blocks : []).filter(b => !(['heading', 'paragraph'].includes(b?.type) && !blocksToText([b]).trim() && !inlineMd(inlineOf(b)).trim()));
 // Only a leading level-1 heading stands in for the title; a note that opens on '## Section' still gets its title.
 const opensWithTitle = list => list[0]?.type === 'heading' && (Number(list[0].level) || 2) === 1;
 function toMarkdown(blocks, { title, image = () => null } = {}) {
@@ -166,6 +170,7 @@ function inlineHtml(nodes) {
       case 'underline': return `<u>${inner()}</u>`;
       case 'link': { const href = safeHref(n.href); return href ? `<a href="${escapeHtml(href)}">${inner()}</a>` : inner(); }
       case 'wikilink': return escapeHtml(n.alias || n.target || '');
+      case 'notelink': return escapeHtml(n.label ?? '');
       case 'tag': return escapeHtml('#' + (n.name || ''));
       default: return Array.isArray(n.children) ? inner() : escapeHtml(n.value ?? n.text ?? n.fallback ?? '');
     }

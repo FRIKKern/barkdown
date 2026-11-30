@@ -175,6 +175,18 @@ test('a notelink node with a javascript: href in paper blocks exports as plain t
   assert.ok(toMarkdown([{ type: 'paragraph', content: [{ type: 'notelink', href: '../Parent.md', label: 'up' }] }]).includes('[up](../Parent.md)'));
 });
 
+test('a notelink href that hides a scheme behind an entity, white space or a backslash exports as plain text', () => {
+  for (const href of ['javascript&#58;alert(1)//.md', 'javascript&colon;alert(1)//.md', 'JavaScript&#x3A;x.md', 'data&colon;text/html,x.md',
+    'vbscript&#58;x.md', 'javascript&#0000058x.md', ' javascript:x.md', '\tjava\nscript:x.md', '//evil.example/a.md', '\\\\evil\\a.md']) {
+    const md = toMarkdown([{ type: 'paragraph', content: [t('see '), { type: 'notelink', href, label: 'x' }] }]);
+    assert.equal(md.trim(), 'see x', JSON.stringify(href));
+  }
+  for (const href of ['A%20%26%20B.md', '../Parent.md', 'sub/It%27s%20(1).md']) {
+    const md = toMarkdown([{ type: 'paragraph', content: [{ type: 'notelink', href, label: 'x' }] }]);
+    assert.ok(md.startsWith('[x]('), md);
+  }
+});
+
 test('the suggested file name is never a Windows device name', () => {
   for (const title of ['con', 'COM1', 'Aux', 'nul', 'lpt9', 'PRN']) assert.notEqual(fileName(title).toLowerCase(), title.toLowerCase());
   assert.equal(fileName('con'), 'con_');

@@ -799,6 +799,16 @@
       "commit": "e5cef5a9a1fce68d39462021b698d2337fe2efe6",
       "reason": "Review diff parsing drops the empty text after git output’s final newline in the main process; no visible change on the status screens",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "3637b3eb1c46050aca5021dd91fcddfbb548f73c",
+      "reason": "Markdown export refuses a note link whose address could hide a scheme behind an entity, in the main process; no visible change on the status screens",
+      "date": "2026-11-30"
+    },
+    {
+      "commit": "32082f18b83955e5a4296d6cb0a1157c1e8525aa",
+      "reason": "Merge main into fix/notelink-entity-colon (main-process changes only); no visible change on the status screens",
+      "date": "2026-11-30"
     }
   ]
 }
