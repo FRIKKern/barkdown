@@ -118,6 +118,8 @@ test('arguments: positionals, types, aliases, what is missing and what is unknow
     await refused(call(pointer, 'chat.send', {}), 'usage');
     await refused(call(pointer, 'chat.read', { nope: 1 }), 'usage');
     for (const [name, args] of [['chat.read', { last: true }], ['chat.set', { model: true }], ['log', { limit: true }], ['chat.send', { message: 'hi', image: [true] }]]) await assert.rejects(call(pointer, name, args), error => error.code === 'usage' && new RegExp(`${Object.keys(args).at(-1)} needs a value`).test(error.message));
+    // An empty --rev= or a blank --minutes= is refused rather than read as 0 through Number('').
+    for (const [name, args] of [['note.edit', { note: 'a', markdown: 'b', rev: '' }], ['goal.new', { objective: 'x', minutes: ' ' }]]) await assert.rejects(call(pointer, name, args), error => error.code === 'usage' && new RegExp(`${Object.keys(args).at(-1)} needs a value`).test(error.message));
     await refused(call(pointer, 'chat.open', { _: ['a', 'b'] }), 'usage');
     // A misspelt flag is named, not hidden behind the missing argument it was meant to fill.
     await assert.rejects(call(pointer, 'chat.open', { chatt: 'x' }), error => error.code === 'usage' && /no argument "chatt"/.test(error.message));
