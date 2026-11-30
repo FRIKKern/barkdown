@@ -79,6 +79,9 @@ function overview(list = COMMANDS.map(c => ({ ...c, available: true })), only = 
   return lines.join('\n');
 }
 
+// What may run now, as the running app says; with no app (or no answer) the bare catalogue stands.
+async function available(globals) { try { return await call(findInstance({ instance: globals.instance, userData: globals.userData }), 'commands', {}, { timeoutMs: 5000 }); } catch { return undefined; } }
+
 // Plain text for people; --json for programs.
 function print(value, indent = '') {
   if (value == null) return '';
@@ -102,12 +105,11 @@ async function main(argv) {
     if (globals.version) { const pointer = findInstance({ instance: globals.instance, userData: globals.userData }); return done(json ? { version: pointer.appVersion ?? null, pid: pointer.pid } : String(pointer.appVersion ?? 'unknown')); }
     if (!words.length || (words[0] === 'help' && words.length === 1)) {
       // The overview shows what may run now when an app is there, and the bare catalogue when none is.
-      let list; try { list = await call(findInstance({ instance: globals.instance, userData: globals.userData }), 'commands', {}, { timeoutMs: 5000 }); } catch {}
-      process.stdout.write(overview(list) + '\n'); return 0;
+      process.stdout.write(overview(await available(globals)) + '\n'); return 0;
     }
     const asked = words[0] === 'help' ? words.slice(1) : words;
     const group = asked.length === 1 ? groupNamed(asked[0].toLowerCase()) : null;
-    if (group) { const help = words[0] === 'help' || globals.help; (help ? process.stdout : process.stderr).write(overview(undefined, group) + '\n'); return help ? 0 : EXIT.usage; }
+    if (group) { const help = words[0] === 'help' || globals.help; (help ? process.stdout : process.stderr).write(overview(await available(globals), group) + '\n'); return help ? 0 : EXIT.usage; }
     if (words[0] === 'help' || globals.help) { const { name } = resolve(asked); if (FORBIDDEN[name]) return failed(Object.assign(new Error(FORBIDDEN[name]), { code: 'forbidden' })); const command = find(name); if (!command) return failed(Object.assign(new Error(`There is no command "${name}". Run "barkdown commands".`), { code: 'usage' })); process.stdout.write(helpFor(command) + '\n'); return 0; }
     const { name, rest } = resolve(words);
     const command = find(name);

@@ -146,6 +146,7 @@ test('the barkdown CLI: words to commands, flags, standard input, exit codes, he
     r = await t.run('chat', '--help'); assert.equal(r.code, 0, r.err); assert.match(r.out, /chat send/); assert.doesNotMatch(r.out, /note new/);
     r = await t.run('chat'); assert.equal(r.code, 2); assert.match(r.err, /chat send/); assert.doesNotMatch(r.err, /note new/);
     r = await t.run('help', 'settings', 'set'); assert.match(r.out, /Needs No approvals/);
+    r = await t.run('settings', '--help'); assert.equal(r.code, 0, r.err); assert.match(r.out, /settings set .*\[needs No approvals\]/);
     r = await t.run(); assert.equal(r.code, 0); assert.match(r.out, /settings set .*\[needs No approvals\]/);
     // The launcher the app writes runs the same CLI on the app's own runtime.
     if (process.platform !== 'win32') { const launched = await exec(t.control.command, ['status', '--json'], { ...process.env, BARKDOWN_CONTROL: t.control.pointerFile }); assert.equal(launched.code, 0, launched.err); assert.equal(JSON.parse(launched.out).result.app, 'Barkdown'); }
