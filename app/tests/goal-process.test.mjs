@@ -17,6 +17,14 @@ test('invalid pre-dispatch owner reports positively that no new process was laun
   await assert.rejects(launchOwnedWorker({storeDir,profileId:'invalid',attemptId:randomUUID(),script}), error => error.ownedProcessNotDispatched === true && /identity/.test(error.message));
   assert.deepEqual(fs.readdirSync(storeDir), []);
 });
+test('a cut-off receipt file reads as an invalid receipt, not a JSON error', {}, async () => {
+  const storeDir=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-cut-receipt-'));
+  const owner={storeDir,profileId:randomUUID(),attemptId:randomUUID()},nonce=randomUUID();
+  const dir=path.join(fs.realpathSync(storeDir),'goal-processes');fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,`${owner.attemptId}.launch.json`),JSON.stringify({version:1,profileId:owner.profileId,attemptId:owner.attemptId,nonce,jobName:`Local\\BarkdownGoal-${nonce}`}));
+  fs.writeFileSync(path.join(dir,`${owner.attemptId}.receipt.json`),'{"version":1');
+  await assert.rejects(verifyOwnedWorker(owner), error => /Invalid process lifecycle receipt/.test(error.message) && !/JSON/.test(error.message));
+});
 function identities(pids) {
   const ids = [pids.root, pids.pid, pids.leaf];
   assert.ok(ids.every(Number.isInteger));
