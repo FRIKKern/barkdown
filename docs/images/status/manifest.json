@@ -144,6 +144,11 @@
       "commit": "00fc79fe82ca37e05e6cc877ab93b6ca46a2f341",
       "reason": "Project file search returns nothing for an empty query; main-process rule with no visible change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "70b723a9cedf4620ec12a92d0fa9913ce0c2efdf",
+      "reason": "barkdown --version prints the running app's version; command-line change with no visible change.",
+      "date": "2026-11-30"
     }
   ]
 }
