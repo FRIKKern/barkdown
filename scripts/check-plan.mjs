@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { loadPlan, nextStage, validatePlan, root } from './plan.mjs';
 const plan = loadPlan();
 const acceptance = fs.readFileSync(path.join(root, 'docs/ACCEPTANCE.md'), 'utf8');
@@ -28,8 +29,7 @@ fixture.stages[0].status='todo'; fixture.stages[0].dependsOn=['Y']; assert.throw
 console.log('Active roadmap: structure, dependencies, acceptance links, evidence and next-stage selection passed.');
 
 // Standalone check refuses a stale roadmap without rewriting it.
-const roadmapRoot = (await import('node:path')).resolve((await import('node:url')).fileURLToPath(new URL('..', import.meta.url)));
-(await import('node:child_process')).execFileSync(process.execPath, [roadmapRoot + '/scripts/generate-roadmap.mjs', roadmapRoot, roadmapRoot + '/docs/images/roadmap.svg', '--check'], {stdio:'inherit'});
+execFileSync(process.execPath, [path.join(root, 'scripts/generate-roadmap.mjs'), root, path.join(root, 'docs/images/roadmap.svg'), '--check'], {stdio:'inherit'});
 
 // Keep the compact illustration honest without adding another CI job.
 const { summaries, validateSummaries } = await import('./generate-roadmap.mjs');
