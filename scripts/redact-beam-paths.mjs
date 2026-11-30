@@ -11,6 +11,8 @@
 // The output depends only on the input bytes and Node's zlib, so a rerun on the same input gives the same bytes.
 // The tool refuses a file when a path sits in a chunk it cannot rewrite, or when any path is left afterwards.
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 const NEUTRAL = '(?:RUNNER~1|RUNNER~2|RUNNER|runneradmin|me|PS|<user>|Public|Default|All Users|Shared)';
@@ -194,10 +196,16 @@ export function redact(bin) {
   return { result, log, replaced: st.replaced };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const real = p => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   const dry = process.argv.includes('--dry');
+  const files = process.argv.slice(2).filter(a => a !== '--dry');
+  if (!files.length) {
+    console.error('node scripts/redact-beam-paths.mjs [--dry] FILE.beam...');
+    process.exit(2);
+  }
   let bad = 0;
-  for (const file of process.argv.slice(2).filter(a => a !== '--dry')) {
+  for (const file of files) {
     try {
       const { result, log, replaced } = redact(fs.readFileSync(file));
       for (const l of log) console.log(`${file}: ${l}`);
