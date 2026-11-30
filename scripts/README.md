@@ -122,3 +122,11 @@ The destination directory permits the kernel's FILE_ADD_FILE open while denying 
 | [run-steps.mjs](run-steps.mjs) | `node scripts/run-steps.mjs <plan.json> <new-output-directory>` | Each step's log plus `result.json` in the new directory; stops on the first failure. See [CYCLES: Execute checks](../docs/CYCLES.md#execute-checks-without-losing-the-failure). |
 | [ci-effort.mjs](ci-effort.mjs) | `node scripts/ci-effort.mjs --input snapshot.json`, or `--repo owner/repo --branch branch [--limit 12]`; optional `--output snapshot.json` | Timing summary on stdout; `--output` writes a new snapshot and never overwrites one. See [CYCLES: CI wait](../docs/CYCLES.md#make-ci-wait-useful-and-measurable). |
 | [record-validation.cjs](record-validation.cjs) | `node scripts/record-validation.cjs`, after `npm run verify` passes | Reads each concept suite's `test-results/<suite>.log` and writes [evidence/validation.json](../evidence/validation.json) with this machine's environment. |
+
+## Evidence tools
+
+| Tool | Usage | Output |
+| --- | --- | --- |
+| [redaction-note.mjs](redaction-note.mjs) | `node scripts/redaction-note.mjs`, or import `REDACTION_FIELD`, `REDACTION_NOTE` and `redactionValue` | Prints the fixed `redaction` field sentences (`file`, `video`) and their order as JSON. A record that pins a redacted evidence file carries those sentences, each at most once. |
+| [redact-beam-paths.mjs](redact-beam-paths.mjs) | `node scripts/redact-beam-paths.mjs [--dry] FILE.beam...` | Replaces the user folder of local user paths with `<user>` inside compiled Erlang/Elixir evidence modules, in place; `--dry` only reports. Refuses a file when a path remains or sits where it cannot be rewritten. |
+| [ci-review-bundle.mjs](ci-review-bundle.mjs) | `node scripts/ci-review-bundle.mjs prepare\|pack <outside-source-directory>`, or `verify <extracted-artifact>` | Used by [visual.yml](../.github/workflows/visual.yml): `prepare` records the starting state, `pack` writes a hashed visual review artifact (never an approval), `verify` rechecks its hashes and links. |
