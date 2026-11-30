@@ -339,6 +339,11 @@
       "commit": "f8f6d1222fb7882f058dca922c3b896912d1ca28",
       "reason": "Main-process browser tools: hover, scroll and wait report a page dialog they dismissed. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "971a699164154e6ca608c33d3b383f273a4935d6",
+      "reason": "Main-process chat search: a cut-off snippet ends at a word boundary. No layout change.",
+      "date": "2026-11-30"
     }
   ]
 }
