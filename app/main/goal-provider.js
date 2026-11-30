@@ -95,7 +95,7 @@ function createGoalProvider({ agent = require('./agent'), resolve, transcripts, 
             if (event.type === 'text_delta') text += event.text || '';
             if (event.type === 'text_replace') text = event.text || '';
             if (event.type === 'text_break' && text && !text.endsWith('\n')) text += '\n\n';
-            if (structured && text.length > 100000) throw new Error('Coordinator response exceeded its bounded format');
+            if (structured && text.length > 100000) throw Object.assign(new Error('The coordinator reply passed 100,000 characters and was stopped.'), { oversized: true });
             if (text.length > 100000) text = text.slice(-100000);
             let visibleEvent = event;
             if (structured && ['text_delta', 'text_replace', 'text_break'].includes(event.type)) {
@@ -121,7 +121,7 @@ function createGoalProvider({ agent = require('./agent'), resolve, transcripts, 
         if (signal.aborted || fault) cancel();
         const finished = await waitForTermination();
         let outcome;
-        if (fault) outcome = { status: 'interrupted', text: `Transcript acknowledgement failed: ${fault.message}` };
+        if (fault) outcome = { status: 'interrupted', text: fault.oversized ? fault.message : `Transcript acknowledgement failed: ${fault.message}` };
         else if (finished.status === 'cleanup-failed' || finished.status === 'finished' || !terminal) outcome = { status: 'interrupted', text: 'Provider ended without a clean, acknowledged terminal result; reconcile before retry.' };
         else if (signal.aborted || finished.cancelled || finished.status === 'cancelled') outcome = { status: 'cancelled', text };
         else if (finished.status === 'failed' || terminal.status === 'failed') outcome = { ...terminal, status: 'failed', text: terminal.text || text };
