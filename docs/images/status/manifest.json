@@ -399,6 +399,11 @@
       "commit": "178d59d682f6ea860e32b8b84b1435e1e00041ae",
       "reason": "list_files tool answers a missing folder in words; no visible UI change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "116192331ecdb6a69ee4ff791107a267af3bb907",
+      "reason": "Review diff keeps accented file names and untracked diffs; no captured screen changes.",
+      "date": "2026-11-30"
     }
   ]
 }
