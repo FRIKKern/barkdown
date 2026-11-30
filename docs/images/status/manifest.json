@@ -709,6 +709,11 @@
       "commit": "7272c649c1b907ceab9a13e55486f29bd23ba21d",
       "reason": "The control socket answers a non-object JSON line as a bad request in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "299d6ed6682d9c1e40096541cf0933dd7ab60897",
+      "reason": "Profile export names settings.json when it cannot be read in the main process; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
