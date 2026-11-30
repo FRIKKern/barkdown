@@ -81,7 +81,8 @@ function readConversation(id, { limit = 24, perMessage = 1500 } = {}) {
   const count = Number.isNaN(wanted) ? 24 : Math.min(500, Math.max(1, wanted));
   const ws = workspace();
   const all = ws.chats || {};
-  const chat = all[id];
+  // Own keys only, so 'constructor' or '__proto__' is no conversation; the internal direct chat is not one either.
+  const chat = id !== DIRECT && Object.hasOwn(all, id) ? all[id] : null;
   if (!chat) return null;
   const head = describe(chat, all);
   const messages = (chat.messages || []).slice(-count);
