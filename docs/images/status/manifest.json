@@ -274,6 +274,11 @@
       "commit": "7564f072fc36bb693ca690cb45a99b8e043a330a",
       "reason": "Undo of a staged assistant change restores the committed version (main process git); no visible layout change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "94bd82eb551c0668a894e12ab1f5fa0d9c27b957",
+      "reason": "Dismissed alert dialog report reads 'An alert dialog' (main process browser tools); no visible layout change",
+      "date": "2026-11-30"
     }
   ]
 }
