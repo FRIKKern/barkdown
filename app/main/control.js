@@ -78,7 +78,11 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
       if (group && !listed.length) throw fail('usage', `There is no command group "${args.group}". Groups: ${[...new Set(COMMANDS.map(c => c.name.split('.')[0]))].join(', ')}`);
       return listed.map(c => describe(c, yolo));
     }
-    if (command.name === 'log') { let lines = []; try { lines = fs.readFileSync(auditFile, 'utf8').trim().split('\n').filter(Boolean); } catch {} return lines.slice(-(args.limit || 20)).map(line => { try { return JSON.parse(line); } catch { return { raw: line }; } }); }
+    if (command.name === 'log') {
+      // slice(-0) is the whole log and slice(-(-5)) drops the first five lines, so only a positive whole number is a limit.
+      if (args.limit !== undefined && !(Number.isInteger(args.limit) && args.limit > 0)) throw fail('usage', `limit must be a positive whole number, not ${args.limit}`);
+      let lines = []; try { lines = fs.readFileSync(auditFile, 'utf8').trim().split('\n').filter(Boolean); } catch {} return lines.slice(-(args.limit ?? 20)).map(line => { try { return JSON.parse(line); } catch { return { raw: line }; } });
+    }
     const started = Date.now();
     try {
       const result = command.where === 'main' ? await mainHandlers[command.name](args) : await toWindow(command.name, args, command.timeoutMs || 30000, context);
