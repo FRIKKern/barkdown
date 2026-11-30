@@ -144,3 +144,14 @@ test('a search reads during preparation: chats:search is on the read list', asyn
   assert.equal(await foreground.run('p', 'chats:search', () => 'hits'), 'hits');
   assert.throws(() => foreground.run('p', 'state:save', () => 'no'), /preparing/);
 });
+
+test('a snippet starts after a line break before the match, not in the middle of a word', async () => {
+  const C = profile({
+    lines: { id: 'lines', title: 'Lines', side: false, parent: null, updatedAt: iso(1), messages: [
+      { role: 'assistant', text: 'Intro ' + 'x'.repeat(60) + '\nfunicular after the break.' },
+    ] },
+  });
+  const [hit] = await createChatSearch().search(C.store, 'funicular');
+  assert.equal(hit.snippet, '…funicular after the break.');
+  assert.equal(hit.match.start, 1);
+});
