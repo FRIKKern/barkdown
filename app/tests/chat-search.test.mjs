@@ -155,3 +155,18 @@ test('a snippet starts after a line break before the match, not in the middle of
   assert.equal(hit.snippet, '…funicular after the break.');
   assert.equal(hit.match.start, 1);
 });
+
+test('a cut-off snippet ends at a word boundary and keeps the whole match', async () => {
+  const words = ['alpine', 'meadow', 'glacier', 'harbour', 'lantern', 'orchard', 'pebble'];
+  let text = 'funicular';
+  for (let n = 0; text.length < 400; n++) text += ' ' + words[n % words.length];
+  const C = profile({
+    long: { id: 'long', title: 'Long', side: false, parent: null, updatedAt: iso(1), messages: [{ role: 'assistant', text }] },
+  });
+  const [hit] = await createChatSearch().search(C.store, 'funicular');
+  assert.ok(hit.snippet.endsWith('…'), hit.snippet);
+  const body = hit.snippet.slice(0, -1);
+  assert.ok(body.startsWith('funicular '), body);
+  assert.ok(words.includes(body.split(' ').pop()), 'ends with a whole word: ' + body);
+  assert.ok(text.startsWith(body + ' '), body);
+});
