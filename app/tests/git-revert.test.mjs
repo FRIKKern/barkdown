@@ -18,6 +18,8 @@ function repo(t) {
   run(['init', '-q']);
   run(['config', 'user.email', 'test@example.invalid']);
   run(['config', 'user.name', 'Test']);
+  // Windows runners default core.autocrlf on, which would check the file out as 'committed\r\n'.
+  run(['config', 'core.autocrlf', 'false']);
   fs.writeFileSync(path.join(root, 'a.md'), 'committed\n');
   run(['add', 'a.md']);
   run(['commit', '-q', '-m', 'base']);

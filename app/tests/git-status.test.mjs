@@ -23,7 +23,8 @@ test('status lists a rename by its new path and keeps a quoted untracked name un
   run(['commit', '-q', '-m', 'base']);
   run(['mv', 'old.js', 'new.js']);
   fs.writeFileSync(path.join(root, 'm.txt'), 'two\n');
-  const odd = 'sp ace "q".txt';
+  // Windows refuses '"' in file names; spaces and single quotes still make plain porcelain quote the path.
+  const odd = process.platform === 'win32' ? "sp ace 'q'.txt" : 'sp ace "q".txt';
   fs.writeFileSync(path.join(root, odd), 'x\n');
 
   const result = await git.status(root);
