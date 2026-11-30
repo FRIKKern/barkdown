@@ -104,6 +104,11 @@
       "commit": "2b8988a8fff7a82802c01aa5a9a76001bcf6a0c6",
       "reason": "The edit_document tool description explains hard line breaks; agent tool text only, with no visible layout change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "b28ae193578cfb2140b35dcae103a85aab12927e",
+      "reason": "The barkdown command line refuses a --timeout that is not a positive number; terminal text only, with no visible layout change.",
+      "date": "2026-11-30"
     }
   ]
 }
