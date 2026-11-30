@@ -81,14 +81,15 @@ jobs:
       - name: Build and test (Linux under Xvfb)
         if: runner.os == 'Linux'
         # The credential durability tour asserts the OS store. The runner has no keyring, so the chain
-        # runs inside its own D-Bus session with a login keyring unlocked by an empty password, and
+        # runs inside its own D-Bus session with a login keyring made and unlocked by a fixed password (an empty
+        # one makes gnome-keyring ask, through a prompter that has no display, whether to store secrets unencrypted), and
         # XDG_CURRENT_DESKTOP=GNOME makes Chromium pick libsecret instead of its plain-text fallback.
         env:
           ELECTRON_DISABLE_SANDBOX: '1'
           XDG_CURRENT_DESKTOP: GNOME
         run: |
           dbus-run-session -- bash -eo pipefail -c '
-            eval "$(printf "" | gnome-keyring-daemon --login)"
+            eval "$(printf "barkdown-ci" | gnome-keyring-daemon --unlock)"
             eval "$(gnome-keyring-daemon --start --components=secrets)"
             export GNOME_KEYRING_CONTROL
             xvfb-run -a --server-args="-screen 0 1600x1000x24" npm run test:desktop'
