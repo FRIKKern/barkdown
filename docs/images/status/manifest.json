@@ -96,7 +96,7 @@
       "date": "2026-11-30"
     },
     {
-      "commit": "e2452d5fc72f14a8518d2d8455cb4030df12b078",
+      "commit": "8e35ad67db95aa8a2b36d2e7b632f152f21942f5",
       "reason": "The barkdown command line answers a group name with that group’s commands; terminal output only, no visible app change.",
       "date": "2026-11-30"
     }
