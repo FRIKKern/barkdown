@@ -8,7 +8,7 @@ The [coverage map](coverage.json) invalidates visual approval on what can move a
 
 Approvals are keyed by the capturing platform. The Windows source machine keeps `docs/visual/approved.json` and the primary gallery; macOS and Linux record `docs/visual/approved.<platform>.json` and `README.<platform>.md` beside it. `visual.mjs check` passes while at least one platform's approval matches the current inputs and names the platforms whose approval is stale, so a capture on one host never replaces another's pictures and a stale platform is visible rather than silently overwritten. Compare against the same platform's baseline only; a first approval on a new platform has no baseline and is reviewed as new coverage.
 
-## Capture â†’ compare â†’ inspect â†’ accept
+## Capture → compare → inspect → accept
 
 ```sh
 # Initial setup or dependency repair only; otherwise reuse healthy locked installs.
@@ -66,7 +66,7 @@ Review all new/changed stills, differences and meaningful motion frames, includi
 
 The present freshness rules remain conservative, including documentation under app source directories. Batch those README edits before captures. Narrower invalidation is a future tooling change requiring its own regression proof; this policy does not exempt files or bypass current checks.
 
-A cycle's closing truth pass includes these pages. CI verifies source/artifact/review freshness and local links; the named reviewer verifies meaning. Main is the integration baseline, not proof that every P1â€“P5 journey is complete.
+A cycle's closing truth pass includes these pages. CI verifies source/artifact/review freshness and local links; the named reviewer verifies meaning. Main is the integration baseline, not proof that every P1–P5 journey is complete.
 
 ## README demo
 
@@ -80,7 +80,7 @@ Keep successful, failed and interrupted temporary runtimes. C098 removes the for
 
 For source-runtime verification, use `npm --prefix app run shots` with a built Barkpark checkout (`BARKDOWN_TEST_BP_SOURCE` may select it). It owns a temporary database, ephemeral ports and temporary CLI config, then stops its runtime. The manifest records the actual server and source baseline. This is the preferred way to satisfy the live Paper freshness gate without changing the person's active CLI or demo library. Temporary data is retained for diagnosis. Real provider calls may be attempted; the existing transcript fallback is explicitly marked in the manifest. When a provider blocker is already evidenced, `BARKDOWN_SHOTS_SAMPLE_REASON` may name it to skip those calls; the manifest records no provider attempt and the reason, while the visible transcript remains labeled sample. Paper still uses the private real server.
 
-The live status GIF requires ImageMagick's `magick` executable on `PATH`. Its Floydâ€“Steinberg conversion preserves full-frame modal gradients within GIF's 256-colour limit; the capture fails rather than publishing the non-dithered halo artifacts produced by the prior encoder.
+The live status GIF requires ImageMagick's `magick` executable on `PATH`. Its Floyd–Steinberg conversion preserves full-frame modal gradients within GIF's 256-colour limit; the capture fails rather than publishing the non-dithered halo artifacts produced by the prior encoder.
 
 ## CI review downloads
 
