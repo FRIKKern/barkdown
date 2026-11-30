@@ -34,7 +34,9 @@ function call(pointer, command, args = {}, { timeoutMs = 60000 } = {}) {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection(pointer.socket); let buffer = '', done = false;
     const finish = (fn, value) => { if (done) return; done = true; clearTimeout(timer); socket.destroy(); fn(value); };
-    const timer = setTimeout(() => finish(reject, fail('timeout', `Barkdown did not answer "${command}" within ${Math.round(timeoutMs / 1000)} s.`)), timeoutMs);
+    // Under a second, say the milliseconds: rounding to seconds would name a zero wait.
+    const wait = timeoutMs < 1000 ? `${timeoutMs} ms` : `${Math.round(timeoutMs / 1000)} s`;
+    const timer = setTimeout(() => finish(reject, fail('timeout', `Barkdown did not answer "${command}" within ${wait}.`)), timeoutMs);
     socket.once('connect', () => socket.write(JSON.stringify({ id: 1, token: pointer.token, command, args }) + '\n'));
     socket.once('error', error => finish(reject, fail('not_running', `Could not reach Barkdown (${error.code || error.message}). Is it still open?`)));
     socket.on('data', chunk => {

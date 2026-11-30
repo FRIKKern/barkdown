@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -60,6 +61,17 @@ test('a client finds the app through its pointer and is refused without the toke
   } finally { t.control.close(); }
   assert.throws(() => findInstance({ userData: t.userDataDir }), /No Barkdown is running/);
   assert.equal(fs.existsSync(path.join(t.userDataDir, 'control.json')), false, 'closing removes the pointer');
+});
+
+test('a call that times out under a second names the milliseconds, never a zero wait', async () => {
+  const dir = fs.mkdtempSync(path.join(fs.existsSync('/tmp') ? '/tmp' : os.tmpdir(), 'bd-silent-'));
+  const socket = process.platform === 'win32' ? `\\\\.\\pipe\\bd-silent-${process.pid}` : path.join(dir, 's.sock');
+  const server = net.createServer(() => {}); await new Promise(resolve => server.listen(socket, resolve));
+  try {
+    await assert.rejects(call({ socket, token: 'x' }, 'status', {}, { timeoutMs: 400 }), error => {
+      assert.equal(error.code, 'timeout'); assert.match(error.message, /within 400 ms/); assert.doesNotMatch(error.message, /within 0 s/); return true;
+    });
+  } finally { server.close(); }
 });
 
 test('administrative commands run by default and Ask first blocks them before they reach the window', async () => {
