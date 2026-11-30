@@ -704,6 +704,11 @@
       "commit": "72a02527749162bba171bcb5b0bf7dbfae5bc8ac",
       "reason": "A declined project file write reaches the API chat as a tool error in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "7272c649c1b907ceab9a13e55486f29bd23ba21d",
+      "reason": "The control socket answers a non-object JSON line as a bad request in the main process; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
