@@ -457,7 +457,7 @@ function handle(channel, fn, unowned = false) {
       if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw new Error('Only the main application window may use this request');
       const execute = async () => {
         authorityOwnership?.assertOwned();
-        if (readSettings().barkpark.local?.enabled && /^barkpark:(bundle|list|get|search|createNote|createNoteWith|deletedNotes|deleteNote|checkDeletion|recoverNote|backlinks|related|history|applyOps|uploadMedia|publish|patchTitle|import|importMarkdownChoose|importMarkdownNote|exportNote)$/.test(channel)) { await localTransition; await localRuntime?.ready(); }
+        if (readSettings().barkpark.local?.enabled && /^barkpark:(bundle|list|get|search|createNote|createNoteWith|deletedNotes|deleteNote|checkDeletion|recoverNote|backlinks|related|history|applyOps|uploadMedia|publish|patchTitle|import|importMarkdownChoose|importMarkdownNote|exportNote|exportTree)$/.test(channel)) { await localTransition; await localRuntime?.ready(); }
         authorityOwnership?.assertOwned();
         return noteMutationChannels.has(channel) ? documents.writer.run(channel, () => fn(...args)) : fn(...args);
       };
@@ -962,6 +962,22 @@ function registerIpc() {
       chooseFile: async ({ defaultName, filters }) => { const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), defaultName), filters }); return r.canceled || !r.filePath ? null : r.filePath; },
       printPdf: html => require('./note-pdf').printHtmlToPdf(html),
       writeClipboard: text => clipboard.writeText(text) });
+  });
+  // Export a page with its sub-pages (main/note-export.js exportTree): each node in the Pages tree is read as
+  // barkpark:get does, and only new files and folders inside the folder the person picks are written.
+  handle('barkpark:exportTree', async value => {
+    const { tree, binding } = value || {};
+    if (!tree || typeof tree.id !== 'string') throw new Error('Choose a page to export.');
+    const { value: { server, token } } = await paperConnection.read(binding, async c => ({ server: c.server || '', token: c.token || '' }));
+    const readNote = async node => {
+      if (typeof node?.id !== 'string' || node.local) throw new Error('Only Paper notes export with their sub-pages.');
+      return (await paperConnection.read(binding, async c => {
+        if (node.paperOwner) paperNavigation.assert(node.paperOwner, c);
+        return node.id.startsWith('drafts.') && paperOrigin(c).kind === 'local' ? draftNotes(c).read(node.id) : c.viaCli ? barkpark.cliGetPaper(node.id, c.cliRouting) : barkpark.getPaper(c, node.id);
+      })).value;
+    };
+    return require('./note-export').exportTree({ tree, readNote, server, token,
+      chooseFolder: async () => { const r = await dialog.showOpenDialog(win, { title: 'Export with sub-pages', buttonLabel: 'Export here', defaultPath: app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] }); return r.canceled || !r.filePaths?.[0] ? null : r.filePaths[0]; } });
   });
 }
 

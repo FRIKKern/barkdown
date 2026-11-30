@@ -77,6 +77,8 @@ function inlineMd(nodes, ctx = {}) {
       case 'strikethrough': return wrap('~~', inner());
       case 'link': { const href = safeHref(n.href), body = inner(); return href && body ? `[${body}](${mdUrl(href)})` : body; }
       case 'wikilink': return mdText(n.alias || n.target || '');
+      // A link to another note in the same folder export (exportTree): href is the relative path made there.
+      case 'notelink': return `[${mdText(n.label)}](${mdUrl(n.href)})`;
       case 'tag': return mdText('#' + (n.name || ''));
       default: return Array.isArray(n.children) ? inner() : mdText(n.value ?? n.text ?? n.fallback ?? '');
     }
@@ -296,4 +298,93 @@ async function exportNote({ paper, format, server = '', token = '', fetch = glob
   return result;
 }
 
-module.exports = { exportNote, toMarkdown, toHtml, htmlDocument, safeHref, fileName };
+// ---------- a page with its sub-pages ----------
+const plain = nodes => (Array.isArray(nodes) ? nodes : []).map(n => typeof n === 'string' ? n : n?.value ?? n?.text ?? plain(n?.children)).join('');
+// tree: { id, title, paperOwner?, children: [tree] } from Pages. readNote(node) -> paper ({ title, blocks }) or throws.
+// chooseFolder() -> an existing folder or null. Each note becomes '<Title>.md'; a note with sub-pages also gets a
+// new folder '<Title>/' beside it holding theirs (Parent.md beside Parent/Child.md). Pictures go into a 'media'
+// folder in the note's own folder; wikilinks between exported notes become relative .md links. A sub-page that
+// cannot be read, or holds no blocks, is skipped with its own sub-pages and named in `skipped`. Nothing that
+// already exists is written into or over: the top note and a media folder in the chosen folder get a number.
+async function exportTree({ tree, readNote, chooseFolder, server = '', token = '', fetch = globalThis.fetch, fs = require('fs') }) {
+  const root = await chooseFolder();
+  if (!root) return null;
+  const skipped = [], entries = [], seen = new Set();
+  const gather = async (node, depth) => {
+    let paper = null, failure = null;
+    try { paper = await readNote(node); } catch (error) { failure = error; }
+    if (!Array.isArray(paper?.blocks)) {
+      if (!depth) throw failure || new Error(paper?.html ? 'This paper is stored as HTML. Convert it to blocks before exporting it.' : 'This note has no content to export yet.');
+      skipped.push(String(node?.title || paper?.title || node?.id || 'Untitled'));
+      return null;
+    }
+    const entry = { ids: [node.id, paper.id, paper.slug].filter(Boolean).map(String), title: String(paper.title || node.title || '').trim(), blocks: structuredClone(paper.blocks), children: [] };
+    entries.push(entry);
+    entry.ids.forEach(id => seen.add(id));
+    for (const child of Array.isArray(node.children) ? node.children : []) {
+      if (!child || seen.has(String(child.id)) || depth >= 32) continue;
+      const kid = await gather(child, depth + 1);
+      if (kid) entry.children.push(kid);
+    }
+    return entry;
+  };
+  const top = await gather(tree, 0);
+  // Names: a sibling with the same title gets ' 2', ' 3'; 'media' stays free for the pictures folder.
+  const unique = (base, taken) => { for (let i = 1; ; i++) { const name = i > 1 ? `${base} ${i}` : base; if (!taken(name)) return name; } };
+  top.dir = [];
+  top.stem = unique(fileName(top.title), name => fs.existsSync(path.join(root, name + '.md')) || fs.existsSync(path.join(root, name)));
+  const place = entry => {
+    const used = new Set(['media']);
+    for (const kid of entry.children) {
+      kid.dir = [...entry.dir, entry.stem];
+      kid.stem = unique(fileName(kid.title), name => used.has(name.toLowerCase()));
+      used.add(kid.stem.toLowerCase());
+      place(kid);
+    }
+  };
+  place(top);
+  const byId = new Map();
+  for (const entry of entries) for (const id of entry.ids) if (!byId.has(id)) byId.set(id, entry);
+  const relink = (value, from) => {
+    if (Array.isArray(value)) return value.map(v => relink(v, from));
+    if (!value || typeof value !== 'object') return value;
+    const to = value.type === 'wikilink' ? byId.get(String(value.docId || value.target || '')) : null;
+    if (to) {
+      const href = path.posix.relative('/' + from.dir.join('/'), '/' + [...to.dir, to.stem + '.md'].join('/')).split('/').map(encodeURIComponent).join('/');
+      const label = value.alias || plain(value.children) || to.title || to.stem;
+      return { type: 'notelink', href, label, fallback: label };
+    }
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, relink(v, from)]));
+  };
+  const result = { format: 'markdown-tree', folder: root, filePath: path.join(root, top.stem + '.md'), notes: 0, images: 0, missing: 0, skipped };
+  const created = [], media = new Map();
+  try {
+    for (const entry of entries) {
+      const dir = path.join(root, ...entry.dir);
+      if (entry.children.length) { fs.mkdirSync(path.join(dir, entry.stem)); if (entry === top) created.push(path.join(dir, entry.stem)); }
+      const images = await fetchImages(entry.blocks, { server, token, fetch }), refs = new Map();
+      let n = 0;
+      for (const [src, image] of images) {
+        if (!image) { result.missing++; continue; }
+        const key = entry.dir.join('/');
+        if (!media.has(key)) {
+          const name = unique('media', candidate => entry.dir.length ? false : fs.existsSync(path.join(root, candidate)));
+          fs.mkdirSync(path.join(dir, name));
+          if (!entry.dir.length) created.push(path.join(dir, name));
+          media.set(key, name);
+        }
+        const file = `${entry.stem}-${++n}.${image.ext}`;
+        fs.writeFileSync(path.join(dir, media.get(key), file), image.bytes, { flag: 'wx' });
+        refs.set(src, encodeURIComponent(media.get(key)) + '/' + encodeURIComponent(file));
+        result.images++;
+      }
+      const markdown = toMarkdown(relink(entry.blocks, entry), { title: entry.title, image: b => refs.get(b.src) || resolveSrc(b.src, server) });
+      fs.writeFileSync(path.join(dir, entry.stem + '.md'), markdown, { flag: 'wx' });
+      if (entry === top) created.push(result.filePath);
+      result.notes++;
+    }
+  } catch (error) { for (const made of created) fs.rmSync(made, { recursive: true, force: true }); throw error; }
+  return result;
+}
+
+module.exports = { exportNote, exportTree, toMarkdown, toHtml, htmlDocument, safeHref, fileName };

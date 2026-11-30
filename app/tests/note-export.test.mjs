@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { exportNote, toMarkdown, toHtml, htmlDocument, fileName } = require('../main/note-export');
+const { exportNote, exportTree, toMarkdown, toHtml, htmlDocument, fileName } = require('../main/note-export');
 const { markdownToDoc } = require('../shared/markdown');
 
 const server = 'http://127.0.0.1:4540';
@@ -172,4 +172,29 @@ test('the suggested file name is never a Windows device name', () => {
   assert.equal(fileName('aux.notes'), 'aux_.notes');
   assert.equal(fileName('Console'), 'Console');
   assert.equal(fileName('COM10'), 'COM10');
+});
+
+test('a page with two sub-pages exports Parent.md and Parent/Child.md with a relative link between them', async () => {
+  const dir = scratch();
+  const papers = {
+    parent: { id: 'parent', title: 'Parent', blocks: [{ type: 'paragraph', content: [t('See '), { type: 'wikilink', target: 'Child', docId: 'child', children: [t('the child')] }, t('.')] }] },
+    child: { id: 'child', title: 'Child', blocks: [{ type: 'paragraph', content: [t('Back to '), { type: 'wikilink', target: 'parent' }] }, { type: 'image', src: server + '/media/files/map.png', alt: 'Map' }] },
+    other: { id: 'other', title: 'Other', blocks: [{ type: 'paragraph', content: [{ type: 'wikilink', target: 'elsewhere', alias: 'Not exported' }] }] },
+  };
+  const before = structuredClone(papers);
+  const tree = { id: 'parent', title: 'Parent', children: [{ id: 'child', title: 'Child', children: [] }, { id: 'other', title: 'Other', children: [] }, { id: 'gone', title: 'Gone note', children: [] }] };
+  const result = await exportTree({ tree, ...deps(dir, ''), chooseFolder: async () => dir, readNote: async node => { if (!papers[node.id]) throw new Error('not found'); return papers[node.id]; } });
+  assert.deepEqual(papers, before, 'the notes are only read');
+  assert.deepEqual({ notes: result.notes, images: result.images, missing: result.missing, skipped: result.skipped, filePath: result.filePath }, { notes: 3, images: 1, missing: 0, skipped: ['Gone note'], filePath: path.join(dir, 'Parent.md') });
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['Parent', 'Parent.md']);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'Parent')).sort(), ['Child.md', 'Other.md', 'media']);
+  const parent = fs.readFileSync(path.join(dir, 'Parent.md'), 'utf8'), child = fs.readFileSync(path.join(dir, 'Parent', 'Child.md'), 'utf8');
+  assert.ok(parent.includes('See [the child](Parent/Child.md).'), parent);
+  assert.ok(child.includes('Back to [Parent](../Parent.md)'), child);
+  assert.ok(child.includes('![Map](media/Child-1.png)'), child);
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'Parent', 'media', 'Child-1.png')), PNG);
+  assert.ok(fs.readFileSync(path.join(dir, 'Parent', 'Other.md'), 'utf8').includes('Not exported'), 'a link to a note outside the export stays its text');
+  // A second export never writes into the first: the top note takes a new name.
+  const again = await exportTree({ tree: { id: 'other', title: 'Parent', children: [] }, ...deps(dir, ''), chooseFolder: async () => dir, readNote: async () => ({ title: 'Parent', blocks: [{ type: 'paragraph', content: [t('x')] }] }) });
+  assert.equal(again.filePath, path.join(dir, 'Parent 2.md'));
 });
