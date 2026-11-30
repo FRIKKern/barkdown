@@ -170,3 +170,18 @@ test('a cut-off snippet ends at a word boundary and keeps the whole match', asyn
   assert.ok(words.includes(body.split(' ').pop()), 'ends with a whole word: ' + body);
   assert.ok(text.startsWith(body + ' '), body);
 });
+
+test('a match followed by one long word ends after the match, and a cut start drops the space', async () => {
+  const C = profile({
+    url: { id: 'url', title: 'Url', side: false, parent: null, updatedAt: iso(2), messages: [
+      { role: 'assistant', text: 'see needle https://' + 'x'.repeat(200) },
+    ] },
+    lead: { id: 'lead', title: 'Lead', side: false, parent: null, updatedAt: iso(1), messages: [
+      { role: 'assistant', text: 'x'.repeat(60) + ' ' + 'y'.repeat(39) + 'needle end.' },
+    ] },
+  });
+  const hits = await createChatSearch().search(C.store, 'needle');
+  const url = hits.find(h => h.chatId === 'url'), lead = hits.find(h => h.chatId === 'lead');
+  assert.equal(url.snippet, 'see needle…');
+  assert.equal(lead.snippet, '…' + 'y'.repeat(39) + 'needle end.');
+});

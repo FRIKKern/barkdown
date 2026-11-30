@@ -90,12 +90,13 @@ function createChatSearch({ now = () => Date.now(), cacheBytes = CACHE_BYTES } =
     const text = message.text;
     let start = Math.max(0, at - SNIPPET_BEFORE);
     // Start after the last whitespace before the match (a space, tab or line break), never mid-word.
-    if (start > 0) { const gap = text.slice(start, at).search(/\s\S*$/); if (gap > 0) start += gap + 1; }
+    if (start > 0) { const gap = text.slice(start, at).search(/\s\S*$/); if (gap >= 0) start += gap + 1; }
     let end = Math.min(text.length, start + SNIPPET_LENGTH);
     // When the text goes on mid-word, stop before the last whitespace run after the match instead.
     if (end < text.length && /\S/.test(text[end])) {
       const gap = text.slice(at + length, end).search(/\s+\S*$/);
-      if (gap > 0) end = at + length + gap;
+      // A gap of 0 is whitespace right after the match: the excerpt ends with the match.
+      if (gap >= 0) end = at + length + gap;
     }
     const head = start > 0 ? '…' : '', tail = end < text.length ? '…' : '';
     // Whitespace collapses to one space before the match and inside it, so the offsets move with it.
