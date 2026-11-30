@@ -99,7 +99,7 @@ async function launchOwnedWorkerInternal({ storeDir, profileId, attemptId, scrip
     connection.setEncoding('utf8'); connection.on('error', () => {});
     connection.on('data', chunk => {
       buffer += chunk;
-      if (buffer.length > MAX_MESSAGE_CHARS) { protocolError = new Error('Worker message exceeds the512MiB protocol limit'); connection.destroy(); stop(); return; }
+      if (buffer.length > MAX_MESSAGE_CHARS) { protocolError = new Error('Worker message exceeds the 512 MiB protocol limit'); connection.destroy(); stop(); return; }
       let end;
       while ((end = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
@@ -120,7 +120,7 @@ async function launchOwnedWorkerInternal({ storeDir, profileId, attemptId, scrip
     const pgid = helperProcess?.pid; if (!pgid) return;
     killGroup(pgid, 'SIGTERM'); setTimeout(() => killGroup(pgid, 'SIGKILL'), 1000).unref();
   }
-  function send(message) { check(bound && socket && !socket.destroyed, 'Worker connection is unavailable'); const data=JSON.stringify(message); check(data.length<=MAX_MESSAGE_CHARS,'Worker request exceeds the512MiB protocol limit'); socket.write(data + '\n'); }
+  function send(message) { check(bound && socket && !socket.destroyed, 'Worker connection is unavailable'); const data=JSON.stringify(message); check(data.length<=MAX_MESSAGE_CHARS,'Worker request exceeds the 512 MiB protocol limit'); socket.write(data + '\n'); }
   const commandLine = [process.execPath, script, pipe, nonce, ...args].map(quote).join(' ');
   dispatch.started = true;
   if (WINDOWS) {
