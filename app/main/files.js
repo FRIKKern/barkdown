@@ -47,7 +47,8 @@ function tree(root, options = {}) {
 function read(root, relative) {
   const target = resolveInside(root, relative);
   const stat = fs.statSync(target);
-  if (stat.size > MAX_FILE) throw new Error(`File is larger than ${MAX_FILE / 1024 / 1024} MB`);
+  if (stat.isDirectory()) throw new Error(`${relative} is a folder, not a file`);
+  if (stat.size > MAX_FILE) throw new Error(`${relative} is larger than ${MAX_FILE / 1024 / 1024} MB`);
   const buffer = fs.readFileSync(target);
   const binary = buffer.subarray(0, 8000).includes(0);
   return { path: relative, size: stat.size, mtime: stat.mtimeMs, binary, text: binary ? null : buffer.toString('utf8') };
