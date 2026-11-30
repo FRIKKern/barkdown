@@ -10,7 +10,7 @@
 
 <!-- If applicable: owning profile/chat/run, migration/backup/rollback, preserved IDs and drafts, and any upstream dependency. Omit this section for changes with no data impact. -->
 
-<!-- Update the active handoff/queue when status changes. App-source changes require fresh status screenshots after the implementation commit. -->
+<!-- Update the active handoff/queue when status changes. App-source changes require fresh status screenshots after the implementation commit. A commit confined to app/main may instead add a {commit, reason, date} row under uiExemptions in docs/images/status/manifest.json; renderer and shared changes may not. -->
 
 ## Cycle and repository truth
 

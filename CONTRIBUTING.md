@@ -39,7 +39,7 @@ The desktop runs with existing Claude Code/Codex logins or an API key configured
 
 Documentation-only changes do not require a live provider run. Mocked orchestration is not proof of real storage, cloud sync or cross-machine portability. Keep failing cases visible with their tested baseline.
 
-For changes under `app/main`, `app/renderer` or `app/shared`: commit the code, run `npm --prefix app run shots`, then commit the updated screenshots, manifest and README links. Do not alter old screenshots to imply a new capability; the gallery shows the actual app. Edit `docs/prd.source.html` rather than generated `docs/PRD.md`/`preview/prd.html`, then run `npm run build`.
+For changes under `app/main`, `app/renderer` or `app/shared`: commit the code, run `npm --prefix app run shots`, then commit the updated screenshots, manifest and README links. A commit confined to `app/main` may instead add a `{commit, reason, date}` row under `uiExemptions` in `docs/images/status/manifest.json`; renderer and shared changes always need fresh screenshots. Do not alter old screenshots to imply a new capability; the gallery shows the actual app. Edit `docs/prd.source.html` rather than generated `docs/PRD.md`/`preview/prd.html`, then run `npm run build`.
 
 ## Preserve the product and the data
 
