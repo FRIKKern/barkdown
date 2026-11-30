@@ -44,7 +44,7 @@ From `app/`, `npm start` builds and launches; `npm run dev` also opens DevTools.
 |---|---|---|
 | Claude Code | Existing local login, Claude Agent SDK | Per-chat sessions and folder; approval handling for file edits/commands |
 | Codex | Existing local login, Codex SDK | Per-chat sessions; sandboxed to the captured folder, read-only without a folder |
-| Claude API | Key in Settings or environment | Barkdown's streaming tool loop and tool approval handling |
+| Claude API | Key saved in Settings, or `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) in the environment; a saved key wins | Barkdown's streaming tool loop and tool approval handling |
 
 The provider truth runner (`tests/providers.live.mjs`) classifies what a provider did to one note; since the legacy retirement its successful edits land on a Paper, so `npm run test:providers-runner:isolated` runs every scenario under the isolated runtime (point `BARKDOWN_TEST_BP_SOURCE` at a packaged release under `runtime/`), and the plain `test:providers-runner` skips the three that need it.
 
