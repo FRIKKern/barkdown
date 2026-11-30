@@ -534,6 +534,11 @@
       "commit": "26b4e52159ce773f95bb2cd7de8a07ff3cda8c99",
       "reason": "Shell environment guard only: installing no instance with hydration on no longer throws. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "496ce2dbdfb79a4cd5c76df8949134f9db420d3c",
+      "reason": "Command line overview text only: the Everywhere line names --version and --help/-h. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
