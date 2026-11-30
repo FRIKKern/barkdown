@@ -106,7 +106,7 @@ if (paper.managed) server.registerTool('create_document', { description: 'Create
 
 server.registerTool('list_conversations', { description: 'List the conversations in this Barkdown workspace: the main chat and its side chats, each with its last question and reply, open tabs and working folder. Use it to see what another chat is doing.', inputSchema: {} }, async () => text(conversations.listConversations()));
 
-server.registerTool('read_conversation', { description: 'Read another conversation\'s transcript (the main chat from a side chat, or a side chat from the main chat) by id from list_conversations. Returns the last messages with what each reply opened or used.', inputSchema: { id: z.string(), limit: z.number().int().optional().describe('How many latest messages to include (default 24)') } }, async ({ id, limit }) => {
+server.registerTool('read_conversation', { description: 'Read another conversation\'s transcript (the main chat from a side chat, or a side chat from the main chat) by id from list_conversations. Returns the last messages with what each reply opened or used.', inputSchema: { id: z.string(), limit: z.number().int().positive().max(500).optional().describe('How many latest messages to include, 1 to 500 (default 24)') } }, async ({ id, limit }) => {
   const transcript = conversations.readConversation(id, { limit: limit || 24 });
   return text(transcript || `No conversation with id ${id}. Use list_conversations for the ids.`);
 });

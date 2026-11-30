@@ -30,6 +30,10 @@ assert(!tools.includes('create_document') && !tools.includes('propose_document_e
   const transcript = (await client.callTool({ name: 'read_conversation', arguments: { id: 'main1' } })).content[0].text;
   assert(transcript.includes('# Trip to Bergen') && transcript.includes('Bryggen') && transcript.includes('opened: Opened Overview'), 'read_conversation transcript wrong: ' + transcript.slice(0, 200));
   assert((await client.callTool({ name: 'read_conversation', arguments: { id: 'nope' } })).content[0].text.startsWith('No conversation'), 'unknown id should say so');
+  for (const limit of [0, -5]) {
+    const refused = await client.callTool({ name: 'read_conversation', arguments: { id: 'main1', limit } }).then(r => r.isError === true, () => true);
+    assert(refused, `read_conversation limit ${limit} should be a schema error`);
+  }
 }
 const list = JSON.parse((await client.callTool({ name: 'list_documents', arguments: {} })).content[0].text);
 assert(list.length === 2, 'the seeded library has its two documents and the server added none');
