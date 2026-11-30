@@ -1,6 +1,6 @@
 # Source map and evidence
 
-The code here is the concept and handoff tooling. Production integrations are referenced, not vendored. See [source-references.json](../evidence/source-references.json) for verified file existence, Git blob IDs, manifests, and the exact observation time.
+This page records the original handoff baselines. The repository now holds the Electron app and vendors a Paper editor fallback ([third-party notices](../THIRD-PARTY.md)); see [app/README.md](../app/README.md) for current modules. See [source-references.json](../evidence/source-references.json) for verified file existence, Git blob IDs, manifests, and the exact observation time.
 
 ## Baselines
 
