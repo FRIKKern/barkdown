@@ -57,6 +57,14 @@ const createShellEnvironment = options => createEnvironment({ spawnImpl: fixture
   assert.ok(ready.PATH.startsWith(tools + ':')); assert.deepEqual(mod.providerEnv(), inst.current(), 'the installed instance answers, composed afresh each call');
 }
 {
+  // Installed with hydration off, the status answers 'off', not a probe that stays pending; with it on, unchanged.
+  const mod = require('../main/shell-environment');
+  const opts = { platform: 'darwin', env: { ...base, SHELL: path.join(shells, 'good.sh') }, home, timeoutMs: 2000, launchctl: noLaunchctl, exists: f => f === path.join(shells, 'good.sh') };
+  assert.deepEqual(mod.install(createShellEnvironment(opts), { hydrate: false }).status(), { source: 'off' });
+  const on = mod.install(createShellEnvironment(opts), { hydrate: true });
+  assert.equal(on.status().source, 'pending'); await on.hydrate(); assert.equal(on.status().source, `login-shell:${path.join(shells, 'good.sh')}`);
+}
+{
   // A hanging shell is skipped within its budget, a shell that rejects -ilc is skipped, and the next candidate answers.
   const env = { ...base, SHELL: path.join(shells, 'slow.sh') };
   const fellBack = [];

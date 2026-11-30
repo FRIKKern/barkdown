@@ -52,7 +52,7 @@ function parseRegistryPath(stdout, env) {
 function createShellEnvironment({ platform = process.platform, env = process.env, home = os.homedir(), user = os.userInfo().username, timeoutMs = 3000, retryTimeoutMs = 8000, spawnImpl = spawn, launchctl = ['launchctl', 'getenv', 'PATH'], reg = 'reg.exe', exists = file => { try { return fs.statSync(file).isFile() || fs.statSync(file).isDirectory(); } catch { return false; } }, log = () => {} } = {}) {
   const delimiter = platform === 'win32' ? ';' : ':';
   const pathKey = pathKeyOf(env);
-  let hydrated = null, pending = null;
+  let hydrated = null, pending = null, off = false;
   const knownDirs = () => (platform === 'win32'
     ? [path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm'), path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'Microsoft', 'WinGet', 'Links'), path.join(home, '.local', 'bin')]
     : [path.join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.npm-global', 'bin'), path.join(home, '.volta', 'bin'), path.join(home, '.bun', 'bin'), path.join(home, '.cargo', 'bin')]).filter(exists);
@@ -131,12 +131,14 @@ function createShellEnvironment({ platform = process.platform, env = process.env
   // The best environment known right now: the shell's contribution over the live environment, or the
   // live environment plus the known folders before the probe has answered.
   function current() { return compose(hydrated ? hydrated.probedFound : null); }
-  return Object.freeze({ hydrate, current, status: () => hydrated ? { source: hydrated.source, pathEntries: hydrated.pathEntries, probed: hydrated.probed } : { source: 'pending' } });
+  // `off` marks a session started with hydration switched off: the probe is never coming, so the
+  // status says so instead of 'pending' for good.
+  return Object.freeze({ hydrate, current, disable: () => { off = true; }, status: () => hydrated ? { source: hydrated.source, pathEntries: hydrated.pathEntries, probed: hydrated.probed } : { source: off ? 'off' : 'pending' } });
 }
 let installed = null, enabled = true;
 // The environment to find and run the user's tools in: the installed instance's, else this process's own.
 function providerEnv() { return installed ? installed.current() : process.env; }
 // The same, after the probe has finished (bounded by its timeouts); the first caller pays the wait.
 async function providerEnvReady() { if (installed && enabled) await installed.hydrate(); return providerEnv(); }
-function install(instance, { hydrate = true } = {}) { installed = instance; enabled = hydrate; if (hydrate) instance.hydrate().catch(() => {}); return instance; }
+function install(instance, { hydrate = true } = {}) { installed = instance; enabled = hydrate; if (hydrate) instance.hydrate().catch(() => {}); else instance.disable?.(); return instance; }
 module.exports = { createShellEnvironment, providerEnv, providerEnvReady, install, mergePath, parsePrintenv, parseRegistryPath };
