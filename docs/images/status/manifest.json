@@ -744,6 +744,11 @@
       "commit": "3b3cffc02b53283a5241dbdf8f3c3facb52fc3c6",
       "reason": "The control gate refuses inherited argument names like --constructor in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "c8891768ac90463e54e7c46ab2b4e808306e20d3",
+      "reason": "Goal start and stop refusals name the goal's current state in the main process; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
