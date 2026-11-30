@@ -59,7 +59,7 @@ No-folder conversations remain valid. A folder selected in the composer never sc
 
 ## Command line
 
-`barkdown` controls the running app; it carries nothing out itself. From source, run `node app/main/cli/barkdown.js commands` to list what there is and what may run now, and `node app/main/cli/barkdown.js help <command>` for one command in full.
+`barkdown` controls the running app; it carries nothing out itself. From source, run `node app/main/cli/barkdown.js commands` to list what there is and what may run now, and `node app/main/cli/barkdown.js help <command>` for one command in full. The running app also writes a launcher to `bin/barkdown` (`bin\barkdown.cmd` on Windows) in its user data folder that runs on the app's own runtime; its terminal tabs have that folder on their `PATH` and `BARKDOWN_CONTROL` set, so a plain `barkdown` there reaches that app.
 
 Bare `barkdown` (or `barkdown help`) prints the catalogue even with no app running; `commands` needs a running app.
 
