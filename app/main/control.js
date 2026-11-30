@@ -41,7 +41,13 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
     for (const [name, spec] of Object.entries(command.args)) {
       if (args[name] === undefined) { if (spec.required) throw fail('usage', `${command.name} needs ${name}: ${spec.help}. Example: ${command.example}`); continue; }
       if (spec.type === 'number') { const n = Number(args[name]); if (!Number.isFinite(n)) throw fail('usage', `${name} must be a number`); args[name] = n; }
-      if (spec.type === 'boolean') args[name] = args[name] === true || /^(1|true|yes|on)$/i.test(String(args[name]));
+      if (spec.type === 'boolean') {
+        // A misspelled value (--wait=sure, --start=ture) is refused rather than quietly read as no.
+        const word = String(args[name]);
+        if (/^(1|true|yes|on)$/i.test(word)) args[name] = true;
+        else if (/^(0|false|no|off)$/i.test(word)) args[name] = false;
+        else throw fail('usage', `${name} must be yes or no (1/true/yes/on or 0/false/no/off), not "${word}"`);
+      }
       if (spec.type === 'paths') { const list = (Array.isArray(args[name]) ? args[name] : [args[name]]).map(String).filter(Boolean); if (!list.length) throw fail('usage', `${name} needs a file path`); args[name] = list; }
       if (spec.type === 'json' && typeof args[name] === 'string') { try { args[name] = JSON.parse(args[name]); } catch { /* a bare word is a string */ } }
     }

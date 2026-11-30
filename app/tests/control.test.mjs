@@ -117,6 +117,8 @@ test('the barkdown CLI: words to commands, flags, standard input, exit codes, he
     r = await t.run('fullyolo', 'on'); assert.equal(r.code, 4); assert.match(r.err, /approval mode.*Barkdown window/i);
     r = await t.run('app', 'quit'); assert.equal(r.code, 4); assert.match(r.err, /does not turn itself off/);
     r = await t.run('chat', 'send'); assert.equal(r.code, 2); assert.match(r.err, /needs message/);
+    r = await t.run('chat', 'send', 'hi', '--wait=sure'); assert.equal(r.code, 2); assert.match(r.err, /wait must be yes or no/);
+    r = await t.run('chat', 'send', 'hi', '--wait=off', '--json'); assert.equal(r.code, 0, r.err); assert.equal(JSON.parse(r.out).result.args.wait, false);
     r = await t.run('help', 'chat', 'send'); assert.equal(r.code, 0); assert.match(r.out, /barkdown chat send <message>/); assert.match(r.out, /--wait/);
     r = await t.run('help', 'settings', 'set'); assert.match(r.out, /Needs No approvals/);
     r = await t.run(); assert.equal(r.code, 0); assert.match(r.out, /settings set .*\[needs No approvals\]/);
