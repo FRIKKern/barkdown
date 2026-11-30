@@ -158,6 +158,7 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
     return { state, send: (method, params) => contents.debugger.sendCommand(method, params) };
   }
   const push = (list, item, limit) => { list.push(item); if (list.length > limit) list.splice(0, list.length - limit); };
+  const patternOf = pattern => { try { return new RegExp(String(pattern), 'i'); } catch (error) { fail('browser_pattern', `Not a valid pattern: ${error.message}`); } };
   const evaluate = async (c, expression) => { const r = await c.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture: true }); if (r.exceptionDetails) fail('browser_js', r.exceptionDetails.exception?.description || r.exceptionDetails.text || 'The page threw'); return r.result?.value; };
   const viewport = c => evaluate(c, '({ width: innerWidth, height: innerHeight, scrollX, scrollY, dpr: devicePixelRatio, url: location.href, title: document.title })');
   // A short-lived marker where the agent acts, so the person sees it (hidden from the page's own layout).
@@ -370,14 +371,14 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
     async read_console_messages({ chatId, tabId, pattern, clear }) {
       const { contents } = tabIn(chatId, tabId); const c = await cdp(contents);
       let entries = c.state.console.slice();
-      if (pattern) { const re = new RegExp(String(pattern), 'i'); entries = entries.filter(e => re.test(e.text)); }
+      if (pattern) { const re = patternOf(pattern); entries = entries.filter(e => re.test(e.text)); }
       if (clear) c.state.console.length = 0;
       return text(entries.length ? clip(entries.map(e => `[${e.level}] ${e.text}${e.url ? ` (${e.url})` : ''}`).join('\n')) : 'No console messages since this tab was first read.');
     },
     async read_network_requests({ chatId, tabId, pattern, clear }) {
       const { contents } = tabIn(chatId, tabId); const c = await cdp(contents);
       let entries = c.state.order.map(id => c.state.network.get(id)).filter(Boolean);
-      if (pattern) { const re = new RegExp(String(pattern), 'i'); entries = entries.filter(e => re.test(e.url)); }
+      if (pattern) { const re = patternOf(pattern); entries = entries.filter(e => re.test(e.url)); }
       if (clear) { c.state.network.clear(); c.state.order.length = 0; }
       return text(entries.length ? clip(entries.map(e => `${e.method} ${e.status ?? (e.failed ? 'failed: ' + e.failed : 'pending')} ${e.type || ''} ${e.url}`).join('\n')) : 'No requests since this tab was first read.');
     },
