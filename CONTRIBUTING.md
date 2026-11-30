@@ -18,7 +18,7 @@ npm run plan
 npm run desktop
 ```
 
-The desktop runs with existing Claude Code/Codex logins or an API key configured in Settings. Paper editing requires a connected Barkpark. On Apple silicon `npm run desktop` fetches the packaged runtime at `app/BARKPARK_REF` into `runtime/` and starts Electron with `BARKDOWN_CARRIED_RUNTIME` naming it; `npm run doctor` reports whether it is in place. On Windows, managed local startup requires a built Barkpark checkout and the Windows toolchain: [runtime setup](docs/LOCAL-BARKPARK.md). No production data or provider login is required for the default scripted regression suite.
+The desktop runs with existing Claude Code/Codex logins or an API key configured in Settings. Paper editing requires a connected Barkpark. On Apple silicon `npm run desktop` fetches the packaged runtime at `app/BARKPARK_REF` into `runtime/` and starts Electron with `BARKDOWN_CARRIED_RUNTIME` naming it; `npm run doctor` reports whether it is in place. Only darwin-arm64 is published, so on Windows and Intel Macs the doctor runtime row is expected to read FAIL, and doctor to exit 1, unless `BARKDOWN_CARRIED_RUNTIME` names a runtime folder or `scripts/build-runtime-release.mjs` has written one into `runtime/` ([details](docs/LOCAL-BARKPARK.md#from-source-on-apple-silicon)). On Windows, managed local startup requires a built Barkpark checkout and the Windows toolchain: [runtime setup](docs/LOCAL-BARKPARK.md). No production data or provider login is required for the default scripted regression suite.
 
 ## Choose a slice, keep its evidence
 
