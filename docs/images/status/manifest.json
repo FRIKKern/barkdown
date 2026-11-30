@@ -329,6 +329,11 @@
       "commit": "2ba1c036deac6825e5baad432603bbb8b6139529",
       "reason": "Main-process conversation reader: read_conversation clamps its message limit to 1-500. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "f2f621e6ff2d1f89e7e2fb797e6a467afbd064e6",
+      "reason": "Main-process browser allow-list: wildcard and port entries match their host. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
