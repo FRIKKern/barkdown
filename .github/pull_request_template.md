@@ -1,6 +1,6 @@
 ## What changes
 
-<!-- Describe the user-visible problem and resulting behavior. Link the issue or P1–P5/G1–G2 stage when relevant. -->
+<!-- Describe the user-visible problem and resulting behavior. Link the issue or P1–P6/G1–G2 stage when relevant. -->
 
 ## Evidence
 
