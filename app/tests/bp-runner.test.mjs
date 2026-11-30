@@ -240,3 +240,11 @@ test("a suite without a Barkpark gives the app's CLI nowhere to go", () => {
   assert.equal(env.BARKPARK_API_URL, 'http://127.0.0.1:9'); assert.equal(env.PATH, 'p');
   assert.notEqual(env.XDG_CONFIG_HOME, '/saved'); assert.deepEqual(fs.readdirSync(env.XDG_CONFIG_HOME), []);
 });
+
+test('the config folder it makes for the app is gone once the process exits', () => {
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `const { unreachableBarkpark } = await import(${JSON.stringify(runner)}); console.log(unreachableBarkpark({}).XDG_CONFIG_HOME);`], { encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  const folder = child.stdout.trim();
+  assert.match(path.basename(folder), /^bp-runner-unreachable-/);
+  assert.equal(fs.existsSync(folder), false);
+});
