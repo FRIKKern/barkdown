@@ -299,6 +299,11 @@
       "commit": "21bc9e7b584623673951dd16ee6471181051bc83",
       "reason": "Main-process profile runtime: a start blocked by another profile's broken runtime descriptor names that profile. No interface change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "32924255e6f950a389e36a2ad0138b9c22c9316c",
+      "reason": "Main-process conversation context: a side chat's note keeps the Barkpark line when the main chat's messages are long. No interface change.",
+      "date": "2026-11-30"
     }
   ]
 }
