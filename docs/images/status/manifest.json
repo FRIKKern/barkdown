@@ -439,6 +439,11 @@
       "commit": "a75f3df8e86191618c084aa594696f7041fb0862",
       "reason": "A goal worker with a removed assignment picture fails naming the unavailable picture instead of a file system error; no visible UI change.",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "eb857e7e7dcd9da24e0989e400453e5d166c9e8f",
+      "reason": "Claude API read_conversation reports an unknown chat id as a tool error; no visible screen change",
+      "date": "2026-11-30"
     }
   ]
 }
