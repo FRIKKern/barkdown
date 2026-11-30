@@ -372,17 +372,18 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
     },
     async read_console_messages({ chatId, tabId, pattern, clear }) {
       const { contents } = tabIn(chatId, tabId); const c = await cdp(contents);
-      let entries = c.state.console.slice();
+      let entries = c.state.console.slice(); const kept = entries.length;
       if (pattern) { const re = patternOf(pattern); entries = entries.filter(e => re.test(e.text)); }
       if (clear) c.state.console.length = 0;
-      return text(entries.length ? clip(entries.map(e => `[${e.level}] ${e.text}${e.url ? ` (${e.url})` : ''}`).join('\n')) : 'No console messages since this tab was first read.');
+      // A pattern that filters every kept entry away is a miss, not an empty log.
+      return text(entries.length ? clip(entries.map(e => `[${e.level}] ${e.text}${e.url ? ` (${e.url})` : ''}`).join('\n')) : pattern && kept ? `No console messages match ${pattern} (${kept} kept).` : 'No console messages since this tab was first read.');
     },
     async read_network_requests({ chatId, tabId, pattern, clear }) {
       const { contents } = tabIn(chatId, tabId); const c = await cdp(contents);
-      let entries = c.state.order.map(id => c.state.network.get(id)).filter(Boolean);
+      let entries = c.state.order.map(id => c.state.network.get(id)).filter(Boolean); const kept = entries.length;
       if (pattern) { const re = patternOf(pattern); entries = entries.filter(e => re.test(e.url)); }
       if (clear) { c.state.network.clear(); c.state.order.length = 0; }
-      return text(entries.length ? clip(entries.map(e => `${e.method} ${e.status ?? (e.failed ? 'failed: ' + e.failed : 'pending')} ${e.type || ''} ${e.url}`).join('\n')) : 'No requests since this tab was first read.');
+      return text(entries.length ? clip(entries.map(e => `${e.method} ${e.status ?? (e.failed ? 'failed: ' + e.failed : 'pending')} ${e.type || ''} ${e.url}`).join('\n')) : pattern && kept ? `No requests match ${pattern} (${kept} kept).` : 'No requests since this tab was first read.');
     },
   };
   const names = Object.keys(tools);

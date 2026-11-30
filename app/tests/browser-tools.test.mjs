@@ -73,6 +73,10 @@ function fakeContents(id, url = 'https://a.example/') {
   assert.match((await tools.call('get_page_text', { chatId: 'c1' })).content[0].text, /hello world/);
   await assert.rejects(tools.call('computer', { chatId: 'c1', action: 'fly' }), { code: 'browser_action' });
   for (const name of ['read_console_messages', 'read_network_requests']) await assert.rejects(tools.call(name, { chatId: 'c1', pattern: '(' }), { code: 'browser_pattern', message: /^Not a valid pattern: / }, `${name} names a bad pattern plainly`);
+  contents.get(101).debugger.emit('Runtime.consoleAPICalled', { type: 'log', args: [{ value: 'hello' }] });
+  const missed = (await tools.call('read_console_messages', { chatId: 'c1', pattern: 'nomatch' })).content[0].text;
+  assert.match(missed, /No console messages match nomatch \(1 kept\)/, 'a pattern with no hits is a miss, not an empty log'); assert.doesNotMatch(missed, /No console messages since/);
+  assert.match((await tools.call('read_console_messages', { chatId: 'c1', pattern: 'hel' })).content[0].text, /\[log\] hello/);
   contents.get(101).debugger.formAnswer = 'no option x';
   await assert.rejects(tools.call('form_input', { chatId: 'c1', ref: 'ref_1', value: 'x' }), { code: 'browser_form', message: 'no option x' }, 'a missing option is a tool error, not a result');
   delete contents.get(101).debugger.formAnswer;
