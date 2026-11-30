@@ -509,6 +509,11 @@
       "commit": "de693fea3847886d1abbd94a8d9e0c06b0dd4632",
       "reason": "Merge of the allow-list port fix (PR #181); no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "c2a6d6bc1dc5ce5e65594d2124e806756aaeda59",
+      "reason": "Main-process README names the shell probe waits and log lines; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
