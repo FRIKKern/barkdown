@@ -1,6 +1,6 @@
 # Owned profile workspaces
 
-The desktop supports explicit `--profiles` mode. It creates an empty UUID library under `userData/profile-data`; it does not import or modify the legacy `userData/barkdown` library. Start the prototype with `npm --prefix app run start -- --profiles`. Settings → General contains profile creation and switching. Working folders remain individual chat choices.
+Profiles are the default desktop launch: `npm --prefix app run start`. A profile has its own UUID library under `userData/profile-data`; it does not import or modify the legacy `userData/barkdown` library. Pass `--legacy` to open that single legacy library instead. Settings → General contains profile creation and switching. Working folders remain individual chat choices.
 
 Profile switching waits for foreground IPC requests, retains captured background provider/runtime leases, stops the old profile's terminal tabs, and reloads the renderer. A pending or dirty Paper save blocks the Settings switch; unsaved project buffers do too. Website cookies and storage use a main-verified UUID partition. Theme, pane widths and window bounds live in app-wide appearance storage.
 
@@ -27,4 +27,4 @@ Renderer transcript refreshes preserve drafts and yield to stream events, change
 
 [C006 handoff](cycles/C006-profile-workspace-service.md) records exact source, test and capture provenance. The profile UI tests use actual Electron process restart, same-slug notes and real website cookies/storage. Goal integration drives the production API provider loop with a deterministic client seam. The profile Paper test boots a private real Barkpark/PostgreSQL runtime and delays a real HTTP write to prove switch protection.
 
-This opt-in path is not the completed P1 default migration. Existing runtime cold adoption/default cutover, shared-device credential boundaries and the combined A1 gate remain separate work. CLI-backed profile routing is unavailable; use explicit owned connections. The legacy default launch remains available until adoption and rollback are integrated and proven.
+Making profiles the default launch does not complete the P1 migration. Existing runtime cold adoption, shared-device credential boundaries and the combined A1 gate remain separate work. CLI-backed profile routing is unavailable; use explicit owned connections. `--legacy` keeps the single legacy library available for development tours until it is removed.
