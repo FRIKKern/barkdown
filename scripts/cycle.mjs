@@ -29,6 +29,8 @@ export function loadCycle() { return validateCycle(JSON.parse(fs.readFileSync(pa
 export function printCycle() {
   const c = loadCycle();
   console.log(`Cycle ${c.id} [${c.status}] — ${c.goal}\nParent: ${c.stage}; checkpoint: ${c.checkpoint}\nHandoff: ${c.handoff}\nNext action: ${c.nextAction}`);
+  console.log('Acceptance:');
+  for (const item of c.acceptance) console.log('- ' + item);
   console.log('Delivery: ' + c.delivery.phase + '; owner: ' + c.delivery.owner);
   for (const item of c.delivery.remaining) console.log('- ' + item);
   if (['validating','integrating'].includes(c.delivery.phase)) console.log('Scope frozen: finish this checkpoint before dependent features. See docs/CYCLES.md#finish-before-expanding.');
