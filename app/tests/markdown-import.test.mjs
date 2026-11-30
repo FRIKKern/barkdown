@@ -382,3 +382,18 @@ test('a quoted front matter title reads the way YAML does', () => {
   assert.equal(titleAndBody("---\ntitle: 'It''s done'\n---\nx", 'a.md').title, "It's done");
   assert.equal(titleAndBody('---\ntitle: "Say \\"hi\\" \\\\ bye"\n---\nx', 'a.md').title, 'Say "hi" \\ bye');
 });
+
+test('a wiki link to a front matter alias points at the aliased note; a title equal to the alias wins', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-alias-'));
+  fs.writeFileSync(path.join(root, 'a.md'), '# A\n\nSee [[Roadmap]], [[plan|the plan]], [[Later]] and [[Kept]].');
+  fs.writeFileSync(path.join(root, 'b.md'), '---\naliases: [Roadmap, "Plan", Kept]\n---\n# B');
+  fs.writeFileSync(path.join(root, 'c.md'), '---\nalias:\n  - Later\n---\n# C');
+  fs.writeFileSync(path.join(root, 'd.md'), '# Kept');
+  const plan = planImport([root], { fileBytes: 1024, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 }), a = plan.notes.find(n => n.title === 'A');
+  assert.deepEqual(plan.notes.find(n => n.title === 'B').aliases, ['Roadmap', 'Plan', 'Kept']);
+  const json = JSON.stringify(noteBlocks(readNote(a, plan), a, plan, { docId: n => 'doc-' + n.title }).blocks);
+  assert.equal((json.match(/"type":"wikilink","target":"B","docId":"doc-B"/g) || []).length, 2, 'both aliases of B link to B: ' + json);
+  assert.ok(json.includes('"type":"wikilink","target":"C","docId":"doc-C"'), 'a dash-list alias: links: ' + json);
+  assert.ok(json.includes('"type":"wikilink","target":"Kept","docId":"doc-Kept"'), 'the note titled Kept keeps the link: ' + json);
+  assert.ok(!json.includes('[['), 'no link stays plain text: ' + json);
+});

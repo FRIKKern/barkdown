@@ -31,16 +31,34 @@ function decode(bytes) {
   catch { try { return { text: new TextDecoder('windows-1252').decode(body), encoding: 'windows-1252' }; } catch { return { text: body.toString('latin1'), encoding: 'latin1' }; } }
 }
 
-// YAML front matter is metadata: only a plain `title:` is read, and none of it reaches the body.
+// One YAML scalar as written: '' is one ' inside single quotes; \" and \\ are escapes inside double quotes.
+const unquote = value => /^'.*'$/.test(value) ? value.slice(1, -1).replace(/''/g, "'")
+  : /^".*"$/.test(value) ? value.slice(1, -1).replace(/\\(["\\])/g, '$1') : value;
+// Obsidian's `aliases:` (or `alias:`) as an inline [A, B] list, a dash list below it, or one plain name.
+function frontAliases(yaml) {
+  const line = /^alias(?:es)?:[ \t]*(.*?)[ \t]*$/m.exec(yaml);
+  if (!line) return [];
+  let items;
+  if (/^\[.*\]$/.test(line[1])) items = line[1].slice(1, -1).split(',');
+  else if (line[1]) items = [line[1]];
+  else {
+    items = [];
+    for (const next of yaml.slice(line.index + line[0].length).split('\n').slice(1)) {
+      const dash = /^[ \t]*-[ \t]+(.+?)[ \t]*$/.exec(next);
+      if (!dash) break;
+      items.push(dash[1]);
+    }
+  }
+  return [...new Set(items.map(item => plainTitle(unquote(item.trim()))).filter(Boolean))];
+}
+
+// YAML front matter is metadata: only a plain `title:` and Obsidian aliases are read, and none of it reaches the body.
 function splitFrontMatter(text) {
   const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
-  if (!match) return { title: null, body: text };
+  if (!match) return { title: null, aliases: [], body: text };
   const line = /^title:[ \t]*(.+?)[ \t]*$/m.exec(match[1]);
-  let title = line ? line[1] : null;
-  // YAML quoting: '' is one ' inside single quotes; \" and \\ are escapes inside double quotes.
-  if (title && /^'.*'$/.test(title)) title = title.slice(1, -1).replace(/''/g, "'");
-  else if (title && /^".*"$/.test(title)) title = title.slice(1, -1).replace(/\\(["\\])/g, '$1');
-  return { title: title ? plainTitle(title) || null : null, body: text.slice(match[0].length) };
+  const title = line ? unquote(line[1]) : null;
+  return { title: title ? plainTitle(title) || null : null, aliases: frontAliases(match[1]), body: text.slice(match[0].length) };
 }
 
 // Title: front matter, else the first H1 (then removed from the body), else the file name without
@@ -61,13 +79,13 @@ function titleAndBody(text, fileName) {
   if (title) { if (firstH1 >= 0 && firstH1 === firstContent && h1.toLowerCase() === title.toLowerCase()) drop = firstH1; }
   else if (h1) { title = h1; drop = firstH1; }
   if (drop >= 0) lines.splice(drop, 1);
-  return { title: title || plainName(fileName) || 'Untitled', body: lines.join('\n').replace(/^\n+/, '') };
+  return { title: title || plainName(fileName) || 'Untitled', aliases: front.aliases, body: lines.join('\n').replace(/^\n+/, '') };
 }
 
 function titleOf(file) {
   const bytes = fs.readFileSync(file);
   const decoded = decode(bytes);
-  return decoded ? titleAndBody(decoded.text, path.basename(file)).title : null;
+  return decoded ? titleAndBody(decoded.text, path.basename(file)) : null;
 }
 
 // One walk of the selection. Folders become parent notes; a Notion "Page.md" beside "Page/" is that
@@ -78,13 +96,13 @@ function planImport(selection, limits = LIMITS) {
   let entries = 0, ignored = 0;
   const skip = (file, reason) => skipped.push({ path: file, reason });
   const addFile = (file, root, parentKey, display) => {
-    let stat, title;
+    let stat, front;
     try { stat = fs.statSync(file); } catch { return skip(display, 'unreadable'); }
     if (stat.size > limits.fileBytes) return skip(display, 'larger than ' + Math.round(limits.fileBytes / 1048576) + ' MB');
     if (notes.length >= limits.notes) return skip(display, 'more than ' + limits.notes + ' notes in one import');
-    try { title = titleOf(file); } catch { return skip(display, 'unreadable'); }
-    if (title == null) return skip(display, 'not a text file');
-    const note = { key: 'file:' + file, kind: 'file', file, root, parentKey, title, relPath: display };
+    try { front = titleOf(file); } catch { return skip(display, 'unreadable'); }
+    if (front == null) return skip(display, 'not a text file');
+    const note = { key: 'file:' + file, kind: 'file', file, root, parentKey, title: front.title, aliases: front.aliases, relPath: display };
     notes.push(note); return note;
   };
   const walk = (dir, root, parentKey, display, depth) => {
@@ -178,13 +196,15 @@ function readNote(note, plan) {
 }
 
 // Wiki links and links to other imported .md files point at the imported note, matched by title,
-// file name or path; links to notes outside this import stay text. The converter keeps only links the reader
+// file name, path or front matter alias; links to notes outside this import stay text. The converter keeps only links the reader
 // allows (shared/safe-url.js), so a wiki link travels through it as an in-document placeholder and a bare
 // relative .md link gets "./" first; both are resolved here and never stored as they are.
 function linkIndex(plan) {
   const index = new Map();
   const put = (name, note) => { const key = name.toLowerCase().trim(); if (key && !index.has(key)) index.set(key, note); };
   for (const note of plan.notes) { put(note.title, note); if (note.kind === 'file') { put(stem(path.basename(note.file)), note); put(plainName(path.basename(note.file)), note); put('path:' + note.file, note); } }
+  // Aliases come last, so a note whose real title or file name is the alias keeps the link.
+  for (const note of plan.notes) for (const alias of note.aliases || []) if (!/^path:/i.test(alias)) put(alias, note);
   return index;
 }
 function wikiTarget(raw, index) {
