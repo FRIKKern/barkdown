@@ -50,6 +50,20 @@ The provider truth runner (`tests/providers.live.mjs`) classifies what a provide
 
 No-folder conversations remain valid. A folder selected in the composer never scopes the global sidebar. Side chats inherit settings once and may change them independently.
 
+## Command line
+
+`barkdown` controls the running app; it carries nothing out itself. From source, run `node app/main/cli/barkdown.js commands` to list what there is and what may run now, and `node app/main/cli/barkdown.js help <command>` for one command in full.
+
+Global flags: `--json` for the raw answer, `--instance <pid>` or `--user-data <dir>` to pick an app, `--timeout <seconds>`. Admin commands need the No approvals mode; approval mode changes, quitting and restarting stay with the person.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | OK |
+| 1 | The command failed |
+| 2 | Usage error |
+| 3 | No running app found |
+| 4 | Needs No approvals, or the command is forbidden |
+
 ## Source map
 
 | Directory/module | Owns |
