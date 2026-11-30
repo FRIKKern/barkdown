@@ -7,7 +7,9 @@ const { planningPrompt } = require('./goal-coordinator');
 const { advanceCoordinated } = require('./goal-coordination');
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const boundedText = (value, label, max = 20000) => {
-  check(typeof value === 'string' && value.trim() && value.length <= max, `Invalid ${label}`); return value;
+  check(value === undefined || value === null || typeof value === 'string', `The ${label} must be text`);
+  check(value?.trim(), `The ${label} is empty`);
+  check(value.length <= max, `The ${label} is longer than ${max} characters`); return value;
 };
 
 function createGoalService({ registry, profiles, agent, sendEvent = () => {}, sendProviderEvent = () => {}, verifyTermination, now = Date.now, heartbeatMs = 1000 }) {
