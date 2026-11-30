@@ -77,6 +77,11 @@ function fakeContents(id, url = 'https://a.example/') {
   await assert.rejects(tools.call('form_input', { chatId: 'c1', ref: 'ref_1', value: 'x' }), { code: 'browser_form', message: 'no option x' }, 'a missing option is a tool error, not a result');
   delete contents.get(101).debugger.formAnswer;
   assert.match((await tools.call('form_input', { chatId: 'c1', ref: 'ref_1', value: 'x' })).content[0].text, /value set/);
+  for (const url of ['example.com', 'file:///x']) {
+    const before = sent.length;
+    await assert.rejects(tools.call('tabs_create', { chatId: 'c1', url }), { code: 'browser_url' }, `tabs_create refuses ${url}`);
+    assert.equal(sent.length, before, 'a refused address opens no tab');
+  }
   // Opening a tab: the window is asked, answers with the tab id, and the tab's contents arrive with the inventory.
   const opening = tools.call('tabs_create', { chatId: 'c1', url: 'https://b.example/' });
   await new Promise(r => setTimeout(r, 5));
