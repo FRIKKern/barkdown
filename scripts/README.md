@@ -1,4 +1,32 @@
-# Runtime build helpers
+# Scripts
+
+## Root npm commands
+
+Run each from the repository root with `npm run <command>` (`npm test` for `test`).
+
+| Command | Runs | What it does |
+| --- | --- | --- |
+| `build` | [build.cjs](build.cjs) | Regenerates the PRD, HTML plan and concept previews. |
+| `postinstall` | [playwright-electron-focus.cjs](playwright-electron-focus.cjs) | Runs after install; stops Playwright's focus emulation under Electron. |
+| `preview` | [preview.cjs](preview.cjs) | Serves the built concept previews on a local port. |
+| `plan` | [next.mjs](../.claude/skills/plan-followup/scripts/next.mjs) | Prints the active plan queue. |
+| `check` | TypeScript, [check.cjs](check.cjs) and the script tests | Type-checks, runs the repository and script tests, then `check:cycle` and `check:visual`. |
+| `test` | [test.cjs](test.cjs) | Runs the concept and handoff suites, logging to `test-results/`. |
+| `verify` | `build`, `check`, `test` | The cycle closeout check, in that order. |
+| `cycle` | [cycle.mjs](cycle.mjs) | Shows the current cycle's delivery phase, owner and remaining work. |
+| `check:cycle` | [check-cycle.mjs](check-cycle.mjs) | Checks the cycle record, handoff route and agent guidance. |
+| `desktop` | `app` `start` | Builds and starts the Electron app. |
+| `doctor` | `app` `doctor` | Checks the desktop app can start, without opening it. |
+| `test:desktop` | `app` `test` | Runs the desktop app's unit and live tests. |
+| `test:canvas-candidate-restore` | `app` build, then its live test | Checks the canvas candidate restores. |
+| `test:paper-candidate-baseline-save` | `app` build, then its live test | Checks the Paper candidate's baseline save with isolated screenshots. |
+| `visual:capture` | `app` build, then [visual-capture.mjs](../app/tests/visual-capture.mjs) | Captures the app screenshots. |
+| `visual:compare` | [visual.mjs](visual.mjs) `compare` | Compares captures with the approved baseline. |
+| `visual:approve` | [visual.mjs](visual.mjs) `approve` | Records an explicit approval of reviewed captures. |
+| `visual:retain` | [visual-retain.mjs](visual-retain.mjs) | Inventories older visual evidence in place, without deleting it. |
+| `check:visual` | [visual.mjs](visual.mjs) `check` and [visual-retain.mjs](visual-retain.mjs) `--check` | Tests the visual tools and checks approvals and retained evidence. |
+
+## Runtime build helpers
 
 [build-windows-app.mjs](build-windows-app.mjs) builds a local unsigned x64 NSIS engineering installer from an explicitly selected pinned runtime and reviewed file inventory. It refuses existing or linked outputs, mismatched bytes/architecture/pin and installed PostgreSQL state. The [packaged-source guard](../docs/cycles/evidence/C106/input-guard-01/README.md) also refuses untracked and Git-ignored source inputs before and after assembly; only four known regenerated renderer files are allowed. It preserves the manifest's existing resources, disables publishing and signing, and retains build/resource/checksum receipts. [terminal-notices-windows.mjs](terminal-notices-windows.mjs) now verifies the installed lock/manifest and actual22 native hashes before output, carries the four sealed original texts with explicitly incomplete attribution, and checks actual packaged native/text bytes after assembly. Altered/native-extra/linked inputs refuse. This does not close all source/notices/CRT obligations. The installer selects per-user installation, leaves profile data on uninstall and does not start the app after assembly. These are configuration and payload checks; [actual build and extraction proof](../docs/cycles/evidence/C106/installer-05/README.md) does not establish installed-machine behavior, prerequisite closure or A5 acceptance.
 
