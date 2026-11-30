@@ -54,6 +54,8 @@ function parseDiff(raw) {
 }
 
 async function diff(root, options = {}) {
+  // A base is a revision, never an option: '--output=x' would make git write a file.
+  if (options.base && String(options.base).startsWith('-')) throw Object.assign(new Error('A review base cannot start with a dash'), { code: 'invalid_base' });
   if (!(await isRepo(root))) return { repo: false, files: [] };
   const args = ['diff', '--no-color', '--no-ext-diff'];
   if (options.base) args.push(options.base);
