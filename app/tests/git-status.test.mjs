@@ -36,3 +36,25 @@ test('status lists a rename by its new path and keeps a quoted untracked name un
   assert.equal(byPath.get(odd), '??', 'an untracked name with spaces and quotes stays raw');
   assert.equal(result.files.length, 3);
 });
+
+test('diff keeps accented names readable and one file lists only its own untracked entry', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-git-diff-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const run = args => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+  run(['init', '-q']);
+  run(['config', 'user.email', 'test@example.invalid']);
+  run(['config', 'user.name', 'Test']);
+  fs.writeFileSync(path.join(root, 'å.md'), 'one\n');
+  run(['add', 'å.md']);
+  run(['commit', '-q', '-m', 'base']);
+  fs.writeFileSync(path.join(root, 'å.md'), 'two\n');
+  for (const name of ['ø.md', 'a.md', 'b.md']) fs.writeFileSync(path.join(root, name), 'new\n');
+
+  const all = await git.diff(root);
+  const paths = all.files.map(file => file.path);
+  assert.ok(paths.includes('å.md'), `an edited accented name stays as written: ${paths.join(', ')}`);
+  assert.ok(paths.includes('ø.md'), `an untracked accented name stays as written: ${paths.join(', ')}`);
+
+  const one = await git.diff(root, { path: 'a.md' });
+  assert.deepEqual(one.untracked, ['a.md'], 'one file\'s diff lists only that untracked file');
+});
