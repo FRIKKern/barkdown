@@ -63,7 +63,9 @@ function copyTree(sourceRoot, targetRoot, prefix, skip = () => false) {
 function sanitizedSettings(storeDir) {
   const file = path.join(storeDir, 'settings.json');
   if (!ownedFile(file, { optional: true })) return null;
-  const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+  let settings;
+  try { settings = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { settings = null; }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) fail('settings', 'settings.json in this profile is unreadable; fix or remove it before exporting');
   delete settings.apiKeyEncrypted; delete settings.windowBounds;
   if (settings.barkpark) { delete settings.barkpark.tokenEncrypted; if (settings.barkpark.local) settings.barkpark.local = { enabled: Boolean(settings.barkpark.local.enabled) }; }
   return JSON.stringify(settings, null, 2) + '\n';
