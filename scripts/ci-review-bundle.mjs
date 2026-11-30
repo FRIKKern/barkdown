@@ -153,6 +153,6 @@ if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.
     else if(output && ['prepare','pack'].includes(command)) {
       const head=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
       console.log(JSON.stringify(command==='prepare'?prepare(root,output,head):bundle(root,output,{head,capture:process.env.CAPTURE_OUTCOME,compare:process.env.COMPARE_OUTCOME})));
-    } else throw Error('Use prepare|pack <outside-source-directory>, or verify <extracted-artifact>');
+    } else { console.error('Usage: node scripts/ci-review-bundle.mjs prepare|pack <outside-source-directory> | verify <extracted-artifact>');process.exitCode=2; }
   } catch(error) { console.error(error.message);process.exitCode=1; }
 }
