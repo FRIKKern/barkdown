@@ -664,6 +664,11 @@
       "commit": "f23242014989b525da39c27679cd89c65aa843b1",
       "reason": "Agent file search says when nothing matched or hits stopped at 60 in the main process; no visible change",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "f84e6af02a0a54f8da01c680c5dbd9e2c4213acd",
+      "reason": "Agent file listing says when it was cut at 600 entries in the main process; no visible change",
+      "date": "2026-11-30"
     }
   ]
 }
