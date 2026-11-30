@@ -120,6 +120,8 @@ test('the barkdown CLI: words to commands, flags, standard input, exit codes, he
     r = await t.run('chat', 'send', 'hi', '--wait=sure'); assert.equal(r.code, 2); assert.match(r.err, /wait must be yes or no/);
     r = await t.run('chat', 'send', 'hi', '--wait=off', '--json'); assert.equal(r.code, 0, r.err); assert.equal(JSON.parse(r.out).result.args.wait, false);
     r = await t.run('help', 'chat', 'send'); assert.equal(r.code, 0); assert.match(r.out, /barkdown chat send <message>/); assert.match(r.out, /--wait/);
+    r = await t.run('chat', '--help'); assert.equal(r.code, 0, r.err); assert.match(r.out, /chat send/); assert.doesNotMatch(r.out, /note new/);
+    r = await t.run('chat'); assert.equal(r.code, 2); assert.match(r.err, /chat send/); assert.doesNotMatch(r.err, /note new/);
     r = await t.run('help', 'settings', 'set'); assert.match(r.out, /Needs No approvals/);
     r = await t.run(); assert.equal(r.code, 0); assert.match(r.out, /settings set .*\[needs No approvals\]/);
     // The launcher the app writes runs the same CLI on the app's own runtime.
