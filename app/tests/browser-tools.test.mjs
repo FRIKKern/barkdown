@@ -72,6 +72,7 @@ function fakeContents(id, url = 'https://a.example/') {
   assert.deepEqual(keys, [['rawKeyDown', 'a', ['selectAll']], ['keyUp', 'a', undefined], ['keyDown', 'Enter', undefined], ['keyUp', 'Enter', undefined]]);
   assert.match((await tools.call('get_page_text', { chatId: 'c1' })).content[0].text, /hello world/);
   await assert.rejects(tools.call('computer', { chatId: 'c1', action: 'fly' }), { code: 'browser_action' });
+  for (const name of ['read_console_messages', 'read_network_requests']) await assert.rejects(tools.call(name, { chatId: 'c1', pattern: '(' }), { code: 'browser_pattern', message: /^Not a valid pattern: / }, `${name} names a bad pattern plainly`);
   contents.get(101).debugger.formAnswer = 'no option x';
   await assert.rejects(tools.call('form_input', { chatId: 'c1', ref: 'ref_1', value: 'x' }), { code: 'browser_form', message: 'no option x' }, 'a missing option is a tool error, not a result');
   delete contents.get(101).debugger.formAnswer;
