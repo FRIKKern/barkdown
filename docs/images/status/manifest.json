@@ -864,6 +864,11 @@
       "commit": "80c36a08dbaf6dd954b2e9fbc4dd16a45732c1c6",
       "reason": "Markdown import turns Obsidian and GitHub [!type] quotes into Paper callouts (main process only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "70ea77f30c52299e14f54a0acf2059bc58414f91",
+      "reason": "the barkdown command line gains --csv to print a list answer as CSV (command line only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
