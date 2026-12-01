@@ -814,6 +814,11 @@
       "commit": "2fbede162f62fd21980c42bb77ae4cdc54103255",
       "reason": "Merge of PR #182 (Markdown export note-link entity fix, main process only); no visible change on the status screens",
       "date": "2026-11-30"
+    },
+    {
+      "commit": "3ec9547cef819a84f22547d61bcb5a005b2dfb94",
+      "reason": "barkdown help all prints the command reference (command line only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
