@@ -218,6 +218,19 @@ function htmlDocument({ title, blocks, image, remote = true }) {
   return `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${escapeHtml(title || 'Note')}</title>\n<style>${STYLE}</style>\n</head>\n<body>\n<article>\n${heading}${toHtml(list, { image })}\n</article>\n</body>\n</html>\n`;
 }
 
+// printToPDF options for an exported note: its title at the top of every page and "Page n of m" at the bottom
+// (Chromium fills the pageNumber and totalPages spans). The title is escaped here because the header is HTML;
+// the margins leave room so the header and footer never cover the text. Header styles must set a font size.
+function pdfOptions(title) {
+  const band = 'box-sizing:border-box;width:100%;padding:0 0.6in;font:9px Helvetica,Arial,sans-serif;color:#71717a';
+  return {
+    printBackground: true, pageSize: 'A4', displayHeaderFooter: true,
+    margins: { top: 0.8, bottom: 0.8, left: 0.6, right: 0.6 },
+    headerTemplate: `<div style="${band};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(String(title || '').trim() || 'Note')}</div>`,
+    footerTemplate: `<div style="${band};text-align:center">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>`,
+  };
+}
+
 // ---------- pictures ----------
 function sniff(bytes) {
   if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: 'image/png', ext: 'png' };
@@ -263,7 +276,7 @@ const fileName = title => {
 };
 
 // paper: { title, blocks } as barkpark:get returns it. format: markdown | html | pdf | copy.
-// chooseFile({ defaultName, filters }) -> chosen path or null; printPdf(html) -> Buffer; writeClipboard(text).
+// chooseFile({ defaultName, filters }) -> chosen path or null; printPdf(html, title) -> Buffer; writeClipboard(text).
 async function exportNote({ paper, format, server = '', token = '', fetch = globalThis.fetch, chooseFile, printPdf, writeClipboard, fs = require('fs') }) {
   if (!Array.isArray(paper?.blocks)) throw new Error(paper?.html ? 'This paper is stored as HTML. Convert it to blocks before exporting it.' : 'This note has no content to export yet.');
   const blocks = structuredClone(paper.blocks), title = String(paper.title || '').trim();
@@ -302,7 +315,7 @@ async function exportNote({ paper, format, server = '', token = '', fetch = glob
     fs.writeFileSync(filePath, htmlDocument({ title, blocks, image: b => embedded(b) || resolveSrc(b.src, server) }));
     return result;
   }
-  const pdf = await printPdf(htmlDocument({ title, blocks, image: embedded, remote: false }));
+  const pdf = await printPdf(htmlDocument({ title, blocks, image: embedded, remote: false }), title);
   fs.writeFileSync(filePath, pdf);
   return result;
 }
@@ -396,4 +409,4 @@ async function exportTree({ tree, readNote, chooseFolder, server = '', token = '
   return result;
 }
 
-module.exports = { exportNote, exportTree, toMarkdown, toHtml, htmlDocument, safeHref, fileName };
+module.exports = { exportNote, exportTree, toMarkdown, toHtml, htmlDocument, pdfOptions, safeHref, fileName };

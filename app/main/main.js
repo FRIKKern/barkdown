@@ -960,7 +960,7 @@ function registerIpc() {
     });
     return require('./note-export').exportNote({ paper, format, server, token,
       chooseFile: async ({ defaultName, filters }) => { const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), defaultName), filters }); return r.canceled || !r.filePath ? null : r.filePath; },
-      printPdf: html => require('./note-pdf').printHtmlToPdf(html),
+      printPdf: (html, title) => require('./note-pdf').printHtmlToPdf(html, title),
       writeClipboard: text => clipboard.writeText(text) });
   });
   // Export a page with its sub-pages (main/note-export.js exportTree): each node in the Pages tree is read as

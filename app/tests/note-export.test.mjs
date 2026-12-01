@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { exportNote, exportTree, toMarkdown, toHtml, htmlDocument, fileName } = require('../main/note-export');
+const { exportNote, exportTree, toMarkdown, toHtml, htmlDocument, pdfOptions, fileName } = require('../main/note-export');
 const { markdownToDoc } = require('../shared/markdown');
 
 const server = 'http://127.0.0.1:4540';
@@ -84,6 +84,22 @@ test('PDF prints the same HTML with nothing remote: pictures embedded, a missing
   assert.ok(!/(?:src|href)="https?:/.test(printed.replace(/<a href="(?:https?|mailto):[^"]*"/g, '')), 'no remote picture in the printed page');
   assert.ok(printed.includes('[picture: Gone]'));
   assert.match(printed, /img-src data:;/);
+});
+
+test('pdf options carry the escaped title and page x of y', async () => {
+  const options = pdfOptions('  Q&A <b>"plan"</b>  ');
+  assert.equal(options.displayHeaderFooter, true);
+  assert.ok(options.headerTemplate.includes('Q&amp;A &lt;b&gt;&quot;plan&quot;&lt;/b&gt;'), options.headerTemplate);
+  assert.ok(!options.headerTemplate.includes('<b>'));
+  assert.match(options.headerTemplate, /font:\s*9px/);
+  assert.match(options.footerTemplate, /Page <span class="pageNumber"><\/span> of <span class="totalPages"><\/span>/);
+  assert.ok(options.margins.top >= 0.6 && options.margins.bottom >= 0.6, 'room for the header and footer');
+  assert.deepEqual({ printBackground: options.printBackground, pageSize: options.pageSize }, { printBackground: true, pageSize: 'A4' });
+  assert.ok(pdfOptions('').headerTemplate.includes('>Note<'));
+  let given = null;
+  const dir = scratch();
+  await exportNote({ paper: note(), format: 'pdf', ...deps(dir, 'Trip plan.pdf', { printPdf: async (html, title) => { given = title; return Buffer.from('%PDF'); } }) });
+  assert.equal(given, 'Trip plan');
 });
 
 test('Copy as Markdown hands the clipboard the Markdown with the pictures\' own addresses and writes nothing', async () => {
