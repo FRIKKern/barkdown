@@ -859,6 +859,11 @@
       "commit": "992f2edca81f4ddf19ff48780bd4b0419dc0f0d1",
       "reason": "the agent's browser gains a resize_window tool that emulates a viewport in its tab (main process only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "80c36a08dbaf6dd954b2e9fbc4dd16a45732c1c6",
+      "reason": "Markdown import turns Obsidian and GitHub [!type] quotes into Paper callouts (main process only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
