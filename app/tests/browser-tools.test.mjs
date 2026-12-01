@@ -109,6 +109,33 @@ function fakeContents(id, url = 'https://a.example/') {
   assert.deepEqual(tools.tabsOf('c1'), [], 'Profile selection drops old inventories, including matching chat IDs');
   await assert.rejects(tools.call('read_page', { chatId: 'c1' }), { code: 'browser_no_tabs' });
 }
+// --- resize_window sets and clears the emulated viewport and refuses a size out of range
+{
+  const tab = fakeContents(301), base = tab.debugger.sendCommand.bind(tab.debugger); let size = null;
+  // The fake page reports the emulated size, as Chromium does once the override is in force.
+  tab.debugger.sendCommand = async (method, params) => {
+    const r = await base(method, params);
+    if (method === 'Emulation.setDeviceMetricsOverride') size = { width: params.width, height: params.height };
+    if (method === 'Emulation.clearDeviceMetricsOverride') size = null;
+    if (method === 'Runtime.evaluate' && size && r.result?.value && typeof r.result.value === 'object') r.result.value = { ...r.result.value, ...size };
+    return r;
+  };
+  const tools = createBrowserTools({ webContentsFromId: id => (id === 301 ? tab : null), send: () => {}, sleep: async () => {} });
+  tools.setTabs('c3', [{ id: 't3', webContentsId: 301, url: 'https://a.example/', active: true }]);
+  const emulation = () => tab.commands.filter(([m]) => m.startsWith('Emulation.'));
+  assert.match((await tools.call('resize_window', { chatId: 'c3', width: 390, height: 844 })).content[0].text, /Emulating: tab t3 is now 390×844 CSS px/);
+  assert.deepEqual(emulation().at(-1), ['Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 0, mobile: false }]);
+  const shot = await tools.call('computer', { chatId: 'c3', action: 'screenshot' });
+  assert.match(shot.content[0].text, /viewport 390×844/);
+  assert.equal(tab.commands.filter(([m]) => m === 'Page.captureScreenshot').at(-1)[1].clip.width, 390, 'the screenshot is taken at the emulated width');
+  for (const [width, height] of [[199, 800], [390, 4001], ['wide', 800], [undefined, undefined]]) {
+    const before = emulation().length;
+    await assert.rejects(tools.call('resize_window', { chatId: 'c3', width, height }), { code: 'browser_size', message: /between 200 and 4000 CSS pixels/ });
+    assert.equal(emulation().length, before, 'a refused size changes nothing');
+  }
+  assert.match((await tools.call('resize_window', { chatId: 'c3', reset: true })).content[0].text, /Back to the tab's own size: tab t3 is now 800×600 CSS px/);
+  assert.equal(emulation().at(-1)[0], 'Emulation.clearDeviceMetricsOverride');
+}
 // --- the bridge and the MCP child: every tool name, round trip, refusal as a tool error
 {
   const calls = [];
@@ -118,7 +145,7 @@ function fakeContents(id, url = 'https://a.example/') {
   const client = new Client({ name: 'test', version: '0' });
   await client.connect(new StdioClientTransport({ command: spec.command, args: spec.args, env: { ...process.env, ...spec.env }, stderr: 'pipe' }));
   const listed = (await client.listTools()).tools.map(t => t.name).sort();
-  assert.deepEqual(listed, ['app', 'app_commands', 'computer', 'file_upload', 'find', 'form_input', 'get_page_text', 'javascript', 'navigate', 'read_console_messages', 'read_network_requests', 'read_page', 'tabs_close', 'tabs_context', 'tabs_create'].sort());
+  assert.deepEqual(listed, ['app', 'app_commands', 'computer', 'file_upload', 'find', 'form_input', 'get_page_text', 'javascript', 'navigate', 'read_console_messages', 'read_network_requests', 'read_page', 'resize_window', 'tabs_close', 'tabs_context', 'tabs_create'].sort());
   // app_commands names every command group of the catalogue, goal and paper among them.
   const groupHelp = (await client.listTools()).tools.find(t => t.name === 'app_commands').inputSchema.properties.group.description;
   for (const group of new Set(COMMANDS.filter(c => c.name.includes('.')).map(c => c.name.split('.')[0]))) assert.match(groupHelp, new RegExp(`\\b${group}\\b`), group);

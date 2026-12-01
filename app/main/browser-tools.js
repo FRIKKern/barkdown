@@ -325,6 +325,19 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
       const body = await evaluate(c, 'document.body ? document.body.innerText : ""');
       return text(dialog + `${describe(contents).title} — ${describe(contents).url}\n\n` + clip(body));
     },
+    // Phone or tablet width without moving the tab: the page is laid out at the emulated size, so screenshots,
+    // read_page and clicks all use it. The override lasts until reset or until the tab's DevTools session ends.
+    async resize_window({ chatId, tabId, width, height, reset }) {
+      const { tab, contents } = tabIn(chatId, tabId); const c = await cdp(contents);
+      if (reset === true) await c.send('Emulation.clearDeviceMetricsOverride', {});
+      else {
+        const w = Number(width), h = Number(height), ok = n => Number.isFinite(n) && n >= 200 && n <= 4000;
+        if (!ok(w) || !ok(h)) fail('browser_size', `Width and height must each be between 200 and 4000 CSS pixels; got ${width}×${height}. Pass reset: true to go back to the tab's own size.`);
+        await c.send('Emulation.setDeviceMetricsOverride', { width: Math.round(w), height: Math.round(h), deviceScaleFactor: 0, mobile: false });
+      }
+      const vp = await viewport(c);
+      return text(`${reset === true ? 'Back to the tab\'s own size' : 'Emulating'}: tab ${tab.id} is now ${vp.width}×${vp.height} CSS px.`);
+    },
     async form_input({ chatId, tabId, ref, value }) {
       const { contents } = await active(chatId, tabId); const c = await cdp(contents);
       const backendNodeId = c.state.refs.get(ref); if (!backendNodeId) fail('browser_ref', `Unknown ref ${ref}. Read the page first.`);
