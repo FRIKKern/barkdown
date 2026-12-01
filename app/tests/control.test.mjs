@@ -259,6 +259,23 @@ test('regressions: empty --instance and --user-data, an @ folder, a stray word a
   } finally { t.control.close(); }
 });
 
+test('barkdown --csv prints a header and escaped rows and refuses --json with it', async () => {
+  const { csv } = require('../main/cli/barkdown.js');
+  const long = 'x'.repeat(80);
+  assert.equal(csv([{ title: 'Plain', id: 1 }, { title: 'A, "quoted"\nline', id: 2, tags: ['a'] }, { title: long, id: null }]),
+    `title,id\r\nPlain,1\r\n"A, ""quoted""\nline",2\r\n${long},\r\n`, 'commas, quotes and line breaks are quoted whole; a long cell is not cut');
+  assert.equal(csv([]), '', 'an empty list prints nothing');
+  assert.throws(() => csv({ app: 'Barkdown' }), /only a list answer prints as CSV/);
+  const t = setup();
+  try {
+    let r = await t.run('status', '--csv'); assert.equal(r.code, 2); assert.match(r.err, /only a list answer prints as CSV/); assert.equal(r.out, '');
+    r = await t.run('profile', 'list', '--csv'); assert.equal(r.code, 0, r.err); assert.equal(r.out, '');
+    r = await t.run('profile', 'list', '--csv', '--json'); assert.equal(r.code, 2); assert.match(r.err, /--csv and --json cannot be used together/);
+    r = await t.run('status', '--csv=maybe'); assert.equal(r.code, 2); assert.match(r.err, /--csv must be yes or no/);
+    r = await t.run('status', '--csv=no'); assert.equal(r.code, 0, r.err); assert.match(r.out, /app: Barkdown/);
+  } finally { t.control.close(); }
+});
+
 test('barkdown help all lists every catalogue command with its usage and example', async () => {
   // No app is running for this folder: the reference is the catalogue's.
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-help-all-'));

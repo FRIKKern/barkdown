@@ -16,7 +16,7 @@ const { COMMANDS, FORBIDDEN, find } = require('../../shared/control-commands');
 
 // An unknown command and a choice between running apps are usage mistakes, as in `barkdown help`.
 const EXIT = { ok: 0, failed: 1, usage: 2, unknown_command: 2, ambiguous: 2, not_running: 3, full_yolo_required: 4, forbidden: 4 };
-const GLOBAL = new Set(['json', 'instance', 'user-data', 'timeout', 'help', 'version']);
+const GLOBAL = new Set(['json', 'csv', 'instance', 'user-data', 'timeout', 'help', 'version']);
 
 // "chat send hello" and "chat.send hello" name the same command; the longest match wins, so "commands chat"
 // is the command `commands` with one argument.
@@ -32,7 +32,7 @@ function parse(argv) {
     if (item.startsWith('--') && item.length > 2) {
       let [key, value] = item.slice(2).split(/=(.*)/s, 2);
       const negated = key.startsWith('no-') && value === undefined; if (negated) key = key.slice(3);
-      if (value === undefined) value = negated ? false : (i + 1 < argv.length && !/^--./.test(argv[i + 1]) && !(GLOBAL.has(key) && ['json', 'help', 'version'].includes(key)) && takesValue(key, words) ? argv[++i] : true);
+      if (value === undefined) value = negated ? false : (i + 1 < argv.length && !/^--./.test(argv[i + 1]) && !(GLOBAL.has(key) && ['json', 'csv', 'help', 'version'].includes(key)) && takesValue(key, words) ? argv[++i] : true);
       const name = key.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
       // A flag that takes several files (--image a.png --image b.png) collects them.
       if (!GLOBAL.has(key) && find(resolve(words).name)?.args[name]?.type === 'paths') (flags[name] ||= []).push(value);
@@ -44,7 +44,7 @@ function parse(argv) {
 }
 // A flag swallows the next word unless the command says it is a yes/no flag.
 function takesValue(key, words) {
-  if (key === 'json' || key === 'help' || key === 'version') return false;
+  if (['json', 'csv', 'help', 'version'].includes(key)) return false;
   const command = find(resolve(words).name); const spec = command?.args[key.replace(/-([a-z])/g, (_, c) => c.toUpperCase())];
   return !spec || spec.type !== 'boolean';
 }
@@ -106,14 +106,14 @@ function overview(list = COMMANDS.map(c => ({ ...c, available: true })), only = 
     if (head !== group) { group = head; lines.push(group); }
     lines.push(`  ${command.name.replace('.', ' ').padEnd(20)} ${command.summary}${command.tier === 'admin' ? (command.available ? '  [No approvals]' : '  [needs No approvals]') : ''}`);
   }
-  lines.push('', 'Everywhere: --json for the raw answer, --instance <pid> or --user-data <dir> to pick an app, --timeout <seconds>, --version for the running app\'s version, and --help or -h for one command or group.', 'Text arguments take "-" for standard input and "@file" for a file.', 'Tab completion: barkdown completion zsh, bash or fish prints a script for that shell.', 'Approval mode changes, quitting and restarting belong to the person.');
+  lines.push('', 'Everywhere: --json for the raw answer, --csv for a list answer as CSV, --instance <pid> or --user-data <dir> to pick an app, --timeout <seconds>, --version for the running app\'s version, and --help or -h for one command or group.', 'Text arguments take "-" for standard input and "@file" for a file.', 'Tab completion: barkdown completion zsh, bash or fish prints a script for that shell.', 'Approval mode changes, quitting and restarting belong to the person.');
   return lines.join('\n');
 }
 
 // `barkdown completion zsh|bash|fish`: tab completion built from the catalogue, so it cannot drift from the app.
 // Every name in the catalogue is a plain word (letters, digits, dashes), so it sits unquoted in a shell script.
 const SHELLS = ['zsh', 'bash', 'fish'];
-const GLOBAL_FLAGS = ['--json', '--instance', '--user-data', '--timeout', '--help', '--version'];
+const GLOBAL_FLAGS = ['--json', '--csv', '--instance', '--user-data', '--timeout', '--help', '--version'];
 function completionWords() {
   const plain = word => /^[a-z0-9-]+$/i.test(word);
   const top = new Set(), groups = new Map(), flags = new Map();
@@ -148,20 +148,30 @@ function completionScript(shell) {
 // What may run now, as the running app says; with no app (or no answer) the bare catalogue stands.
 async function available(globals) { try { return await call(findInstance({ instance: globals.instance, userData: globals.userData }), 'commands', {}, { timeoutMs: 5000 }); } catch { return undefined; } }
 
-// Plain text for people; --json for programs.
+// Plain text for people; --json for programs. A table shows the fields that hold a plain value in some row.
+const columnsOf = rows => [...new Set(rows.flatMap(v => Object.keys(v)))].filter(k => rows.some(v => v[k] != null && typeof v[k] !== 'object'));
+const isTable = value => Array.isArray(value) && value.every(v => v && typeof v === 'object' && !Array.isArray(v));
+// --csv: a list answer for a spreadsheet, quoted per RFC 4180 (CRLF rows; commas, quotes and line breaks kept whole).
+function csv(value) {
+  if (!isTable(value)) throw Object.assign(new Error('only a list answer prints as CSV'), { code: 'usage' });
+  const keys = columnsOf(value);
+  if (!keys.length) return '';
+  const cell = v => { const text = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; };
+  return [keys, ...value.map(v => keys.map(k => v[k]))].map(row => row.map(cell).join(',') + '\r\n').join('');
+}
 function print(value, indent = '') {
   if (value == null) return '';
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) {
     if (!value.length) return indent + '(none)';
-    if (value.every(v => v && typeof v === 'object' && !Array.isArray(v))) { const keys = [...new Set(value.flatMap(v => Object.keys(v)))].filter(k => value.some(v => v[k] != null && typeof v[k] !== 'object')); const cell = v => v == null ? '' : String(v).replace(/\s+/g, ' ').slice(0, 60); const widths = keys.map(k => Math.max(k.length, ...value.map(v => cell(v[k]).length))); return [keys.map((k, i) => k.toUpperCase().padEnd(widths[i])).join('  '), ...value.map(v => keys.map((k, i) => cell(v[k]).padEnd(widths[i])).join('  ').trimEnd())].map(l => indent + l).join('\n'); }
+    if (isTable(value)) { const keys = columnsOf(value); const cell = v => v == null ? '' : String(v).replace(/\s+/g, ' ').slice(0, 60); const widths = keys.map(k => Math.max(k.length, ...value.map(v => cell(v[k]).length))); return [keys.map((k, i) => k.toUpperCase().padEnd(widths[i])).join('  '), ...value.map(v => keys.map((k, i) => cell(v[k]).padEnd(widths[i])).join('  ').trimEnd())].map(l => indent + l).join('\n'); }
     return value.map(v => indent + (typeof v === 'object' ? JSON.stringify(v) : String(v))).join('\n');
   }
   if (typeof value === 'object') { if (typeof value.text === 'string' && Object.keys(value).length <= 6 && value.printText !== false) { const meta = Object.entries(value).filter(([k, v]) => k !== 'text' && v != null && typeof v !== 'object').map(([k, v]) => `${k}: ${v}`).join(' · '); return (meta ? indent + meta + '\n\n' : '') + value.text; } return Object.entries(value).map(([k, v]) => v && typeof v === 'object' ? `${indent}${k}:\n${print(v, indent + '  ')}` : `${indent}${k}: ${v}`).join('\n'); }
   return indent + String(value);
 }
 
-// --json, --help and --version are yes/no switches: "--json=no" turns JSON off, and a word that is neither is refused.
+// --json, --csv, --help and --version are yes/no switches: "--json=no" turns JSON off, and a word that is neither is refused.
 function switchOf(value, key) {
   if (value === undefined || typeof value === 'boolean') return Boolean(value);
   if (/^(1|true|yes|on)$/i.test(value)) return true;
@@ -171,9 +181,9 @@ function switchOf(value, key) {
 
 async function main(argv) {
   const { words, flags, globals } = parse(argv);
-  let json = false, refused = null;
-  try { json = switchOf(globals.json, 'json'); for (const key of ['help', 'version']) globals[key] = switchOf(globals[key], key); } catch (error) { refused = error; }
-  const done = (value, code = 0) => { const text = json ? JSON.stringify(value, null, 2) : print(value); if (text) process.stdout.write(text + '\n'); return code; };
+  let json = false, asCsv = false, refused = null;
+  try { json = switchOf(globals.json, 'json'); asCsv = switchOf(globals.csv, 'csv'); if (json && asCsv) { json = false; throw Object.assign(new Error('--csv and --json cannot be used together.'), { code: 'usage' }); } for (const key of ['help', 'version']) globals[key] = switchOf(globals[key], key); } catch (error) { refused = error; }
+  const done = (value, code = 0) => { if (asCsv) { process.stdout.write(csv(value)); return code; } const text = json ? JSON.stringify(value, null, 2) : print(value); if (text) process.stdout.write(text + '\n'); return code; };
   const failed = error => { const code = EXIT[error.code] ?? 1; if (json) process.stdout.write(JSON.stringify({ ok: false, error: { code: error.code || 'failed', message: error.message } }, null, 2) + '\n'); else process.stderr.write(`barkdown: ${error.message}\n`); return code; };
   try {
     if (refused) throw refused;
@@ -236,4 +246,4 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then(code => { process.exitCode = code; });
-module.exports = { main, parse, resolve, expand, print, helpFor, reference, overview, completionScript, EXIT };
+module.exports = { main, parse, resolve, expand, print, csv, helpFor, reference, overview, completionScript, EXIT };
