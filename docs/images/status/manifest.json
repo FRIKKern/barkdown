@@ -819,6 +819,11 @@
       "commit": "3ec9547cef819a84f22547d61bcb5a005b2dfb94",
       "reason": "barkdown help all prints the command reference (command line only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "71dbc95be7b297f7766710793a41d343de64f01e",
+      "reason": "API chat read_file reads a range of lines (main process only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
