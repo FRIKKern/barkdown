@@ -834,6 +834,11 @@
       "commit": "e8ca0de6cebaa4709c201e1f52b679e729a865ab",
       "reason": "the agent browser can attach a local file with file_upload (main process only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "7a0ff5962cce5764b008c5991078cd1dadaf8c25",
+      "reason": "Import Markdown reads a Notion database .csv as a table note (main process only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
