@@ -824,6 +824,11 @@
       "commit": "71dbc95be7b297f7766710793a41d343de64f01e",
       "reason": "API chat read_file reads a range of lines (main process only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "4fab6f93b0aaf5ed2f2f1d36611415fccf1cdf6f",
+      "reason": "barkdown wait waits for the app to start (command line only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
