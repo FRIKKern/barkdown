@@ -11,7 +11,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { findInstance, call } = require('../control-client');
+const { findInstance, listInstances, call } = require('../control-client');
 const { COMMANDS, FORBIDDEN, find } = require('../../shared/control-commands');
 
 // An unknown command and a choice between running apps are usage mistakes, as in `barkdown help`.
@@ -106,7 +106,7 @@ function overview(list = COMMANDS.map(c => ({ ...c, available: true })), only = 
     if (head !== group) { group = head; lines.push(group); }
     lines.push(`  ${command.name.replace('.', ' ').padEnd(20)} ${command.summary}${command.tier === 'admin' ? (command.available ? '  [No approvals]' : '  [needs No approvals]') : ''}`);
   }
-  lines.push('', 'Everywhere: --json for the raw answer, --csv for a list answer as CSV, --instance <pid> or --user-data <dir> to pick an app, --timeout <seconds>, --version for the running app\'s version, and --help or -h for one command or group.', 'Text arguments take "-" for standard input and "@file" for a file.', 'Tab completion: barkdown completion zsh, bash or fish prints a script for that shell.', 'Approval mode changes, quitting and restarting belong to the person.');
+  lines.push('', 'Everywhere: --json for the raw answer, --csv for a list answer as CSV, --instance <pid> or --user-data <dir> to pick an app, --timeout <seconds>, --version for the running app\'s version, and --help or -h for one command or group.', 'Text arguments take "-" for standard input and "@file" for a file.', 'Tab completion: barkdown completion zsh, bash or fish prints a script for that shell.', 'Running apps: barkdown instances lists each one with its folder, version and start time.', 'Approval mode changes, quitting and restarting belong to the person.');
   return lines.join('\n');
 }
 
@@ -209,6 +209,13 @@ async function main(argv) {
     }
     // Completion is the catalogue's, so it needs no app.
     if (words[0] === 'completion') { if (!SHELLS.includes(words[1])) throw Object.assign(new Error(`completion needs a shell: zsh, bash or fish${words[1] ? `, not "${words[1]}"` : ''}.`), { code: 'usage' }); process.stdout.write(completionScript(words[1]) + '\n'); return 0; }
+    // Every running app, from the pointer folder, so it needs no app to answer; none running is an answer too.
+    if (words[0] === 'instances') {
+      if (words.length > 1) throw Object.assign(new Error('instances takes no arguments. Usage: barkdown instances [--json].'), { code: 'usage' });
+      const list = listInstances();
+      if (!list.length && !json && !asCsv) { process.stdout.write('No Barkdown is running.\n'); return 0; }
+      return done(list);
+    }
     // The version is the running app's, as its pointer records it; with no app there is nothing to name.
     if (globals.version) { const pointer = findInstance({ instance: globals.instance, userData: globals.userData }); return done(json ? { version: pointer.appVersion ?? null, pid: pointer.pid } : String(pointer.appVersion ?? 'unknown')); }
     if (!words.length || (words[0] === 'help' && words.length === 1)) {

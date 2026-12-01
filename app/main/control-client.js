@@ -34,6 +34,15 @@ function findInstance({ instance, userData, env = process.env, pointerDir = POIN
   return running[0];
 }
 
+// Every app that left a pointer, running or not: `barkdown instances`. A pointer a crash left behind is marked stale.
+// The token and socket stay out: the list is for reading, and a token is the app's key.
+function listInstances({ pointerDir = POINTER_DIR } = {}) {
+  let names = [];
+  try { names = fs.readdirSync(pointerDir).filter(name => name.endsWith('.json')).sort(); } catch {}
+  return names.map(name => readPointer(path.join(pointerDir, name))).filter(Boolean)
+    .map(p => ({ pid: p.pid, folder: p.userData ?? null, version: p.appVersion ?? null, started: p.startedAt ?? null, state: live(p) ? 'running' : 'stale' }));
+}
+
 // One request, one answer. A command that waits for an assistant's reply can take minutes: the timeout is the caller's.
 function call(pointer, command, args = {}, { timeoutMs = 60000 } = {}) {
   return new Promise((resolve, reject) => {
@@ -53,4 +62,4 @@ function call(pointer, command, args = {}, { timeoutMs = 60000 } = {}) {
   });
 }
 
-module.exports = { findInstance, call, resolveUserData, POINTER_DIR };
+module.exports = { findInstance, listInstances, call, resolveUserData, POINTER_DIR };

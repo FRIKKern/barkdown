@@ -6,12 +6,12 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { createControl } = require('../main/control');
-const { findInstance, call, resolveUserData } = require('../main/control-client');
+const { findInstance, listInstances, call, resolveUserData } = require('../main/control-client');
 const { COMMANDS, FORBIDDEN } = require('../shared/control-commands');
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(appRoot, 'main', 'cli', 'barkdown.js');
@@ -341,4 +341,21 @@ test('the app writes a runnable launcher in the bin folder beside the pointer fo
       assert.equal(r.code, 0, r.err); assert.match(r.out, /settings set/, 'a plain terminal gets the command overview');
     }
   } finally { control.close(); }
+});
+
+test('barkdown instances lists live apps and marks a stale pointer', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-instances-'))), pointerDir = path.join(root, 'pointers');
+  assert.deepEqual(listInstances({ pointerDir }), [], 'no pointer folder is no app, not an error');
+  fs.mkdirSync(pointerDir);
+  const socket = path.join(root, 'live.sock'); fs.writeFileSync(socket, '');
+  const dead = spawnSync(process.execPath, ['-e', '']).pid;
+  const token = 'x'.repeat(48);
+  fs.writeFileSync(path.join(pointerDir, `${process.pid}.json`), JSON.stringify({ version: 1, pid: process.pid, socket, token, userData: path.join(root, 'one'), appVersion: '1.2.3', startedAt: '2026-12-01T08:00:00.000Z' }));
+  fs.writeFileSync(path.join(pointerDir, `${dead}.json`), JSON.stringify({ version: 1, pid: dead, socket: path.join(root, 'gone.sock'), token, userData: path.join(root, 'two'), appVersion: '1.2.2', startedAt: '2026-11-30T08:00:00.000Z' }));
+  fs.writeFileSync(path.join(pointerDir, 'broken.json'), '{');
+  const list = listInstances({ pointerDir });
+  assert.equal(list.length, 2, 'an unreadable pointer is skipped');
+  assert.deepEqual(list.find(row => row.pid === process.pid), { pid: process.pid, folder: path.join(root, 'one'), version: '1.2.3', started: '2026-12-01T08:00:00.000Z', state: 'running' });
+  assert.equal(list.find(row => row.pid === dead).state, 'stale', 'a pointer whose app is gone is marked stale');
+  assert.ok(list.every(row => !('token' in row) && !('socket' in row)), 'the list never shows the token');
 });
