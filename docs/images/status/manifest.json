@@ -874,6 +874,11 @@
       "commit": "70233672ed71a3b63b4c2625c9795c21bead25e4",
       "reason": "the barkdown command line reads BARKDOWN_USER_DATA or BARKDOWN_INSTANCE to pick the app (command line only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "4c5e744d571a16933c7180bebf6472392c416c1b",
+      "reason": "the barkdown command line gains barkdown instances to list running apps (command line only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
