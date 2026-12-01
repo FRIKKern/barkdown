@@ -169,6 +169,18 @@ await runScenario([
 ], { context: { folder: repo } });
 console.log('list_files ok: ./src and a missing folder');
 
+// read_file with from and to returns only those lines, numbered, and the total; a whole long file comes back cut.
+fs.writeFileSync(path.join(repo, 'four.txt'), 'one\ntwo\nthree\nfour\n');
+fs.writeFileSync(path.join(repo, 'long.txt'), Array.from({ length: 2500 }, (_, i) => `row ${i + 1}`).join('\n') + '\n');
+await runScenario([
+  { stop_reason: 'tool_use', content: [use('rf1', 'read_file', { path: 'four.txt', from: 2, to: 3 })] },
+  params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && result.content === '2\ttwo\n3\tthree\nlines 2-3 of 4', 'read_file range: ' + JSON.stringify(result)); return { stop_reason: 'tool_use', content: [use('rf2', 'read_file', { path: 'four.txt', from: 9, to: 12 })] }; },
+  params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && result.content === 'four.txt has 4 lines; line 9 is past the end.', 'read_file past end: ' + JSON.stringify(result)); return { stop_reason: 'tool_use', content: [use('rf3', 'read_file', { path: 'long.txt' })] }; },
+  params => { const result = String(params.messages.at(-1).content[0].content); assert(result.includes('\nrow 2000\n(cut at line 2,000 of 2,500;') && !result.includes('row 2001'), 'read_file cut: ' + result.slice(-200)); return { stop_reason: 'tool_use', content: [use('rf4', 'read_file', { path: 'four.txt' })] }; },
+  params => { const result = params.messages.at(-1).content[0]; assert(result.content === 'one\ntwo\nthree\nfour\n', 'read_file whole: ' + JSON.stringify(result)); return { stop_reason: 'end_turn', content: [text('Read.')] }; },
+], { context: { folder: repo } });
+console.log('read_file from and to return numbered lines and the total');
+
 // A model that still asks for tools on the 24th turn ends with a note, not a reply that looks finished.
 // Exactly 24 scripted turns: a 25th call would end the run with an error event instead of done.
 events = await runScenario(Array.from({ length: 24 }, (_, i) => ({ stop_reason: 'tool_use', content: [use('s' + i, 'list_conversations', {})] })));

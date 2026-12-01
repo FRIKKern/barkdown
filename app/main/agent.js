@@ -58,7 +58,7 @@ function toolDefinitions(context) {
     tools.push(
       { name: 'list_files', description: 'List files in the agent working folder (relative paths). Optionally limit to a subdirectory.', input_schema: { type: 'object', properties: { dir: { type: 'string' } }, additionalProperties: false } },
       { name: 'search_files', description: 'Search file contents in the working folder for a string.', input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false } },
-      { name: 'read_file', description: 'Read a text file from the working folder and open it in the project editor tab.', input_schema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false } },
+      { name: 'read_file', description: 'Read a text file from the working folder and open it in the project editor tab. Pass from and to (1-based, inclusive) to read only those lines, numbered; without them a file over 2,000 lines comes back cut.', input_schema: { type: 'object', properties: { path: { type: 'string' }, from: { type: 'integer', minimum: 1, description: 'First line to read.' }, to: { type: 'integer', minimum: 1, description: 'Last line to read.' } }, required: ['path'], additionalProperties: false } },
       { name: 'write_file', description: 'Write a text file in the working folder. The person may be asked first; the result says whether it was applied.', input_schema: { type: 'object', properties: { path: { type: 'string' }, contents: { type: 'string' }, summary: { type: 'string' } }, required: ['path', 'contents', 'summary'], additionalProperties: false } },
       { name: 'git_diff', description: 'Show the uncommitted changes in the working folder as a diff and open a code review tab.', input_schema: { type: 'object', properties: { path: { type: 'string', description: 'Optional file path filter' } }, additionalProperties: false } },
     );
@@ -202,7 +202,7 @@ async function executeTool(run, name, input) {
     case 'read_file': {
       const file = files.read(root, input.path);
       emit({ type: 'activity', target: { kind: 'project', path: input.path, title: path.basename(input.path) }, label: 'Opened a project file', detail: input.path });
-      return file.binary ? `${input.path} is binary (${file.size} bytes).` : file.text;
+      return file.binary ? `${input.path} is binary (${file.size} bytes).` : fileLines(file.text, input);
     }
     case 'write_file': {
       const approved = await requestApproval(run, { kind: 'write_file', path: input.path, contents: input.contents, summary: input.summary });
@@ -224,6 +224,27 @@ async function executeTool(run, name, input) {
     }
     default: throw new Error(`Unknown tool ${name}`);
   }
+}
+
+// A whole long file fills the context, so it is cut, and a range reads only the lines asked for.
+const READ_LINES = 2000;
+function fileLines(text, input) {
+  const lines = text.split(/\r?\n/);
+  if (lines.length > 1 && lines.at(-1) === '') lines.pop();
+  const total = lines.length;
+  const n = value => value.toLocaleString('en-US');
+  if (input.from == null && input.to == null) {
+    if (total <= READ_LINES) return text;
+    return `${lines.slice(0, READ_LINES).join('\n')}\n(cut at line ${n(READ_LINES)} of ${n(total)}; pass from ${n(READ_LINES + 1)} and to, up to ${n(READ_LINES)} lines at a time, to read the rest)`;
+  }
+  const start = Math.max(1, Math.trunc(Number(input.from)) || 1);
+  if (start > total) return `${input.path} has ${n(total)} line${total === 1 ? '' : 's'}; line ${n(start)} is past the end.`;
+  const asked = input.to == null ? total : Math.trunc(Number(input.to)) || total;
+  if (asked < start) throw new Error(`to (${input.to}) is before from (${start}).`);
+  const end = Math.min(asked, total, start + READ_LINES - 1);
+  const width = String(end).length;
+  const shown = lines.slice(start - 1, end).map((line, i) => `${String(start + i).padStart(width)}\t${line}`);
+  return `${shown.join('\n')}\nlines ${n(start)}-${n(end)} of ${n(total)}`;
 }
 
 function findDir(nodes, dir) {
