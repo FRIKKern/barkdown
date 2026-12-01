@@ -1,5 +1,5 @@
 // A Notion or Obsidian .zip export, read without an unzip tool: the central directory names every entry,
-// and each Markdown file or picture is written (stored or deflate only) under a folder Barkdown owns.
+// and each Markdown file, database .csv or picture is written (stored or deflate only) under a folder Barkdown owns.
 // Only what an import can use is extracted; an entry named ../x or /x refuses the whole archive.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,7 +8,7 @@ const { LIMITS, IMAGE_TYPES } = require('./markdown-import');
 
 const failure = message => Object.assign(new Error(message), { code: 'import_zip' });
 const UNSUPPORTED = 'This archive is encrypted or too large for Barkdown to read (ZIP64). Unzip it first and import the folder.';
-const USEFUL = name => /\.(md|markdown)$/i.test(name) || Boolean(IMAGE_TYPES[path.extname(name).toLowerCase()]);
+const USEFUL = name => /\.(md|markdown|csv)$/i.test(name) || Boolean(IMAGE_TYPES[path.extname(name).toLowerCase()]);
 
 function centralDirectory(bytes) {
   const floor = Math.max(0, bytes.length - 22 - 0xffff);
@@ -68,7 +68,7 @@ function extractZip(zipFile, dest, limits = LIMITS) {
   fs.mkdirSync(dest, { recursive: true });
   for (const entry of entries) {
     if (!USEFUL(entry.name) || entry.parts.some(part => part.startsWith('.') || part === '__MACOSX')) continue;
-    const cap = /\.(md|markdown)$/i.test(entry.name) ? limits.fileBytes : limits.imageBytes;
+    const cap = /\.(md|markdown|csv)$/i.test(entry.name) ? limits.fileBytes : limits.imageBytes;
     if (entry.size > cap) { skipped.push({ path: entry.name, reason: 'larger than ' + Math.round(cap / 1048576) + ' MB' }); continue; }
     const target = path.join(dest, ...entry.parts);
     if (path.relative(dest, target).startsWith('..')) throw failure('This archive names a file outside itself; nothing was imported.');

@@ -403,3 +403,27 @@ test('a heading indented by up to three spaces is the note title', () => {
   assert.equal(title, 'Plan');
   assert.ok(!body.includes('# Plan'), body);
 });
+
+test('a Notion database .csv imports as a table note and its _all twin is skipped', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-csv-')), root = path.join(base, 'Export');
+  const write = (rel, body) => { const file = path.join(root, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
+  const csv = '﻿Name,Notes,Tags\r\nAlpha,"one, two",x\r\n"Say ""hi""","line one\r\nline two"\r\n';
+  write(`Tasks ${HEX}.csv`, csv);
+  write(`Tasks ${HEX}_all.csv`, csv);
+  write(`Tasks ${HEX}/Alpha ${HEX}.md`, '# Alpha\n\nA row page.');
+  write('Huge.csv', 'n\n' + '1\n'.repeat(1001));
+  const plan = planImport([root]);
+  assert.deepEqual(plan.notes.map(n => [n.relPath, n.kind, n.title, n.parentKey && plan.notes.find(p => p.key === n.parentKey).relPath]), [
+    ['Export', 'folder', 'Export', null],
+    [`Export/Tasks ${HEX}.csv`, 'csv', 'Tasks', 'Export'],
+    [`Export/Tasks ${HEX}/Alpha ${HEX}.md`, 'file', 'Alpha', `Export/Tasks ${HEX}.csv`],
+  ]);
+  assert.deepEqual(plan.skipped.map(s => [s.path, s.reason]), [['Export/Huge.csv', 'more than 1000 rows']]);
+  const note = plan.notes[1], parsed = readNote(note, plan);
+  assert.equal(parsed.title, 'Tasks');
+  const cell = value => value ? [{ type: 'text', value }] : [];
+  assert.deepEqual(noteBlocks(parsed, note, plan, { docId: n => 'doc-' + n.title }).blocks, [
+    { id: 'tpl-title', type: 'heading', level: 1, role: 'title', locked: true, text: 'Tasks' },
+    { id: 'import-0', type: 'table', head: ['Name', 'Notes', 'Tags'].map(cell), rows: [['Alpha', 'one, two', 'x'].map(cell), ['Say "hi"', 'line one\nline two', ''].map(cell)] },
+  ]);
+});

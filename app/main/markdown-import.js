@@ -8,8 +8,10 @@ const crypto = require('node:crypto');
 const { markdownToDoc, docToText, codeLines } = require('../shared/markdown');
 const { pmDocToBlocks } = require('../shared/portabledoc');
 
-const LIMITS = Object.freeze({ fileBytes: 4 * 1024 * 1024, imageBytes: 20 * 1024 * 1024, notes: 2000, entries: 50000, depth: 12 });
+const LIMITS = Object.freeze({ fileBytes: 4 * 1024 * 1024, imageBytes: 20 * 1024 * 1024, notes: 2000, entries: 50000, depth: 12, tableRows: 1000 });
 const MARKDOWN = /\.(md|markdown)$/i;
+// A Notion database exports as "Name <id>.csv" and, in newer exports, its twin "Name <id>_all.csv" with the same rows.
+const CSV = /\.csv$/i, ALL_TWIN = /_all\.csv$/i;
 const IMAGE_TYPES = Object.freeze({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' });
 const SKIPPED_FOLDERS = new Set(['node_modules', '__MACOSX']);
 const NOTION_ID = /\s+[0-9a-f]{32}$/i;
@@ -82,6 +84,32 @@ function titleAndBody(text, fileName) {
   return { title: title || plainName(fileName) || 'Untitled', aliases: front.aliases, body: lines.join('\n').replace(/^\n+/, '') };
 }
 
+// RFC 4180 records: a quoted field holds commas, line breaks and "" as one quote. Blank lines are not records.
+function csvRows(text) {
+  const rows = [], src = text.replace(/\r\n?/g, '\n');
+  let row = [], field = '', quoted = false;
+  const endRow = () => { row.push(field); if (row.length > 1 || row[0] !== '') rows.push(row); row = []; field = ''; };
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) { if (c !== '"') field += c; else if (src[i + 1] === '"') { field += '"'; i++; } else quoted = false; }
+    else if (c === '"' && field === '') quoted = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n') endRow();
+    else field += c;
+  }
+  if (field || row.length) endRow();
+  return rows;
+}
+
+// A database .csv is titled by its file name without Notion's id or "_all"; a table past the row limit is not read.
+function csvFront(file, limits) {
+  const decoded = decode(fs.readFileSync(file));
+  if (!decoded) return null;
+  const max = limits.tableRows ?? LIMITS.tableRows;
+  if (csvRows(decoded.text).length - 1 > max) return { tooMany: max };
+  return { title: plainName(path.basename(file).replace(ALL_TWIN, '.csv')) || 'Untitled', aliases: [] };
+}
+
 function titleOf(file) {
   const bytes = fs.readFileSync(file);
   const decoded = decode(bytes);
@@ -100,15 +128,18 @@ function planImport(selection, limits = LIMITS) {
     try { stat = fs.statSync(file); } catch { return skip(display, 'unreadable'); }
     if (stat.size > limits.fileBytes) return skip(display, 'larger than ' + Math.round(limits.fileBytes / 1048576) + ' MB');
     if (notes.length >= limits.notes) return skip(display, 'more than ' + limits.notes + ' notes in one import');
-    try { front = titleOf(file); } catch { return skip(display, 'unreadable'); }
+    const kind = CSV.test(file) ? 'csv' : 'file';
+    try { front = kind === 'csv' ? csvFront(file, limits) : titleOf(file); } catch { return skip(display, 'unreadable'); }
     if (front == null) return skip(display, 'not a text file');
-    const note = { key: 'file:' + file, kind: 'file', file, root, parentKey, title: front.title, aliases: front.aliases, relPath: display };
+    if (front.tooMany) return skip(display, 'more than ' + front.tooMany + ' rows');
+    const note = { key: 'file:' + file, kind, file, root, parentKey, title: front.title, aliases: front.aliases, relPath: display };
     notes.push(note); return note;
   };
   const walk = (dir, root, parentKey, display, depth) => {
     let list;
     try { list = fs.readdirSync(dir, { withFileTypes: true }).sort(byName); } catch (error) { skip(display, 'unreadable folder'); return; }
     const folders = new Map(list.filter(e => e.isDirectory()).map(e => [e.name, e]));
+    const files = new Set(list.filter(e => e.isFile()).map(e => e.name));
     const paired = new Set();
     for (const entry of list) {
       if (++entries > limits.entries) { skip(display, 'too many files'); return; }
@@ -116,7 +147,8 @@ function planImport(selection, limits = LIMITS) {
       if (entry.name.startsWith('.')) { ignored++; continue; }
       if (entry.isSymbolicLink()) { skip(shown, 'a link, not followed'); continue; }
       if (entry.isFile()) {
-        if (!MARKDOWN.test(entry.name)) { if (IMAGE_TYPES[path.extname(entry.name).toLowerCase()]) images.push(full); else ignored++; continue; }
+        if (ALL_TWIN.test(entry.name) && files.has(entry.name.replace(ALL_TWIN, '.csv'))) { ignored++; continue; }
+        if (!MARKDOWN.test(entry.name) && !CSV.test(entry.name)) { if (IMAGE_TYPES[path.extname(entry.name).toLowerCase()]) images.push(full); else ignored++; continue; }
         const note = addFile(full, root, parentKey, shown);
         const pair = folders.get(stem(entry.name));
         if (note && pair && !SKIPPED_FOLDERS.has(pair.name)) { paired.add(pair.name); folder(path.join(dir, pair.name), root, note.key, display + '/' + pair.name, depth + 1, false); }
@@ -183,6 +215,11 @@ function readNote(note, plan) {
   if (note.kind === 'folder') return { title: note.title, body: '', images: [], encoding: null };
   const decoded = decode(fs.readFileSync(note.file));
   if (!decoded) throw new Error(note.relPath + ' is not a text file.');
+  if (note.kind === 'csv') {
+    const table = csvRows(decoded.text);
+    if (table.length - 1 > LIMITS.tableRows) throw new Error(note.relPath + ' has more than ' + LIMITS.tableRows + ' rows.');
+    return { title: note.title, body: '', table, images: [], encoding: decoded.encoding };
+  }
   const { title, body } = titleAndBody(decoded.text, path.basename(note.file));
   const images = [], code = codeLines(body);
   body.split('\n').forEach((line, i) => {
@@ -274,6 +311,13 @@ function chunkBlocks(markdown, note, index, docId) {
   return mapLinks(blocks, links, note, index, docId, PLACEHOLDER);
 }
 
+// A database .csv is one table: its first row is the header, and a short row gets empty cells.
+function tableBlock(records) {
+  const width = Math.max(...records.map(r => r.length));
+  const cells = record => Array.from({ length: width }, (_, i) => record[i] ? [textInline(record[i])] : []);
+  return { type: 'table', head: cells(records[0]), rows: records.slice(1).map(cells) };
+}
+
 // The note's Paper blocks: the locked title, then the body with each image as its own block.
 // `media` maps an image file to its uploaded src (or { error }); an image without one stays text.
 function noteBlocks(parsed, note, plan, { media = {}, docId }) {
@@ -305,6 +349,7 @@ function noteBlocks(parsed, note, plan, { media = {}, docId }) {
     if (text.trim()) buffer.push(last && !/^\s*([-*+]|\d+[.)]|>)\s/.test(text) ? text.trimStart() : text);
   }
   flush();
+  if (parsed.table?.length) body.push(tableBlock(parsed.table));
   const blocks = [{ id: 'tpl-title', type: 'heading', level: 1, role: 'title', locked: true, text: parsed.title },
     ...body.map((block, i) => ({ ...block, id: `import-${i}` }))];
   return { blocks, missing };
