@@ -63,6 +63,22 @@ test('a client finds the app through its pointer and is refused without the toke
   assert.equal(fs.existsSync(path.join(t.userDataDir, 'control.json')), false, 'closing removes the pointer');
 });
 
+test('BARKDOWN_USER_DATA in the environment picks that app and --instance still wins', async () => {
+  const t = setup(), none = path.join(t.userDataDir, 'none'), elsewhere = path.join(t.userDataDir, 'elsewhere');
+  try {
+    const pointer = t.pointer();
+    assert.equal(findInstance({ pointerDir: none, env: { BARKDOWN_USER_DATA: t.userDataDir } }).socket, pointer.socket, 'the folder in the environment names the app');
+    assert.equal(findInstance({ pointerDir: t.pointerDir, env: { BARKDOWN_INSTANCE: String(process.pid) } }).socket, pointer.socket, 'the pid in the environment names the app');
+    assert.throws(() => findInstance({ pointerDir: none, env: { BARKDOWN_USER_DATA: elsewhere, BARKDOWN_CONTROL: pointer.file } }), error => error.message === `No Barkdown is running on ${elsewhere}.`, 'the environment is read before BARKDOWN_CONTROL, with the flag\'s words');
+    assert.equal(findInstance({ instance: process.pid, pointerDir: t.pointerDir, env: { BARKDOWN_USER_DATA: elsewhere } }).socket, pointer.socket, '--instance wins over the environment');
+    assert.equal(findInstance({ userData: t.userDataDir, pointerDir: none, env: { BARKDOWN_INSTANCE: '1' } }).socket, pointer.socket, '--user-data wins over the environment');
+    assert.equal(findInstance({ pointerDir: none, env: { BARKDOWN_USER_DATA: ' ', BARKDOWN_INSTANCE: '', BARKDOWN_CONTROL: pointer.file } }).socket, pointer.socket, 'blank variables are ignored');
+    const env = { ...process.env, BARKDOWN_USER_DATA: t.userDataDir }; delete env.BARKDOWN_CONTROL; delete env.BARKDOWN_INSTANCE;
+    const r = await exec(process.execPath, [cli, 'status', '--json'], env);
+    assert.equal(r.code, 0, r.err); assert.equal(JSON.parse(r.out).result.app, 'Barkdown', 'barkdown status answers without --user-data');
+  } finally { t.control.close(); }
+});
+
 test('a call that times out under a second names the milliseconds, never a zero wait', async () => {
   const dir = fs.mkdtempSync(path.join(fs.existsSync('/tmp') ? '/tmp' : os.tmpdir(), 'bd-silent-'));
   const socket = process.platform === 'win32' ? `\\\\.\\pipe\\bd-silent-${process.pid}` : path.join(dir, 's.sock');

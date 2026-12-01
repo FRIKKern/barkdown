@@ -17,8 +17,13 @@ const readPointer = file => { try { const p = JSON.parse(fs.readFileSync(file, '
 // Shells leave ~ alone after --user-data=, so the CLI and the app both expand it here.
 const resolveUserData = value => path.resolve(String(value).replace(/^~(?=$|[\\/])/, os.homedir()));
 
-// Which app to talk to: the one named, else the one this shell was started by, else the only one running.
+// Which app to talk to: the one named by a flag, else by BARKDOWN_USER_DATA or BARKDOWN_INSTANCE in the
+// environment, else the one this shell was started by, else the only one running. A blank variable names nothing.
 function findInstance({ instance, userData, env = process.env, pointerDir = POINTER_DIR } = {}) {
+  if (!instance && !userData) {
+    const named = name => (typeof env[name] === 'string' && env[name].trim() ? env[name] : undefined);
+    userData = named('BARKDOWN_USER_DATA'); if (!userData) instance = named('BARKDOWN_INSTANCE')?.trim();
+  }
   if (userData) { const p = readPointer(path.join(resolveUserData(userData), 'control.json')); if (!p || !live(p)) throw fail('not_running', `No Barkdown is running on ${userData}.`); return p; }
   if (!instance && env.BARKDOWN_CONTROL) { const p = readPointer(env.BARKDOWN_CONTROL); if (p && live(p)) return p; }
   let running = [];
