@@ -345,11 +345,12 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
       if (/^(no option |not a form control: )/.test(answer)) fail('browser_form', answer);
       return text(dialog + answer);
     },
-    async computer({ chatId, tabId, action, coordinate, ref, text: typed, scroll_direction, scroll_amount, duration }) {
+    async computer({ chatId, tabId, action, coordinate, start_coordinate, ref, text: typed, scroll_direction, scroll_amount, duration }) {
       const { tab, contents } = await active(chatId, tabId); const c = await cdp(contents);
       const where = async () => { if (ref) return pointOf(c, c.state, ref); if (Array.isArray(coordinate) && coordinate.length === 2) return { x: Math.round(coordinate[0]), y: Math.round(coordinate[1]) }; fail('browser_target', 'Give a ref from read_page/find or a [x, y] coordinate from the last screenshot'); };
+      const isPoint = p => Array.isArray(p) && p.length === 2;
       const dialog = await settleDialog(c);
-      const guarded = async () => { if (['left_click', 'right_click', 'double_click', 'triple_click', 'type', 'form_input'].includes(action) && (ref || coordinate)) await allow(chatId, tab, contents, action, await targetInfo(c, { ref, coordinate }), action === 'type' ? { value: String(typed || '').slice(0, 80) } : {}); else if (action === 'type' && (policy() || {}).mode === 'ask') await allow(chatId, tab, contents, action, { role: 'keyboard' }, { value: String(typed || '').slice(0, 80) }); else if (action === 'key' && (policy() || {}).mode === 'ask') await allow(chatId, tab, contents, action, { role: 'keyboard', name: String(typed || '') }); };
+      const guarded = async () => { if (['left_click', 'right_click', 'double_click', 'triple_click', 'left_click_drag', 'type', 'form_input'].includes(action) && (ref || coordinate)) await allow(chatId, tab, contents, action, await targetInfo(c, action === 'left_click_drag' ? (isPoint(start_coordinate) ? { coordinate: start_coordinate } : { ref }) : { ref, coordinate }), action === 'type' ? { value: String(typed || '').slice(0, 80) } : {}); else if (action === 'type' && (policy() || {}).mode === 'ask') await allow(chatId, tab, contents, action, { role: 'keyboard' }, { value: String(typed || '').slice(0, 80) }); else if (action === 'key' && (policy() || {}).mode === 'ask') await allow(chatId, tab, contents, action, { role: 'keyboard', name: String(typed || '') }); };
       const say = value => text(dialog + value);
       switch (action) {
         case 'screenshot': {
@@ -390,8 +391,31 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
           const vp = await viewport(c);
           return say(`scrolled ${dir} by ${amount}px; now at ${vp.scrollX},${vp.scrollY}`);
         }
+        // A drag grabs at start_coordinate (or the ref) and lets go at coordinate, in steps so sliders and sortable lists follow.
+        case 'left_click_drag': {
+          if (!isPoint(coordinate)) fail('browser_target', 'Give the [x, y] coordinate to drag to');
+          if (!isPoint(start_coordinate) && !ref) fail('browser_target', 'Give the start_coordinate [x, y] or a ref to drag from');
+          await guarded();
+          const from = isPoint(start_coordinate) ? { x: Math.round(start_coordinate[0]), y: Math.round(start_coordinate[1]) } : await pointOf(c, c.state, ref);
+          const to = { x: Math.round(coordinate[0]), y: Math.round(coordinate[1]) };
+          await showCursor(c, from.x, from.y);
+          await mouse(c, 'mouseMoved', from.x, from.y);
+          await mouse(c, 'mousePressed', from.x, from.y, { button: 'left', clickCount: 1 });
+          const steps = 8;
+          for (let i = 1; i <= steps; i++) { await mouse(c, 'mouseMoved', Math.round(from.x + (to.x - from.x) * i / steps), Math.round(from.y + (to.y - from.y) * i / steps), { button: 'left', buttons: 1 }); await sleep(16); }
+          await showCursor(c, to.x, to.y);
+          await mouse(c, 'mouseReleased', to.x, to.y, { button: 'left', clickCount: 1 });
+          await sleep(120);
+          return say(`dragged from ${from.x},${from.y}${ref && !isPoint(start_coordinate) ? ` (${ref})` : ''} to ${to.x},${to.y}`);
+        }
+        case 'scroll_to': {
+          if (!ref) fail('browser_target', 'Give the ref of the element to bring into view');
+          const p = await pointOf(c, c.state, ref);
+          const vp = await viewport(c);
+          return say(`${ref} is in view at ${p.x},${p.y}; now at ${vp.scrollX},${vp.scrollY}`);
+        }
         case 'wait': { const ms = Math.max(0, Math.min((Number(duration) || 1) * 1000, 15000)); await sleep(ms); return say(`waited ${ms / 1000}s; now ${describe(contents).url}`); }
-        default: fail('browser_action', `Unknown action ${action}. Use screenshot, left_click, right_click, double_click, triple_click, mouse_move, type, key, scroll or wait.`);
+        default: fail('browser_action', `Unknown action ${action}. Use screenshot, left_click, right_click, double_click, triple_click, left_click_drag, mouse_move, type, key, scroll, scroll_to or wait.`);
       }
     },
     async javascript({ chatId, tabId, code }) {

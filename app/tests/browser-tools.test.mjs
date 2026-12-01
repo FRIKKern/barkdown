@@ -277,4 +277,37 @@ assert.equal(siteAllowed({ mode: 'list', list: ['*.example.com'] }, 'https://exa
   assert.deepEqual(setFiles().at(-1)[1], { files: [report], backendNodeId: 9 });
   fs.rmSync(dir, { recursive: true, force: true });
 }
-console.log('Browser tools: accessibility lines with refs, key chords, the chat\'s tabs and refusals, the open flow, the MCP child over the bridge with every tool name, sensitive-action pauses, ask mode, the allow-list and dialog dismissal passed.');
+// left_click_drag presses, moves and releases; scroll_to scrolls the ref into view
+{
+  const asked = []; let answer = false;
+  const c = fakeContents(501, 'https://shop.example/range');
+  const tools = createBrowserTools({ webContentsFromId: id => (id === 501 ? c : null), send: () => {}, sleep: async () => {}, ask: async request => { asked.push(request); return answer; }, policy: () => ({ mode: 'auto', sites: { mode: 'all', list: [] } }) });
+  tools.setTabs('c5', [{ id: 't5', webContentsId: 501, active: true }]);
+  await tools.call('read_page', { chatId: 'c5', filter: 'interactive' }); // ref_1 is the fake's "Buy now" node
+  const moves = () => c.commands.filter(([m]) => m === 'Input.dispatchMouseEvent').map(([, p]) => p);
+  await assert.rejects(tools.call('computer', { chatId: 'c5', action: 'left_click_drag', ref: 'ref_1' }), { code: 'browser_target' }, 'a drag needs where to end');
+  await assert.rejects(tools.call('computer', { chatId: 'c5', action: 'left_click_drag', coordinate: [200, 20] }), { code: 'browser_target' }, 'a drag needs where to start');
+  // The drag is asked through the same allow() as a click: grabbing "Buy now" is sensitive, and a refusal presses nothing.
+  await assert.rejects(tools.call('computer', { chatId: 'c5', action: 'left_click_drag', start_coordinate: [30, 20], coordinate: [200, 20] }), { code: 'browser_declined' });
+  assert.equal(asked.length, 1); assert.equal(asked[0].action, 'left_click_drag'); assert.match(asked[0].target, /button "Buy now"/);
+  assert.equal(moves().length, 0, 'a declined drag sends no mouse event');
+  answer = true;
+  const dragged = await tools.call('computer', { chatId: 'c5', action: 'left_click_drag', ref: 'ref_1', coordinate: [200, 60] });
+  assert.match(dragged.content[0].text, /dragged from 30,20 \(ref_1\) to 200,60/);
+  const events = moves();
+  assert.deepEqual([events[0].type, events[1].type, events.at(-1).type], ['mouseMoved', 'mousePressed', 'mouseReleased']);
+  const between = events.slice(2, -1);
+  assert.ok(between.length > 1 && between.every(e => e.type === 'mouseMoved' && e.buttons === 1), 'the pointer moves in several steps with the button held');
+  assert.deepEqual([between.at(-1).x, between.at(-1).y, events.at(-1).x, events.at(-1).y], [200, 60, 200, 60], 'it lets go at the target');
+  assert.deepEqual([events[1].x, events[1].y], [30, 20], 'it grabs at the ref');
+  assert.ok(c.commands.some(([m, p]) => m === 'Runtime.evaluate' && p.expression.includes('__barkdown_cursor') && p.expression.includes("left='200px'")), 'the cursor marker follows the drag');
+  // scroll_to: the ref is scrolled into view without a click or a wheel.
+  const before = moves().length, scrolls = () => c.commands.filter(([m]) => m === 'DOM.scrollIntoViewIfNeeded');
+  await assert.rejects(tools.call('computer', { chatId: 'c5', action: 'scroll_to' }), { code: 'browser_target' });
+  await assert.rejects(tools.call('computer', { chatId: 'c5', action: 'scroll_to', ref: 'ref_9' }), { code: 'browser_ref' });
+  const n = scrolls().length;
+  assert.match((await tools.call('computer', { chatId: 'c5', action: 'scroll_to', ref: 'ref_1' })).content[0].text, /ref_1 is in view at 30,20/);
+  assert.equal(scrolls().length, n + 1); assert.deepEqual(scrolls().at(-1)[1], { backendNodeId: 9 });
+  assert.equal(moves().length, before, 'scroll_to sends no mouse event');
+}
+console.log('Browser tools: accessibility lines with refs, key chords, the chat\'s tabs and refusals, the open flow, the MCP child over the bridge with every tool name, sensitive-action pauses, ask mode, the allow-list, dialog dismissal, drag and scroll_to passed.');
