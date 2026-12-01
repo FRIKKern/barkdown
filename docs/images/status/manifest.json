@@ -866,7 +866,7 @@
       "date": "2026-12-01"
     },
     {
-      "commit": "70ea77f30c52299e14f54a0acf2059bc58414f91",
+      "commit": "ebdb6eeaf6787451ceb40f65e356ed0bc6bac4d0",
       "reason": "the barkdown command line gains --csv to print a list answer as CSV (command line only); no visible change on the status screens",
       "date": "2026-12-01"
     }
