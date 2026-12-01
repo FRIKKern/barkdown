@@ -869,6 +869,11 @@
       "commit": "ebdb6eeaf6787451ceb40f65e356ed0bc6bac4d0",
       "reason": "the barkdown command line gains --csv to print a list answer as CSV (command line only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "70233672ed71a3b63b4c2625c9795c21bead25e4",
+      "reason": "the barkdown command line reads BARKDOWN_USER_DATA or BARKDOWN_INSTANCE to pick the app (command line only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
