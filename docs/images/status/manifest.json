@@ -839,6 +839,11 @@
       "commit": "7a0ff5962cce5764b008c5991078cd1dadaf8c25",
       "reason": "Import Markdown reads a Notion database .csv as a table note (main process only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "bc836c3b186186b2269ba168fc460a790585e8ab",
+      "reason": "the agent browser can drag with left_click_drag and scroll a ref into view with scroll_to (main process only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
