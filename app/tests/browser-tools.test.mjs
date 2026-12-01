@@ -118,7 +118,7 @@ function fakeContents(id, url = 'https://a.example/') {
   const client = new Client({ name: 'test', version: '0' });
   await client.connect(new StdioClientTransport({ command: spec.command, args: spec.args, env: { ...process.env, ...spec.env }, stderr: 'pipe' }));
   const listed = (await client.listTools()).tools.map(t => t.name).sort();
-  assert.deepEqual(listed, ['app', 'app_commands', 'computer', 'find', 'form_input', 'get_page_text', 'javascript', 'navigate', 'read_console_messages', 'read_network_requests', 'read_page', 'tabs_close', 'tabs_context', 'tabs_create'].sort());
+  assert.deepEqual(listed, ['app', 'app_commands', 'computer', 'file_upload', 'find', 'form_input', 'get_page_text', 'javascript', 'navigate', 'read_console_messages', 'read_network_requests', 'read_page', 'tabs_close', 'tabs_context', 'tabs_create'].sort());
   // app_commands names every command group of the catalogue, goal and paper among them.
   const groupHelp = (await client.listTools()).tools.find(t => t.name === 'app_commands').inputSchema.properties.group.description;
   for (const group of new Set(COMMANDS.filter(c => c.name.includes('.')).map(c => c.name.split('.')[0]))) assert.match(groupHelp, new RegExp(`\\b${group}\\b`), group);
@@ -248,5 +248,33 @@ assert.equal(siteAllowed({ mode: 'list', list: ['*.example.com'] }, 'https://exa
   assert.equal(forward.tab.url, 'https://shop.example/item');
   assert.equal(asked.length, 1, 'ask mode asks before a step as before any navigation'); assert.equal(asked[0].action, 'navigate'); assert.equal(asked[0].url, 'https://shop.example/item');
   await assert.rejects(tools.call('navigate', { chatId: 'c7', url: 'forward' }), { code: 'browser_history', message: 'There is no later page in this tab.' });
+}
+// file_upload asks first, sets the files on a file input and refuses a ref that is not one
+{
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-upload-')), report = path.join(dir, 'report.pdf'); fs.writeFileSync(report, 'pdf');
+  const asked = []; let answer = false;
+  const c = fakeContents(401, 'https://forms.example/apply');
+  const tools = createBrowserTools({ webContentsFromId: id => (id === 401 ? c : null), send: () => {}, sleep: async () => {}, ask: async request => { asked.push(request); return answer; }, policy: () => ({ mode: 'auto', sites: { mode: 'all', list: [] } }) });
+  tools.setTabs('c4', [{ id: 't4', webContentsId: 401, active: true }]);
+  await tools.call('read_page', { chatId: 'c4', filter: 'interactive' }); // ref_1 is the fake's node
+  const setFiles = () => c.commands.filter(([m]) => m === 'DOM.setFileInputFiles');
+  c.debugger.formAnswer = 'button';
+  await assert.rejects(tools.call('file_upload', { chatId: 'c4', ref: 'ref_1', paths: [report] }), { code: 'browser_file_input', message: /ref_1 is not a file upload field/ });
+  c.debugger.formAnswer = 'file';
+  await assert.rejects(tools.call('file_upload', { chatId: 'c4', ref: 'ref_1', paths: [path.join(dir, 'missing.pdf')] }), { code: 'browser_file', message: /is not an existing file/ });
+  await assert.rejects(tools.call('file_upload', { chatId: 'c4', ref: 'ref_1', paths: [dir] }), { code: 'browser_file', message: /is not an existing file/ }, 'a folder is not a file');
+  await assert.rejects(tools.call('file_upload', { chatId: 'c4', ref: 'ref_1', paths: ['report.pdf'] }), { code: 'browser_file', message: /is not an absolute path/ });
+  await assert.rejects(tools.call('file_upload', { chatId: 'c4', ref: 'ref_9', paths: [report] }), { code: 'browser_ref' });
+  assert.equal(asked.length, 0, 'a refused call asks nothing');
+  // Asked even in auto mode, naming the file and the page; a refusal sets nothing.
+  await assert.rejects(tools.call('file_upload', { chatId: 'c4', ref: 'ref_1', paths: [report] }), { code: 'browser_declined' });
+  assert.equal(asked.length, 1); assert.equal(asked[0].reason, 'sending a local file'); assert.equal(asked[0].action, 'file_upload');
+  assert.equal(asked[0].value, report); assert.equal(asked[0].url, 'https://forms.example/apply');
+  assert.equal(setFiles().length, 0, 'a declined upload sets no file');
+  answer = true;
+  assert.match((await tools.call('file_upload', { chatId: 'c4', ref: 'ref_1', paths: [report] })).content[0].text, /attached report\.pdf to ref_1/);
+  assert.deepEqual(setFiles().at(-1)[1], { files: [report], backendNodeId: 9 });
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 console.log('Browser tools: accessibility lines with refs, key chords, the chat\'s tabs and refusals, the open flow, the MCP child over the bridge with every tool name, sensitive-action pauses, ask mode, the allow-list and dialog dismissal passed.');

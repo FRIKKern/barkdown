@@ -195,7 +195,8 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
   // a tool error the model can act on; a question left unanswered is a refusal.
   async function allow(chatId, tab, contents, action, info, extra = {}) {
     const { mode } = policy() || {};
-    const reason = sensitivity(info);
+    // A reason the caller names (a local file leaving the machine) asks in every mode.
+    const reason = info.reason || sensitivity(info);
     if (mode !== 'ask' && !reason) return;
     const target = info.name ? `${info.role || 'element'} "${info.name}"` : info.role || 'the page';
     const ok = await ask({ chatId, tabId: tab.id, action, reason: reason || 'an action, in ask-before-every-action mode', target, url: contents.getURL(), ...extra });
@@ -399,6 +400,26 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
       const dialog = await settleDialog(c);
       const value = await evaluate(c, code);
       return text(dialog + clip(typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? 'undefined'));
+    },
+    // A local file leaves the machine: the person is asked first in every mode, naming the files and the site.
+    async file_upload({ chatId, tabId, ref, paths }) {
+      const list = (Array.isArray(paths) ? paths : [paths]).filter(p => typeof p === 'string' && p);
+      if (!list.length) fail('browser_file', 'Give one or more absolute file paths to upload');
+      for (const file of list) {
+        if (!path.isAbsolute(file)) fail('browser_file', `${file} is not an absolute path`);
+        let stat = null; try { stat = fs.statSync(file); } catch {}
+        if (!stat?.isFile()) fail('browser_file', `${file} is not an existing file`);
+      }
+      const { tab, contents } = await active(chatId, tabId); const c = await cdp(contents);
+      const backendNodeId = c.state.refs.get(ref); if (!backendNodeId) fail('browser_ref', `Unknown ref ${ref}. Refs come from read_page or find on the current page.`);
+      const dialog = await settleDialog(c);
+      const { object } = await c.send('DOM.resolveNode', { backendNodeId });
+      const kind = await c.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true, functionDeclaration: 'function () { return this instanceof HTMLInputElement && this.type === "file" ? "file" : (this.tagName || "node").toLowerCase() + (this.type ? " of type " + this.type : ""); }' });
+      if (kind.result?.value !== 'file') fail('browser_file_input', `${ref} is not a file upload field (it is ${kind.result?.value || 'something else'}). Find the input of type file.`);
+      const info = c.state.nodeInfo.get(backendNodeId) || {};
+      await allow(chatId, tab, contents, 'file_upload', { role: 'file input', name: info.name || '', reason: 'sending a local file' }, { value: list.join(', ') });
+      await c.send('DOM.setFileInputFiles', { files: list, backendNodeId });
+      return text(dialog + `attached ${list.map(f => path.basename(f)).join(', ')} to ${ref}; the page got a change event`);
     },
     async read_console_messages({ chatId, tabId, pattern, clear }) {
       const { contents } = tabIn(chatId, tabId); const c = await cdp(contents);
