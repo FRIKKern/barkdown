@@ -294,3 +294,18 @@ test('barkdown wait exits 0 when an app appears and 3 when none does in time', a
     r = await run('wait', '--json'); assert.equal(r.code, 0, r.err); assert.equal(JSON.parse(r.out).pid, process.pid, 'a running app answers at once');
   } finally { control.close(); }
 });
+
+test('the app writes a runnable launcher in the bin folder beside the pointer folder', async () => {
+  const userDataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-bin-'))), home = path.join(userDataDir, 'home'), pointerDir = path.join(home, '.barkdown', 'control');
+  const control = createControl({ userDataDir, pointerDir, appVersion: 'test', execPath: process.execPath, fullYolo: () => true, mainHandlers: { status: () => ({ app: 'Barkdown' }) }, toWindow: async () => ({}) });
+  try {
+    assert.equal(control.stableBinDir, path.join(home, '.barkdown', 'bin'));
+    for (const name of ['barkdown', 'barkdown.cmd']) assert.equal(fs.readFileSync(path.join(control.stableBinDir, name), 'utf8'), fs.readFileSync(path.join(control.binDir, name), 'utf8'), `${name} matches the profile's launcher`);
+    assert.deepEqual(fs.readdirSync(control.stableBinDir).sort(), ['barkdown', 'barkdown.cmd'], 'no temporary file is left behind');
+    if (process.platform !== 'win32') {
+      const env = { ...process.env }; delete env.BARKDOWN_CONTROL;
+      const r = await exec(path.join(control.stableBinDir, 'barkdown'), [], env);
+      assert.equal(r.code, 0, r.err); assert.match(r.out, /settings set/, 'a plain terminal gets the command overview');
+    }
+  } finally { control.close(); }
+});

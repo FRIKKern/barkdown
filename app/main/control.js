@@ -135,19 +135,31 @@ function createControl({ userDataDir, appVersion = '', fullYolo, cliLibrary = ()
   const pointerFiles = [path.join(userDataDir, 'control.json'), path.join(pointerDir, `${process.pid}.json`)];
   for (const file of pointerFiles) { try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(file, JSON.stringify(pointer, null, 2) + '\n', { mode: 0o600 }); } catch (error) { log('[control] pointer: ' + error.message); } }
 
-  // The command itself: a small launcher beside the user data that runs the CLI on this app's own runtime,
-  // so it works where no Node is installed. The app's terminal tabs get its folder on their PATH.
+  // The command itself: a small launcher that runs the CLI on this app's own runtime, so it works where no
+  // Node is installed. It is written beside the user data (the app's terminal tabs get that folder on their
+  // PATH) and into a stable bin folder beside the pointer folder (by default ~/.barkdown/bin), which a person
+  // adds to PATH once for every terminal. The CLI finds the app through the pointers, so whichever app wrote
+  // the stable launcher last does not matter; write-then-rename leaves a whole file when two start at once.
   const binDir = path.join(userDataDir, 'bin');
-  try {
-    fs.mkdirSync(binDir, { recursive: true });
-    const electron = Boolean(process.versions.electron);
-    fs.writeFileSync(path.join(binDir, 'barkdown'), `#!/bin/sh\n# Barkdown's command line (written by the app at start; do not edit).\n${electron ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}exec "${execPath}" "${cliScript}" "$@"\n`, { mode: 0o755 });
-    fs.writeFileSync(path.join(binDir, 'barkdown.cmd'), `@echo off\r\nrem Barkdown's command line (written by the app at start; do not edit).\r\n${electron ? 'set ELECTRON_RUN_AS_NODE=1\r\n' : ''}"${execPath}" "${cliScript}" %*\r\n`);
-  } catch (error) { log('[control] launcher: ' + error.message); }
+  const stableBinDir = path.join(path.dirname(pointerDir), 'bin');
+  const electron = Boolean(process.versions.electron);
+  const launchers = {
+    barkdown: { text: `#!/bin/sh\n# Barkdown's command line (written by the app at start; do not edit).\n${electron ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}exec "${execPath}" "${cliScript}" "$@"\n`, mode: 0o755 },
+    'barkdown.cmd': { text: `@echo off\r\nrem Barkdown's command line (written by the app at start; do not edit).\r\n${electron ? 'set ELECTRON_RUN_AS_NODE=1\r\n' : ''}"${execPath}" "${cliScript}" %*\r\n` },
+  };
+  for (const dir of [binDir, stableBinDir]) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      for (const [name, { text, mode }] of Object.entries(launchers)) {
+        const file = path.join(dir, name), temp = `${file}.${process.pid}-${crypto.randomBytes(4).toString('hex')}.tmp`;
+        try { fs.writeFileSync(temp, text, mode ? { mode } : undefined); fs.renameSync(temp, file); } catch (error) { try { fs.unlinkSync(temp); } catch {} throw error; }
+      }
+    } catch (error) { log('[control] launcher: ' + error.message); }
+  }
 
   const env = () => ({ BARKDOWN_CONTROL: pointerFiles[0], BARKDOWN_BIN: binDir });
   function close() { try { server.close(); } catch {} for (const file of pointerFiles) { try { fs.unlinkSync(file); } catch {} } if (process.platform !== 'win32') { try { fs.rmSync(path.dirname(socketPath), { recursive: true, force: true }); } catch {} } }
-  return Object.freeze({ invoke, env, close, socketPath, pointerFile: pointerFiles[0], binDir, command: path.join(binDir, process.platform === 'win32' ? 'barkdown.cmd' : 'barkdown') });
+  return Object.freeze({ invoke, env, close, socketPath, pointerFile: pointerFiles[0], binDir, stableBinDir, command: path.join(binDir, process.platform === 'win32' ? 'barkdown.cmd' : 'barkdown') });
 }
 
 module.exports = { createControl, POINTER_DIR, FULL_YOLO_NEEDED };
