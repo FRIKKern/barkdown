@@ -9,11 +9,12 @@ We're building a desktop app for notes, agent conversations and browsing, inspir
 ## News
 
 <!-- news:start -->
+**Monday 30 November.** Two pull requests merged, both security fixes: an allowed site written with a port now lets the agent browser in on that port only, and a note link in Markdown export can no longer hide a javascript: address behind an entity. Most of the day landed as direct commits to main: import of a Notion or Obsidian .zip, export of a page with its sub-pages or a chat with its side chats, Copy page as Markdown in website tabs, phrase and from:me search in chats, and chat search for assistants. None of it is in a build yet: every nightly run on Monday failed or was cancelled, and the newest nightly is from Wednesday 25 November. [The full day](docs/news/2026-11-30.md)
+- **Agent browser:** an allowed-site entry with a port, such as localhost:3000, lets the assistant open that port only; an entry without a port still covers every port ([#181](https://github.com/FRIKKern/barkdown/pull/181))
+- **Markdown export:** a note link that hides javascript: or data: behind an entity is exported as plain text, and a paragraph holding only a note link is no longer dropped ([#182](https://github.com/FRIKKern/barkdown/pull/182))
+
 **Monday 23 November.** One pull request merged. Barkdown's approval choice is now two modes: No approvals, the default, lets an assistant also change settings, manage profiles and delete items, and Ask first brings back the approval prompts and keeps those actions for the person. Each profile keeps its own choice, also for runs in the background. It is in a downloadable build: the Mac nightly of Monday morning was built from this merge. [The full day](docs/news/2026-11-23.md)
 - **Approvals:** No approvals now includes settings, profiles and deletions; Ask first keeps them for the person; one choice per profile, background runs included ([#177](https://github.com/FRIKKern/barkdown/pull/177))
-
-**Friday 20 November.** Nine pull requests merged. Agents in Barkdown run from source with the Barkpark CLI library can read documents, but not edit them; the installed app is unchanged. Most of the rest change how test runs and screenshot scripts work. The Mac nightly of Friday afternoon holds the first seven merges; the last two are merged, not yet in a build. [The full day](docs/news/2026-11-20.md)
-- **Agents:** in Barkdown run from source with the Barkpark CLI library, Claude Code and Codex can read documents, not edit them ([#160](https://github.com/FRIKKern/barkdown/pull/160))
 <!-- news:end -->
 
 ## Where we are · October 16, 2026
