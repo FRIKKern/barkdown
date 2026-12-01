@@ -844,6 +844,11 @@
       "commit": "bc836c3b186186b2269ba168fc460a790585e8ab",
       "reason": "the agent browser can drag with left_click_drag and scroll a ref into view with scroll_to (main process only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "3e0c8618531a68a97bff73e8c41d2c41f103310b",
+      "reason": "the app also writes its barkdown launchers into ~/.barkdown/bin (main process only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
