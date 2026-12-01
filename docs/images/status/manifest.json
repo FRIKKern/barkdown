@@ -854,6 +854,11 @@
       "commit": "953670550ef415b535cb556c38f26cb5eba361f4",
       "reason": "the API chat's git_log tool lists the working folder's recent commits (main process only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "992f2edca81f4ddf19ff48780bd4b0419dc0f0d1",
+      "reason": "the agent's browser gains a resize_window tool that emulates a viewport in its tab (main process only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
