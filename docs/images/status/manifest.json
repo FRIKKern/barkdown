@@ -879,6 +879,16 @@
       "commit": "4c5e744d571a16933c7180bebf6472392c416c1b",
       "reason": "the barkdown command line gains barkdown instances to list running apps (command line only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "9671d630e79cbf24f51848c0efe3f6b29e914897",
+      "reason": "the agent browser navigate tool steps back and forward in a tab history (main process only); no visible change on the status screens",
+      "date": "2026-12-01"
+    },
+    {
+      "commit": "9b4ef2102f9495756bfba465664ec64c03ca6f0a",
+      "reason": "Export as PDF prints the note title and page numbers in the PDF file (main process only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
