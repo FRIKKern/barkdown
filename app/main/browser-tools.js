@@ -234,15 +234,25 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
     try { await loadOnce(contents, url); }
     catch (error) { if (!retried && /ERR_CONNECTION_RESET|ERR_NETWORK_CHANGED|ERR_TIMED_OUT/.test(error.message)) { log(`[browser] ${url}: ${error.message}; trying once more`); await sleep(500); return navigateTo(contents, url, { retried: true }); } throw error; }
   }
-  async function loadOnce(contents, url) {
+  async function loadOnce(contents, url, start = () => contents.loadURL(url)) {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => { off(); resolve(); }, NAVIGATE_TIMEOUT_MS);
       const done = () => { off(); resolve(); };
       const failed = (_e, code, description, validatedURL, isMainFrame) => { if (code === -3 || !isMainFrame) return; off(); reject(Object.assign(new Error(`Could not load ${validatedURL || url}: ${description || code}`), { code: 'browser_load' })); };
-      const off = () => { clearTimeout(timer); contents.removeListener('did-finish-load', done); contents.removeListener('did-fail-load', failed); };
-      contents.on('did-finish-load', done); contents.on('did-fail-load', failed);
-      contents.loadURL(url).catch(error => { off(); reject(Object.assign(new Error(error.message), { code: 'browser_load' })); });
+      // A step back to a page that differs only by its fragment or pushState loads nothing: it ends on did-navigate-in-page.
+      const inPage = (_e, _url, isMainFrame) => { if (isMainFrame !== false) done(); };
+      const off = () => { clearTimeout(timer); contents.removeListener('did-finish-load', done); contents.removeListener('did-fail-load', failed); contents.removeListener('did-navigate-in-page', inPage); };
+      contents.on('did-finish-load', done); contents.on('did-fail-load', failed); contents.on('did-navigate-in-page', inPage);
+      Promise.resolve().then(start).catch(error => { off(); reject(Object.assign(new Error(error.message), { code: 'browser_load' })); });
     });
+  }
+  // navigate url=back|forward, as Claude in Chrome takes it: one step through the tab's own history.
+  async function stepHistory(chatId, tab, contents, way) {
+    const h = contents.navigationHistory, back = way === 'back';
+    if (!(back ? h.canGoBack() : h.canGoForward())) fail('browser_history', `There is no ${back ? 'earlier' : 'later'} page in this tab.`);
+    const to = h.getEntryAtIndex?.(h.getActiveIndex() + (back ? -1 : 1))?.url || contents.getURL();
+    await allowSite(chatId, tab, to);
+    await loadOnce(contents, to, () => (back ? h.goBack() : h.goForward()));
   }
   function describe(contents) { return { url: contents.getURL(), title: contents.getTitle() }; }
 
@@ -277,9 +287,13 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
     },
     async navigate({ chatId, tabId, url }) {
       const { tab, contents } = await active(chatId, tabId);
-      if (!/^https?:\/\//i.test(String(url || ''))) fail('browser_url', 'Only http(s) addresses can be opened');
-      await allowSite(chatId, tab, url);
-      await navigateTo(contents, url);
+      const way = String(url || '').trim().toLowerCase();
+      if (way === 'back' || way === 'forward') await stepHistory(chatId, tab, contents, way);
+      else {
+        if (!/^https?:\/\//i.test(String(url || ''))) fail('browser_url', 'Only http(s) addresses can be opened, or "back" and "forward"');
+        await allowSite(chatId, tab, url);
+        await navigateTo(contents, url);
+      }
       const s = tabs.get(contents.id); if (s) { s.refs.clear(); s.nodeRefs.clear(); s.counter = 0; }
       return text(JSON.stringify({ tab: { tabId: tab.id, ...describe(contents) } }));
     },

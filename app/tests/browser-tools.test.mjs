@@ -226,4 +226,27 @@ assert.equal(siteAllowed({ mode: 'list', list: ['*.example.com'] }, 'https://exa
     assert.equal(contents.get(201).commands.filter(([m]) => m === 'Page.handleJavaScriptDialog').length, sentBefore + 1, tool);
   }
 }
+// navigate back and forward move through the tab history and refuse at its ends
+{
+  const asked = []; let mode = 'auto';
+  const c = fakeContents(301, 'https://search.example/results'); let url = 'https://search.example/results';
+  const entries = ['https://search.example/results'], at = { i: 0 };
+  const land = () => { url = entries[at.i]; setTimeout(() => (c.listeners['did-finish-load'] || []).forEach(fn => fn()), 5); };
+  c.getURL = () => url; c.getTitle = () => 'Title of ' + url;
+  c.loadURL = async next => { entries.splice(at.i + 1, Infinity, next); at.i = entries.length - 1; land(); };
+  c.navigationHistory = { canGoBack: () => at.i > 0, canGoForward: () => at.i < entries.length - 1, getActiveIndex: () => at.i, getEntryAtIndex: i => (entries[i] ? { url: entries[i] } : null), goBack() { at.i--; land(); }, goForward() { at.i++; land(); } };
+  const tools = createBrowserTools({ webContentsFromId: id => (id === 301 ? c : null), send: () => {}, sleep: async () => {}, ask: async request => { asked.push(request); return true; }, policy: () => ({ mode, sites: { mode: 'all', list: [] } }) });
+  tools.setTabs('c7', [{ id: 't7', webContentsId: 301, active: true }]);
+  await assert.rejects(tools.call('navigate', { chatId: 'c7', url: 'back' }), { code: 'browser_history', message: 'There is no earlier page in this tab.' });
+  await tools.call('navigate', { chatId: 'c7', url: 'https://shop.example/item' });
+  await tools.call('read_page', { chatId: 'c7', filter: 'interactive' }); // ref_1 exists before the step
+  const back = JSON.parse((await tools.call('navigate', { chatId: 'c7', url: 'back' })).content[0].text);
+  assert.deepEqual(back.tab, { tabId: 't7', url: 'https://search.example/results', title: 'Title of https://search.example/results' }, 'back returns to the results page');
+  await assert.rejects(tools.call('computer', { chatId: 'c7', action: 'left_click', ref: 'ref_1' }), { code: 'browser_ref' }, 'refs are cleared as after any navigation');
+  mode = 'ask';
+  const forward = JSON.parse((await tools.call('navigate', { chatId: 'c7', url: 'forward' })).content[0].text);
+  assert.equal(forward.tab.url, 'https://shop.example/item');
+  assert.equal(asked.length, 1, 'ask mode asks before a step as before any navigation'); assert.equal(asked[0].action, 'navigate'); assert.equal(asked[0].url, 'https://shop.example/item');
+  await assert.rejects(tools.call('navigate', { chatId: 'c7', url: 'forward' }), { code: 'browser_history', message: 'There is no later page in this tab.' });
+}
 console.log('Browser tools: accessibility lines with refs, key chords, the chat\'s tabs and refusals, the open flow, the MCP child over the bridge with every tool name, sensitive-action pauses, ask mode, the allow-list and dialog dismissal passed.');
