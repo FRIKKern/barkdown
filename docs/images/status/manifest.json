@@ -829,6 +829,11 @@
       "commit": "4fab6f93b0aaf5ed2f2f1d36611415fccf1cdf6f",
       "reason": "barkdown wait waits for the app to start (command line only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "e8ca0de6cebaa4709c201e1f52b679e729a865ab",
+      "reason": "the agent browser can attach a local file with file_upload (main process only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
