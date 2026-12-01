@@ -106,7 +106,7 @@ function overview(list = COMMANDS.map(c => ({ ...c, available: true })), only = 
     if (head !== group) { group = head; lines.push(group); }
     lines.push(`  ${command.name.replace('.', ' ').padEnd(20)} ${command.summary}${command.tier === 'admin' ? (command.available ? '  [No approvals]' : '  [needs No approvals]') : ''}`);
   }
-  lines.push('', 'Everywhere: --json for the raw answer, --csv for a list answer as CSV, --instance <pid> or --user-data <dir> to pick an app, --timeout <seconds>, --version for the running app\'s version, and --help or -h for one command or group.', 'Text arguments take "-" for standard input and "@file" for a file.', 'Tab completion: barkdown completion zsh, bash or fish prints a script for that shell.', 'Running apps: barkdown instances lists each one with its folder, version and start time.', 'Approval mode changes, quitting and restarting belong to the person.');
+  lines.push('', 'Everywhere: --json for the raw answer, --csv for a list answer as CSV (a text cell starting with = + - or @ starts with a single quote so a spreadsheet does not run it as a formula), --instance <pid> or --user-data <dir> to pick an app, --timeout <seconds>, --version for the running app\'s version, and --help or -h for one command or group.', 'Text arguments take "-" for standard input and "@file" for a file.', 'Tab completion: barkdown completion zsh, bash or fish prints a script for that shell.', 'Running apps: barkdown instances lists each one with its folder, version and start time.', 'Approval mode changes, quitting and restarting belong to the person.');
   return lines.join('\n');
 }
 
@@ -152,11 +152,13 @@ async function available(globals) { try { return await call(findInstance({ insta
 const columnsOf = rows => [...new Set(rows.flatMap(v => Object.keys(v)))].filter(k => rows.some(v => v[k] != null && typeof v[k] !== 'object'));
 const isTable = value => Array.isArray(value) && value.every(v => v && typeof v === 'object' && !Array.isArray(v));
 // --csv: a list answer for a spreadsheet, quoted per RFC 4180 (CRLF rows; commas, quotes and line breaks kept whole).
+// Titles come from imports, web pages and replies, so a text cell starting with = + - @ tab or CR gets a leading
+// single quote and a spreadsheet shows it instead of running it as a formula; numbers stay numbers.
 function csv(value) {
   if (!isTable(value)) throw Object.assign(new Error('only a list answer prints as CSV'), { code: 'usage' });
   const keys = columnsOf(value);
   if (!keys.length) return '';
-  const cell = v => { const text = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; };
+  const cell = v => { let text = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`; return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; };
   return [keys, ...value.map(v => keys.map(k => v[k]))].map(row => row.map(cell).join(',') + '\r\n').join('');
 }
 function print(value, indent = '') {

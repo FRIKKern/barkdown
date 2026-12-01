@@ -280,6 +280,8 @@ test('barkdown --csv prints a header and escaped rows and refuses --json with it
   const long = 'x'.repeat(80);
   assert.equal(csv([{ title: 'Plain', id: 1 }, { title: 'A, "quoted"\nline', id: 2, tags: ['a'] }, { title: long, id: null }]),
     `title,id\r\nPlain,1\r\n"A, ""quoted""\nline",2\r\n${long},\r\n`, 'commas, quotes and line breaks are quoted whole; a long cell is not cut');
+  assert.equal(csv([{ title: '=1+1' }, { title: '@SUM(A1)' }, { n: -3 }]), "title,n\r\n'=1+1,\r\n'@SUM(A1),\r\n,-3\r\n",
+    'a text cell that a spreadsheet would run as a formula gets a leading quote; a negative number stays a number');
   assert.equal(csv([]), '', 'an empty list prints nothing');
   assert.throws(() => csv({ app: 'Barkdown' }), /only a list answer prints as CSV/);
   const t = setup();
