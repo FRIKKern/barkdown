@@ -61,6 +61,7 @@ function toolDefinitions(context) {
       { name: 'read_file', description: 'Read a text file from the working folder and open it in the project editor tab. Pass from and to (1-based, inclusive) to read only those lines, numbered; without them a file over 2,000 lines comes back cut.', input_schema: { type: 'object', properties: { path: { type: 'string' }, from: { type: 'integer', minimum: 1, description: 'First line to read.' }, to: { type: 'integer', minimum: 1, description: 'Last line to read.' } }, required: ['path'], additionalProperties: false } },
       { name: 'write_file', description: 'Write a text file in the working folder. The person may be asked first; the result says whether it was applied.', input_schema: { type: 'object', properties: { path: { type: 'string' }, contents: { type: 'string' }, summary: { type: 'string' } }, required: ['path', 'contents', 'summary'], additionalProperties: false } },
       { name: 'git_diff', description: 'Show the uncommitted changes in the working folder as a diff and open a code review tab.', input_schema: { type: 'object', properties: { path: { type: 'string', description: 'Optional file path filter' } }, additionalProperties: false } },
+      { name: 'git_log', description: 'List the recent commits of the working folder, newest first: short hash, date, author and subject.', input_schema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 100, description: 'At most this many commits (default 20).' }, path: { type: 'string', description: 'Only commits touching this file or folder' } }, additionalProperties: false } },
     );
   }
   return tools;
@@ -221,6 +222,13 @@ async function executeTool(run, name, input) {
       // A silently cut diff reads as the whole change, so the rest goes unreviewed.
       if (diff.raw.length <= limit) return diff.raw;
       return `${diff.raw.slice(0, limit)}\n(diff cut at 40,000 of ${diff.raw.length.toLocaleString('en-US')} characters; pass path to see one file)`;
+    }
+    case 'git_log': {
+      if (!(await git.isRepo(root))) return 'The working folder is not a git repository.';
+      const limit = Math.min(100, Math.max(1, Math.trunc(Number(input.limit)) || 20));
+      const commits = await git.log(root, limit, input.path || undefined);
+      if (!commits.length) return input.path ? `No commits touch ${input.path}.` : 'No commits yet.';
+      return commits.map(c => `${c.hash} ${c.date} ${c.author}: ${c.subject}`).join('\n');
     }
     default: throw new Error(`Unknown tool ${name}`);
   }

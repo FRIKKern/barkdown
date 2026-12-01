@@ -107,9 +107,13 @@ async function diff(root, options = {}) {
   return { repo: true, base, target: options.base ? 'working tree' : 'HEAD', files, raw, untracked };
 }
 
-async function log(root, limit = 20) {
+// The path goes after '--', so a name such as '--output=x' is never read as an option.
+async function log(root, limit = 20, file) {
   if (!(await isRepo(root))) return [];
-  const out = await run(root, ['log', `-${limit}`, '--pretty=format:%h%x1f%s%x1f%an%x1f%ad', '--date=short']);
+  const args = ['log', `-${limit}`, '--pretty=format:%h%x1f%s%x1f%an%x1f%ad', '--date=short'];
+  if (file) args.push('--', file);
+  // A repository without a first commit has no history yet rather than a broken one.
+  const out = await run(root, args).catch(error => /does not have any commits/.test(error.message) ? '' : Promise.reject(error));
   return out.split('\n').filter(Boolean).map(line => { const [hash, subject, author, date] = line.split('\x1f'); return { hash, subject, author, date }; });
 }
 

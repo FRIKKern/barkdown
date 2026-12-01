@@ -245,6 +245,29 @@ console.log('unknown tool ok: reported as a tool error');
   console.log('list_files and git_diff ok: a cut answer says so');
 }
 
+// git_log lists recent commits of a temp repository and refuses outside one.
+{
+  const history = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-log-'));
+  const gitIn = (...args) => require('child_process').execFileSync('git', ['-c', 'user.name=Test Author', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: history });
+  gitIn('init', '-q');
+  for (const [file, subject] of [['a.txt', 'Add a'], ['b.txt', 'Add b'], ['a.txt', 'Change a']]) { fs.appendFileSync(path.join(history, file), subject + '\n'); gitIn('add', file); gitIn('commit', '-q', '-m', subject); }
+  const lines = result => String(result.content).split('\n');
+  await runScenario([
+    { stop_reason: 'tool_use', content: [use('gl', 'git_log', {})] },
+    params => { const result = params.messages.at(-1).content[0]; const got = lines(result); assert(!result.is_error && got.length === 3 && /^[0-9a-f]{4,} \d{4}-\d{2}-\d{2} Test Author: Change a$/.test(got[0]) && got[2].endsWith(': Add a'), 'git_log lists commits newest first: ' + result.content); return { stop_reason: 'tool_use', content: [use('gl2', 'git_log', { limit: 1 })] }; },
+    params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && lines(result).length === 1, 'git_log honours limit: ' + result.content); return { stop_reason: 'tool_use', content: [use('gl3', 'git_log', { path: 'a.txt' })] }; },
+    params => { const result = params.messages.at(-1).content[0]; const got = lines(result); assert(!result.is_error && got.length === 2 && got.every(l => /: (Add|Change) a$/.test(l)), 'git_log filters by path: ' + result.content); return { stop_reason: 'tool_use', content: [use('gl4', 'git_log', { path: '--output=x' })] }; },
+    params => { const result = params.messages.at(-1).content[0]; assert(!fs.existsSync(path.join(history, 'x')) && !String(result.content).includes('Add'), 'git_log reads a dashed path as a path: ' + result.content); return { stop_reason: 'end_turn', content: [text('Logged.')] }; },
+  ], { context: { folder: history } });
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-nolog-'));
+  await runScenario([
+    { stop_reason: 'tool_use', content: [use('gl5', 'git_log', {})] },
+    params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && result.content === 'The working folder is not a git repository.', 'git_log outside a repository: ' + result.content); return { stop_reason: 'end_turn', content: [text('No history.')] }; },
+  ], { context: { folder: plain } });
+  fs.rmSync(history, { recursive: true, force: true }); fs.rmSync(plain, { recursive: true, force: true });
+  console.log('git_log ok: recent commits of a repository, refused outside one');
+}
+
 // 4. Cancellation stops the loop and resolves pending approvals as declined.
 let cancelledEvents = [];
 agent.setClientFactory(() => fakeClient([{ stop_reason: 'tool_use', content: [use('w3', 'write_file', { path: 'x.txt', contents: 'x', summary: 'x' })] }, { stop_reason: 'end_turn', content: [text('after cancel')] }]));
