@@ -1,13 +1,20 @@
 name: Verify repository
 on:
   # Local `npm run verify` is the authority (CYCLES: local authority). CI repeats it on pull
-  # requests only; post-merge runs were a duplicate.
+  # requests, and on every push to main: pilot builders push straight to main, so without the
+  # push trigger those commits reached main with no hosted check at all (2026-11-30: 156 commits).
+  # Only this Linux job runs on push; the Windows and macOS lanes of desktop.yml stay on pull
+  # requests (the hosted runner queue is the bottleneck).
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+# One run per event and ref: a burst of pushes to main keeps only the newest run (a newer
+# push cancels the older one), and a push never cancels a hand-started run on main.
 concurrency:
-  group: verify-${{ github.workflow }}-${{ github.ref }}
+  group: verify-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   concept:
