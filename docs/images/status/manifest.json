@@ -849,6 +849,11 @@
       "commit": "3e0c8618531a68a97bff73e8c41d2c41f103310b",
       "reason": "the app also writes its barkdown launchers into ~/.barkdown/bin (main process only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "953670550ef415b535cb556c38f26cb5eba361f4",
+      "reason": "the API chat's git_log tool lists the working folder's recent commits (main process only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
