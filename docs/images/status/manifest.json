@@ -889,6 +889,11 @@
       "commit": "9b4ef2102f9495756bfba465664ec64c03ca6f0a",
       "reason": "Export as PDF prints the note title and page numbers in the PDF file (main process only); no visible change on the status screens",
       "date": "2026-12-01"
+    },
+    {
+      "commit": "fa19e114fb810484ce22e55cc9e3a9f2b9725cee",
+      "reason": "barkdown --csv puts a single quote before a text cell that would run as a spreadsheet formula (command line only); no visible change on the status screens",
+      "date": "2026-12-01"
     }
   ]
 }
