@@ -276,3 +276,21 @@ test('barkdown help all lists every catalogue command with its usage and example
   assert.match(r.out, /Also: `barkdown agent add`/);
   assert.match(r.out, /Needs No approvals/);
 });
+
+test('barkdown wait exits 0 when an app appears and 3 when none does in time', async () => {
+  const userDataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-wait-'))), pointerDir = path.join(userDataDir, 'pointers');
+  const run = (...argv) => exec(process.execPath, [cli, '--user-data', userDataDir, ...argv]);
+  let r = await run('wait', 'abc'); assert.equal(r.code, 2); assert.match(r.err, /wait needs a positive number of seconds.*barkdown wait \[seconds\]/);
+  r = await run('wait', '0'); assert.equal(r.code, 2);
+  const started = Date.now();
+  r = await run('wait', '1'); assert.equal(r.code, 3, r.err); assert.match(r.err, /Barkdown did not start within 1 s/);
+  assert.ok(Date.now() - started >= 900, 'it waited the whole second');
+  // The app starts while the CLI is already waiting for it.
+  const waiting = run('wait', '10');
+  await new Promise(resolve => setTimeout(resolve, 600));
+  const control = createControl({ userDataDir, pointerDir, appVersion: 'test', execPath: process.execPath, fullYolo: () => true, mainHandlers: { status: () => ({ app: 'Barkdown' }) }, toWindow: async () => ({}) });
+  try {
+    r = await waiting; assert.equal(r.code, 0, r.err);
+    r = await run('wait', '--json'); assert.equal(r.code, 0, r.err); assert.equal(JSON.parse(r.out).pid, process.pid, 'a running app answers at once');
+  } finally { control.close(); }
+});

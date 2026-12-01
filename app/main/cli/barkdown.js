@@ -179,6 +179,24 @@ async function main(argv) {
     if (refused) throw refused;
     // A bare --instance or --user-data parses as true, and "--instance=" as "": either would pick the wrong app.
     for (const [key, flag] of [['instance', '--instance'], ['userData', '--user-data']]) if (globals[key] !== undefined && (typeof globals[key] !== 'string' || !globals[key].trim())) throw Object.assign(new Error(`${flag} needs a value: ${flag === '--instance' ? 'the process id of a running app' : 'the folder of a running app'}.`), { code: 'usage' });
+    // `barkdown wait [seconds]`: a script starts the app, then waits here until it answers status (every 250 ms).
+    // Not finding it yet is the normal case and is retried; naming no single app (ambiguous) is not.
+    if (words[0] === 'wait') {
+      const usage = 'Usage: barkdown wait [seconds] (default 30).';
+      if (words.length > 2) throw Object.assign(new Error(`wait takes at most one number of seconds. ${usage}`), { code: 'usage' });
+      const seconds = words.length > 1 ? Number(words[1]) : 30;
+      if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 2147483) throw Object.assign(new Error(`wait needs a positive number of seconds, not "${words[1]}". ${usage}`), { code: 'usage' });
+      const deadline = Date.now() + seconds * 1000;
+      for (;;) {
+        try {
+          const pointer = findInstance({ instance: globals.instance, userData: globals.userData });
+          await call(pointer, 'status', {}, { timeoutMs: Math.max(250, Math.min(2000, deadline - Date.now())) });
+          return json ? done({ ok: true, pid: pointer.pid }) : 0;
+        } catch (error) { if (!['not_running', 'timeout'].includes(error.code)) throw error; }
+        if (Date.now() >= deadline) throw Object.assign(new Error(`Barkdown did not start within ${seconds} s.`), { code: 'not_running' });
+        await new Promise(resolve => setTimeout(resolve, Math.min(250, Math.max(0, deadline - Date.now()))));
+      }
+    }
     // Completion is the catalogue's, so it needs no app.
     if (words[0] === 'completion') { if (!SHELLS.includes(words[1])) throw Object.assign(new Error(`completion needs a shell: zsh, bash or fish${words[1] ? `, not "${words[1]}"` : ''}.`), { code: 'usage' }); process.stdout.write(completionScript(words[1]) + '\n'); return 0; }
     // The version is the running app's, as its pointer records it; with no app there is nothing to name.
