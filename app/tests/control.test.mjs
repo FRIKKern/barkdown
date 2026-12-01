@@ -258,3 +258,21 @@ test('regressions: empty --instance and --user-data, an @ folder, a stray word a
     assert.deepEqual([lines[1].id, lines[1].ok, lines[1].result.app], [2, true, 'Barkdown'], 'the connection keeps answering after a null line');
   } finally { t.control.close(); }
 });
+
+test('barkdown help all lists every catalogue command with its usage and example', async () => {
+  // No app is running for this folder: the reference is the catalogue's.
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-help-all-'));
+  const r = await exec(process.execPath, [cli, '--user-data', userDataDir, 'help', 'all']);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^# barkdown command reference\n/);
+  const { helpFor } = require('../main/cli/barkdown.js');
+  for (const command of COMMANDS) {
+    const usage = helpFor(command).split('\n')[0];
+    assert.ok(r.out.includes(`### ${command.name.replace('.', ' ')}\n\n\`${usage}\``), `${command.name} has a section with its usage`);
+    assert.ok(r.out.includes(`Example: \`${command.example}\``), `${command.name} has its example`);
+    for (const [name, spec] of Object.entries(command.args)) if (spec.required && spec.positional) assert.ok(r.out.includes(`- \`<${name}>\` ${spec.help} (required)`), `${command.name} marks <${name}> required`);
+  }
+  for (const group of new Set(COMMANDS.map(command => command.name.includes('.') ? command.name.split('.')[0] : 'app'))) assert.match(r.out, new RegExp(`^## ${group}$`, 'm'));
+  assert.match(r.out, /Also: `barkdown agent add`/);
+  assert.match(r.out, /Needs No approvals/);
+});

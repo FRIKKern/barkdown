@@ -4,6 +4,7 @@
 //   barkdown <group> <action> [arguments] [--flag value]     barkdown chat send "Summarise the tabs" --wait
 //   barkdown commands [group]                                what there is, and what may run now
 //   barkdown help <command>                                  one command in full
+//   barkdown help all                                        every command in full, as one Markdown page
 //
 // It carries nothing out itself: it finds the running app (main/control-client.js) and sends one command.
 // What may run is decided by the app (main/control.js), so this file holds no rule that matters.
@@ -68,6 +69,26 @@ function helpFor(command) {
   return lines.join('\n');
 }
 const headOf = command => command.name.includes('.') ? command.name.split('.')[0] : 'app';
+// `barkdown help all`: every command's full help as one Markdown page, from the catalogue, so it needs no app
+// and cannot drift. A code span is fenced with more backticks than it holds, as Markdown asks.
+const codeSpan = text => { const fence = '`'.repeat(Math.max(0, ...(String(text).match(/`+/g) || []).map(run => run.length)) + 1); return fence.length > 1 ? `${fence} ${text} ${fence}` : `\`${text}\``; };
+function reference() {
+  const groups = new Map();
+  for (const command of COMMANDS) (groups.get(headOf(command)) || groups.set(headOf(command), []).get(headOf(command))).push(command);
+  const lines = ['# barkdown command reference', '', 'Every command of the running Barkdown app, from its catalogue. Text arguments take `-` for standard input and `@file` for a file; every command also takes `--json`, `--instance <pid>`, `--user-data <dir>` and `--timeout <seconds>`.'];
+  for (const [group, commands] of groups) {
+    lines.push('', `## ${group}`);
+    for (const command of commands) {
+      lines.push('', `### ${command.name.replace('.', ' ')}`, '', codeSpan(usageOf(command)), '', command.summary);
+      const args = Object.entries(command.args);
+      if (args.length) lines.push('', ...args.map(([name, spec]) => `- ${codeSpan(spec.positional ? `<${name}>` : `--${name.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}`)} ${spec.help}${spec.required ? ' (required)' : ''}`));
+      if (command.aliases) lines.push('', 'Also: ' + command.aliases.map(a => codeSpan('barkdown ' + a.replace('.', ' '))).join(', '));
+      if (command.tier === 'admin') lines.push('', 'Needs No approvals (Full YOLO). Change the approval mode in the composer or Settings › Assistant.');
+      lines.push('', 'Example: ' + codeSpan(command.example));
+    }
+  }
+  return lines.join('\n');
+}
 // "barkdown chat" names a group, not a command: it is answered with that group's part of the overview.
 const groupNamed = name => !find(name) && !FORBIDDEN[name] && COMMANDS.some(command => headOf(command) === name) ? name : null;
 // "chat frobnicate" names a group that exists with an action it lacks: both words are reported, with the group's list.
@@ -166,6 +187,7 @@ async function main(argv) {
       // The overview shows what may run now when an app is there, and the bare catalogue when none is.
       process.stdout.write(overview(await available(globals)) + '\n'); return 0;
     }
+    if (words[0] === 'help' && words.length === 2 && words[1].toLowerCase() === 'all') { process.stdout.write(reference() + '\n'); return 0; }
     const asked = words[0] === 'help' ? words.slice(1) : words;
     const group = asked.length === 1 ? groupNamed(asked[0].toLowerCase()) : null;
     if (group) { const help = words[0] === 'help' || globals.help; (help ? process.stdout : process.stderr).write(overview(await available(globals), group) + '\n'); return help ? 0 : EXIT.usage; }
@@ -196,4 +218,4 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then(code => { process.exitCode = code; });
-module.exports = { main, parse, resolve, expand, print, helpFor, overview, completionScript, EXIT };
+module.exports = { main, parse, resolve, expand, print, helpFor, reference, overview, completionScript, EXIT };
