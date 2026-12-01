@@ -427,3 +427,22 @@ test('a Notion database .csv imports as a table note and its _all twin is skippe
     { id: 'import-0', type: 'table', head: ['Name', 'Notes', 'Tags'].map(cell), rows: [['Alpha', 'one, two', 'x'].map(cell), ['Say "hi"', 'line one\nline two', ''].map(cell)] },
   ]);
 });
+
+test('an Obsidian [!warning] callout imports as a callout with its title and body', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-callout-'));
+  fs.writeFileSync(path.join(root, 'a.md'), '# A\n\n> [!warning] Mind the gap\n> Keep a **copy** first.\n>\n> Then [[B]].\n\n'
+    + '> [!NOTE]\n> GitHub style.\n\n> [!tip]- Folded\n> Hidden.\n\n> [!custom] Odd\n\n> A plain quote.\n\n```\n> [!note] Code\n```\n');
+  fs.writeFileSync(path.join(root, 'b.md'), '# B');
+  const plan = planImport([root], { fileBytes: 4096, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 }), a = plan.notes.find(n => n.title === 'A');
+  const body = noteBlocks(readNote(a, plan), a, plan, { docId: n => 'doc-' + n.title }).blocks.slice(1).map(({ id, ...block }) => block);
+  assert.deepEqual(body[0], { type: 'callout', tone: 'warning', title: 'Mind the gap', content: [{ type: 'text', value: 'Keep a ' },
+    { type: 'strong', children: [{ type: 'text', value: 'copy' }] }, { type: 'text', value: ' first.' }, { type: 'text', value: '\n' }, { type: 'text', value: '\n' },
+    { type: 'text', value: 'Then ' }, { type: 'wikilink', target: 'B', docId: 'doc-B', children: [{ type: 'text', value: 'B' }] }, { type: 'text', value: '.' }] });
+  assert.deepEqual(body[1], { type: 'callout', tone: 'info', content: [{ type: 'text', value: 'GitHub style.' }] }, 'a GitHub alert has no title');
+  assert.deepEqual(body[2], { type: 'callout', tone: 'success', title: 'Folded', collapsible: true, collapsed: true, content: [{ type: 'text', value: 'Hidden.' }] });
+  assert.deepEqual(body[3], { type: 'callout', tone: 'info', title: 'Odd', content: [] }, 'an unknown type is still a callout');
+  assert.equal(body[4].type, 'blockquote');
+  assert.equal(body[5].type, 'code');
+  assert.ok(JSON.stringify(body[5]).includes('> [!note] Code'), 'a callout written in code stays code');
+  assert.equal(body.length, 6);
+});

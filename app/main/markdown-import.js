@@ -282,6 +282,31 @@ function mapLinks(value, links, note, index, docId, PLACEHOLDER) {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mapLinks(v, links, note, index, docId, PLACEHOLDER)]));
 }
 
+// Obsidian and GitHub callouts: a quote opening with [!type] (+ or - makes it foldable, - folded) is a Paper callout,
+// as typing "> [!note] " in the editor makes. Its first line is the title and the rest of the quote its body. Types map
+// to the seven Paper tones; an unknown type is still a callout, in the default tone.
+const CALLOUT = /^\[!([A-Za-z][\w-]*)\]([+-]?)[ \t]*/;
+const CALLOUT_TONES = { success: ['tip', 'hint', 'important', 'success', 'check', 'done'], warning: ['warning', 'caution', 'attention'],
+  danger: ['danger', 'error', 'bug', 'failure', 'fail', 'missing'], neutral: ['quote', 'cite', 'example', 'abstract', 'summary', 'tldr'] };
+const calloutTone = type => Object.keys(CALLOUT_TONES).find(tone => CALLOUT_TONES[tone].includes(type.toLowerCase())) || 'info';
+function calloutBlock(node) {
+  const [first, ...rest] = node.type === 'blockquote' ? node.content || [] : [];
+  const inline = first?.type === 'paragraph' ? first.content || [] : [];
+  const head = inline[0], match = head?.type === 'text' && !head.marks?.length ? CALLOUT.exec(head.text || '') : null;
+  if (!match) return null;
+  // The converter joins a paragraph's lines with a lone space (or a hard break); the first one ends the title line.
+  let cut = inline.findIndex((n, i) => i && (n.type === 'hardBreak' || (n.type === 'text' && n.text === ' ' && !n.marks?.length)));
+  if (cut < 0) cut = inline.length;
+  const titleInline = [{ ...head, text: head.text.slice(match[0].length) }, ...inline.slice(1, cut)];
+  const title = titleInline.map(n => n.text || '').join('').trim();
+  const body = [inline.slice(cut + 1), ...rest.map(child => child.type === 'paragraph' ? child.content || []
+    : [{ type: 'text', text: docToText({ type: 'doc', content: [child] }) }])].filter(part => part.some(n => n.type !== 'text' || n.text));
+  const content = body.flatMap((part, i) => i ? [{ type: 'hardBreak' }, { type: 'hardBreak' }, ...part] : part);
+  const [paragraph] = pmDocToBlocks({ type: 'doc', content: [content.length ? { type: 'paragraph', content } : { type: 'paragraph' }] });
+  return { type: 'callout', tone: calloutTone(match[1]), ...(title ? { title } : {}),
+    ...(match[2] ? { collapsible: true } : {}), ...(match[2] === '-' ? { collapsed: true } : {}), content: paragraph?.content || [] };
+}
+
 // Paper blocks for one Markdown chunk. Each top-level node converts on its own; one the Paper
 // converter cannot hold (a nested quote, say) keeps its text as a plain paragraph instead of failing.
 // Link syntax is rewritten only in prose: fenced lines and `code spans` are stored exactly as written.
@@ -302,6 +327,8 @@ function chunkBlocks(markdown, note, index, docId) {
   const blocks = [];
   for (const node of doc.content || []) {
     if (node.type === 'paragraph' && !node.content?.length) continue;
+    const callout = calloutBlock(node);
+    if (callout) { blocks.push(callout); continue; }
     try { blocks.push(...pmDocToBlocks({ type: 'doc', content: [node] })); }
     catch {
       const text = docToText({ type: 'doc', content: [node] }).replace(PLACEHOLDER_LINK, '$1');
