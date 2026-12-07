@@ -39,50 +39,71 @@ const docIdFor = journal => note => `drafts.bd-note-${journal.entries[note.key].
 const unreachable = error => error?.cause?.code === 'ECONNREFUSED' || error?.code === 'ECONNREFUSED'
   ? Object.assign(new Error('The library is not answering. Import the same files again later; nothing is created twice.', { cause: error }), { code: 'import_unreachable' }) : error;
 const refusedOnce = (note, reason) => failure(`${note.relPath}: ${reason}`, 'import_note_refused');
-// A token that may not write (401/403) is the library's answer to the whole import, not to one note: it stops the
-// import, and nothing is recorded as refused, so the same selection imports everything once writing is allowed.
+// Authorization failures stop the import. A fresh request remains eligible for the
+// next import after the library allows writes.
 const reasonOf = error => errorText(error).slice(0, 200);
 const forbidden = error => [401, 403].includes(error?.status)
   ? Object.assign(new Error(`Barkdown is not allowed to write notes here: ${reasonOf(error).replace(/[.\s]+$/, '')}. Nothing more was imported.`, { cause: error }), { code: 'import_forbidden' }) : null;
+
+// The old journal kept only the display message. Recognize Barkpark's authorization
+// messages and the HTTP fallback without reopening unrelated permanent refusals.
+const legacyAuthReasons = new Set([
+  'missing or invalid token',
+  'token lacks required permission',
+  'this token is bound to another dataset',
+  'this token cannot write notes',
+  'unauthorized',
+  'forbidden',
+]);
+function isLegacyAuthReason(message) {
+  if (typeof message !== 'string') return false;
+  const reason = message.trim().toLowerCase().replace(/\.$/, '');
+  return legacyAuthReasons.has(reason) || /^(?:401|403)(?:\s|$)/.test(reason);
+}
+const legacyAuthRefusal = entry => !entry?.refusedForGood && isLegacyAuthReason(entry?.refused);
 
 async function importOne({ plan, note, journal, save, connection, create, upload, closing = () => false }) {
   const entry = journal.entries[note.key];
   if (!entry) throw failure('This file has no import request; choose the selection again.', 'import_journal');
   if (entry.noteId) return { done: true, id: entry.noteId, paperOwner: entry.paperOwner, title: entry.title, missing: entry.missing || 0 };
-  // A note the library refused stays refused: the rerun reports it and goes on to the rest.
-  if (entry.refused) throw refusedOnce(note, entry.refused);
+  const retryLegacyImportRefusal = legacyAuthRefusal(entry);
+  if (entry.refused && !retryLegacyImportRefusal) throw refusedOnce(note, entry.refused);
   const parsed = readNote(note, plan);
   for (const image of parsed.images) {
-    if (!image.file || Object.hasOwn(journal.media, image.file)) continue;
+    if (!image.file) continue;
+    const media = journal.media[image.file];
+    if (Object.hasOwn(journal.media, image.file) && (media?.refusedForGood || !isLegacyAuthReason(media?.error))) continue;
     if (closing()) throw failure('Barkdown is quitting. Import the same files again to finish; nothing is created twice.', 'import_closed');
     try { journal.media[image.file] = (await upload(connection, { name: path.basename(image.file), mime: image.mime, filePath: image.file })).src; }
     catch (error) {
       // Only a refusal is the picture's answer; a rate limit, a held library or a lost connection is tried again.
-      if (forbidden(error)) throw forbidden(error);
+      const stop = forbidden(error);
+      if (stop) throw stop;
       if (!(error.status >= 400 && error.status < 500 && error.status !== 429)) throw unreachable(error);
-      journal.media[image.file] = { error: String(error.message || error).slice(0, 200) };
+      journal.media[image.file] = { error: String(error.message || error).slice(0, 200), refusedForGood: true };
     }
     save();
   }
   const { blocks, missing } = noteBlocks(parsed, note, plan, { media: journal.media, docId: docIdFor(journal) });
   let paper;
-  try { paper = await create(connection, entry.requestId, parsed.title, blocks); }
+  try { paper = await create(connection, entry.requestId, parsed.title, blocks, retryLegacyImportRefusal); }
   catch (error) {
-    // The server refused the create (draft-notes keeps it refused and marks it), or the request was sent with other
-    // content before (the file changed after a create that may have landed): recorded, so this note fails alone and
-    // every rerun goes on. A create held at the door and the file edited since is not this: it imports the new
-    // content. Writes off is not this note's refusal either: the import stops and a rerun sends it.
-    if (forbidden(error)) throw forbidden(error);
+    // Persist final failures, including a rejected one-time recovery write. An
+    // authorization failure still stops this run.
+    const stop = forbidden(error);
     if (error.refused === true || error.code === 'draft_identity') {
-      entry.refused = reasonOf(error); save();
-      throw refusedOnce(note, entry.refused);
+      entry.refused = reasonOf(error);
+      entry.refusedForGood = true;
+      save();
+      throw stop || refusedOnce(note, entry.refused);
     }
-    throw unreachable(error);
+    throw stop || unreachable(error);
   }
-  const { raw, blocks: _blocks, html, markdown, ...summary } = paper;
+  const { raw, blocks: _blocks, html, markdown, importAlreadyLanded = false, ...summary } = paper;
+  delete entry.refused;
   Object.assign(entry, { noteId: paper.id, paperOwner: paper.paperOwner, title: paper.title, missing });
   save();
-  return { done: false, ...summary, missing };
+  return { done: importAlreadyLanded, ...summary, missing };
 }
 
 // A chosen .zip is unpacked into a folder named by its content, so choosing the same archive again plans the
@@ -149,13 +170,21 @@ function registerMarkdownImportIpc({ handle, dialog, window, platform = process.
     // The library is checked here, before the note: a library refusal stops the import, it is not this note's answer.
     const work = paperConnection.write(session.binding, c => { const notes = draftNotes(c); return importOne({ plan: session.plan, note, journal, connection: c, closing,
       save: () => writeJournal(session.store, journal), upload: uploadMedia,
-      create: (_c, requestId, title, blocks) => notes.create(requestId, { title }, { blocks }) }); })
+      create: (_c, requestId, title, blocks, retryLegacyImportRefusal) =>
+        notes.create(requestId, { title }, { blocks }, { retryLegacyImportRefusal }) }); })
       .then(result => ({ ...result, binding: session.binding }));
     inflight.add(work);
     try {
       const result = await work;
       // Once every note of an unpacked archive has its answer, its folder is not needed any more.
-      if (session.dirs.length && session.plan.notes.every(n => journal.entries[n.key]?.noteId || journal.entries[n.key]?.refused)) { const dirs = session.dirs; session.dirs = []; release(dirs); }
+      if (session.dirs.length && session.plan.notes.every(n => {
+        const entry = journal.entries[n.key];
+        return entry?.noteId || (entry?.refused && !legacyAuthRefusal(entry));
+      })) {
+        const dirs = session.dirs;
+        session.dirs = [];
+        release(dirs);
+      }
       return result;
     }
     catch (error) { if (error.code === 'import_forbidden') session.forbidden = error; throw error; }

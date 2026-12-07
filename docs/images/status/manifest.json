@@ -54,6 +54,16 @@
       "commit": "61156b567",
       "reason": "The merge brings the recovery dialogs onto the current main baseline. The Paper status gallery applies after startup and the macOS fixture review covers the dialogs.",
       "date": "2026-12-07"
+    },
+    {
+      "commit": "3c6f88d8672f473afc0d13efa7ad0a19d97b31a4",
+      "reason": "PR #176 was squash-merged. Its macOS fixture review covers the startup and profile-switch dialogs. The status gallery shows the open Paper workspace.",
+      "date": "2026-12-07"
+    },
+    {
+      "commit": "664c469e235c3fad0744d01da975259dc5f73c55",
+      "reason": "Markdown import recovers journaled note and image refusals in the main process. The status gallery shows Paper editing, quick open and connection settings.",
+      "date": "2026-12-07"
     }
   ]
 }
