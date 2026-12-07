@@ -1,12 +1,11 @@
-const fs=require('fs'),path=require('path'),{chromium}=require('../app/tests/lib/playwright.mjs');
-const root=path.resolve(__dirname,'..'),dir=path.join(root,'test-results'),fragment=require('../scripts/demo-identity.cjs').fill(fs.readFileSync(path.join(root,'concepts/workspace.html'),'utf8'));
-const icons=fs.readFileSync(path.join(path.dirname(require.resolve('lucide/package.json')),'dist/umd/lucide.min.js'),'utf8');
+const path=require('path'),{launch,workspacePage}=require('./browser.cjs');
+const root=path.resolve(__dirname,'..'),dir=path.join(root,'test-results');
 const assert=(ok,message)=>{if(!ok)throw Error(message)};
 (async()=>{
- const browser=await require('./browser.cjs').launch();
+ const browser=await launch();
  const page=await browser.newPage({viewport:{width:1320,height:800},deviceScaleFactor:1.5,colorScheme:'dark'});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- async function reset(){await page.setContent('<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#191b18}</style><script>'+icons+'</script></head><body>'+fragment+'</body></html>');}
+ async function reset(){await workspacePage(page);}
  await reset();
  assert(await page.locator('#bw-tabs [data-tab]').count()===4,'Initial work tabs missing');
  await page.locator('#bd-worktabs').screenshot({path:path.join(dir,'prd-workspace-tabs.png')});

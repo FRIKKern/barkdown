@@ -139,6 +139,8 @@ test('captured assignment images reach actual API transport; another profile pat
   assert.equal(blocks[0].source.data, Buffer.from('fixture-image').toString('base64'));
   const outsider = setup();
   await assert.rejects(outsider.adapter.execute({ ...outsider.requests[0], images: [image] }, { signal: new AbortController().signal, progress() {} }), /outside its profile/);
+  const gone = { id: 'gone', path: path.join(f.root, 'attachments', 'gone.png'), mime: 'image/png', name: 'gone.png' };
+  await assert.rejects(f.adapter.execute({ ...f.requests[0], images: [gone] }, { signal: new AbortController().signal, progress() {} }), error => /gone\.png is unavailable/.test(error.message) && !/ENOENT/.test(error.message));
 });
 
 test('worker provider launches disable native recursive delegation without changing ordinary chats', async () => {
@@ -204,4 +206,16 @@ test('expired goal provider session retains authentication assistance after term
     assert.equal(f.record.find(row=>row.kind==='finish').result.authProvider,'codex');
     assert.doesNotMatch(JSON.stringify(f.record),/Private auth detail/);
   } finally {provider.setSdkLoader(null);}
+});
+
+test('an oversized coordinator plan reply is reported as too long, not as a transcript failure', async () => {
+  agent.setClientFactory(() => ({ messages: { stream() { let text; return { on(name, fn) { if (name === 'text') text = fn; return this; }, async finalMessage() {
+    text('x'.repeat(100001));
+    return { id: 'api-oversized', stop_reason: 'end_turn', usage: {}, content: [{ type: 'text', text: 'x' }] };
+  } }; } } }));
+  const f = setup(), request = { ...f.requests[0], role: 'plan', chatId: 'main', context: { ...f.requests[0].context, chatId: 'main' } };
+  const resolve = (_profile, chatId) => { const value = f.resolve(_profile, chatId); value.chat = { id: 'main', provider: 'api', model: 'test-model', sessions: {} }; return value; };
+  const result = await createGoalProvider({ resolve, transcripts: f.transcripts }).execute(request, { signal: new AbortController().signal, progress() {} });
+  assert.equal(result.status, 'interrupted');
+  assert.match(result.text, /passed 100,000 characters/); assert.doesNotMatch(result.text, /Transcript acknowledgement/);
 });

@@ -87,6 +87,12 @@ export function retainEvidence(base = root, { check = false } = {}) {
   return { retainedFiles: inventory.size + missing.length, newlyInventoried: missing.length, deleted: 0 };
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { console.log('Picture retention:', JSON.stringify(retainEvidence(root, { check: process.argv.includes('--check') }))); }
+  // Only --check is accepted, so a mistyped flag can never fall through to writing a receipt.
+  const args = process.argv.slice(2);
+  if (args.some(arg => arg !== '--check')) {
+    console.error('Usage: node scripts/visual-retain.mjs [--check]');
+    process.exit(2);
+  }
+  try { console.log('Picture retention:', JSON.stringify(retainEvidence(root, { check: args.includes('--check') }))); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

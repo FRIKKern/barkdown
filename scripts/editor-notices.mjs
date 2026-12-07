@@ -1,13 +1,15 @@
-import fs from 'node:fs';import path from 'node:path';import crypto from 'node:crypto';import {createRequire} from 'node:module';import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';import path from 'node:path';import crypto from 'node:crypto';import {createRequire} from 'node:module';import {execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 // Reproduce exact notices from the editor's locked installed dependency closure.
 // node scripts/editor-notices.mjs <upstream-worktree> [--verify]
 const upstream=path.resolve(process.argv[2]||''),verify=process.argv.includes('--verify');
-if(!process.argv[2])throw Error('Provide an isolated, npm-ci installed upstream worktree');
-const editor=path.join(upstream,'api/assets/paper-editor'),out=path.resolve('docs/third-party/paper-editor');
+if(!process.argv[2]||process.argv[2].startsWith('--')){console.error('Usage: node scripts/editor-notices.mjs <upstream-worktree> [--verify]');process.exit(2);}
+// Docs paths belong to this repository, whatever the current directory.
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const editor=path.join(upstream,'api/assets/paper-editor'),out=path.join(root,'docs/third-party/paper-editor');
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 const manifestPath=path.join(out,'manifest.json');
 if(verify){
- const manifest=JSON.parse(fs.readFileSync(manifestPath));const expected=JSON.parse(fs.readFileSync('docs/editor-consumption-audit.json')).bundledPackages.map(p=>p.name+'@'+p.version).sort();
+ const manifest=JSON.parse(fs.readFileSync(manifestPath));const expected=JSON.parse(fs.readFileSync(path.join(root,'docs/editor-consumption-audit.json'))).bundledPackages.map(p=>p.name+'@'+p.version).sort();
  if(JSON.stringify(expected)!==JSON.stringify(manifest.packages.map(p=>p.name+'@'+p.version).sort()))throw Error('Bundled package coverage mismatch');
  if(hash(fs.readFileSync(path.join(editor,'package-lock.json')))!==manifest.lockSha256)throw Error('Locked dependencies changed');
  if(hash(fs.readFileSync(path.join(upstream,'api/priv/static/assets/bp-paper-editor.bundle.js')))!==manifest.bundleSha256)throw Error('Editor bundle changed');

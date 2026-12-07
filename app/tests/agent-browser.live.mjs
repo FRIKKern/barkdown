@@ -188,7 +188,7 @@ try {
   await call('computer', { tabId: shop.tabId, action: 'left_click', ref: alertRef2 });
   await new Promise(r => setTimeout(r, 400));
   const afterDialog = textOf(await call('get_page_text', { tabId: shop.tabId }));
-  assert.match(afterDialog, /^A alert dialog said "Are you sure\?" and was dismissed\./);
+  assert.match(afterDialog, /^An alert dialog said "Are you sure\?" and was dismissed\./);
   check('a page dialog is dismissed and reported; the run is not stranded');
   // Logged-out mode: the agent's new tab carries none of the person's sessions.
   await call('tabs_close', { tabId: shop.tabId });

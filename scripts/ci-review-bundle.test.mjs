@@ -37,6 +37,7 @@ assert.deepEqual(fs.readFileSync(path.join(ok.source,'docs/visual/approved.json'
 const extracted=path.join(root,'extracted');fs.cpSync(result.directory,extracted,{recursive:true});verifyBundle(extracted);
 fs.appendFileSync(path.join(extracted,'docs/visual/runs/candidate/screen.png'),'bad');assert.throws(()=>verifyBundle(extracted),/hash mismatch/);
 assert.throws(()=>ok.pack(),/EEXIST/);
+assert.throws(()=>prepare(ok.source,ok.source,'new'),/outside the source tree/);
 for(const [name,mutate,pattern] of [
  ['stale',()=>{},/fresh candidate/],
  ['tampered-media',f=>{f.fresh();f.write('docs/visual/runs/candidate/screen.png','bad');},/hash mismatch/],

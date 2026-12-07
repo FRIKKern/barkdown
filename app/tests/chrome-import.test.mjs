@@ -33,6 +33,8 @@ assert.deepEqual(suggest(result.places, 'news').map(s => s.title), ['News of the
 assert.deepEqual(suggest(result.places, 'long read').map(s => s.url), ['https://reading.example/long'], 'titles match too');
 assert.deepEqual(suggest(result.places, ''), []); assert.deepEqual(suggest(null, 'x'), []);
 assert.equal(suggest(result.places, 'example', 3).length, 3, 'the limit holds');
+// A bookmark kept with no '/' after its host still ranks as a host match, above a busier page that names it in its path.
+assert.equal(suggest([{ url: 'https://deep.test/a/example', visits: 60, typed: 0 }, { url: 'https://example.com', visits: 0, typed: 0, bookmark: true }], 'example')[0].url, 'https://example.com');
 
 // Refusals say what to choose.
 assert.throws(() => importPlaces({ browser: 'netscape', profileDir: 'Default' }, { home }), { code: 'import_browser' });

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { exportNote, toMarkdown, toHtml } = require('../main/note-export');
+const { exportNote, exportTree, toMarkdown, toHtml, htmlDocument, pdfOptions, fileName } = require('../main/note-export');
 const { markdownToDoc } = require('../shared/markdown');
 
 const server = 'http://127.0.0.1:4540';
@@ -86,6 +86,22 @@ test('PDF prints the same HTML with nothing remote: pictures embedded, a missing
   assert.match(printed, /img-src data:;/);
 });
 
+test('pdf options carry the escaped title and page x of y', async () => {
+  const options = pdfOptions('  Q&A <b>"plan"</b>  ');
+  assert.equal(options.displayHeaderFooter, true);
+  assert.ok(options.headerTemplate.includes('Q&amp;A &lt;b&gt;&quot;plan&quot;&lt;/b&gt;'), options.headerTemplate);
+  assert.ok(!options.headerTemplate.includes('<b>'));
+  assert.match(options.headerTemplate, /font:\s*9px/);
+  assert.match(options.footerTemplate, /Page <span class="pageNumber"><\/span> of <span class="totalPages"><\/span>/);
+  assert.ok(options.margins.top >= 0.6 && options.margins.bottom >= 0.6, 'room for the header and footer');
+  assert.deepEqual({ printBackground: options.printBackground, pageSize: options.pageSize }, { printBackground: true, pageSize: 'A4' });
+  assert.ok(pdfOptions('').headerTemplate.includes('>Note<'));
+  let given = null;
+  const dir = scratch();
+  await exportNote({ paper: note(), format: 'pdf', ...deps(dir, 'Trip plan.pdf', { printPdf: async (html, title) => { given = title; return Buffer.from('%PDF'); } }) });
+  assert.equal(given, 'Trip plan');
+});
+
 test('Copy as Markdown hands the clipboard the Markdown with the pictures\' own addresses and writes nothing', async () => {
   const dir = scratch(); let copied = null;
   const result = await exportNote({ paper: note(), format: 'copy', ...deps(dir, 'unused.md', { chooseFile: async () => { throw new Error('no dialog for copy'); }, writeClipboard: text => { copied = text; } }) });
@@ -112,6 +128,15 @@ test('nothing existing is written over: a cancelled dialog writes nothing; an ea
   assert.deepEqual(fs.readdirSync(dir2), ['n.md']);
 });
 
+test('a note that opens on an h2 still exports its title as an H1 first; a leading h1 is not repeated', () => {
+  const blocks = [{ type: 'heading', level: 2, content: [t('Section')] }, { type: 'paragraph', content: [t('Body')] }];
+  assert.ok(toMarkdown(blocks, { title: 'Trip plan' }).startsWith('# Trip plan\n\n## Section'));
+  assert.ok(htmlDocument({ title: 'Trip plan', blocks }).includes('<article>\n<h1>Trip plan</h1>\n<h2>Section</h2>'));
+  const h1 = [{ type: 'heading', level: 1, content: [t('Trip plan')] }];
+  assert.equal(toMarkdown(h1, { title: 'Trip plan' }), '# Trip plan\n');
+  assert.ok(!htmlDocument({ title: 'Trip plan', blocks: h1 }).includes('<h1>Trip plan</h1>\n<h1>'));
+});
+
 test('a picture elsewhere is fetched without the token; unknown blocks keep their text; a note stored as HTML says so', async () => {
   const seen = [];
   await exportNote({ paper: { title: 'A', blocks: [{ type: 'image', src: 'https://cdn.example/a.png', alt: 'a' }] }, format: 'html', ...deps(scratch(), 'a.html', { fetch: async (url, o) => { seen.push(o?.headers?.authorization || null); return new Response(PNG); } }) });
@@ -134,4 +159,84 @@ test('Markdown links and pictures stay one link: no javascript: under CommonMark
   for (const url of [...urls(md), ...hrefs(md)]) assert.ok(!/^\s*javascript:/i.test(decodeURIComponent(url)) && !/^\s*javascript:/i.test(url), url + ' in\n' + md);
   assert.ok(urls(md).some(u => decodeURIComponent(u) === 'https://en.wikipedia.org/wiki/Mercury_(planet)'), md);
   assert.ok(hrefs(md).some(h => decodeURIComponent(h) === 'https://en.wikipedia.org/wiki/Mercury_(planet)'), JSON.stringify(hrefs(md)));
+});
+
+test('a heading with a line break exports as one Markdown heading line', () => {
+  const md = toMarkdown([{ type: 'heading', level: 2, content: [t('a'), { type: 'hardBreak' }, t('b')] }, { type: 'paragraph', content: [t('c\nd')] }]);
+  assert.equal(md.split('\n')[0], '## a b');
+  assert.ok(md.includes('c  \nd'), 'a paragraph keeps its line break');
+});
+
+test('emphasis ending or starting in a space keeps the space outside its marks', () => {
+  const md = toMarkdown([{ type: 'paragraph', content: [{ type: 'strong', children: [t('boots ')] }, t('here '), { type: 'em', children: [t(' and')] }, { type: 'strikethrough', children: [t(' gone ')] }, t('.')] }]);
+  assert.ok(md.includes('**boots** here'), md);
+  assert.ok(!md.includes('**boots **'), md);
+  assert.ok(md.includes('here  *and* ~~gone~~ .'), md);
+  assert.equal(toMarkdown([{ type: 'paragraph', content: [t('a'), { type: 'strong', children: [t(' ')] }, t('b')] }]).trim(), 'a b');
+});
+
+test('a callout title ending in a space or holding a line break exports as one bold line', () => {
+  const md = toMarkdown([{ type: 'callout', title: 'Tip ', content: [t('x')] }]);
+  assert.ok(md.includes('> **Tip**'), md);
+  assert.ok(!md.includes('**Tip **'), md);
+  assert.ok(toMarkdown([{ type: 'note', title: 'Two\nlines', content: [t('x')] }]).includes('> **Two lines**'));
+});
+
+test('a notelink node with a javascript: href in paper blocks exports as plain text', () => {
+  for (const href of ['javascript:alert(1)', 'JavaScript:x.md', 'https://example.com/a.md', '/etc/a.md']) {
+    const md = toMarkdown([{ type: 'paragraph', content: [{ type: 'notelink', href, label: 'x' }] }]);
+    assert.ok(!md.includes(href) && !/javascript:/i.test(md), md);
+    assert.equal(md.trim(), 'x');
+  }
+  assert.ok(toMarkdown([{ type: 'paragraph', content: [{ type: 'notelink', href: '../Parent.md', label: 'up' }] }]).includes('[up](../Parent.md)'));
+});
+
+test('a notelink href that hides a scheme behind an entity, white space or a backslash exports as plain text', () => {
+  for (const href of ['javascript&#58;alert(1)//.md', 'javascript&colon;alert(1)//.md', 'JavaScript&#x3A;x.md', 'data&colon;text/html,x.md',
+    'vbscript&#58;x.md', 'javascript&#0000058x.md', ' javascript:x.md', '\tjava\nscript:x.md', '//evil.example/a.md', '\\\\evil\\a.md']) {
+    const md = toMarkdown([{ type: 'paragraph', content: [t('see '), { type: 'notelink', href, label: 'x' }] }]);
+    assert.equal(md.trim(), 'see x', JSON.stringify(href));
+  }
+  for (const href of ['A%20%26%20B.md', '../Parent.md', 'sub/It%27s%20(1).md']) {
+    const md = toMarkdown([{ type: 'paragraph', content: [{ type: 'notelink', href, label: 'x' }] }]);
+    assert.ok(md.startsWith('[x]('), md);
+  }
+});
+
+test('the suggested file name is never a Windows device name', () => {
+  for (const title of ['con', 'COM1', 'Aux', 'nul', 'lpt9', 'PRN']) assert.notEqual(fileName(title).toLowerCase(), title.toLowerCase());
+  assert.equal(fileName('con'), 'con_');
+  assert.equal(fileName('aux.notes'), 'aux_.notes');
+  assert.equal(fileName('Console'), 'Console');
+  assert.equal(fileName('COM10'), 'COM10');
+});
+
+test('a page with two sub-pages exports Parent.md and Parent/Child.md with a relative link between them', async () => {
+  const dir = scratch();
+  const papers = {
+    parent: { id: 'parent', title: 'Parent', blocks: [{ type: 'paragraph', content: [t('See '), { type: 'wikilink', target: 'Child', docId: 'child', children: [t('the child')] }, t('.')] }] },
+    child: { id: 'child', title: 'Child', blocks: [{ type: 'paragraph', content: [t('Back to '), { type: 'wikilink', target: 'parent' }] }, { type: 'image', src: server + '/media/files/map.png', alt: 'Map' }] },
+    other: { id: 'other', title: 'Other', blocks: [{ type: 'paragraph', content: [{ type: 'wikilink', target: 'elsewhere', alias: 'Not exported' }] }] },
+  };
+  const before = structuredClone(papers);
+  const tree = { id: 'parent', title: 'Parent', children: [{ id: 'child', title: 'Child', children: [] }, { id: 'other', title: 'Other', children: [] }, { id: 'gone', title: 'Gone note', children: [] }] };
+  const result = await exportTree({ tree, ...deps(dir, ''), chooseFolder: async () => dir, readNote: async node => { if (!papers[node.id]) throw new Error('not found'); return papers[node.id]; } });
+  assert.deepEqual(papers, before, 'the notes are only read');
+  assert.deepEqual({ notes: result.notes, images: result.images, missing: result.missing, skipped: result.skipped, filePath: result.filePath }, { notes: 3, images: 1, missing: 0, skipped: ['Gone note'], filePath: path.join(dir, 'Parent.md') });
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['Parent', 'Parent.md']);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'Parent')).sort(), ['Child.md', 'Other.md', 'media']);
+  const parent = fs.readFileSync(path.join(dir, 'Parent.md'), 'utf8'), child = fs.readFileSync(path.join(dir, 'Parent', 'Child.md'), 'utf8');
+  assert.ok(parent.includes('See [the child](Parent/Child.md).'), parent);
+  assert.ok(child.includes('Back to [Parent](../Parent.md)'), child);
+  assert.ok(child.includes('![Map](media/Child-1.png)'), child);
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'Parent', 'media', 'Child-1.png')), PNG);
+  assert.ok(fs.readFileSync(path.join(dir, 'Parent', 'Other.md'), 'utf8').includes('Not exported'), 'a link to a note outside the export stays its text');
+  // A second export never writes into the first: the top note takes a new name.
+  const again = await exportTree({ tree: { id: 'other', title: 'Parent', children: [] }, ...deps(dir, ''), chooseFolder: async () => dir, readNote: async () => ({ title: 'Parent', blocks: [{ type: 'paragraph', content: [t('x')] }] }) });
+  assert.equal(again.filePath, path.join(dir, 'Parent 2.md'));
+});
+
+test('a heading that ends in " #" keeps its "#" when read back as Markdown', () => {
+  const md = toMarkdown([{ type: 'heading', level: 2, text: 'Ranked #' }]);
+  assert.ok(md.includes('## Ranked \\#'), md);
 });

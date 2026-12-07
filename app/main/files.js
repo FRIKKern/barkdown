@@ -5,10 +5,33 @@ const path = require('path');
 const IGNORE = new Set(['node_modules', '.git', 'dist', 'release', 'build', '.next', 'coverage', '__pycache__', '.DS_Store', 'test-results']);
 const MAX_FILE = 2 * 1024 * 1024;
 
+// Tree and search share one rule: hidden folders (.venv, .cache, ...) stay out, except .github.
+function skipped(entry) {
+  return IGNORE.has(entry.name) || entry.name.startsWith('.') && entry.isDirectory() && entry.name !== '.github';
+}
+
 function resolveInside(root, relative) {
   const absoluteRoot = path.resolve(root);
   const target = path.resolve(absoluteRoot, relative || '.');
   if (target !== absoluteRoot && !target.startsWith(absoluteRoot + path.sep)) {
+    throw new Error(`Path escapes the working folder: ${relative}`);
+  }
+  // The text check alone lets a link inside the folder lead elsewhere: compare real paths,
+  // using the nearest existing ancestor for a file that does not exist yet.
+  let realRoot;
+  try { realRoot = fs.realpathSync(absoluteRoot); } catch { return target; }
+  let probe = target;
+  while (probe !== absoluteRoot) {
+    try { fs.lstatSync(probe); break; } catch (error) {
+      // A file used as a folder ('notes.md/x') would otherwise surface Node's raw ENOTDIR with the full path.
+      if (error.code === 'ENOTDIR') throw new Error(`${relative} runs through a file, not a folder`);
+      if (error.code !== 'ENOENT') throw error;
+    }
+    probe = path.dirname(probe);
+  }
+  let realProbe;
+  try { realProbe = fs.realpathSync(probe); } catch { realProbe = null; } // a dangling link has no safe destination
+  if (realProbe === null || realProbe !== realRoot && !realProbe.startsWith(realRoot + path.sep)) {
     throw new Error(`Path escapes the working folder: ${relative}`);
   }
   return target;
@@ -28,7 +51,7 @@ function tree(root, options = {}) {
     entries.sort((a, b) => (a.isDirectory() === b.isDirectory() ? a.name.localeCompare(b.name) : a.isDirectory() ? -1 : 1));
     const out = [];
     for (const entry of entries) {
-      if (IGNORE.has(entry.name) || entry.name.startsWith('.') && entry.isDirectory() && entry.name !== '.github') continue;
+      if (skipped(entry)) continue;
       if (++count > maxEntries) break;
       const rel = path.relative(root, path.join(dir, entry.name)).split(path.sep).join('/');
       if (entry.isDirectory()) out.push({ name: entry.name, path: rel, type: 'dir', children: depth < maxDepth ? walk(path.join(dir, entry.name), depth + 1) : [] });
@@ -42,7 +65,8 @@ function tree(root, options = {}) {
 function read(root, relative) {
   const target = resolveInside(root, relative);
   const stat = fs.statSync(target);
-  if (stat.size > MAX_FILE) throw new Error(`File is larger than ${MAX_FILE / 1024 / 1024} MB`);
+  if (stat.isDirectory()) throw new Error(`${relative} is a folder, not a file`);
+  if (stat.size > MAX_FILE) throw new Error(`${relative} is larger than ${MAX_FILE / 1024 / 1024} MB`);
   const buffer = fs.readFileSync(target);
   const binary = buffer.subarray(0, 8000).includes(0);
   return { path: relative, size: stat.size, mtime: stat.mtimeMs, binary, text: binary ? null : buffer.toString('utf8') };
@@ -51,6 +75,10 @@ function read(root, relative) {
 function write(root, relative, text, expectedMtime) {
   if (!fs.statSync(path.resolve(root)).isDirectory()) throw new Error('Working folder is not a directory: ' + root);
   const target = resolveInside(root, relative);
+  // Say so before the conflict check reads it or the write hits Node's raw EISDIR.
+  let existing = null;
+  try { existing = fs.statSync(target); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (existing?.isDirectory()) throw new Error(`${relative} is a folder, not a file`);
   if (expectedMtime != null) {
     try {
       const stat = fs.statSync(target);
@@ -69,6 +97,12 @@ function exists(root, relative) {
 function search(root, query, limit = 60) {
   const absoluteRoot = path.resolve(root);
   const results = [];
+  // An empty needle matches every line; a missing one would throw on lowercase.
+  if (typeof query !== 'string' || query === '') return results;
+  // Same plain words as tree and write instead of readdir's raw ENOENT/ENOTDIR with the full path.
+  let rootStat = null;
+  try { rootStat = fs.statSync(absoluteRoot); } catch { /* reported below */ }
+  if (!rootStat?.isDirectory()) throw new Error('Working folder is not a directory: ' + root);
   const needle = query.toLowerCase();
   const walk = dir => {
     if (results.length >= limit) return;
@@ -82,7 +116,7 @@ function search(root, query, limit = 60) {
     }
     for (const entry of entries) {
       if (results.length >= limit) return;
-      if (IGNORE.has(entry.name)) continue;
+      if (skipped(entry)) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) { walk(full); continue; }
       if (!entry.isFile()) continue;

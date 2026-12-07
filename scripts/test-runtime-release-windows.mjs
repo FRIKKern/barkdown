@@ -11,7 +11,10 @@ const require = createRequire(import.meta.url);
 const { releaseSecrets } = require('../app/main/local-barkpark-source.js');
 const barkpark = require('../app/main/barkpark.js');
 const [releaseArg,postgresArg,evidenceArg]=process.argv.slice(2);
-if (!releaseArg || !postgresArg || !evidenceArg) throw new Error('Usage: node scripts/test-runtime-release-windows.mjs <release> <postgres bundle> <new evidence>');
+if (!releaseArg || !postgresArg || !evidenceArg) {
+  console.error('Usage: node scripts/test-runtime-release-windows.mjs <release> <postgres bundle> <new evidence>');
+  process.exit(2);
+}
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Windows x64 host required');
 const sourceMark=JSON.parse(fs.readFileSync(path.join(path.resolve(releaseArg),'barkdown-release.json'),'utf8'));
 assert.equal(sourceMark.version,1);assert.equal(sourceMark.platform,'win32');assert.equal(sourceMark.arch,'x64');assert.equal(sourceMark.matchesPin,true);

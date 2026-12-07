@@ -275,4 +275,11 @@ function clipPage({ html, url, selectionHtml = null, now = new Date(), parse, ma
   return { title, markdown, truncated };
 }
 
-module.exports = { clipPage, MAX_CHARS };
+// A clip as one Markdown file (website tab › Copy / Save page as Markdown): the title as a heading, then the
+// source line and the article, as clipPage gave them.
+function clipMarkdown({ title, markdown }) {
+  const heading = collapse(String(title || '')).trim() || 'Clipped page';
+  return `# ${heading}\n\n${String(markdown || '').replace(/\s+$/, '')}\n`;
+}
+
+module.exports = { clipPage, clipMarkdown, MAX_CHARS };

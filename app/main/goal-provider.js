@@ -69,7 +69,11 @@ function createGoalProvider({ agent = require('./agent'), resolve, transcripts, 
         check((resolved.chat.model || null) === request.context.model && (resolved.chat.effort || null) === request.context.effort, 'Worker model or effort changed; recapture explicitly');
         for (const image of request.images) {
           const expectedRoot = path.join(fs.realpathSync(resolved.scope.storeDir), 'attachments');
-          const actual = fs.realpathSync(image.path);
+          let actual;
+          try { actual = fs.realpathSync(image.path); } catch (error) {
+            if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(error.code)) throw error;
+            throw Object.assign(new Error(`Attachment ${path.basename(image.path || image.name || 'image')} is unavailable. Remove it or attach it again.`), { code: 'BARKDOWN_ATTACHMENT_UNAVAILABLE' });
+          }
           const relative = path.relative(expectedRoot, actual);
           check(relative && !relative.startsWith('..') && !path.isAbsolute(relative), 'Assignment image is outside its profile attachments');
           check(fs.statSync(actual).isFile() && fs.statSync(actual).size <= 20 * 1024 * 1024, 'Invalid assignment image');
@@ -95,7 +99,7 @@ function createGoalProvider({ agent = require('./agent'), resolve, transcripts, 
             if (event.type === 'text_delta') text += event.text || '';
             if (event.type === 'text_replace') text = event.text || '';
             if (event.type === 'text_break' && text && !text.endsWith('\n')) text += '\n\n';
-            if (structured && text.length > 100000) throw new Error('Coordinator response exceeded its bounded format');
+            if (structured && text.length > 100000) throw Object.assign(new Error('The coordinator reply passed 100,000 characters and was stopped.'), { oversized: true });
             if (text.length > 100000) text = text.slice(-100000);
             let visibleEvent = event;
             if (structured && ['text_delta', 'text_replace', 'text_break'].includes(event.type)) {
@@ -121,7 +125,7 @@ function createGoalProvider({ agent = require('./agent'), resolve, transcripts, 
         if (signal.aborted || fault) cancel();
         const finished = await waitForTermination();
         let outcome;
-        if (fault) outcome = { status: 'interrupted', text: `Transcript acknowledgement failed: ${fault.message}` };
+        if (fault) outcome = { status: 'interrupted', text: fault.oversized ? fault.message : `Transcript acknowledgement failed: ${fault.message}` };
         else if (finished.status === 'cleanup-failed' || finished.status === 'finished' || !terminal) outcome = { status: 'interrupted', text: 'Provider ended without a clean, acknowledged terminal result; reconcile before retry.' };
         else if (signal.aborted || finished.cancelled || finished.status === 'cancelled') outcome = { status: 'cancelled', text };
         else if (finished.status === 'failed' || terminal.status === 'failed') outcome = { ...terminal, status: 'failed', text: terminal.text || text };

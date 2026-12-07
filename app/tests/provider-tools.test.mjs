@@ -47,6 +47,35 @@ const env = { PATH: bin, HOME: root };
   assert.match((await none.inspect('claude')).problem, /Claude Code was not found on the PATH/);
 }
 {
+  // Each chat run builds its own tools instance with the shared cache: two runs on one install run --version once.
+  const { SHARED_CACHE } = require('../main/provider-tools'); SHARED_CACHE.clear(); let spawns = 0;
+  const run = () => createProviderTools({ settings: () => ({}), env: async () => env, home: root, timeoutMs: 2000, cache: SHARED_CACHE, spawnImpl: (...a) => { spawns++; return fixtureSpawn(...a); } }).inspect('claude');
+  assert.equal((await run()).ok, true); assert.equal((await run()).ok, true);
+  assert.equal(spawns, 1, 'the second chat reuses the first check');
+  SHARED_CACHE.clear();
+}
+{
+  // A --version that timed out is not remembered: the next check runs the tool again and can be ok.
+  let spawns = 0; const { EventEmitter } = require('node:events');
+  const spawnImpl = () => { spawns++; const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.kill = () => {};
+    if (spawns > 1) setImmediate(() => { child.stdout.emit('data', '2.1.276 (Claude Code)\n'); child.emit('close', 0); });
+    return child; };
+  const tools = createProviderTools({ settings: () => ({}), env: async () => env, home: root, timeoutMs: 200, spawnImpl });
+  assert.match((await tools.inspect('claude')).problem, /did not finish/);
+  const again = await tools.inspect('claude');
+  assert.deepEqual([again.ok, again.version, spawns], [true, '2.1.276', 2], 'a timeout is tried again, not cached');
+}
+{
+  // A --version stopped by a signal (crash, out of memory) names the signal and is not remembered.
+  let spawns = 0; const { EventEmitter } = require('node:events');
+  const spawnImpl = () => { spawns++; const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.kill = () => {};
+    setImmediate(() => child.emit('close', null, 'SIGSEGV')); return child; };
+  const tools = createProviderTools({ settings: () => ({}), env: async () => env, home: root, timeoutMs: 2000, spawnImpl });
+  const first = await tools.inspect('claude');
+  assert.equal(first.ok, false); assert.match(first.problem, /--version was stopped by SIGSEGV/); assert.doesNotMatch(first.problem, /exited null/);
+  await tools.inspect('claude'); assert.equal(spawns, 2, 'a signal end is tried again, not cached');
+}
+{
   // The override reaches the sign-in worker's resolver: an existing absolute file is the answer, anything else is none.
   assert.equal(resolveProviderCli('claude', { env, override: impostor }), impostor);
   assert.equal(resolveProviderCli('claude', { env, override: path.join(root, 'missing') }), null);
@@ -70,5 +99,23 @@ const env = { PATH: bin, HOME: root };
   assert.equal(fitOf('codex', TESTED.codex.cli).fit, 'tested'); assert.equal(fitOf('claude', null).fit, 'unknown');
 }
 console.log('Provider versions: the stamp matches the pinned SDKs and the fit classification passed.');
+{
+  // Codex's default model is a top-level key of ~/.codex/config.toml; a [profiles.*] model is not the default.
+  const { defaultModel, defaultEffort } = require('../main/providers/codex');
+  const home = path.join(root, 'codex-home'); fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+  const config = path.join(home, '.codex', 'config.toml');
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = home; process.env.USERPROFILE = home;
+  try {
+    fs.writeFileSync(config, '[profiles.x]\nmodel = "o3"\nmodel_reasoning_effort = "high"\n');
+    assert.equal(defaultModel(), null, 'a profile table model is not Codex default');
+    assert.equal(defaultEffort(), 'medium');
+    fs.writeFileSync(config, "model = 'gpt-5'\n\n[profiles.x]\nmodel = \"o3\"\n");
+    assert.equal(defaultModel(), 'gpt-5');
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+}
+console.log('Codex config: only top-level keys above the first table set the default model and effort.');
 fs.rmSync(root, { recursive: true, force: true });
 console.log('Provider tools: PATH and Settings resolution, --version sanity run with impostor, broken, slow and missing files, caching, and the resolver override passed.');

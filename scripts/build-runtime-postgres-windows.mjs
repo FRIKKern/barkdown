@@ -12,8 +12,8 @@ export function checkArchive(archive) {
   if (sha256(archive) !== pin.sha256) throw new Error('Archive SHA256 does not match the recorded Windows PostgreSQL pin');
 }
 export function build(archiveArg, outputArg) {
+  if (!archiveArg) throw new Error('Usage: node scripts/build-runtime-postgres-windows.mjs <archive.zip> [new output folder]');
   if (process.platform !== pin.platform || process.arch !== pin.arch) throw new Error('This assembler requires Windows x64');
-  if (!archiveArg) throw new Error('Usage: <archive.zip> [new output folder]');
   const archive = fs.realpathSync(path.resolve(archiveArg));
   const output = unusedDestination(outputArg || path.join(root, 'runtime', `postgres-${pin.postgres}-win32-x64`));
   checkArchive(archive); // Refuse before creating a destination or invoking archive extraction.
@@ -34,5 +34,11 @@ export function build(archiveArg, outputArg) {
   return output;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { build(...process.argv.slice(2)); } catch (error) { console.error(error.message); process.exitCode = 1; }
+  const [archiveArg, outputArg, ...extra] = process.argv.slice(2);
+  if (!archiveArg || extra.length) {
+    console.error('Usage: node scripts/build-runtime-postgres-windows.mjs <archive.zip> [new output folder]');
+    process.exitCode = 2;
+  } else {
+    try { build(archiveArg, outputArg); } catch (error) { console.error(error.message); process.exitCode = 1; }
+  }
 }

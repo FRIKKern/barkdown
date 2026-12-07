@@ -91,7 +91,8 @@ function acquireLease(root) {
   const owner = { pid: process.pid, nonce: crypto.randomUUID() };
   try {
     if (fs.existsSync(file)) {
-      const previous = JSON.parse(fs.readFileSync(file, 'utf8'));
+      let previous;
+      try { previous = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new Error('Invalid journal lease; inspect before recovery'); }
       assert(Number.isSafeInteger(previous.pid) && previous.pid > 0 && UUID.test(previous.nonce), 'Invalid journal lease; inspect before recovery');
       let alive = true;
       try { process.kill(previous.pid, 0); } catch (error) { if (error.code === 'ESRCH') alive = false; }
@@ -101,7 +102,8 @@ function acquireLease(root) {
     fs.writeFileSync(file, JSON.stringify(owner), { flag: 'wx' });
   } finally { fs.closeSync(fd); fs.unlinkSync(guard); }
   const assertOwned = () => {
-    const current = JSON.parse(fs.readFileSync(file, 'utf8'));
+    let current;
+    try { current = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new Error('Journal lease changed unexpectedly'); }
     assert(current.nonce === owner.nonce && current.pid === owner.pid, 'Journal lease changed unexpectedly');
   };
   const release = () => {
@@ -123,7 +125,7 @@ function openJournal(root) {
   let acknowledgedBytes = null;
   try { if (fs.existsSync(file)) {
     acknowledgedBytes = fs.readFileSync(file);
-    data = JSON.parse(acknowledgedBytes);
+    try { data = JSON.parse(acknowledgedBytes); } catch { throw new Error('Unreadable goal journal; inspect before recovery'); }
     assert(data.version === 1 && Number.isSafeInteger(data.revision) && data.revision >= 0 && Array.isArray(data.goals), 'Unsupported goal journal');
     const keys = new Set();
     for (const g of data.goals) { validateGoal(g); const k = key(g.profileId, g.id); assert(!keys.has(k), 'Duplicate goal ownership'); keys.add(k); }
@@ -204,7 +206,8 @@ class GoalScheduler {
   start(profileId, id, { contexts = {} } = {}) {
     assert(!this.draining, 'Scheduler is preparing for migration');
     const g = this.change(profileId, id, g => {
-      assert(['planned', 'paused'].includes(g.status), 'Goal cannot start from this state');
+      // Keep the message start; callers match it. The tail names the state the person sees.
+      assert(['planned', 'paused'].includes(g.status), `Goal cannot start from this state; it is ${{ active: 'running', review: 'ready for review' }[g.status] || g.status}`);
       assert(!g.tasks.some(t => ['running', 'interrupted'].includes(t.status) || t.needsPerson), 'Reconcile unresolved attempts before resume');
       assert(![...this.live.values()].some(r => r.profileId === profileId && r.goalId === id), 'Prior runs have not stopped');
       assert(this.now() < g.deadline, 'Deadline already passed');
@@ -217,7 +220,9 @@ class GoalScheduler {
   stop(profileId, id, status) {
     assert(['paused', 'cancelled', 'expired'].includes(status), 'Invalid stop state');
     this.change(profileId, id, g => {
-      assert(!['completed', 'cancelled', 'expired'].includes(g.status), 'Goal is terminal');
+      assert(!['completed', 'cancelled', 'expired'].includes(g.status), `Goal is terminal; it is already ${g.status}`);
+      // Resuming a reviewed goal would make it active with nothing to dispatch and no way to complete.
+      assert(!(status === 'paused' && g.status === 'review'), 'Goal is ready for review; complete or cancel it');
       g.status = status;
       for (const t of g.tasks) if (t.status === 'running') {
         t.status = 'interrupted'; Object.assign(t.attempts.at(-1), { status: 'interrupted', reason: `${status}; cancellation requested, effects need reconciliation` });

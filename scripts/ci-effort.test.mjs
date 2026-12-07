@@ -35,9 +35,13 @@ assert.equal(replay.status,0,replay.stderr);
 assert.deepEqual(JSON.parse(replay.stdout),JSON.parse(JSON.stringify(s)));
 const overwrite=spawnSync(process.execPath,[script,'--input',input,'--output',input],{encoding:'utf8'});
 assert.equal(overwrite.status,1);
-assert.match(overwrite.stderr,/EEXIST/);
+assert.match(overwrite.stderr,/output exists; snapshots are never overwritten/);
+assert.equal(fs.readFileSync(input,'utf8'),original);
+const liveOverwrite=spawnSync(process.execPath,[script,'--repo','a/b','--branch','main','--output',input],{encoding:'utf8',env:{...process.env,PATH:''}});
+assert.equal(liveOverwrite.status,1);
+assert.match(liveOverwrite.stderr,/output exists; snapshots are never overwritten/);
 assert.equal(fs.readFileSync(input,'utf8'),original);
 const invalid=spawnSync(process.execPath,[script,'--repo','FRIKKern/barkdown','--branch','main','--limit','999'],{encoding:'utf8'});
-assert.equal(invalid.status,1);
+assert.equal(invalid.status,2); // A wrong call exits 2; collection, read and write failures exit 1.
 assert.match(invalid.stderr,/limit/);
 console.log('Offline replay, retained-snapshot overwrite refusal and bounded live input passed.');

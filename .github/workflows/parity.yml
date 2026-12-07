@@ -45,8 +45,10 @@ jobs:
       - uses: actions/checkout@v4
       - id: ref
         name: Resolve the Barkpark ref
+        env:
+          BARKPARK_REF_INPUT: ${{ github.event.inputs.barkpark_ref }}
         run: |
-          ref="${{ github.event.inputs.barkpark_ref }}"
+          ref="$BARKPARK_REF_INPUT"
           [ -n "$ref" ] || ref="$(tr -d '[:space:]' < app/BARKPARK_REF)"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "Barkpark @ $ref"
@@ -100,6 +102,21 @@ jobs:
           BARKDOWN_PROVIDER: api
           ELECTRON_DISABLE_SANDBOX: '1'
         run: xvfb-run -a --server-args="-screen 0 1600x1000x24" node tests/parity.mjs
+      - name: Postgres server tools for the journey's own runtime (the rows use the service container)
+        # The journey runs initdb and pg_ctl itself; the runner may carry only the client. No default cluster is created.
+        if: success() || failure()
+        run: |
+          server() { ls /usr/lib/postgresql/*/bin/pg_ctl 2>/dev/null | sort -V | tail -n 1 | xargs -r dirname || true; }
+          bin="$(server)"
+          if [ -z "$bin" ]; then
+            sudo mkdir -p /etc/postgresql-common/createcluster.d
+            echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.d/no-main-cluster.conf
+            sudo apt-get install -y -q postgresql
+            bin="$(server)"
+          fi
+          test -x "$bin/initdb" && test -x "$bin/pg_ctl"
+          echo "$bin" >> "$GITHUB_PATH"
+          echo "Postgres server tools: $bin"
       - name: The journey (create a profile, agent edit, restart and forced kill, move; nothing lost)
         # Runs whether or not a parity row failed; its own runtime from the same checkout, on its own ports.
         if: success() || failure()

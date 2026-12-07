@@ -31,7 +31,8 @@ const TEXT_LIMIT = 60000, CONSOLE_LIMIT = 500, NETWORK_LIMIT = 500, NAVIGATE_TIM
 // [key, code, virtual key, character]: Enter and Space carry a character so pages see keypress and submit forms.
 const KEYS = { enter: ['Enter', 'Enter', 13, '\r'], return: ['Enter', 'Enter', 13, '\r'], tab: ['Tab', 'Tab', 9], escape: ['Escape', 'Escape', 27], esc: ['Escape', 'Escape', 27], backspace: ['Backspace', 'Backspace', 8], delete: ['Delete', 'Delete', 46],
   arrowup: ['ArrowUp', 'ArrowUp', 38], arrowdown: ['ArrowDown', 'ArrowDown', 40], arrowleft: ['ArrowLeft', 'ArrowLeft', 37], arrowright: ['ArrowRight', 'ArrowRight', 39], up: ['ArrowUp', 'ArrowUp', 38], down: ['ArrowDown', 'ArrowDown', 40], left: ['ArrowLeft', 'ArrowLeft', 37], right: ['ArrowRight', 'ArrowRight', 39],
-  home: ['Home', 'Home', 36], end: ['End', 'End', 35], pageup: ['PageUp', 'PageUp', 33], pagedown: ['PageDown', 'PageDown', 34], space: [' ', 'Space', 32, ' '] };
+  home: ['Home', 'Home', 36], end: ['End', 'End', 35], pageup: ['PageUp', 'PageUp', 33], pagedown: ['PageDown', 'PageDown', 34], space: [' ', 'Space', 32, ' '], plus: ['+', 'Equal', 187, '+'], '+': ['+', 'Equal', 187, '+'] };
+for (let n = 1; n <= 12; n++) KEYS['f' + n] = ['F' + n, 'F' + n, 111 + n];
 const MODIFIERS = { alt: 1, option: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, super: 4, shift: 8 };
 // Editing commands Chromium performs for the mac shortcuts (dispatchKeyEvent's `commands`).
 const COMMANDS = { a: 'selectAll', c: 'copy', v: 'paste', x: 'cut', z: 'undo' };
@@ -52,26 +53,39 @@ function sensitivity({ name = '', role = '', password = false } = {}) {
   return null;
 }
 const hostOf = url => { try { return new URL(url).hostname.toLowerCase(); } catch { return ''; } };
-// Is this address on the allow-list? Entries match the host or any subdomain of it.
+// Is this address on the allow-list? Entries match the host or any subdomain of it; a leading '*.' or '.' on an entry
+// is dropped. An entry with a ':port' matches only on that port (a visit with no port is on 80 or 443 by its scheme);
+// an entry without one matches every port.
+const defaultPort = { 'http:': '80', 'https:': '443' };
 function siteAllowed(sites, url) {
   if (!sites || sites.mode !== 'list') return true;
-  const host = hostOf(url); if (!host) return false;
-  return (sites.list || []).some(entry => { const e = String(entry).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''); return e && (host === e || host.endsWith('.' + e)); });
+  let parsed; try { parsed = new URL(url); } catch { return false; }
+  const host = parsed.hostname.toLowerCase(); if (!host) return false;
+  const port = parsed.port || defaultPort[parsed.protocol] || '';
+  return (sites.list || []).some(entry => {
+    let e = String(entry).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^\*?\./, ''), want = '';
+    const m = e.match(/^(\[[^\]]*\]|[^:]*):(\d*)$/); if (m) { e = m[1]; want = m[2]; }
+    return e && (host === e || host.endsWith('.' + e)) && (!want || want === port);
+  });
 }
 const clip = (value, limit = TEXT_LIMIT) => { const s = String(value ?? ''); return s.length > limit ? s.slice(0, limit) + `\n… (${s.length - limit} more characters not shown)` : s; };
 
 // A key chord like "cmd+shift+p", "Return", "a" → the DevTools key events to send.
 function parseKey(chord) {
-  const parts = String(chord || '').split('+').map(p => p.trim()).filter(Boolean);
+  // A trailing empty part is the plus key itself: "+" and "cmd++".
+  const split = String(chord || '').split('+').map(p => p.trim());
+  const parts = split.filter(Boolean); if (split.length > 1 && split.at(-1) === '') parts.push('+');
   if (!parts.length) fail('browser_key', 'Name a key, like Return, Tab or cmd+a');
   let modifiers = 0; const names = [];
   for (const part of parts) { const m = MODIFIERS[part.toLowerCase()]; if (m !== undefined && parts.length > 1 && part !== parts.at(-1)) modifiers |= m; else names.push(part); }
   const name = names.at(-1) || parts.at(-1);
   const known = KEYS[name.toLowerCase()];
-  const [key, code, vk, character] = known || (name.length === 1 ? [name, (/[a-z]/i.test(name) ? 'Key' + name.toUpperCase() : /[0-9]/.test(name) ? 'Digit' + name : ''), name.toUpperCase().charCodeAt(0)] : [name, name, 0]);
+  // Shift alone on a letter types the capital letter, as a keyboard does.
+  const letter = !known && modifiers === 8 && /^[a-z]$/i.test(name) ? name.toUpperCase() : name;
+  const [key, code, vk, character] = known || (name.length === 1 ? [letter, (/[a-z]/i.test(name) ? 'Key' + name.toUpperCase() : /[0-9]/.test(name) ? 'Digit' + name : ''), name.toUpperCase().charCodeAt(0)] : [name, name, 0]);
   const printable = (known ? Boolean(character) : name.length === 1) && !(modifiers & ~8);
   const commands = (modifiers & 4) && name.length === 1 && COMMANDS[name.toLowerCase()] ? [COMMANDS[name.toLowerCase()]] : undefined;
-  return { key, code, windowsVirtualKeyCode: vk, modifiers, text: printable ? (character || name) : undefined, commands };
+  return { key, code, windowsVirtualKeyCode: vk, modifiers, text: printable ? (character || letter) : undefined, commands };
 }
 
 // The accessibility tree as lines with refs, the shape the models were trained on. A node keeps its ref
@@ -155,6 +169,7 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
     return { state, send: (method, params) => contents.debugger.sendCommand(method, params) };
   }
   const push = (list, item, limit) => { list.push(item); if (list.length > limit) list.splice(0, list.length - limit); };
+  const patternOf = pattern => { try { return new RegExp(String(pattern), 'i'); } catch (error) { fail('browser_pattern', `Not a valid pattern: ${error.message}`); } };
   const evaluate = async (c, expression) => { const r = await c.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture: true }); if (r.exceptionDetails) fail('browser_js', r.exceptionDetails.exception?.description || r.exceptionDetails.text || 'The page threw'); return r.result?.value; };
   const viewport = c => evaluate(c, '({ width: innerWidth, height: innerHeight, scrollX, scrollY, dpr: devicePixelRatio, url: location.href, title: document.title })');
   // A short-lived marker where the agent acts, so the person sees it (hidden from the page's own layout).
@@ -164,7 +179,7 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
     const dialog = c.state.dialog; if (!dialog) return '';
     c.state.dialog = null;
     if (!dialog.closed) await c.send('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
-    return `A ${dialog.type} dialog said "${dialog.message}" and was dismissed. `;
+    return `${/^[aeiou]/i.test(dialog.type) ? "An" : "A"} ${dialog.type} dialog said "${dialog.message}" and was dismissed. `;
   }
   // The element an action targets, by ref or by point: role, name, and whether it is a password field.
   async function targetInfo(c, { ref, coordinate }) {
@@ -180,7 +195,8 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
   // a tool error the model can act on; a question left unanswered is a refusal.
   async function allow(chatId, tab, contents, action, info, extra = {}) {
     const { mode } = policy() || {};
-    const reason = sensitivity(info);
+    // A reason the caller names (a local file leaving the machine) asks in every mode.
+    const reason = info.reason || sensitivity(info);
     if (mode !== 'ask' && !reason) return;
     const target = info.name ? `${info.role || 'element'} "${info.name}"` : info.role || 'the page';
     const ok = await ask({ chatId, tabId: tab.id, action, reason: reason || 'an action, in ask-before-every-action mode', target, url: contents.getURL(), ...extra });
@@ -219,15 +235,25 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
     try { await loadOnce(contents, url); }
     catch (error) { if (!retried && /ERR_CONNECTION_RESET|ERR_NETWORK_CHANGED|ERR_TIMED_OUT/.test(error.message)) { log(`[browser] ${url}: ${error.message}; trying once more`); await sleep(500); return navigateTo(contents, url, { retried: true }); } throw error; }
   }
-  async function loadOnce(contents, url) {
+  async function loadOnce(contents, url, start = () => contents.loadURL(url)) {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => { off(); resolve(); }, NAVIGATE_TIMEOUT_MS);
       const done = () => { off(); resolve(); };
       const failed = (_e, code, description, validatedURL, isMainFrame) => { if (code === -3 || !isMainFrame) return; off(); reject(Object.assign(new Error(`Could not load ${validatedURL || url}: ${description || code}`), { code: 'browser_load' })); };
-      const off = () => { clearTimeout(timer); contents.removeListener('did-finish-load', done); contents.removeListener('did-fail-load', failed); };
-      contents.on('did-finish-load', done); contents.on('did-fail-load', failed);
-      contents.loadURL(url).catch(error => { off(); reject(Object.assign(new Error(error.message), { code: 'browser_load' })); });
+      // A step back to a page that differs only by its fragment or pushState loads nothing: it ends on did-navigate-in-page.
+      const inPage = (_e, _url, isMainFrame) => { if (isMainFrame !== false) done(); };
+      const off = () => { clearTimeout(timer); contents.removeListener('did-finish-load', done); contents.removeListener('did-fail-load', failed); contents.removeListener('did-navigate-in-page', inPage); };
+      contents.on('did-finish-load', done); contents.on('did-fail-load', failed); contents.on('did-navigate-in-page', inPage);
+      Promise.resolve().then(start).catch(error => { off(); reject(Object.assign(new Error(error.message), { code: 'browser_load' })); });
     });
+  }
+  // navigate url=back|forward, as Claude in Chrome takes it: one step through the tab's own history.
+  async function stepHistory(chatId, tab, contents, way) {
+    const h = contents.navigationHistory, back = way === 'back';
+    if (!(back ? h.canGoBack() : h.canGoForward())) fail('browser_history', `There is no ${back ? 'earlier' : 'later'} page in this tab.`);
+    const to = h.getEntryAtIndex?.(h.getActiveIndex() + (back ? -1 : 1))?.url || contents.getURL();
+    await allowSite(chatId, tab, to);
+    await loadOnce(contents, to, () => (back ? h.goBack() : h.goForward()));
   }
   function describe(contents) { return { url: contents.getURL(), title: contents.getTitle() }; }
 
@@ -237,12 +263,14 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
       return text(list.length ? JSON.stringify({ tabs: list }, null, 2) : 'This chat has no website tab yet. Open one with tabs_create; it appears beside the person\'s tabs in this chat.');
     },
     async tabs_create({ chatId, url }) {
-      if (url && /^https?:\/\//i.test(url)) await allowSite(chatId, null, url);
+      // A given address that is not http(s) is refused before the tab opens, as navigate does; no url opens a blank tab.
+      if (url && !/^https?:\/\//i.test(String(url))) fail('browser_url', 'Only http(s) addresses can be opened');
+      if (url) await allowSite(chatId, null, url);
       const requestId = crypto.randomUUID();
       const tabId = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => { opening.delete(requestId); reject(Object.assign(new Error('The window did not open a tab in time'), { code: 'browser_open' })); }, OPEN_TIMEOUT_MS);
         opening.set(requestId, value => { clearTimeout(timer); Promise.resolve(value).then(resolve, reject); });
-        send('browser:agent-open', { requestId, chatId, url: url && /^https?:\/\//i.test(url) ? url : null });
+        send('browser:agent-open', { requestId, chatId, url: url || null });
       });
       // The tab exists in the window; its web contents arrive with the next inventory push. A slow first
       // load (Gmail took longer than ten seconds once) is waited for up to the navigation timeout, and the
@@ -250,7 +278,7 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
       for (let i = 0; i < NAVIGATE_TIMEOUT_MS / 100 && !tabsOf(chatId).find(t => t.id === tabId)?.webContentsId; i++) await sleep(100);
       const { tab, contents } = tabIn(chatId, tabId);
       let note = '';
-      if (url && /^https?:\/\//i.test(url)) { try { await navigateTo(contents, url); } catch (error) { log(`[browser] open ${url}: ${error.message}`); note = ` ${error.message}`; } }
+      if (url) { try { await navigateTo(contents, url); } catch (error) { log(`[browser] open ${url}: ${error.message}`); note = ` ${error.message}`; } }
       return text(JSON.stringify({ tab: { ...view(tab), ...describe(contents) } }, null, 2) + note);
     },
     async tabs_close({ chatId, tabId }) {
@@ -260,9 +288,13 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
     },
     async navigate({ chatId, tabId, url }) {
       const { tab, contents } = await active(chatId, tabId);
-      if (!/^https?:\/\//i.test(String(url || ''))) fail('browser_url', 'Only http(s) addresses can be opened');
-      await allowSite(chatId, tab, url);
-      await navigateTo(contents, url);
+      const way = String(url || '').trim().toLowerCase();
+      if (way === 'back' || way === 'forward') await stepHistory(chatId, tab, contents, way);
+      else {
+        if (!/^https?:\/\//i.test(String(url || ''))) fail('browser_url', 'Only http(s) addresses can be opened, or "back" and "forward"');
+        await allowSite(chatId, tab, url);
+        await navigateTo(contents, url);
+      }
       const s = tabs.get(contents.id); if (s) { s.refs.clear(); s.nodeRefs.clear(); s.counter = 0; }
       return text(JSON.stringify({ tab: { tabId: tab.id, ...describe(contents) } }));
     },
@@ -293,10 +325,25 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
       const body = await evaluate(c, 'document.body ? document.body.innerText : ""');
       return text(dialog + `${describe(contents).title} — ${describe(contents).url}\n\n` + clip(body));
     },
+    // Phone or tablet width without moving the tab: the page is laid out at the emulated size, so screenshots,
+    // read_page and clicks all use it. The override lasts until reset or until the tab's DevTools session ends.
+    async resize_window({ chatId, tabId, width, height, reset }) {
+      const { tab, contents } = tabIn(chatId, tabId); const c = await cdp(contents);
+      if (reset === true) await c.send('Emulation.clearDeviceMetricsOverride', {});
+      else {
+        const w = Number(width), h = Number(height), ok = n => Number.isFinite(n) && n >= 200 && n <= 4000;
+        if (!ok(w) || !ok(h)) fail('browser_size', `Width and height must each be between 200 and 4000 CSS pixels; got ${width}×${height}. Pass reset: true to go back to the tab's own size.`);
+        await c.send('Emulation.setDeviceMetricsOverride', { width: Math.round(w), height: Math.round(h), deviceScaleFactor: 0, mobile: false });
+      }
+      const vp = await viewport(c);
+      return text(`${reset === true ? 'Back to the tab\'s own size' : 'Emulating'}: tab ${tab.id} is now ${vp.width}×${vp.height} CSS px.`);
+    },
     async form_input({ chatId, tabId, ref, value }) {
       const { contents } = await active(chatId, tabId); const c = await cdp(contents);
       const backendNodeId = c.state.refs.get(ref); if (!backendNodeId) fail('browser_ref', `Unknown ref ${ref}. Read the page first.`);
       const tab = tabIn(chatId, tabId).tab;
+      // An open dialog blocks every page call until it closes, the password check included.
+      const dialog = await settleDialog(c);
       await allow(chatId, tab, contents, 'form_input', await targetInfo(c, { ref }), { value: typeof value === 'string' ? value.slice(0, 80) : value });
       const { object } = await c.send('DOM.resolveNode', { backendNodeId });
       const r = await c.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true, functionDeclaration: `function (v) {
@@ -306,13 +353,17 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
         if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) { const proto = Object.getPrototypeOf(el); const set = Object.getOwnPropertyDescriptor(proto, 'value')?.set; el.focus(); set ? set.call(el, String(v)) : (el.value = String(v)); fire('input'); fire('change'); return 'value set'; }
         if (el.isContentEditable) { el.focus(); el.textContent = String(v); fire('input'); return 'text set'; }
         return 'not a form control: ' + el.tagName; }`, arguments: [{ value }] });
-      return text(String(r.result?.value));
+      const answer = String(r.result?.value);
+      // The page function reports a missing option or a non-form element in words; nothing was set, so it is a failure.
+      if (/^(no option |not a form control: )/.test(answer)) fail('browser_form', answer);
+      return text(dialog + answer);
     },
-    async computer({ chatId, tabId, action, coordinate, ref, text: typed, scroll_direction, scroll_amount, duration }) {
+    async computer({ chatId, tabId, action, coordinate, start_coordinate, ref, text: typed, scroll_direction, scroll_amount, duration }) {
       const { tab, contents } = await active(chatId, tabId); const c = await cdp(contents);
       const where = async () => { if (ref) return pointOf(c, c.state, ref); if (Array.isArray(coordinate) && coordinate.length === 2) return { x: Math.round(coordinate[0]), y: Math.round(coordinate[1]) }; fail('browser_target', 'Give a ref from read_page/find or a [x, y] coordinate from the last screenshot'); };
+      const isPoint = p => Array.isArray(p) && p.length === 2;
       const dialog = await settleDialog(c);
-      const guarded = async () => { if (['left_click', 'right_click', 'double_click', 'triple_click', 'type', 'form_input'].includes(action) && (ref || coordinate)) await allow(chatId, tab, contents, action, await targetInfo(c, { ref, coordinate }), action === 'type' ? { value: String(typed || '').slice(0, 80) } : {}); else if (action === 'key' && (policy() || {}).mode === 'ask') await allow(chatId, tab, contents, action, { role: 'keyboard', name: String(typed || '') }); };
+      const guarded = async () => { if (['left_click', 'right_click', 'double_click', 'triple_click', 'left_click_drag', 'type', 'form_input'].includes(action) && (ref || coordinate)) await allow(chatId, tab, contents, action, await targetInfo(c, action === 'left_click_drag' ? (isPoint(start_coordinate) ? { coordinate: start_coordinate } : { ref }) : { ref, coordinate }), action === 'type' ? { value: String(typed || '').slice(0, 80) } : {}); else if (action === 'type' && (policy() || {}).mode === 'ask') await allow(chatId, tab, contents, action, { role: 'keyboard' }, { value: String(typed || '').slice(0, 80) }); else if (action === 'key' && (policy() || {}).mode === 'ask') await allow(chatId, tab, contents, action, { role: 'keyboard', name: String(typed || '') }); };
       const say = value => text(dialog + value);
       switch (action) {
         case 'screenshot': {
@@ -329,7 +380,7 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
           await sleep(120);
           return say(`${action.replace('_', ' ')} at ${p.x},${p.y}${ref ? ` (${ref})` : ''}; now ${describe(contents).url}`);
         }
-        case 'mouse_move': case 'hover': { const p = await where(); await showCursor(c, p.x, p.y); await mouse(c, 'mouseMoved', p.x, p.y); return text(`moved to ${p.x},${p.y}`); }
+        case 'mouse_move': case 'hover': { const p = await where(); await showCursor(c, p.x, p.y); await mouse(c, 'mouseMoved', p.x, p.y); return say(`moved to ${p.x},${p.y}`); }
         case 'type': {
           if (typeof typed !== 'string' || !typed) fail('browser_type', 'Give the text to type');
           await guarded();
@@ -344,36 +395,83 @@ function createBrowserTools({ webContentsFromId, send, ask = async () => true, p
           return say(`pressed ${chords.join(' ')}; now ${describe(contents).url}`);
         }
         case 'scroll': {
+          const dir = String(scroll_direction || 'down').toLowerCase();
+          if (!['up', 'down', 'left', 'right'].includes(dir)) fail('browser_action', 'Scroll up, down, left or right');
           const p = Array.isArray(coordinate) && coordinate.length === 2 ? { x: Math.round(coordinate[0]), y: Math.round(coordinate[1]) } : ref ? await pointOf(c, c.state, ref) : await viewport(c).then(v => ({ x: Math.round(v.width / 2), y: Math.round(v.height / 2) }));
-          const amount = Math.max(1, Math.min(Number(scroll_amount) || 3, 30)) * 120, dir = String(scroll_direction || 'down').toLowerCase();
+          const amount = Math.max(1, Math.min(Number(scroll_amount) || 3, 30)) * 120;
           await mouse(c, 'mouseWheel', p.x, p.y, { deltaX: dir === 'right' ? amount : dir === 'left' ? -amount : 0, deltaY: dir === 'down' ? amount : dir === 'up' ? -amount : 0 });
           await sleep(150);
           const vp = await viewport(c);
-          return text(`scrolled ${dir} by ${amount}px; now at ${vp.scrollX},${vp.scrollY}`);
+          return say(`scrolled ${dir} by ${amount}px; now at ${vp.scrollX},${vp.scrollY}`);
         }
-        case 'wait': { const ms = Math.max(0, Math.min((Number(duration) || 1) * 1000, 15000)); await sleep(ms); return text(`waited ${ms / 1000}s; now ${describe(contents).url}`); }
-        default: fail('browser_action', `Unknown action ${action}. Use screenshot, left_click, right_click, double_click, triple_click, mouse_move, type, key, scroll or wait.`);
+        // A drag grabs at start_coordinate (or the ref) and lets go at coordinate, in steps so sliders and sortable lists follow.
+        case 'left_click_drag': {
+          if (!isPoint(coordinate)) fail('browser_target', 'Give the [x, y] coordinate to drag to');
+          if (!isPoint(start_coordinate) && !ref) fail('browser_target', 'Give the start_coordinate [x, y] or a ref to drag from');
+          await guarded();
+          const from = isPoint(start_coordinate) ? { x: Math.round(start_coordinate[0]), y: Math.round(start_coordinate[1]) } : await pointOf(c, c.state, ref);
+          const to = { x: Math.round(coordinate[0]), y: Math.round(coordinate[1]) };
+          await showCursor(c, from.x, from.y);
+          await mouse(c, 'mouseMoved', from.x, from.y);
+          await mouse(c, 'mousePressed', from.x, from.y, { button: 'left', clickCount: 1 });
+          const steps = 8;
+          for (let i = 1; i <= steps; i++) { await mouse(c, 'mouseMoved', Math.round(from.x + (to.x - from.x) * i / steps), Math.round(from.y + (to.y - from.y) * i / steps), { button: 'left', buttons: 1 }); await sleep(16); }
+          await showCursor(c, to.x, to.y);
+          await mouse(c, 'mouseReleased', to.x, to.y, { button: 'left', clickCount: 1 });
+          await sleep(120);
+          return say(`dragged from ${from.x},${from.y}${ref && !isPoint(start_coordinate) ? ` (${ref})` : ''} to ${to.x},${to.y}`);
+        }
+        case 'scroll_to': {
+          if (!ref) fail('browser_target', 'Give the ref of the element to bring into view');
+          const p = await pointOf(c, c.state, ref);
+          const vp = await viewport(c);
+          return say(`${ref} is in view at ${p.x},${p.y}; now at ${vp.scrollX},${vp.scrollY}`);
+        }
+        case 'wait': { const ms = Math.max(0, Math.min((Number(duration) || 1) * 1000, 15000)); await sleep(ms); return say(`waited ${ms / 1000}s; now ${describe(contents).url}`); }
+        default: fail('browser_action', `Unknown action ${action}. Use screenshot, left_click, right_click, double_click, triple_click, left_click_drag, mouse_move, type, key, scroll, scroll_to or wait.`);
       }
     },
     async javascript({ chatId, tabId, code }) {
       const { contents } = tabIn(chatId, tabId); const c = await cdp(contents);
       if (typeof code !== 'string' || !code.trim()) fail('browser_js', 'Give the JavaScript to run');
+      const dialog = await settleDialog(c);
       const value = await evaluate(c, code);
-      return text(clip(typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? 'undefined'));
+      return text(dialog + clip(typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? 'undefined'));
+    },
+    // A local file leaves the machine: the person is asked first in every mode, naming the files and the site.
+    async file_upload({ chatId, tabId, ref, paths }) {
+      const list = (Array.isArray(paths) ? paths : [paths]).filter(p => typeof p === 'string' && p);
+      if (!list.length) fail('browser_file', 'Give one or more absolute file paths to upload');
+      for (const file of list) {
+        if (!path.isAbsolute(file)) fail('browser_file', `${file} is not an absolute path`);
+        let stat = null; try { stat = fs.statSync(file); } catch {}
+        if (!stat?.isFile()) fail('browser_file', `${file} is not an existing file`);
+      }
+      const { tab, contents } = await active(chatId, tabId); const c = await cdp(contents);
+      const backendNodeId = c.state.refs.get(ref); if (!backendNodeId) fail('browser_ref', `Unknown ref ${ref}. Refs come from read_page or find on the current page.`);
+      const dialog = await settleDialog(c);
+      const { object } = await c.send('DOM.resolveNode', { backendNodeId });
+      const kind = await c.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true, functionDeclaration: 'function () { return this instanceof HTMLInputElement && this.type === "file" ? "file" : (this.tagName || "node").toLowerCase() + (this.type ? " of type " + this.type : ""); }' });
+      if (kind.result?.value !== 'file') fail('browser_file_input', `${ref} is not a file upload field (it is ${kind.result?.value || 'something else'}). Find the input of type file.`);
+      const info = c.state.nodeInfo.get(backendNodeId) || {};
+      await allow(chatId, tab, contents, 'file_upload', { role: 'file input', name: info.name || '', reason: 'sending a local file' }, { value: list.join(', ') });
+      await c.send('DOM.setFileInputFiles', { files: list, backendNodeId });
+      return text(dialog + `attached ${list.map(f => path.basename(f)).join(', ')} to ${ref}; the page got a change event`);
     },
     async read_console_messages({ chatId, tabId, pattern, clear }) {
       const { contents } = tabIn(chatId, tabId); const c = await cdp(contents);
-      let entries = c.state.console.slice();
-      if (pattern) { const re = new RegExp(String(pattern), 'i'); entries = entries.filter(e => re.test(e.text)); }
+      let entries = c.state.console.slice(); const kept = entries.length;
+      if (pattern) { const re = patternOf(pattern); entries = entries.filter(e => re.test(e.text)); }
       if (clear) c.state.console.length = 0;
-      return text(entries.length ? clip(entries.map(e => `[${e.level}] ${e.text}${e.url ? ` (${e.url})` : ''}`).join('\n')) : 'No console messages since this tab was first read.');
+      // A pattern that filters every kept entry away is a miss, not an empty log.
+      return text(entries.length ? clip(entries.map(e => `[${e.level}] ${e.text}${e.url ? ` (${e.url})` : ''}`).join('\n')) : pattern && kept ? `No console messages match ${pattern} (${kept} kept).` : 'No console messages since this tab was first read.');
     },
     async read_network_requests({ chatId, tabId, pattern, clear }) {
       const { contents } = tabIn(chatId, tabId); const c = await cdp(contents);
-      let entries = c.state.order.map(id => c.state.network.get(id)).filter(Boolean);
-      if (pattern) { const re = new RegExp(String(pattern), 'i'); entries = entries.filter(e => re.test(e.url)); }
+      let entries = c.state.order.map(id => c.state.network.get(id)).filter(Boolean); const kept = entries.length;
+      if (pattern) { const re = patternOf(pattern); entries = entries.filter(e => re.test(e.url)); }
       if (clear) { c.state.network.clear(); c.state.order.length = 0; }
-      return text(entries.length ? clip(entries.map(e => `${e.method} ${e.status ?? (e.failed ? 'failed: ' + e.failed : 'pending')} ${e.type || ''} ${e.url}`).join('\n')) : 'No requests since this tab was first read.');
+      return text(entries.length ? clip(entries.map(e => `${e.method} ${e.status ?? (e.failed ? 'failed: ' + e.failed : 'pending')} ${e.type || ''} ${e.url}`).join('\n')) : pattern && kept ? `No requests match ${pattern} (${kept} kept).` : 'No requests since this tab was first read.');
     },
   };
   const names = Object.keys(tools);
@@ -400,10 +498,12 @@ function createBrowserBridge(tools, { log = () => {}, withOwner = (_owner, invok
       while ((index = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
         if (!line.trim()) continue;
-        let message; try { message = JSON.parse(line); } catch { socket.write(JSON.stringify({ id: null, ok: false, error: 'bad json' }) + '\n'); continue; }
+        let message; try { message = JSON.parse(line); } catch { message = undefined; }
+        // A line parsing to null, a number or a string is refused here so the rest of the chunk is still served.
+        if (typeof message !== 'object' || message === null) { socket.write(JSON.stringify({ id: null, ok: false, error: 'bad json' }) + '\n'); continue; }
         const reply = value => { try { socket.write(JSON.stringify({ id: message.id, ...value }) + '\n'); } catch {} };
         const captured = capabilities.get(message.token);
-        if (!captured) { reply({ ok: false, error: 'refused' }); return; }
+        if (!captured) { reply({ ok: false, error: 'refused' }); continue; }
         const args = { ...(message.args || {}), chatId: captured.chatId };
         delete args.profileOwner;
         if (captured.owner) args.profileOwner = captured.owner;

@@ -16,7 +16,8 @@ function source(root, name) {
 }
 const runNames = root => fs.existsSync(path.join(root,runsRoot)) ? fs.readdirSync(path.join(root,runsRoot),{withFileTypes:true}).filter(n=>n.isDirectory()).map(n=>n.name) : [];
 export function prepare(root, output, head) {
-  if (path.resolve(output).startsWith(path.resolve(root)+path.sep)) throw Error('Keep bundle output outside the source tree');
+  const out=path.resolve(output), base=path.resolve(root);
+  if (out===base || out.startsWith(base+path.sep)) throw Error('Keep bundle output outside the source tree');
   fs.mkdirSync(output,{recursive:true});
   const approval=path.join(root,'docs/visual/approved.json');
   const state={head,startedAt:new Date().toISOString(),runs:runNames(root),approvalHash:fs.existsSync(approval)?hash(fs.readFileSync(approval)):null};
@@ -147,11 +148,11 @@ export function verifyBundle(root) {
 }
 if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   try {
-    const [command,output]=process.argv.slice(2),root=process.cwd();
+    const [command,output]=process.argv.slice(2),root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
     if(command==='verify' && output) { console.log(JSON.stringify({status:verifyBundle(output).status})); }
     else if(output && ['prepare','pack'].includes(command)) {
       const head=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
       console.log(JSON.stringify(command==='prepare'?prepare(root,output,head):bundle(root,output,{head,capture:process.env.CAPTURE_OUTCOME,compare:process.env.COMPARE_OUTCOME})));
-    } else throw Error('Use prepare|pack <outside-source-directory>, or verify <extracted-artifact>');
+    } else { console.error('Usage: node scripts/ci-review-bundle.mjs prepare|pack <outside-source-directory> | verify <extracted-artifact>');process.exitCode=2; }
   } catch(error) { console.error(error.message);process.exitCode=1; }
 }

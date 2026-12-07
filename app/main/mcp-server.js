@@ -39,7 +39,7 @@ function describe(doc) {
   return [`# ${doc.title}`, `id: ${doc.id} · rev ${doc.rev} · updated ${doc.updatedAt}`, `references: ${(doc.references || []).join(', ') || 'none'} · backlinks: ${(doc.backlinks || []).map(b => b.id).join(', ') || 'none'}`, '', 'Top-level blocks: ' + blocks.join(', '), '', docToMarkdown(doc.content)].join('\n');
 }
 
-const server = new McpServer({ name: 'barkdown', version: '0.6.0' });
+const server = new McpServer({ name: 'barkdown', version: require('../package.json').version });
 
 server.registerTool('list_documents', { description: 'List the documents in the Barkdown library with ids, titles and excerpts. Ids starting with bp: are Barkpark papers on the connected server; the rest are local documents.', inputSchema: {} }, async () => {
   documents.loadAll({ seed: false });
@@ -56,7 +56,7 @@ server.registerTool('search_documents', { description: 'Search the Barkdown libr
 
 server.registerTool('read_document', { description: 'Read a Barkdown document (or a Barkpark paper, id bp:<slug>) as markdown with its revision and block indexes. Opens it beside the chat for the person.', inputSchema: { id: z.string(), format: z.enum(['markdown', 'structured']).optional().describe('Structured returns exact PortableDoc blocks and revision for Paper export and table edits.') } }, async ({ id, format }) => {
   if (isPaper(id)) {
-    if (!barkparkOn()) return text('Barkpark is not connected.');
+    if (!barkparkOn()) return { ...text('Barkpark is not connected.'), isError: true };
     const p = await paper.get(slugOf(id));
     readRevisions.set(id, p.rev);
     if (format === 'structured') return text(barkpark.readablePaper(p, format));
@@ -66,13 +66,13 @@ server.registerTool('read_document', { description: 'Read a Barkdown document (o
   documents.loadAll({ seed: false });
   const doc = documents.get(id);
   if (doc) readRevisions.set(id, doc.rev);
-  return text(doc ? describe(doc) : `No document with id ${id}. Use list_documents.`);
+  return doc ? text(describe(doc)) : { ...text(`No document with id ${id}. Use list_documents.`), isError: true };
 });
 
 // Keep the old tool name as an alias for resumed provider sessions.
 // propose_document_edit is the old name of edit_document; a session resumed from before the retirement may
 // still call it (BARKDOWN_RESUMED_SESSION), a new session never sees it (C089 F6).
-for (const name of ['edit_document', ...(process.env.BARKDOWN_RESUMED_SESSION ? ['propose_document_edit'] : [])]) server.registerTool(name, { description: name === 'propose_document_edit' ? 'The old name of edit_document, kept only so a chat resumed from before the rename still works. It does not propose: it applies the edit directly and saves it, exactly like edit_document. Use edit_document.' : 'Apply a document edit directly and save it, with Undo available in the document. Read the document first. No Keep step. Prefer replace_block for targeted edits; append adds blocks, replace rewrites the body while preserving a locked title.', inputSchema: { id: z.string(), mode: z.enum(['append', 'replace', 'replace_block']), blockIndex: z.number().int().optional(), markdown: z.string(), summary: z.string() } }, async input => {
+for (const name of ['edit_document', ...(process.env.BARKDOWN_RESUMED_SESSION ? ['propose_document_edit'] : [])]) server.registerTool(name, { description: name === 'propose_document_edit' ? 'The old name of edit_document, kept only so a chat resumed from before the rename still works. It does not propose: it applies the edit directly and saves it, exactly like edit_document. Use edit_document.' : 'Apply a document edit directly and save it, with Undo available in the document. Read the document first. No Keep step. Prefer replace_block for targeted edits; append adds blocks, replace rewrites the body while preserving a locked title. Single newlines join into one line; end a line with a backslash or two spaces for a hard line break, and leave a blank line to start a new paragraph.', inputSchema: { id: z.string(), mode: z.enum(['append', 'replace', 'replace_block']), blockIndex: z.number().int().optional(), markdown: z.string(), summary: z.string() } }, async input => {
   try {
     const edit = await agentEdits.apply({ ...input, baseRev: readRevisions.get(input.id) }, isPaper(input.id) ? await toolConnection() : bpFlag());
     readRevisions.set(input.id, edit.afterRev);
@@ -92,7 +92,7 @@ server.registerTool('edit_table', { description: 'Edit existing cells in a Barkp
 
 // Offered only when a library can take a note: without a managed runtime the call could only refuse, and the
 // text the model wrote was lost with it (C089 F1).
-if (paper.managed) server.registerTool('create_document', { description: 'Create a new document in the Barkdown library from markdown. It opens beside the chat.', inputSchema: { title: z.string(), markdown: z.string(), requestId: z.string().uuid().optional().describe('Reuse an uncertain creation request UUID with its original content; never retry as a new creation.') } }, async ({ title, markdown, requestId }) => {
+if (paper.managed) server.registerTool('create_document', { description: 'Create a new document in the Barkdown library from markdown. The title is added as its heading, so start the markdown with the body. It opens beside the chat.', inputSchema: { title: z.string(), markdown: z.string(), requestId: z.string().uuid().optional().describe('Reuse an uncertain creation request UUID with its original content; never retry as a new creation.') } }, async ({ title, markdown, requestId }) => {
   if (paper.managed) {
     try {
       const doc = await paper.create({ title, markdown, requestId }), id = 'bp:' + doc.id;
@@ -106,9 +106,18 @@ if (paper.managed) server.registerTool('create_document', { description: 'Create
 
 server.registerTool('list_conversations', { description: 'List the conversations in this Barkdown workspace: the main chat and its side chats, each with its last question and reply, open tabs and working folder. Use it to see what another chat is doing.', inputSchema: {} }, async () => text(conversations.listConversations()));
 
-server.registerTool('read_conversation', { description: 'Read another conversation\'s transcript (the main chat from a side chat, or a side chat from the main chat) by id from list_conversations. Returns the last messages with what each reply opened or used.', inputSchema: { id: z.string(), limit: z.number().int().optional().describe('How many latest messages to include (default 24)') } }, async ({ id, limit }) => {
-  const transcript = conversations.readConversation(id, { limit: limit || 24 });
-  return text(transcript || `No conversation with id ${id}. Use list_conversations for the ids.`);
+server.registerTool('read_conversation', { description: 'Read another conversation\'s transcript (the main chat from a side chat, or a side chat from the main chat) by id from list_conversations or search_conversations. Returns the last messages, or those around one message, with what each reply opened or used.', inputSchema: { id: z.string(), limit: z.number().int().positive().max(500).optional().describe('How many messages to include, 1 to 500 (default 24)'), around: z.string().optional().describe('A messageId from search_conversations; the transcript is centred on that message, marked with ▶.') } }, async ({ id, limit, around }) => {
+  let transcript;
+  try { transcript = conversations.readConversation(id, { limit: limit || 24, around }); } catch (error) { return { ...text(error.message), isError: true }; }
+  return transcript ? text(transcript) : { ...text(`No conversation with id ${id}. Use list_conversations for the ids.`), isError: true };
+});
+
+// The same search as quick open, over this server's own store: only this profile's chats, the internal direct chat skipped.
+const chatSearch = require('./chat-search').createChatSearch();
+server.registerTool('search_conversations', { description: 'Find words in this workspace\'s chats (main and side chats, the person\'s messages and the replies). Every word and "quoted phrase" must appear in one message; from:me or from:assistant filters by who wrote it. Returns chat id, title, side chat or not with its parent\'s title, message id, role and a snippet, newest chat first. Pass the messageId to read_conversation as around to read the messages near it.', inputSchema: { query: z.string(), limit: z.number().int().positive().max(50).optional().describe('At most this many hits, 1 to 50 (default 12)') } }, async ({ query, limit }) => {
+  const hits = await chatSearch.search(store, query, { limit: limit || 12 });
+  if (!hits.length) return text(`No message in this workspace's chats matches "${query}".`);
+  return text(hits.map(h => ({ chatId: h.chatId, title: h.title, side: h.side, parentTitle: h.parentTitle || undefined, messageId: h.messageId, role: h.role, snippet: h.snippet })));
 });
 
 server.registerTool('open_website', { description: 'Open a website in a work tab beside the chat so the person can see it. Use your own web tools to read its content.', inputSchema: { url: z.string() } }, async ({ url }) => text(`Opened ${url} beside the chat.`));

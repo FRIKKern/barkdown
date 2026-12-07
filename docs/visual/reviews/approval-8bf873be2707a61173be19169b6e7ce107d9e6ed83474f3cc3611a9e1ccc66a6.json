@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-07T02-37-23-061Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T02-37-23-061Z/comparison.json",
+  "manifestHash": "529c2fca189293a18ec5c84c9375398a94eec078596d82955f84e7ecfe028371",
+  "reportHash": "7724fc145d3d1766c0652706d0e71c388e5d5901ef7c59f852d735c331becf73",
+  "reviewer": "Codex",
+  "note": "Reviewed all 45 fixture frames, their prior macOS views and differences, and the nine GIFs. Narrow layouts and visible controls held. The OS version changed. The main pixel differences show goal deadline formatting, and the settings geometry records a Sign in button below the viewport. The light reader frames check theme contrast. All 65 targeted control and capture tests passed. Live Paper capture and its labeled sample transcript have separate provenance.",
+  "reviewedAt": "2026-12-07T02:39:13.008Z"
+}

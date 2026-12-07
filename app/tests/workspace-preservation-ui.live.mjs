@@ -40,8 +40,7 @@ try {
     if (scenario === 'corrupt') fs.writeFileSync(bFile, '{broken');
     app = await launch(); page = await app.firstWindow();
     await page.getByRole('heading', { name: 'Library recovery' }).waitFor();
-    await page.getByRole('button', { name: 'Quit', exact: true }).waitFor();
-    assert.equal(await page.locator('button').count(), 1);
+    assert.deepEqual(await page.getByRole('button').allTextContents(), ['Quit', 'Show library folder']);
     assert.match(await page.locator('.detail').innerText(), /workspace.json/);
     assert.match(await page.locator('.detail').innerText(), /restore the original file or a verified backup/);
     assert.equal(app.windows().length, 1);
@@ -53,5 +52,5 @@ try {
     await page.screenshot({ path: path.join(root, scenario + '-recovery.png') });
     await app.close(); app = null;
   }
-  console.log(JSON.stringify({ passed: ['invalid B switch preserves A draft/selection', 'runtime workspace loss shows unsaved warning and retains draft', 'missing and corrupt selected B restart show actionable Quit-only recovery', 'no workspace replacement or original edits'], root }));
+  console.log(JSON.stringify({ passed: ['invalid B switch preserves A draft/selection', 'runtime workspace loss shows unsaved warning and retains draft', 'missing and corrupt selected B restart offer Quit and Show library folder', 'no workspace replacement or original edits'], root }));
 } finally { await app?.close(); }

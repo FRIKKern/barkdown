@@ -82,18 +82,22 @@ const rows = wanted.length ? ROWS.filter(([name]) => wanted.includes(name)) : RO
 const unknown = wanted.filter(w => !ROWS.some(([name]) => name === w));
 if (unknown.length) { console.error('unknown rows: ' + unknown.join(', ') + '\nknown: ' + ROWS.map(r => r[0]).join(', ')); process.exit(2); }
 
+// A hung row is cut off after this limit, so the job still writes the table instead of being killed.
+const rowTimeoutMs = Number(process.env.PARITY_ROW_TIMEOUT_MS) > 0 ? Number(process.env.PARITY_ROW_TIMEOUT_MS) : 10 * 60 * 1000;
+
 fs.mkdirSync(path.join(appDir, 'test-results'), { recursive: true });
 const results = [];
 for (const [name, script, proves] of rows) {
   const started = Date.now();
-  const r = spawnSync(process.execPath, [path.join(here, script)], { cwd: appDir, encoding: 'utf8', maxBuffer: 64e6, env: { ...process.env, BARKDOWN_PROVIDER: process.env.BARKDOWN_PROVIDER || 'api' } });
+  const r = spawnSync(process.execPath, [path.join(here, script)], { cwd: appDir, encoding: 'utf8', maxBuffer: 64e6, timeout: rowTimeoutMs, env: { ...process.env, BARKDOWN_PROVIDER: process.env.BARKDOWN_PROVIDER || 'api' } });
   const out = (r.stdout || '') + (r.stderr || '');
   const evidence = evidenceFor(name, out);
-  const failure = r.error ? `spawn error: ${r.error.code || r.error.message || 'unknown'}` : r.signal ? `signal ${r.signal}` : r.status !== 0 ? `exit ${r.status ?? 'unknown'}` : null;
+  const timedOut = r.error?.code === 'ETIMEDOUT';
+  const failure = timedOut ? `timed out after ${Math.round(rowTimeoutMs / 1000)}s` : r.error ? `spawn error: ${r.error.code || r.error.message || 'unknown'}` : r.signal ? `signal ${r.signal}` : r.status !== 0 ? `exit ${r.status ?? 'unknown'}` : null;
   const summary = failure ? `${failure}; ${evidence.summary}` : evidence.summary;
   const green = failure === null && evidence.green;
   const seconds = Math.round((Date.now() - started) / 1000);
-  results.push({ name, script, proves, summary, green, seconds, status: r.status, signal: r.signal || null, processFailure: failure, evidence });
+  results.push({ name, script, proves, summary, green, seconds, status: r.status, signal: r.signal || null, processFailure: failure, timedOut, evidence });
   console.log(`${green ? 'GREEN' : 'RED  '} ${name.padEnd(12)} ${summary.padEnd(28)} ${seconds}s  (${proves})`);
   if (!green) {
     // The failing rows' details, so the CI log says which behaviour broke, not just "red".

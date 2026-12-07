@@ -2,7 +2,7 @@
 // Barkdown from source (no runtime needed: --legacy notes) with a throwaway profile, dark theme and a small sample
 // project, drives it the way a person would, records the window, and writes compact loops to site/media through
 // ffmpeg (same budget as scripts/site-media.mjs). Run on a Mac with a desktop session; outputs are committed.
-//   node scripts/site-capture.mjs
+//   node scripts/site-capture.mjs [settings-storage|goal-new|settings-providers|work-tabs ...]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +13,21 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const appDir = path.join(root, 'app');
 const require = createRequire(path.join(appDir, 'package.json'));
 import { _electron as electron } from '../app/tests/lib/playwright.mjs';
+// The launch check accepts only a profile from fixtureFolder(); one under the temp folder is refused before it starts.
+import { fixtureFolder } from '../app/tests/lib/fixture-folder.mjs';
+// Names on the command line pick recordings; a typo would otherwise match nothing and exit 0 having made nothing.
+const NAMES = ['settings-storage', 'goal-new', 'settings-providers', 'work-tabs'];
+const only = process.argv.slice(2);
+const unknown = only.filter(name => !NAMES.includes(name));
+if (unknown.length) {
+  console.error(`site-capture: unknown recording ${unknown.join(', ')}; valid names: ${NAMES.join(', ')}`);
+  process.exit(2);
+}
+// Checked before Electron starts, so a missing ffmpeg is not found only after a full recording.
+try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch {
+  console.error('site-capture: ffmpeg is needed on PATH (brew install ffmpeg)');
+  process.exit(2);
+}
 const out = path.join(root, 'site', 'media');
 const work = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-site-capture-'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -35,25 +50,28 @@ fs.writeFileSync(path.join(home, '.zshrc'), "PROMPT='%F{green}%1~%f $ '\n");
 
 // The loop is cut from the moment the drive starts to the moment it ends, measured on the recording's own clock.
 async function record(name, drive) {
-  const userData = path.join(work, `user-data-${name}`), video = path.join(work, `video-${name}`);
+  const userData = fixtureFolder(`site-capture-${name}-`), video = path.join(work, `video-${name}`);
   const started = Date.now();
   const app = await electron.launch({ executablePath: require('electron'), args: [appDir, '--legacy', `--user-data=${userData}`], recordVideo: { dir: video, size: { width: 1440, height: 900 } },
     env: { ...process.env, HOME: home, ZDOTDIR: home, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: 'sk-ant-site-capture', BARKDOWN_MOCK_KEYCHAIN: '1' } });
-  const page = await app.firstWindow();
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.waitForFunction(() => window.__barkdown?.state.loaded);
-  await page.emulateMedia({ colorScheme: 'dark' });
-  // The work pane is what these recordings show: the chat at 38% instead of 60%.
-  await page.evaluate(() => window.barkdown.settings.set({ chatWidth: 38 }));
-  await page.reload(); await page.waitForFunction(() => window.__barkdown?.state.loaded);
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.evaluate(() => document.querySelectorAll('.bw-toast').forEach(n => n.remove()));
-  await sleep(400);
-  const trim = (Date.now() - started) / 1000;
-  await drive(page);
-  const seconds = (Date.now() - started) / 1000 - trim + 0.6;
-  const file = await page.video().path();
-  await app.close();
+  // Closed in a finally, so a failed drive does not leave the window recording while the work folder is deleted.
+  let trim, seconds, file;
+  try {
+    const page = await app.firstWindow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForFunction(() => window.__barkdown?.state.loaded);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    // The work pane is what these recordings show: the chat at 38% instead of 60%.
+    await page.evaluate(() => window.barkdown.settings.set({ chatWidth: 38 }));
+    await page.reload(); await page.waitForFunction(() => window.__barkdown?.state.loaded);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.evaluate(() => document.querySelectorAll('.bw-toast').forEach(n => n.remove()));
+    await sleep(400);
+    trim = (Date.now() - started) / 1000;
+    await drive(page);
+    seconds = (Date.now() - started) / 1000 - trim + 0.6;
+    file = await page.video().path();
+  } finally { await app.close(); }
   const input = ['-ss', String(trim), '-t', String(seconds), '-i', file];
   const scale = 'fps=24,scale=1280:-2:flags=lanczos,format=yuv420p';
   const ff = args => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { stdio: 'inherit' });
@@ -69,7 +87,7 @@ async function record(name, drive) {
 
 // A picture of the real app (a profile of its own, --profiles, dark), saved as a compact JPEG.
 async function picture(name, drive, env = {}) {
-  const userData = path.join(work, `user-data-${name}`), png = path.join(work, `${name}.png`);
+  const userData = fixtureFolder(`site-capture-${name}-`), png = path.join(work, `${name}.png`);
   const app = await electron.launch({ executablePath: require('electron'), args: [appDir, '--profiles', `--user-data=${userData}`],
     env: { ...process.env, HOME: home, ZDOTDIR: home, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: 'sk-ant-site-capture', BARKDOWN_MOCK_KEYCHAIN: '1', ...env } });
   try {
@@ -84,7 +102,6 @@ async function picture(name, drive, env = {}) {
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', png, '-vf', 'scale=1440:-2', '-q:v', '4', path.join(out, `${name}.jpg`)]);
   console.log(`site-capture: ${name}.jpg ${Math.round(fs.statSync(path.join(out, `${name}.jpg`)).size / 1024)} KB`);
 }
-const only = process.argv.slice(2);
 const wanted = name => !only.length || only.includes(name);
 
 try {

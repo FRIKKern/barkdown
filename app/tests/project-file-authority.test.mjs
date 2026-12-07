@@ -8,6 +8,17 @@ const require=createRequire(import.meta.url), files=require('../main/files');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-project-authority-'));
 fs.writeFileSync(path.join(root,'a.md'),'A original');
 assert.throws(()=>files.tree(path.join(root,'missing-folder')), /ENOENT/, 'missing working folder must not become an empty successful tree');
+// A link inside the working folder that leads outside it passes the text check; the real-path check must refuse it.
+{
+ const work=fs.mkdtempSync(path.join(os.tmpdir(),'bd-link-work-')), outside=fs.mkdtempSync(path.join(os.tmpdir(),'bd-link-outside-'));
+ fs.writeFileSync(path.join(outside,'file'),'outside original');
+ fs.symlinkSync(outside,path.join(work,'out'),'junction');
+ assert.throws(()=>files.read(work,'out/file'),/escapes the working folder/,'reading through a link that leaves the working folder must be refused');
+ assert.throws(()=>files.write(work,'out/file','changed'),/escapes the working folder/,'writing through a link that leaves the working folder must be refused');
+ assert.throws(()=>files.write(work,'out/new-file','created'),/escapes the working folder/,'creating a file through a link that leaves the working folder must be refused');
+ assert.equal(fs.readFileSync(path.join(outside,'file'),'utf8'),'outside original');
+ assert.equal(fs.existsSync(path.join(outside,'new-file')),false);
+}
 const bundle=await build({entryPoints:[fileURLToPath(new URL('../renderer/src/tabs/project.js',import.meta.url))],bundle:true,write:false,format:'iife',globalName:'ProjectPane'});
 const browser=await chromium.launch({headless:true});const page=await browser.newPage();
 const writes=[];

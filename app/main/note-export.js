@@ -42,10 +42,18 @@ function itemParts(item) {
 }
 
 // ---------- Markdown ----------
+// A relative path to an exported note, as relink makes it: encodeURIComponent segments joined by '/', not
+// rooted, ends .md. Only the characters encodeURIComponent leaves (plus '/' and %XX) pass, so no ':', '&' or
+// white space: a Markdown reader decodes entities in a link target, and 'javascript&#58;x.md' would become
+// a live 'javascript:' link.
+const isNotePath = href => typeof href === 'string' && /^(?!\/)(?:[A-Za-z0-9\-_.!~*'()\/]|%[0-9A-Fa-f]{2})*\.md$/i.test(href);
 // Backslash-escape every character that could start markup, so note text never becomes a link, HTML or emphasis.
 // A `(` right after a `]` (or opening a run that may follow one) is escaped too: Barkdown's own small Markdown
 // reader ignores backslashes, and `\](` must not read back as a link there either.
 const mdText = s => String(s).replace(/[\\`*_[\]<>~|]/g, '\\$&').replace(/&(?=#?\w+;)/g, '\\&').replace(/(^|\\\])\(/g, '$1\\(');
+// CommonMark reads a final run of '#' after white space as a heading's closing sequence and drops it, so it is
+// escaped: 'Ranked #' stays 'Ranked #' when read back.
+const mdHeadingEnd = text => text.replace(/(^|[ \t])(#+)([ \t]*)$/, '$1\\$2$3');
 const mdLineStarts = text => text.split('\n').map(line => line.replace(/^(\s*)([#+=-])/, '$1\\$2').replace(/^(\s*\d+)([.)])/, '$1\\$2')).join('\n');
 // A link target with ( ) < > or white space percent-encoded: it cannot close early or open a second link,
 // under CommonMark or Barkdown's own reader (which knows no <…> form), and the address means the same.
@@ -60,7 +68,11 @@ function inlineMd(nodes, ctx = {}) {
   return (nodes || []).map(n => {
     if (!n || typeof n !== 'object') return mdText(String(n ?? ''));
     const inner = () => inlineMd(n.children, ctx);
-    const wrap = (mark, body) => body ? mark + body + mark : '';
+    // White space at either end goes outside the marks: CommonMark reads no closing `**` right after a space.
+    const wrap = (mark, body) => {
+      const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(body);
+      return core ? lead + mark + core + mark + trail : body;
+    };
     switch (n.type) {
       case 'text': return mdText(textOf(n)).replace(/\n/g, ctx.table ? '<br>' : '  \n');
       case 'hardBreak': return ctx.table ? '<br>' : '  \n';
@@ -70,6 +82,10 @@ function inlineMd(nodes, ctx = {}) {
       case 'strikethrough': return wrap('~~', inner());
       case 'link': { const href = safeHref(n.href), body = inner(); return href && body ? `[${body}](${mdUrl(href)})` : body; }
       case 'wikilink': return mdText(n.alias || n.target || '');
+      // A link to another note in the same folder export (exportTree): href is the relative path made there.
+      // A notelink that arrives in a paper's own blocks may carry any address, so only a relative .md path with
+      // no scheme becomes a link; anything else (javascript:, http:, /abs) is written as its label text.
+      case 'notelink': return isNotePath(n.href) ? `[${mdText(n.label)}](${mdUrl(n.href)})` : mdText(n.label ?? '');
       case 'tag': return mdText('#' + (n.name || ''));
       default: return Array.isArray(n.children) ? inner() : mdText(n.value ?? n.text ?? n.fallback ?? '');
     }
@@ -96,7 +112,8 @@ function tableMd(block) {
 function blockMd(block, image) {
   if (!block || typeof block !== 'object') return '';
   switch (block.type) {
-    case 'heading': return '#'.repeat(Math.min(6, Math.max(1, Number(block.level) || 2))) + ' ' + inlineMd(inlineOf(block));
+    // A Markdown heading is one line: a line break inside it becomes a space, so the rest stays in the heading.
+    case 'heading': return '#'.repeat(Math.min(6, Math.max(1, Number(block.level) || 2))) + ' ' + mdHeadingEnd(inlineMd(inlineOf(block)).replace(/[ \t]*\n[ \t]*/g, ' '));
     case 'paragraph': case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': {
       const body = inlineMd(inlineOf(block)) || (Array.isArray(block.items) ? mdText(block.items.filter(i => typeof i === 'string').join(' · ')) : '');
       return mdLineStarts(body);
@@ -104,7 +121,10 @@ function blockMd(block, image) {
     case 'list': return listMd(block);
     case 'blockquote': return mdLineStarts(inlineMd(inlineOf(block))).split('\n').map(l => l ? '> ' + l : '>').join('\n');
     case 'callout': case 'note': {
-      const lines = [...(block.title ? ['**' + mdText(block.title) + '**'] : []), ...mdLineStarts(inlineMd(inlineOf(block))).split('\n').filter((l, i, a) => l || a.length > 1)];
+      // The title is one bold line: line breaks become spaces and end spaces are dropped, since CommonMark reads
+      // no closing `**` right after a space.
+      const title = String(block.title ?? '').replace(/\s*\n\s*/g, ' ').trim();
+      const lines = [...(title ? ['**' + mdText(title) + '**'] : []), ...mdLineStarts(inlineMd(inlineOf(block))).split('\n').filter((l, i, a) => l || a.length > 1)];
       return lines.map(l => l ? '> ' + l : '>').join('\n');
     }
     case 'code': {
@@ -124,11 +144,14 @@ function blockMd(block, image) {
 // `image(block)` gives the address to write for a picture block (or null).
 // An empty heading or paragraph (a new note's blank title row and first line) is left out rather than written
 // as a bare `#` or a blank line, so the first heading with words decides whether the title is added.
-const content = blocks => (Array.isArray(blocks) ? blocks : []).filter(b => !(['heading', 'paragraph'].includes(b?.type) && !blocksToText([b]).trim()));
+// A paragraph that holds only a link to a note (a wikilink or notelink, whose words are its label) is not blank.
+const content = blocks => (Array.isArray(blocks) ? blocks : []).filter(b => !(['heading', 'paragraph'].includes(b?.type) && !blocksToText([b]).trim() && !inlineMd(inlineOf(b)).trim()));
+// Only a leading level-1 heading stands in for the title; a note that opens on '## Section' still gets its title.
+const opensWithTitle = list => list[0]?.type === 'heading' && (Number(list[0].level) || 2) === 1;
 function toMarkdown(blocks, { title, image = () => null } = {}) {
   const list = content(blocks);
   const parts = list.map(b => blockMd(b, image)).filter(Boolean);
-  if (title && list[0]?.type !== 'heading') parts.unshift('# ' + mdText(title));
+  if (title && !opensWithTitle(list)) parts.unshift('# ' + mdHeadingEnd(mdText(title)));
   return parts.join('\n\n') + '\n';
 }
 
@@ -147,6 +170,7 @@ function inlineHtml(nodes) {
       case 'underline': return `<u>${inner()}</u>`;
       case 'link': { const href = safeHref(n.href); return href ? `<a href="${escapeHtml(href)}">${inner()}</a>` : inner(); }
       case 'wikilink': return escapeHtml(n.alias || n.target || '');
+      case 'notelink': return escapeHtml(n.label ?? '');
       case 'tag': return escapeHtml('#' + (n.name || ''));
       default: return Array.isArray(n.children) ? inner() : escapeHtml(n.value ?? n.text ?? n.fallback ?? '');
     }
@@ -190,8 +214,21 @@ const STYLE = 'body{font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",He
 function htmlDocument({ title, blocks, image, remote = true }) {
   const list = content(blocks);
   const csp = `default-src 'none'; img-src data:${remote ? ' https: http:' : ''}; style-src 'unsafe-inline'`;
-  const heading = title && list[0]?.type !== 'heading' ? `<h1>${escapeHtml(title)}</h1>\n` : '';
+  const heading = title && !opensWithTitle(list) ? `<h1>${escapeHtml(title)}</h1>\n` : '';
   return `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${escapeHtml(title || 'Note')}</title>\n<style>${STYLE}</style>\n</head>\n<body>\n<article>\n${heading}${toHtml(list, { image })}\n</article>\n</body>\n</html>\n`;
+}
+
+// printToPDF options for an exported note: its title at the top of every page and "Page n of m" at the bottom
+// (Chromium fills the pageNumber and totalPages spans). The title is escaped here because the header is HTML;
+// the margins leave room so the header and footer never cover the text. Header styles must set a font size.
+function pdfOptions(title) {
+  const band = 'box-sizing:border-box;width:100%;padding:0 0.6in;font:9px Helvetica,Arial,sans-serif;color:#71717a';
+  return {
+    printBackground: true, pageSize: 'A4', displayHeaderFooter: true,
+    margins: { top: 0.8, bottom: 0.8, left: 0.6, right: 0.6 },
+    headerTemplate: `<div style="${band};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(String(title || '').trim() || 'Note')}</div>`,
+    footerTemplate: `<div style="${band};text-align:center">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>`,
+  };
 }
 
 // ---------- pictures ----------
@@ -231,10 +268,15 @@ function makeFolder(filePath, fs) {
   }
   throw new Error('Could not make a new folder for the pictures beside ' + path.basename(filePath));
 }
-const fileName = title => (String(title || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^[\s.-]+|[\s.]+$/g, '').slice(0, 80) || 'Note');
+// Windows reserves device names (CON, AUX, COM1, ...) even with an extension, so 'Con.md' cannot be saved there.
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+const fileName = title => {
+  const name = String(title || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^[\s.-]+|[\s.]+$/g, '').slice(0, 80) || 'Note';
+  return RESERVED.test(name) ? name.replace(/^[^.]+/, stem => stem + '_') : name;
+};
 
 // paper: { title, blocks } as barkpark:get returns it. format: markdown | html | pdf | copy.
-// chooseFile({ defaultName, filters }) -> chosen path or null; printPdf(html) -> Buffer; writeClipboard(text).
+// chooseFile({ defaultName, filters }) -> chosen path or null; printPdf(html, title) -> Buffer; writeClipboard(text).
 async function exportNote({ paper, format, server = '', token = '', fetch = globalThis.fetch, chooseFile, printPdf, writeClipboard, fs = require('fs') }) {
   if (!Array.isArray(paper?.blocks)) throw new Error(paper?.html ? 'This paper is stored as HTML. Convert it to blocks before exporting it.' : 'This note has no content to export yet.');
   const blocks = structuredClone(paper.blocks), title = String(paper.title || '').trim();
@@ -273,9 +315,98 @@ async function exportNote({ paper, format, server = '', token = '', fetch = glob
     fs.writeFileSync(filePath, htmlDocument({ title, blocks, image: b => embedded(b) || resolveSrc(b.src, server) }));
     return result;
   }
-  const pdf = await printPdf(htmlDocument({ title, blocks, image: embedded, remote: false }));
+  const pdf = await printPdf(htmlDocument({ title, blocks, image: embedded, remote: false }), title);
   fs.writeFileSync(filePath, pdf);
   return result;
 }
 
-module.exports = { exportNote, toMarkdown, toHtml, htmlDocument, safeHref, fileName };
+// ---------- a page with its sub-pages ----------
+const plain = nodes => (Array.isArray(nodes) ? nodes : []).map(n => typeof n === 'string' ? n : n?.value ?? n?.text ?? plain(n?.children)).join('');
+// tree: { id, title, paperOwner?, children: [tree] } from Pages. readNote(node) -> paper ({ title, blocks }) or throws.
+// chooseFolder() -> an existing folder or null. Each note becomes '<Title>.md'; a note with sub-pages also gets a
+// new folder '<Title>/' beside it holding theirs (Parent.md beside Parent/Child.md). Pictures go into a 'media'
+// folder in the note's own folder; wikilinks between exported notes become relative .md links. A sub-page that
+// cannot be read, or holds no blocks, is skipped with its own sub-pages and named in `skipped`. Nothing that
+// already exists is written into or over: the top note and a media folder in the chosen folder get a number.
+async function exportTree({ tree, readNote, chooseFolder, server = '', token = '', fetch = globalThis.fetch, fs = require('fs') }) {
+  const root = await chooseFolder();
+  if (!root) return null;
+  const skipped = [], entries = [], seen = new Set();
+  const gather = async (node, depth) => {
+    let paper = null, failure = null;
+    try { paper = await readNote(node); } catch (error) { failure = error; }
+    if (!Array.isArray(paper?.blocks)) {
+      if (!depth) throw failure || new Error(paper?.html ? 'This paper is stored as HTML. Convert it to blocks before exporting it.' : 'This note has no content to export yet.');
+      skipped.push(String(node?.title || paper?.title || node?.id || 'Untitled'));
+      return null;
+    }
+    const entry = { ids: [node.id, paper.id, paper.slug].filter(Boolean).map(String), title: String(paper.title || node.title || '').trim(), blocks: structuredClone(paper.blocks), children: [] };
+    entries.push(entry);
+    entry.ids.forEach(id => seen.add(id));
+    for (const child of Array.isArray(node.children) ? node.children : []) {
+      if (!child || seen.has(String(child.id)) || depth >= 32) continue;
+      const kid = await gather(child, depth + 1);
+      if (kid) entry.children.push(kid);
+    }
+    return entry;
+  };
+  const top = await gather(tree, 0);
+  // Names: a sibling with the same title gets ' 2', ' 3'; 'media' stays free for the pictures folder.
+  const unique = (base, taken) => { for (let i = 1; ; i++) { const name = i > 1 ? `${base} ${i}` : base; if (!taken(name)) return name; } };
+  top.dir = [];
+  top.stem = unique(fileName(top.title), name => fs.existsSync(path.join(root, name + '.md')) || fs.existsSync(path.join(root, name)));
+  const place = entry => {
+    const used = new Set(['media']);
+    for (const kid of entry.children) {
+      kid.dir = [...entry.dir, entry.stem];
+      kid.stem = unique(fileName(kid.title), name => used.has(name.toLowerCase()));
+      used.add(kid.stem.toLowerCase());
+      place(kid);
+    }
+  };
+  place(top);
+  const byId = new Map();
+  for (const entry of entries) for (const id of entry.ids) if (!byId.has(id)) byId.set(id, entry);
+  const relink = (value, from) => {
+    if (Array.isArray(value)) return value.map(v => relink(v, from));
+    if (!value || typeof value !== 'object') return value;
+    const to = value.type === 'wikilink' ? byId.get(String(value.docId || value.target || '')) : null;
+    if (to) {
+      const href = path.posix.relative('/' + from.dir.join('/'), '/' + [...to.dir, to.stem + '.md'].join('/')).split('/').map(encodeURIComponent).join('/');
+      const label = value.alias || plain(value.children) || to.title || to.stem;
+      return { type: 'notelink', href, label, fallback: label };
+    }
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, relink(v, from)]));
+  };
+  const result = { format: 'markdown-tree', folder: root, filePath: path.join(root, top.stem + '.md'), notes: 0, images: 0, missing: 0, skipped };
+  const created = [], media = new Map();
+  try {
+    for (const entry of entries) {
+      const dir = path.join(root, ...entry.dir);
+      if (entry.children.length) { fs.mkdirSync(path.join(dir, entry.stem)); if (entry === top) created.push(path.join(dir, entry.stem)); }
+      const images = await fetchImages(entry.blocks, { server, token, fetch }), refs = new Map();
+      let n = 0;
+      for (const [src, image] of images) {
+        if (!image) { result.missing++; continue; }
+        const key = entry.dir.join('/');
+        if (!media.has(key)) {
+          const name = unique('media', candidate => entry.dir.length ? false : fs.existsSync(path.join(root, candidate)));
+          fs.mkdirSync(path.join(dir, name));
+          if (!entry.dir.length) created.push(path.join(dir, name));
+          media.set(key, name);
+        }
+        const file = `${entry.stem}-${++n}.${image.ext}`;
+        fs.writeFileSync(path.join(dir, media.get(key), file), image.bytes, { flag: 'wx' });
+        refs.set(src, encodeURIComponent(media.get(key)) + '/' + encodeURIComponent(file));
+        result.images++;
+      }
+      const markdown = toMarkdown(relink(entry.blocks, entry), { title: entry.title, image: b => refs.get(b.src) || resolveSrc(b.src, server) });
+      fs.writeFileSync(path.join(dir, entry.stem + '.md'), markdown, { flag: 'wx' });
+      if (entry === top) created.push(result.filePath);
+      result.notes++;
+    }
+  } catch (error) { for (const made of created) fs.rmSync(made, { recursive: true, force: true }); throw error; }
+  return result;
+}
+
+module.exports = { exportNote, exportTree, toMarkdown, toHtml, htmlDocument, pdfOptions, safeHref, fileName };

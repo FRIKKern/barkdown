@@ -65,13 +65,59 @@ console.log('scenario 1 ok: read + refused legacy edit');
 // 2. write_file waits for approval; declined writes do not touch disk; approved writes do.
 events = await runScenario([
   { stop_reason: 'tool_use', content: [use('w1', 'write_file', { path: 'notes.txt', contents: 'changed\n', summary: 'Change notes' })] },
-  params => { assert(params.messages.at(-1).content[0].content.includes('declined'), 'declined result not reported'); return { stop_reason: 'tool_use', content: [use('w2', 'write_file', { path: 'sub/new.txt', contents: 'created\n', summary: 'Create file' })] }; },
+  params => { const declined = params.messages.at(-1).content[0]; assert(declined.is_error === true && declined.content.includes('declined'), 'declined result not reported as a tool error'); return { stop_reason: 'tool_use', content: [use('w2', 'write_file', { path: 'sub/new.txt', contents: 'created\n', summary: 'Create file' })] }; },
   { stop_reason: 'end_turn', content: [text('Done.')] },
 ], { context: { folder: repo }, respond: event => { if (event.type === 'approval') setTimeout(() => agent.respondApproval(event.runId, event.approvalId, event.request.path !== 'notes.txt'), 5); } });
 assert(fs.readFileSync(path.join(repo, 'notes.txt'), 'utf8') === 'hello\n', 'declined write changed the file');
 assert(fs.readFileSync(path.join(repo, 'sub', 'new.txt'), 'utf8') === 'created\n', 'approved write did not happen');
 assert(events.filter(e => e.type === 'approval').length === 2, 'two approvals expected');
 console.log('scenario 2 ok: approval gate');
+
+// An unknown document id is a tool error, as in the signed-in providers' tool server.
+events = await runScenario([
+  { stop_reason: 'tool_use', content: [use('m1', 'read_document', { id: 'nope' })] },
+  params => { const result = params.messages.at(-1).content[0]; assert(result.is_error === true && /No document with id nope/.test(result.content), 'missing document was not a tool error: ' + JSON.stringify(result)); return { stop_reason: 'end_turn', content: [text('Not found.')] }; },
+]);
+assert(events.some(e => e.type === 'tool_result' && e.tool === 'read_document' && e.ok === false), 'missing document tool_result was not ok false');
+console.log('scenario 2b ok: missing document is a tool error');
+
+// An unknown chat id is a tool error too, not a transcript.
+events = await runScenario([
+  { stop_reason: 'tool_use', content: [use('c1', 'read_conversation', { id: 'nochat' })] },
+  params => { const result = params.messages.at(-1).content[0]; assert(result.is_error === true && /No conversation with id nochat/.test(result.content), 'missing chat was not a tool error: ' + JSON.stringify(result)); return { stop_reason: 'end_turn', content: [text('Not found.')] }; },
+]);
+assert(events.some(e => e.type === 'tool_result' && e.tool === 'read_conversation' && e.ok === false), 'missing chat tool_result was not ok false');
+console.log('scenario 2c ok: missing chat is a tool error');
+
+// API chat search_conversations returns the side chat hit and nothing from the direct chat;
+// read_conversation around that hit centres the transcript on it.
+{
+  const filler = n => Array.from({ length: n }, (_, i) => ({ id: `user-f${n}${i}`, role: 'user', text: `filler ${i}` }));
+  store.writeJson('workspace.json', { order: ['main9'], chats: {
+    main9: { id: 'main9', title: 'Planning', messages: [{ id: 'user-1', role: 'user', text: 'Hello there' }], updatedAt: '2026-11-01T10:00:00Z' },
+    side9: { id: 'side9', title: 'Birds', side: true, parent: 'main9', updatedAt: '2026-11-02T10:00:00Z', messages: [...filler(30), { id: 'assistant-7', role: 'assistant', text: 'The zebrafinch sings at dawn.' }, ...filler(30)] },
+    direct: { id: 'direct', title: 'Direct', messages: [{ id: 'user-9', role: 'user', text: 'zebrafinch in the direct chat' }], updatedAt: '2026-11-03T10:00:00Z' },
+  } });
+  await runScenario([
+    { stop_reason: 'tool_use', content: [use('q1', 'search_conversations', { query: 'zebrafinch' })] },
+    params => {
+      const result = params.messages.at(-1).content[0];
+      assert(!result.is_error, 'search_conversations failed: ' + JSON.stringify(result).slice(0, 200));
+      const hits = JSON.parse(result.content);
+      assert(hits.length === 1 && hits[0].chatId === 'side9' && hits[0].title === 'Birds' && hits[0].role === 'assistant' && hits[0].messageId === 'assistant-7' && hits[0].snippet.includes('zebrafinch'), 'search hits: ' + result.content);
+      return { stop_reason: 'tool_use', content: [use('q2', 'read_conversation', { id: 'side9', around: 'assistant-7', limit: 5 })] };
+    },
+    params => {
+      const result = params.messages.at(-1).content[0];
+      const lines = String(result.content).split('\n').filter(line => /^(▶ )?(You|Barkdown)/.test(line));
+      assert(!result.is_error && lines.length === 5 && lines[2].startsWith('▶ Barkdown') && lines[2].includes('zebrafinch') && lines[0].includes('filler 28') && lines[4].includes('filler 1'), 'around window: ' + result.content);
+      return { stop_reason: 'tool_use', content: [use('q3', 'search_conversations', { query: 'nothing-matches-this' })] };
+    },
+    params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && /^No message/.test(result.content), 'empty search: ' + JSON.stringify(result)); return { stop_reason: 'end_turn', content: [text('Found it.')] }; },
+  ]);
+  fs.rmSync(store.filePath('workspace.json'));
+  console.log('API chat search_conversations returns the side chat hit and nothing from the direct chat');
+}
 
 // 3. Path confinement: the agent cannot read outside the working folder.
 events = await runScenario([
@@ -85,12 +131,12 @@ const missingFolder = path.join(repo, 'missing-working-folder');
 const fileFolder = path.join(repo, 'notes.txt');
 const emptyFolder = path.join(repo, 'empty-working-folder');
 fs.mkdirSync(emptyFolder);
-for (const [folder, code] of [[missingFolder, 'ENOENT'], [fileFolder, 'ENOTDIR'], [emptyFolder, null]]) {
+for (const [folder, code] of [[missingFolder, 'Working folder is not a directory'], [fileFolder, 'Working folder is not a directory'], [emptyFolder, null]]) {
   await runScenario([
     { stop_reason: 'tool_use', content: [use('search-root', 'search_files', { query: 'hello' })] },
     params => {
       const result = params.messages.at(-1).content[0];
-      assert(code ? result.is_error && result.content.includes(code) : !result.is_error && result.content === '[]', `search root ${code || 'empty'} reported incorrectly: ${JSON.stringify(result)}`);
+      assert(code ? result.is_error && result.content.includes(code) && !/ENOENT|ENOTDIR/.test(result.content) : !result.is_error && result.content === 'No line in the working folder contains "hello".', `search root ${code || 'empty'} reported incorrectly: ${JSON.stringify(result)}`);
       return { stop_reason: 'end_turn', content: [text('Search handled.')] };
     },
   ], { context: { folder } });
@@ -113,6 +159,115 @@ try {
 } finally { fs.readdirSync = originalReadDir; }
 console.log('working-folder search roots ok: missing, non-directory, empty and controlled denial');
 
+// list_files: './src' lists src, and a folder that does not exist says so instead of '(empty)'.
+fs.mkdirSync(path.join(repo, 'src'));
+fs.writeFileSync(path.join(repo, 'src', 'a.txt'), 'a\n');
+await runScenario([
+  { stop_reason: 'tool_use', content: [use('l1', 'list_files', { dir: './src' })] },
+  params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && result.content === 'a.txt', './src did not list a.txt: ' + JSON.stringify(result)); return { stop_reason: 'tool_use', content: [use('l2', 'list_files', { dir: 'nope' })] }; },
+  params => { const result = params.messages.at(-1).content[0]; assert(result.content === 'No folder nope in the working folder.', 'missing folder answer: ' + JSON.stringify(result)); return { stop_reason: 'end_turn', content: [text('Listed.')] }; },
+], { context: { folder: repo } });
+console.log('list_files ok: ./src and a missing folder');
+
+// read_file with from and to returns only those lines, numbered, and the total; a whole long file comes back cut.
+fs.writeFileSync(path.join(repo, 'four.txt'), 'one\ntwo\nthree\nfour\n');
+fs.writeFileSync(path.join(repo, 'long.txt'), Array.from({ length: 2500 }, (_, i) => `row ${i + 1}`).join('\n') + '\n');
+await runScenario([
+  { stop_reason: 'tool_use', content: [use('rf1', 'read_file', { path: 'four.txt', from: 2, to: 3 })] },
+  params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && result.content === '2\ttwo\n3\tthree\nlines 2-3 of 4', 'read_file range: ' + JSON.stringify(result)); return { stop_reason: 'tool_use', content: [use('rf2', 'read_file', { path: 'four.txt', from: 9, to: 12 })] }; },
+  params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && result.content === 'four.txt has 4 lines; line 9 is past the end.', 'read_file past end: ' + JSON.stringify(result)); return { stop_reason: 'tool_use', content: [use('rf3', 'read_file', { path: 'long.txt' })] }; },
+  params => { const result = String(params.messages.at(-1).content[0].content); assert(result.includes('\nrow 2000\n(cut at line 2,000 of 2,500;') && !result.includes('row 2001'), 'read_file cut: ' + result.slice(-200)); return { stop_reason: 'tool_use', content: [use('rf4', 'read_file', { path: 'four.txt' })] }; },
+  params => { const result = params.messages.at(-1).content[0]; assert(result.content === 'one\ntwo\nthree\nfour\n', 'read_file whole: ' + JSON.stringify(result)); return { stop_reason: 'end_turn', content: [text('Read.')] }; },
+], { context: { folder: repo } });
+console.log('read_file from and to return numbered lines and the total');
+
+// A model that still asks for tools on the 24th turn ends with a note, not a reply that looks finished.
+// Exactly 24 scripted turns: a 25th call would end the run with an error event instead of done.
+events = await runScenario(Array.from({ length: 24 }, (_, i) => ({ stop_reason: 'tool_use', content: [use('s' + i, 'list_conversations', {})] })));
+const capped = events.at(-1);
+assert(capped.type === 'done' && !capped.cancelled, 'step cap did not finish as done: ' + JSON.stringify(capped).slice(0, 200));
+assert(capped.text.endsWith('(Stopped after 24 steps; send again to continue.)'), 'step cap note missing: ' + JSON.stringify(capped.text.slice(-120)));
+assert(events.filter(e => e.type === 'tool_start').length === 24, 'expected 24 tool steps');
+console.log('step cap ok: stopped after 24 steps says so');
+
+// open_website on a page that answers 404 says so before the text it read.
+{
+  const http = require('http');
+  const server = http.createServer((req, res) => { res.writeHead(404, { 'content-type': 'text/html' }); res.end('<title>Missing</title><p>Nothing here</p>'); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await runScenario([
+      { stop_reason: 'tool_use', content: [use('o1', 'open_website', { url: `http://127.0.0.1:${server.address().port}/gone` })] },
+      params => { const result = params.messages.at(-1).content[0]; assert(String(result.content).startsWith('The site answered 404 Not Found.') && String(result.content).includes('Nothing here'), 'open_website 404 result: ' + JSON.stringify(result).slice(0, 200)); return { stop_reason: 'end_turn', content: [text('Seen.')] }; },
+    ]);
+  } finally { server.close(); }
+  console.log('open_website ok: an HTTP error status leads the result');
+}
+
+// open_website decodes each HTML entity once: a page's literal '&lt;b&gt;' stays text, and quotes are decoded.
+{
+  const http = require('http');
+  const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<title>Entities</title><p>a &amp;lt;b&amp;gt; &quot;c&quot;</p>'); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await runScenario([
+      { stop_reason: 'tool_use', content: [use('e1', 'open_website', { url: `http://127.0.0.1:${server.address().port}/` })] },
+      params => { const result = params.messages.at(-1).content[0]; assert(String(result.content).includes('a &lt;b&gt; "c"'), 'open_website entities: ' + JSON.stringify(result).slice(0, 300)); return { stop_reason: 'end_turn', content: [text('Read.')] }; },
+    ]);
+  } finally { server.close(); }
+  console.log('open_website ok: each entity decoded once');
+}
+
+// A tool name the loop does not know is a tool error, not a result that reads as success.
+await runScenario([
+  { stop_reason: 'tool_use', content: [use('x1', 'no_such_tool', {})] },
+  params => { const result = params.messages.at(-1).content[0]; assert(result.is_error === true && String(result.content).startsWith('Error: Unknown tool'), 'unknown tool result: ' + JSON.stringify(result)); return { stop_reason: 'end_turn', content: [text('Unknown.')] }; },
+]);
+console.log('unknown tool ok: reported as a tool error');
+
+// list_files and git_diff say when they were cut short, so a cut answer does not read as the whole.
+{
+  const many = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-many-'));
+  for (let i = 0; i < 700; i++) fs.writeFileSync(path.join(many, `f${String(i).padStart(3, '0')}.txt`), '');
+  await runScenario([
+    { stop_reason: 'tool_use', content: [use('lc', 'list_files', {})] },
+    params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && /\(listing cut at 600 entries; name a dir to see more\)$/.test(result.content), 'list_files cut line: ' + String(result.content).slice(-200)); return { stop_reason: 'end_turn', content: [text('Listed.')] }; },
+  ], { context: { folder: many } });
+  const big = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-diff-'));
+  const gitIn = (...args) => require('child_process').execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: big });
+  gitIn('init', '-q'); fs.writeFileSync(path.join(big, 'big.txt'), 'start\n'); gitIn('add', 'big.txt'); gitIn('commit', '-q', '-m', 'start');
+  fs.writeFileSync(path.join(big, 'big.txt'), ('x'.repeat(99) + '\n').repeat(500));
+  await runScenario([
+    { stop_reason: 'tool_use', content: [use('gd', 'git_diff', {})] },
+    params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && String(result.content).includes('\n(diff cut at 40,000 of '), 'git_diff cut line: ' + String(result.content).slice(-200)); return { stop_reason: 'end_turn', content: [text('Reviewed.')] }; },
+  ], { context: { folder: big } });
+  fs.rmSync(many, { recursive: true, force: true }); fs.rmSync(big, { recursive: true, force: true });
+  console.log('list_files and git_diff ok: a cut answer says so');
+}
+
+// git_log lists recent commits of a temp repository and refuses outside one.
+{
+  const history = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-log-'));
+  const gitIn = (...args) => require('child_process').execFileSync('git', ['-c', 'user.name=Test Author', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: history });
+  gitIn('init', '-q');
+  for (const [file, subject] of [['a.txt', 'Add a'], ['b.txt', 'Add b'], ['a.txt', 'Change a']]) { fs.appendFileSync(path.join(history, file), subject + '\n'); gitIn('add', file); gitIn('commit', '-q', '-m', subject); }
+  const lines = result => String(result.content).split('\n');
+  await runScenario([
+    { stop_reason: 'tool_use', content: [use('gl', 'git_log', {})] },
+    params => { const result = params.messages.at(-1).content[0]; const got = lines(result); assert(!result.is_error && got.length === 3 && /^[0-9a-f]{4,} \d{4}-\d{2}-\d{2} Test Author: Change a$/.test(got[0]) && got[2].endsWith(': Add a'), 'git_log lists commits newest first: ' + result.content); return { stop_reason: 'tool_use', content: [use('gl2', 'git_log', { limit: 1 })] }; },
+    params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && lines(result).length === 1, 'git_log honours limit: ' + result.content); return { stop_reason: 'tool_use', content: [use('gl3', 'git_log', { path: 'a.txt' })] }; },
+    params => { const result = params.messages.at(-1).content[0]; const got = lines(result); assert(!result.is_error && got.length === 2 && got.every(l => /: (Add|Change) a$/.test(l)), 'git_log filters by path: ' + result.content); return { stop_reason: 'tool_use', content: [use('gl4', 'git_log', { path: '--output=x' })] }; },
+    params => { const result = params.messages.at(-1).content[0]; assert(!fs.existsSync(path.join(history, 'x')) && !String(result.content).includes('Add'), 'git_log reads a dashed path as a path: ' + result.content); return { stop_reason: 'end_turn', content: [text('Logged.')] }; },
+  ], { context: { folder: history } });
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-nolog-'));
+  await runScenario([
+    { stop_reason: 'tool_use', content: [use('gl5', 'git_log', {})] },
+    params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && result.content === 'The working folder is not a git repository.', 'git_log outside a repository: ' + result.content); return { stop_reason: 'end_turn', content: [text('No history.')] }; },
+  ], { context: { folder: plain } });
+  fs.rmSync(history, { recursive: true, force: true }); fs.rmSync(plain, { recursive: true, force: true });
+  console.log('git_log ok: recent commits of a repository, refused outside one');
+}
+
 // 4. Cancellation stops the loop and resolves pending approvals as declined.
 let cancelledEvents = [];
 agent.setClientFactory(() => fakeClient([{ stop_reason: 'tool_use', content: [use('w3', 'write_file', { path: 'x.txt', contents: 'x', summary: 'x' })] }, { stop_reason: 'end_turn', content: [text('after cancel')] }]));
@@ -131,6 +286,8 @@ const offline = [];
 await new Promise(resolve => agent.start({ chatId: 'c3', messages: [{ role: 'user', content: 'Open the Overview and barkpark.cloud' }], context: {}, settings: { apiKey: '' }, send: e => { offline.push(e); if (e.type === 'done') resolve(); } }));
 assert(offline.some(e => e.type === 'activity' && e.target.kind === 'doc') && offline.some(e => e.type === 'activity' && e.target.kind === 'web'), 'offline mode did not open targets');
 assert(offline.at(-1).offline === true, 'offline done flag missing');
+const settingsKey = process.platform === 'darwin' ? 'Cmd+,' : 'Ctrl+,';
+assert(offline.at(-1).text.includes(`Settings (${settingsKey})`), 'offline reply must name the platform Settings shortcut');
 const quietOffline = [];
 await new Promise(resolve => agent.start({ chatId: 'folderless-history', messages: [{ role: 'user', content: 'Hello' }], context: { folder: repo }, settings: { apiKey: '' }, send: e => { quietOffline.push(e); if (e.type === 'done') resolve(); } }));
 assert(!quietOffline.some(e => e.type === 'activity'), 'offline fallback must not execute navigation suggested only by injected folder guidance');

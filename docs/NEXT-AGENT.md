@@ -1,13 +1,24 @@
-The owner requested guided library repair on 22 November. The `codex/library-startup-repair` branch handles macOS disk renumbering independently of Windows custody. `ee7e5e20` adds the verified repair at startup and before switching profiles. It retains the original ownership files and keeps the writer generation. Older records without proof of which volume owned the library can reveal the folder and provide the reason startup stopped.
+# Current handoff
 
-- **Affected boundaries** include local writer ownership at startup and the library recovery window. Preserve the selected profile, writer generation, pending operations and recovery evidence.
-- **During work** prove the eligible repair, copied or changed root refusal, pending-writer refusal, retained evidence and recovery UI actions on disposable profiles.
-- **Ready checkpoint** `npm run verify` and the writer, profile and Electron smoke checks passed. The desktop test used a simulated prior device number on real APFS. It covered startup, restart, profile switching and draft preservation. The [dark recovery capture](visual/runs/2026-11-22T21-28-01-960Z/README.md) was compared, inspected and approved. Review the branch in the hosted checks before integration.
-- **Repository hygiene** this branch adds one repair lane. Existing Windows and editor lanes, historical branches and worktrees retain their current owners and cleanup routes. Retire the repair lane after integration and a branch-tip check.
+## macOS library startup repair — PR #176
+
+The repair checks the APFS volume, folder and writer records before startup or a profile switch. It preserves the original records, drafts and writer generation. Blocked recovery can reveal the library folder, and a blocked switch can keep the current library open.
+
+- Check the writer and profile contracts, both Electron recovery suites, and missing or corrupt workspace recovery with disposable libraries.
+- Refresh the fixture capture against the current macOS baseline and verify the repository and desktop suites before marking the PR ready. The [original recovery review](visual/runs/2026-11-22T21-28-01-960Z/README.md) remains available.
+- Review and retire the branch after integration and a remote-tip check. The Windows custody handoff and its migration estimate still apply.
+
+## Approval mode and Codex path — merged in PR #177
+
+The owner requested one approval mode and the local Codex executable fix on 22 November. The `codex/approval-mode-codex` branch kept this change separate from recovery and Windows custody.
+
+- The installed nightly saved the requested Codex path in Settings. The CLI reported `0.167.0-alpha.3.2`, and a new Barkdown chat recorded `codex` and `gpt-6.2-sol` and answered `437` to a multiplication prompt.
+- The approval and command checks passed in disposable Electron profiles. The background-run regression confirmed that switching profiles could change an active run’s approval rules, then verified the fix in both directions. The change merged to main as PR #177 (merge commit f745731e). A packaged launch remains unproved. [Validation ledger](VALIDATION.md)
+- The `codex/approval-mode-codex` lane is merged; retire it after a branch-tip check. The checkout has 7 registered worktrees and other local branch refs. Classify those against their unique commits and open PRs at the next branch inventory. The C108 acceptance route and migration estimate stay current.
+
+## Windows custody — 17 October 2026 UTC
 
 Owner-authorized integration: PR80 is merged346d1389. PR79 is refreshed from main in its existing installer worktree; combined check chains retain packaging and custody tests, active C108 route takes precedence over historical C106. Full combined verification passes127741ms; refreshed PR79 commit/push/hosted/merge next. No app/pin/package execution or stage acceptance.
-
-# Current handoff — 17 October 2026 UTC
 
 PR80 merged346d1389 at owner request; source checkpoint73890500: [combined held refusal](cycles/evidence/C108/guard-held-01/README.md) passes6checks/HTTP200200503. Real cold320JPEG/native whole-record positive and holder checkout/exact revision BEFORE actual hold/awaitHeld/trusted held0 then undo503/admission_closed/exact message/request-id. Checked-out whole doc/revision/cache/native original/media row unchanged/no release-delete hook/config restored/natural DOWN normal/trusted held0/owned backendPG stopped/held journal retained/tokens capability private/no reopen/recovery/cleanup. FOUR1345 full+post-start loaded MD5/exports/24 carried originals/source38. Fixture9987ms/lifecycle69009ms/root55 118611ms/hosted38984428618 exact checkout/tree/5 remote blobs/all67 artifact hashes pass. Actual JPEG/dark1381/1382 inspected; no full drain/native completion/census/policy/adoption acceptance.
 

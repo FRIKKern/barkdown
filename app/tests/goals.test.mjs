@@ -37,6 +37,7 @@ test('missing authentication persists assistance without retrying or marking wor
 test('three reserved workers run concurrently, snapshots cannot mutate owners, results require review', async t => {
   const f = fixture(t); const g = f.create(); f.scheduler.start(A, g.id); f.scheduler.tick(); await flush();
   assert.equal(f.calls.length, 3);
+  assert.throws(() => f.scheduler.start(A, g.id), /cannot start.*running/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(f.root, 'goals.json'))).goals[0].tasks.filter(t => t.status === 'running').length, 3);
   f.calls[0].request.context.folder = '/tampered';
   assert.equal(f.scheduler.get(A, g.id).tasks[0].context.folder, '/captured');
@@ -45,7 +46,10 @@ test('three reserved workers run concurrently, snapshots cannot mutate owners, r
   assert.throws(() => f.scheduler.complete(A, g.id, { note: 'done', evidence: ['test'] }), /Unfinished/);
   for (const task of g.tasks) f.scheduler.reviewTask(A, g.id, task.id, { accepted: true, note: 'Observed output verified', evidence: ['test-output'] });
   assert.equal(f.scheduler.get(A, g.id).status, 'review');
+  assert.throws(() => f.scheduler.stop(A, g.id, 'paused'), /ready for review/);
+  assert.equal(f.scheduler.get(A, g.id).status, 'review');
   assert.equal(f.scheduler.complete(A, g.id, { note: 'All acceptance checked', evidence: ['integration output'] }).status, 'completed');
+  assert.throws(() => f.scheduler.stop(A, g.id, 'paused'), /terminal.*completed/);
 });
 
 test('dependencies wait for evidence, cap is global, same chat is serialized across goals', async t => {
@@ -137,7 +141,7 @@ test('offline and failed runs cannot satisfy dependencies', async t => {
 test('corrupt journal fails closed without replacing original data', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-corrupt-'));
   const file = path.join(root, 'goals.json'); fs.writeFileSync(file, '{truncated');
-  assert.throws(() => openJournal(root), /JSON|position|property/i);
+  assert.throws(() => openJournal(root), /Unreadable goal journal; inspect before recovery/);
   assert.equal(fs.readFileSync(file, 'utf8'), '{truncated');
 });
 
@@ -206,6 +210,22 @@ test('dead journal owner is recovered with lease evidence retained', async t => 
   });
   const journal = openJournal(root); journal.close();
   assert.equal(fs.readdirSync(root).filter(f => f.startsWith('goals.lease-recovered-')).length, 1);
+});
+
+test('unparseable journal lease asks for inspection and releases the guard', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-badlease-'));
+  fs.writeFileSync(path.join(root, 'goals.lease'), '');
+  assert.throws(() => openJournal(root), /Invalid journal lease; inspect before recovery/);
+  assert.equal(fs.existsSync(path.join(root, 'goals.lease-guard')), false);
+});
+
+test('empty goal journal asks for inspection and leaves no lease', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-empty-'));
+  fs.writeFileSync(path.join(root, 'goals.json'), '');
+  assert.throws(() => openJournal(root), error => /Unreadable goal journal; inspect before recovery/.test(error.message) && !/JSON/.test(error.message));
+  assert.equal(fs.existsSync(path.join(root, 'goals.lease')), false);
+  fs.writeFileSync(path.join(root, 'goals.json'), JSON.stringify({ version: 1, revision: 0, goals: [] }));
+  openJournal(root).close();
 });
 
 test('real three-process execution integrates independent outputs with the persistent scheduler', async t => {

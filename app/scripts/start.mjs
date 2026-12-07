@@ -22,8 +22,9 @@ async function runtime() {
 const found = await runtime();
 if (check) {
   const rows = [];
-  const [major, minor] = process.versions.node.split('.').map(Number);
-  rows.push([major > 22 || (major === 22 && minor >= 13), `node ${process.versions.node} (22.13.1 or later)`]);
+  // Matches the engines field (>=22.13.1): compare major, minor and patch.
+  const [major, minor, patch] = process.versions.node.split('.').map(Number);
+  rows.push([major > 22 || (major === 22 && (minor > 13 || (minor === 13 && patch >= 1))), `node ${process.versions.node} (22.13.1 or later)`]);
   let electron = null; try { electron = createRequire(import.meta.url)('electron'); } catch {}
   rows.push([Boolean(electron), electron ? `electron at ${electron}` : 'electron is not installed: cd app && npx install-electron --no']);
   rows.push([found.ok, found.line]);

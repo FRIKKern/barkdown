@@ -17,7 +17,8 @@ const F = [REDACTION_NOTE.file];
 const json = value => JSON.stringify(value, null, 2) + '\n';
 
 // files: { path: content } at the base; change: { path: content | null } after it. Returns the note test's result.
-function run(files, change, examples = []) {
+// env: extra environment for the note test (default CI, which skips the name check).
+function run(files, change, examples = [], env = { CI: '1' }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-note-rows-'));
   const git = (...args) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
   const write = (name, value) => { const file = path.join(root, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, value); };
@@ -33,7 +34,7 @@ function run(files, change, examples = []) {
   write('scripts/redaction-note.test.mjs', script.replace(BASE_LINE, `const BASE = '${base}';`));
   fs.copyFileSync(path.join(path.dirname(NOTE), 'redaction-note.mjs'), path.join(root, 'scripts/redaction-note.mjs'));
   write('scripts/redaction-note.examples.json', JSON.stringify({ kinds: examples }));
-  const result = spawnSync(process.execPath, ['scripts/redaction-note.test.mjs'], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1' } });
+  const result = spawnSync(process.execPath, ['scripts/redaction-note.test.mjs'], { cwd: root, encoding: 'utf8', env: Object.fromEntries(Object.entries({ ...process.env, ...env }).filter(([k, v]) => !(k === 'CI' && !env.CI) && v !== undefined)) });
   return { ok: result.status === 0, out: result.stdout + result.stderr };
 }
 const green = r => assert.ok(r.ok, r.out);
@@ -56,4 +57,17 @@ test('twin guard: the pin is not the named file\'s bytes (it held the changed fi
 test('twin guard: a pin that followed the changed content is judged as following it, not as a twin: green', () => {
   // Y changed to X's bytes; the pin held Y's base bytes and now holds its current bytes.
   green(run({ [Y]: 'before', [X]: 'after', [REC]: pinX(sha('before')) }, { [Y]: 'after', [REC]: pinX(sha('after'), true) }, [[REC, Y, 'picture']]));
+});
+
+// The name check, with the git user name set to an owner handle: an owner/repo reference is not a personal name, the
+// same word in free text is.
+const OWNER = 'plantedowner';
+const named = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: OWNER };
+const NOTE_REC = 'docs/cycles/evidence/C1/review.json';
+const noted = text => [{ [NOTE_REC]: json({ source: text }) }, { [NOTE_REC]: json({ redaction: F, source: text }) }];
+test('name: the owner part of an owner/repo reference is not a personal name: green', () => {
+  green(run(...noted(`${OWNER}/repo LICENSE at 0123abc`), [], named));
+});
+test('name: the same word in free text is a personal name: red', () => {
+  red(run(...noted(`${OWNER} wrote this`), [], named), 'a personal name');
 });

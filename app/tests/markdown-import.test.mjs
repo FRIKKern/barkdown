@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
-const { planImport, readNote, noteBlocks, resolveImage } = require('../main/markdown-import.js');
+const { planImport, readNote, noteBlocks, resolveImage, titleAndBody } = require('../main/markdown-import.js');
 const { importOne, readJournal, writeJournal, assignRequests } = require('../main/markdown-import-ipc.js');
 const { createStore } = require('../main/store.js');
 
@@ -54,6 +54,7 @@ test('the plan gives notes parents-first with titles, nesting, images and skips'
   assert(!parsed.body.includes('title:') && !parsed.body.includes('# Alpha'), 'front matter and the duplicate H1 stay out of the body');
   assert.deepEqual(parsed.images.map(i => [i.ref, i.file ? path.basename(i.file) : i.reason]), [['img/a.png', 'a.png'], ['missing.png', 'missing'], ['../../etc/passwd.png', 'outside the chosen folder']]);
   assert.equal(resolveImage('../secret.png', a, plan).reason, 'outside the chosen folder');
+  assert.deepEqual(resolveImage('//cdn.example.com/a.png', a, plan), { remote: 'https://cdn.example.com/a.png' });
   assert.equal(readNote(plan.notes[2], plan).encoding, 'windows-1252');
   assert.equal(readNote(plan.notes[2], plan).body.trim(), 'café');
   assert.equal(readNote(plan.notes[3], plan).body, '');
@@ -363,4 +364,85 @@ test('legacy markdownToDoc keeps barkdown-doc link', () => {
   const [node] = markdownToDoc('[x](barkdown://doc/abc)').content[0].content;
   assert.deepEqual(node, { type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href: 'barkdown://doc/abc', target: '_blank' } }] });
   assert.deepEqual(markdownToBlocks('[x](barkdown://doc/abc)'), [{ type: 'paragraph', content: [{ type: 'text', value: 'x' }] }], 'the strict Paper path does not');
+});
+
+test('an Obsidian note embed ![[b]] imports as a wiki link to that note, not a missing picture', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-embed-'));
+  fs.writeFileSync(path.join(root, 'a.md'), '# A\n\n![[b]]\n\nAlso ![[Elsewhere|the other]].');
+  fs.writeFileSync(path.join(root, 'b.md'), '# B');
+  const plan = planImport([root], { fileBytes: 1024, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 }), a = plan.notes.find(n => n.title === 'A');
+  const { blocks, missing } = noteBlocks(readNote(a, plan), a, plan, { docId: n => 'doc-' + n.title });
+  const json = JSON.stringify(blocks);
+  assert.equal(missing, 0);
+  assert.ok(json.includes('"type":"wikilink","target":"B","docId":"doc-B"'), json);
+  assert.ok(json.includes('"value":"the other"') && !json.includes('missing image'), 'a note outside the import keeps its label: ' + json);
+});
+
+test('a quoted front matter title reads the way YAML does', () => {
+  assert.equal(titleAndBody("---\ntitle: 'It''s done'\n---\nx", 'a.md').title, "It's done");
+  assert.equal(titleAndBody('---\ntitle: "Say \\"hi\\" \\\\ bye"\n---\nx', 'a.md').title, 'Say "hi" \\ bye');
+});
+
+test('a wiki link to a front matter alias points at the aliased note; a title equal to the alias wins', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-alias-'));
+  fs.writeFileSync(path.join(root, 'a.md'), '# A\n\nSee [[Roadmap]], [[plan|the plan]], [[Later]] and [[Kept]].');
+  fs.writeFileSync(path.join(root, 'b.md'), '---\naliases: [Roadmap, "Plan", Kept]\n---\n# B');
+  fs.writeFileSync(path.join(root, 'c.md'), '---\nalias:\n  - Later\n---\n# C');
+  fs.writeFileSync(path.join(root, 'd.md'), '# Kept');
+  const plan = planImport([root], { fileBytes: 1024, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 }), a = plan.notes.find(n => n.title === 'A');
+  assert.deepEqual(plan.notes.find(n => n.title === 'B').aliases, ['Roadmap', 'Plan', 'Kept']);
+  const json = JSON.stringify(noteBlocks(readNote(a, plan), a, plan, { docId: n => 'doc-' + n.title }).blocks);
+  assert.equal((json.match(/"type":"wikilink","target":"B","docId":"doc-B"/g) || []).length, 2, 'both aliases of B link to B: ' + json);
+  assert.ok(json.includes('"type":"wikilink","target":"C","docId":"doc-C"'), 'a dash-list alias: links: ' + json);
+  assert.ok(json.includes('"type":"wikilink","target":"Kept","docId":"doc-Kept"'), 'the note titled Kept keeps the link: ' + json);
+  assert.ok(!json.includes('[['), 'no link stays plain text: ' + json);
+});
+
+test('a heading indented by up to three spaces is the note title', () => {
+  const { title, body } = titleAndBody('  # Plan\n\ntext', 'x.md');
+  assert.equal(title, 'Plan');
+  assert.ok(!body.includes('# Plan'), body);
+});
+
+test('a Notion database .csv imports as a table note and its _all twin is skipped', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-csv-')), root = path.join(base, 'Export');
+  const write = (rel, body) => { const file = path.join(root, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
+  const csv = '﻿Name,Notes,Tags\r\nAlpha,"one, two",x\r\n"Say ""hi""","line one\r\nline two"\r\n';
+  write(`Tasks ${HEX}.csv`, csv);
+  write(`Tasks ${HEX}_all.csv`, csv);
+  write(`Tasks ${HEX}/Alpha ${HEX}.md`, '# Alpha\n\nA row page.');
+  write('Huge.csv', 'n\n' + '1\n'.repeat(1001));
+  const plan = planImport([root]);
+  assert.deepEqual(plan.notes.map(n => [n.relPath, n.kind, n.title, n.parentKey && plan.notes.find(p => p.key === n.parentKey).relPath]), [
+    ['Export', 'folder', 'Export', null],
+    [`Export/Tasks ${HEX}.csv`, 'csv', 'Tasks', 'Export'],
+    [`Export/Tasks ${HEX}/Alpha ${HEX}.md`, 'file', 'Alpha', `Export/Tasks ${HEX}.csv`],
+  ]);
+  assert.deepEqual(plan.skipped.map(s => [s.path, s.reason]), [['Export/Huge.csv', 'more than 1000 rows']]);
+  const note = plan.notes[1], parsed = readNote(note, plan);
+  assert.equal(parsed.title, 'Tasks');
+  const cell = value => value ? [{ type: 'text', value }] : [];
+  assert.deepEqual(noteBlocks(parsed, note, plan, { docId: n => 'doc-' + n.title }).blocks, [
+    { id: 'tpl-title', type: 'heading', level: 1, role: 'title', locked: true, text: 'Tasks' },
+    { id: 'import-0', type: 'table', head: ['Name', 'Notes', 'Tags'].map(cell), rows: [['Alpha', 'one, two', 'x'].map(cell), ['Say "hi"', 'line one\nline two', ''].map(cell)] },
+  ]);
+});
+
+test('an Obsidian [!warning] callout imports as a callout with its title and body', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-callout-'));
+  fs.writeFileSync(path.join(root, 'a.md'), '# A\n\n> [!warning] Mind the gap\n> Keep a **copy** first.\n>\n> Then [[B]].\n\n'
+    + '> [!NOTE]\n> GitHub style.\n\n> [!tip]- Folded\n> Hidden.\n\n> [!custom] Odd\n\n> A plain quote.\n\n```\n> [!note] Code\n```\n');
+  fs.writeFileSync(path.join(root, 'b.md'), '# B');
+  const plan = planImport([root], { fileBytes: 4096, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 }), a = plan.notes.find(n => n.title === 'A');
+  const body = noteBlocks(readNote(a, plan), a, plan, { docId: n => 'doc-' + n.title }).blocks.slice(1).map(({ id, ...block }) => block);
+  assert.deepEqual(body[0], { type: 'callout', tone: 'warning', title: 'Mind the gap', content: [{ type: 'text', value: 'Keep a ' },
+    { type: 'strong', children: [{ type: 'text', value: 'copy' }] }, { type: 'text', value: ' first.' }, { type: 'text', value: '\n' }, { type: 'text', value: '\n' },
+    { type: 'text', value: 'Then ' }, { type: 'wikilink', target: 'B', docId: 'doc-B', children: [{ type: 'text', value: 'B' }] }, { type: 'text', value: '.' }] });
+  assert.deepEqual(body[1], { type: 'callout', tone: 'info', content: [{ type: 'text', value: 'GitHub style.' }] }, 'a GitHub alert has no title');
+  assert.deepEqual(body[2], { type: 'callout', tone: 'success', title: 'Folded', collapsible: true, collapsed: true, content: [{ type: 'text', value: 'Hidden.' }] });
+  assert.deepEqual(body[3], { type: 'callout', tone: 'info', title: 'Odd', content: [] }, 'an unknown type is still a callout');
+  assert.equal(body[4].type, 'blockquote');
+  assert.equal(body[5].type, 'code');
+  assert.ok(JSON.stringify(body[5]).includes('> [!note] Code'), 'a callout written in code stays code');
+  assert.equal(body.length, 6);
 });

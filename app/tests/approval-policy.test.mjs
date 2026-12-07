@@ -38,3 +38,10 @@ test('a policy that fails asks', async () => {
   run.approvals.get(run.events[0].approvalId)(true); await asked;
   runs.setApprovalPolicy(null);
 });
+
+test('a project file whose name starts with two dots is inside the working folder', () => {
+  assert.equal(runs.relativeTo('/p', '/p/..notes.md'), '..notes.md');
+  assert.equal(runs.relativeTo('/p', '/x/a'), null);
+  assert.equal(runs.relativeTo('/p', '/p/../a'), null);
+  assert.equal(runs.relativeTo('/p', '/p'), null);
+});

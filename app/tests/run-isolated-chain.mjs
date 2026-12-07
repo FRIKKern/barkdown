@@ -19,9 +19,12 @@ for (const tour of tours) {
   const result = spawnSync(process.execPath, [tour], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: process.env, timeout: 15 * 60 * 1000 });
   const seconds = Math.round((Date.now() - started) / 1000), ok = result.status === 0;
   const skipped = /^SKIP /m.test(result.stdout || '');
-  verdicts.push({ tour, ok, seconds, skipped });
-  if (!ok) fs.writeFileSync(path.join(out, path.basename(tour, '.mjs') + '.log'), (result.stdout || '') + '\n--- stderr ---\n' + (result.stderr || ''));
-  console.log(`${ok ? (skipped ? 'skip' : 'ok  ') : 'FAIL'} ${String(seconds).padStart(4)}s ${tour}`);
+  // spawnSync reports the 15-minute kill as error ETIMEDOUT with signal SIGTERM and status null.
+  const timedOut = result.error?.code === 'ETIMEDOUT';
+  const reason = ok ? null : timedOut ? 'timed out after 15 min' : result.error ? `spawn error: ${result.error.message}` : result.signal ? `killed by ${result.signal}` : `exit ${result.status}`;
+  verdicts.push({ tour, ok, seconds, skipped, status: result.status, signal: result.signal || null, error: result.error ? (result.error.code || result.error.message) : null, timedOut, reason });
+  if (!ok) fs.writeFileSync(path.join(out, path.basename(tour, '.mjs') + '.log'), `--- ${reason} (status ${result.status}, signal ${result.signal || 'none'}${result.error ? `, error ${result.error.message}` : ''}) ---\n` + (result.stdout || '') + '\n--- stderr ---\n' + (result.stderr || ''));
+  console.log(`${ok ? (skipped ? 'skip' : 'ok  ') : 'FAIL'} ${String(seconds).padStart(4)}s ${tour}${ok ? '' : ` (${reason})`}`);
 }
 fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify({ host: process.platform, upstream: process.env.BARKDOWN_SHOTS_BP_COMMIT, source: process.env.BARKDOWN_SHOTS_HOST_COMMIT, verdicts }, null, 2) + '\n');
 const failed = verdicts.filter(v => !v.ok);

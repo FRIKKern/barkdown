@@ -119,16 +119,14 @@ try {
   await page.locator('#bw-pages .bw-page-row:has-text("Interaction notes")').click();
   step('direct document mode hides chat', !(await page.locator('.bw-chat').isVisible()));
   await page.locator('.bw-doc-pane:not([hidden]) .ProseMirror a').first().click();
-  await page.waitForFunction(() => document.querySelectorAll('.bw-doc-pane:not([hidden]) .bw-path button').length >= 2, null, { timeout: 8000 });
-  step('linked document extended the path', true);
+  step('linked document extended the path', await page.waitForFunction(() => document.querySelectorAll('.bw-doc-pane:not([hidden]) .bw-path button').length >= 2, null, { timeout: 8000 }).then(() => true, () => false));
   await page.screenshot({ path: path.join(out, '04-document-path.png') });
 
   // Quick open returns to the chat.
   await page.keyboard.press(`${MOD}+k`);
   await page.locator('#bw-palette-input').fill('open the interaction');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.bw-chat:visible', { timeout: 5000 });
-  step('quick open switched back to the chat', true);
+  step('quick open switched back to the chat', await page.waitForSelector('.bw-chat:visible', { timeout: 5000 }).then(() => true, () => false));
 
   // Working folder, project editor, file edit, save, and review diff.
   await page.evaluate(folder => window.__barkdown.setFolder(folder), repo);
@@ -155,8 +153,7 @@ try {
 
   // Website tab loads a real page inside a webview.
   await page.evaluate(() => window.__barkdown.openTarget({ kind: 'web', url: 'https://example.com', title: 'example.com' }));
-  await page.waitForFunction(() => document.querySelector('.bw-pane:not([hidden]) webview')?.getAttribute('src')?.includes('example.com'), null, { timeout: 8000 });
-  step('website tab mounted a webview', true);
+  step('website tab mounted a webview', await page.waitForFunction(() => document.querySelector('.bw-pane:not([hidden]) webview')?.getAttribute('src')?.includes('example.com'), null, { timeout: 8000 }).then(() => true, () => false));
 
   // Favorites bookmark one tab and reopen it later, even after it was closed; tabs rename in place.
   await page.locator('#bw-tabs .bw-tab').first().hover();

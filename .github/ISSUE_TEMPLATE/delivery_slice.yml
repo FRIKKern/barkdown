@@ -10,7 +10,8 @@ body:
         - P2 — Every note on Paper
         - P3 — Recovery and portable profiles
         - P4 — Optional two-way cloud sync
-        - P5 — Installation and daily-use pilot
+        - P5 — Ordinary installation and daily-use pilot
+        - P6 — The agent's browser
         - G1 — Upstream integration
         - G2 — Cross-repository regression enforcement
         - Maintenance or regression

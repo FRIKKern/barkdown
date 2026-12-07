@@ -9,13 +9,11 @@ We're building a desktop app for notes, agent conversations and browsing, inspir
 ## News
 
 <!-- news:start -->
+**Monday 23 November.** One pull request merged. Barkdown's approval choice is now two modes: No approvals, the default, lets an assistant also change settings, manage profiles and delete items, and Ask first brings back the approval prompts and keeps those actions for the person. Each profile keeps its own choice, also for runs in the background. It is in a downloadable build: the Mac nightly of Monday morning was built from this merge. [The full day](docs/news/2026-11-23.md)
+- **Approvals:** No approvals now includes settings, profiles and deletions; Ask first keeps them for the person; one choice per profile, background runs included ([#177](https://github.com/FRIKKern/barkdown/pull/177))
+
 **Friday 20 November.** Nine pull requests merged. Agents in Barkdown run from source with the Barkpark CLI library can read documents, but not edit them; the installed app is unchanged. Most of the rest change how test runs and screenshot scripts work. The Mac nightly of Friday afternoon holds the first seven merges; the last two are merged, not yet in a build. [The full day](docs/news/2026-11-20.md)
 - **Agents:** in Barkdown run from source with the Barkpark CLI library, Claude Code and Codex can read documents, not edit them ([#160](https://github.com/FRIKKern/barkdown/pull/160))
-
-**Thursday 19 November.** Twelve pull requests merged, mostly fixes to notes, imports and chats. All are in a downloadable build: the Mac nightly of Thursday evening was built after the last merge. [The full day](docs/news/2026-11-19.md)
-- **Notes:** words a save conflict kept at quit can be put back; Save as a note says why it was refused, or offers Retry and Discard ([#149](https://github.com/FRIKKern/barkdown/pull/149), [#147](https://github.com/FRIKKern/barkdown/pull/147))
-- **Chats:** a search hit opens its own message; @ sends only notes picked in the draft ([#152](https://github.com/FRIKKern/barkdown/pull/152), [#155](https://github.com/FRIKKern/barkdown/pull/155))
-- **Import:** imported Markdown keeps only links the reader allows ([#148](https://github.com/FRIKKern/barkdown/pull/148))
 <!-- news:end -->
 
 ## Where we are · October 16, 2026
@@ -39,7 +37,7 @@ A notebook in motion: write together, check things off, find your next idea. Thi
 <details>
 <summary>Still view</summary>
 
-![Barkdown: a conversation beside a Paper document in dark mode.](docs/images/status/paper-dark.dfeb0b7c.png)
+![Barkdown: a conversation beside a Paper document in dark mode.](docs/images/status/paper-dark.ed062ee6.png)
 
 </details>
 
@@ -59,7 +57,7 @@ npm run doctor
 npm run desktop
 ```
 
-On Apple silicon, the first `npm run doctor` or `npm run desktop` downloads the packaged Barkpark that Barkdown is pinned to, about 150 MB, into `runtime/`. A new profile then has its local library on, so notes work without Elixir or PostgreSQL on the machine. `npm run doctor` exits non-zero and names the fix when something is missing. On Windows, Paper editing needs a [built Barkpark checkout](docs/LOCAL-BARKPARK.md) chosen in Settings. Use your installed Claude Code or Codex login, or an API key in Settings, for agent conversations.
+On Apple silicon, the first `npm run doctor` or `npm run desktop` downloads the packaged Barkpark that Barkdown is pinned to, about 150 MB, into `runtime/`. A new profile then has its local library on, so notes work without Elixir or PostgreSQL on the machine. `npm run doctor` exits non-zero and names the fix when something is missing. Only Apple silicon has a published runtime, so on Windows and Intel Macs doctor's runtime row reads FAIL unless `BARKDOWN_CARRIED_RUNTIME` names a runtime folder or a locally built one sits in `runtime/`; that is expected there. On Windows, Paper editing needs a [built Barkpark checkout](docs/LOCAL-BARKPARK.md) chosen in Settings. Use your installed Claude Code or Codex login, or an API key in Settings, for agent conversations.
 
 For checks and development setup, see [Contributing](CONTRIBUTING.md). [Agent instructions](AGENTS.md) · [Docs](docs/README.md) · [Third-party notices](THIRD-PARTY.md)
 

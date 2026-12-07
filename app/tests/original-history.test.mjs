@@ -90,3 +90,9 @@ test('unrecognized source and document paths never become filesystem paths', asy
   assert.throws(() => f.service.read({ sourceId: source.id, documentId: '../other' }), e => e.code === 'evidence_identity');
   assert.throws(() => f.service.add('../backup'), e => e.code === 'history_path');
 });
+
+test('a folder without a manifest is plainly not a migration backup', async () => {
+  const f = await fixture(), empty = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-not-backup-'));
+  assert.throws(() => f.service.add(empty), e => e.code === 'backup_commit' && e.message === 'This folder is not a migration backup.' && !e.message.includes('ENOENT'));
+  assert.deepEqual(f.service.list(), []);
+});

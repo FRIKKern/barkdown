@@ -17,7 +17,7 @@ const client = new Client({ name: 'barkdown-test', version: '0.0.0' });
 await client.connect(transport);
 
 const tools = (await client.listTools()).tools.map(t => t.name).sort();
-assert(['edit_table', 'edit_document', 'list_conversations', 'list_documents', 'open_project_file', 'open_website', 'read_conversation', 'read_document', 'search_documents'].every(t => tools.includes(t)), 'tools missing: ' + tools.join(','));
+assert(['edit_table', 'edit_document', 'list_conversations', 'list_documents', 'open_project_file', 'open_website', 'read_conversation', 'read_document', 'search_conversations', 'search_documents'].every(t => tools.includes(t)), 'tools missing: ' + tools.join(','));
 // Without a library no note can be created, so the tool is not offered (C089 F1); the old edit name is only for resumed sessions (F6).
 assert(!tools.includes('create_document') && !tools.includes('propose_document_edit'), 'tools that could only refuse are offered: ' + tools.join(','));
 {
@@ -29,7 +29,36 @@ assert(!tools.includes('create_document') && !tools.includes('propose_document_e
   assert(rows.length === 2 && rows[0].id === 'side1' && rows[0].kind === 'side chat' && rows[0].parent?.id === 'main1', 'list_conversations rows wrong: ' + JSON.stringify(rows).slice(0, 200));
   const transcript = (await client.callTool({ name: 'read_conversation', arguments: { id: 'main1' } })).content[0].text;
   assert(transcript.includes('# Trip to Bergen') && transcript.includes('Bryggen') && transcript.includes('opened: Opened Overview'), 'read_conversation transcript wrong: ' + transcript.slice(0, 200));
-  assert((await client.callTool({ name: 'read_conversation', arguments: { id: 'nope' } })).content[0].text.startsWith('No conversation'), 'unknown id should say so');
+  const unknown = await client.callTool({ name: 'read_conversation', arguments: { id: 'nope' } });
+  assert(unknown.isError === true && unknown.content[0].text.startsWith('No conversation'), 'unknown id should be a tool error');
+  // A missing document and a paper read with no Barkpark connection (none in this fixture) are tool errors, not normal reads.
+  const missingDoc = await client.callTool({ name: 'read_document', arguments: { id: 'nope' } });
+  assert(missingDoc.isError === true && missingDoc.content[0].text.startsWith('No document with id'), 'unknown document id should be a tool error');
+  const offline = await client.callTool({ name: 'read_document', arguments: { id: 'bp:x' } });
+  assert(offline.isError === true && offline.content[0].text.startsWith('Barkpark is not connected'), 'paper read without a connection should be a tool error');
+  // search_conversations finds a word in a side chat reply, and read_conversation around that message id includes it.
+  {
+    const ws = JSON.parse(fs.readFileSync(path.join(storeDir, 'workspace.json'), 'utf8'));
+    ws.chats.side1.messages = [
+      { id: 'user-1', role: 'user', text: 'Is Fløyen worth it?', at: '2026-09-18T10:04:00Z' },
+      { id: 'assistant-1', role: 'assistant', text: 'Yes: take the funicular up at sunset.', at: '2026-09-18T10:04:30Z' },
+      { id: 'user-2', role: 'user', text: 'And the fish market?', at: '2026-09-18T10:05:00Z' },
+    ];
+    ws.chats.direct = { id: 'direct', title: 'Direct', messages: [{ id: 'assistant-9', role: 'assistant', text: 'funicular in the direct chat' }] };
+    fs.writeFileSync(path.join(storeDir, 'workspace.json'), JSON.stringify(ws));
+    const hits = JSON.parse((await client.callTool({ name: 'search_conversations', arguments: { query: 'funicular' } })).content[0].text);
+    assert(hits.length === 1 && hits[0].chatId === 'side1' && hits[0].side === true && hits[0].parentTitle === 'Trip to Bergen' && hits[0].messageId === 'assistant-1' && hits[0].role === 'assistant' && hits[0].snippet.includes('funicular'), 'search_conversations hits wrong: ' + JSON.stringify(hits));
+    const near = (await client.callTool({ name: 'read_conversation', arguments: { id: hits[0].chatId, around: hits[0].messageId, limit: 1 } })).content[0].text;
+    assert(near.includes('▶ Barkdown') && near.includes('funicular') && !near.includes('fish market'), 'read_conversation around wrong: ' + near);
+    const lost = await client.callTool({ name: 'read_conversation', arguments: { id: 'side1', around: 'nope' } });
+    assert(lost.isError === true && lost.content[0].text.startsWith('No message with id'), 'an unknown around id should be a tool error');
+    const none = (await client.callTool({ name: 'search_conversations', arguments: { query: 'zeppelin' } })).content[0].text;
+    assert(none.startsWith('No message'), 'a search without hits should say so: ' + none);
+  }
+  for (const limit of [0, -5]) {
+    const refused = await client.callTool({ name: 'read_conversation', arguments: { id: 'main1', limit } }).then(r => r.isError === true, () => true);
+    assert(refused, `read_conversation limit ${limit} should be a schema error`);
+  }
 }
 const list = JSON.parse((await client.callTool({ name: 'list_documents', arguments: {} })).content[0].text);
 assert(list.length === 2, 'the seeded library has its two documents and the server added none');

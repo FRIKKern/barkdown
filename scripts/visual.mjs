@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { root,hash,read,write,safe,inputs,fingerprint,verifyArtifacts,loadApproved,loadApprovals,preserveReview,approvalPath,manifestPlatform,primaryPlatform } from './visual-core.mjs';
 const command=process.argv[2]||'check';
+if(!['check','compare','approve'].includes(command)){console.error('Usage: node scripts/visual.mjs check | compare | approve --reviewer <name> --note <text>');process.exit(2);}
 if(command==='check') {
  const all=loadApprovals();if(!Object.keys(all).length)throw Error('No approved visual baseline. Capture, compare and inspect before approving.');
  const now=fingerprint(inputs());
@@ -73,4 +74,4 @@ if(command==='check') {
 
  fs.writeFileSync(safe('docs/visual/README.md'),md);console.log('Approved immutable candidate; prior approvals and captures preserved.');
  }
-} else throw Error('Expected check, compare or approve');
+}

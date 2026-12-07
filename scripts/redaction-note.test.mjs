@@ -73,7 +73,10 @@ const stillPersonal = [];
 for (const record of noted.keys()) {
   const text = fs.readFileSync(new URL(record, root), 'utf8');
   if (userFolder.test(text)) stillPersonal.push(`${record}: a user folder that is not <user>`);
-  const words = new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u));
+  // An owner/repo reference (the Barkpark repository by its owner) names an account, not a person: its owner part
+  // is left out. The same word in free text, or as a folder inside a longer path, still counts.
+  const prose = text.replace(/(?<![\\/\p{L}\p{N}_.-])[\p{L}\p{N}_.-]+\/(?=[\p{L}\p{N}_.-]+(?![\\/\p{L}\p{N}_.-]))/gu, '');
+  const words = new Set(prose.toLowerCase().split(/[^\p{L}\p{N}]+/u));
   if (personal.some(w => words.has(w))) stillPersonal.push(`${record}: a personal name`);
 }
 assert.deepEqual(stillPersonal, [], `records that carry "${REDACTION_FIELD}" must not still hold what it says was replaced`);

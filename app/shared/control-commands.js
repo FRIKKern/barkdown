@@ -35,6 +35,7 @@ const COMMANDS = [
   { name: 'note.list', tier: 'read', where: 'renderer', summary: 'The notes in the library', args: {}, example: 'barkdown note list' },
   { name: 'note.search', tier: 'read', where: 'renderer', summary: 'Search the library', args: { query: arg('string', 'what to look for', { required: true, positional: true }) }, example: 'barkdown note search "release plan"' },
   { name: 'note.read', tier: 'read', where: 'renderer', summary: 'A note as Markdown', args: { note: arg('string', 'note id or title', { required: true, positional: true }) }, example: 'barkdown note read "Release plan"' },
+  { name: 'note.outline', tier: 'read', where: 'renderer', summary: 'A note\'s headings nested by level, with its words and reading minutes, as its Outline panel shows them', args: { note: arg('string', 'note id or title', { required: true, positional: true }) }, example: 'barkdown note outline "Release plan"' },
   { name: 'note.new', tier: 'act', where: 'renderer', summary: 'Create a note in the library and open it; give its text as Markdown (the first heading is the title)', args: { markdown: arg('text', 'the note as Markdown ("-" reads standard input, "@file" reads a file)', { positional: true }), title: arg('string', 'a title, when the Markdown has no heading') }, example: 'barkdown note new --title "Standup" "- shipped the CLI\\n- next: docs"', timeoutMs: 90 * 1000 },
   { name: 'note.open', tier: 'act', where: 'renderer', summary: 'Open a note in a tab beside the current chat', args: { note: arg('string', 'note id or title', { required: true, positional: true }) }, example: 'barkdown note open "Release plan"' },
   { name: 'note.edit', tier: 'act', where: 'renderer', summary: 'Change a note\'s text as an assistant\'s edit does: append to it, or replace its body (the title stays). Undo is offered in the note', args: { note: arg('string', 'note id or title', { required: true, positional: true }), markdown: arg('text', 'the text as Markdown ("-" reads standard input, "@file" reads a file)', { required: true, positional: true }), mode: arg('string', 'append (default) | replace'), rev: arg('number', 'the revision you read (note read prints it); required for replace, so a note changed since is never overwritten'), summary: arg('string', 'what the edit does, shown beside Undo') }, example: 'barkdown note edit "Standup" "- reviewed the release notes"', timeoutMs: 90 * 1000 },
@@ -52,7 +53,7 @@ const COMMANDS = [
   { name: 'tab.close', tier: 'act', where: 'renderer', summary: 'Close a tab', args: { tab: arg('string', 'tab id, title or position', { required: true, positional: true }) }, example: 'barkdown tab close 2' },
 
   // ── the terminal tab ─────────────────────────────────────────────────────────────────────────────────
-  { name: 'terminal.run', tier: 'act', where: 'renderer', summary: 'Type a command into the chat\'s terminal tab (opening one if needed) and press Enter', args: { command: arg('text', 'the command line', { required: true, positional: true }), wait: arg('number', 'seconds to wait before reading the screen back (default 2)') }, example: 'barkdown terminal run "git status"', timeoutMs: 120 * 1000 },
+  { name: 'terminal.run', tier: 'act', where: 'renderer', summary: 'Type a command into the chat\'s terminal tab (opening one if needed) and press Enter', args: { command: arg('text', 'the command line', { required: true, positional: true }), wait: arg('number', 'seconds to wait before reading the screen back (default 2); with --until, the longest to wait (default 110, at most 590)'), until: arg('string', 'read the screen back as soon as this regular expression shows in the new output') }, example: 'barkdown terminal run "npm test" --until "passing|failing" --wait 300', timeoutMs: 10 * 60 * 1000 },
   { name: 'terminal.read', tier: 'read', where: 'renderer', summary: 'What the chat\'s terminal tab shows', args: { lines: arg('number', 'only the last N lines') }, example: 'barkdown terminal read --lines 20' },
 
   // ── goals: bounded work a chat coordinates, each worker in a side chat ─────────────────────────────────
@@ -71,7 +72,7 @@ const COMMANDS = [
 
   // ── settings and everything administrative: Full YOLO ───────────────────────────────────────────────
   { name: 'settings.get', tier: 'read', where: 'main', summary: 'The settings (secrets are never included)', args: { key: arg('string', 'one key, dotted, e.g. browser.mode', { positional: true }) }, example: 'barkdown settings get theme' },
-  { name: 'settings.set', tier: 'admin', where: 'renderer', summary: 'Change a setting, as saving Settings does', args: { key: arg('string', 'dotted key, e.g. theme, approvals, chatWidth, provider, claudeModel, browser.mode', { required: true, positional: true }), value: arg('json', 'the new value', { required: true, positional: true }) }, example: 'barkdown settings set theme dark' },
+  { name: 'settings.set', tier: 'admin', where: 'renderer', summary: 'Change a setting, as saving Settings does', args: { key: arg('string', 'dotted key, e.g. theme, chatWidth, provider, codexModel, providerBinary.codex, browser.mode', { required: true, positional: true }), value: arg('json', 'the new value', { required: true, positional: true }) }, example: 'barkdown settings set theme dark' },
   { name: 'profile.list', tier: 'read', where: 'main', summary: 'The profiles, and which is selected', args: {}, example: 'barkdown profile list' },
   { name: 'profile.create', tier: 'admin', where: 'renderer', summary: 'Create a profile', args: { name: arg('string', 'its name', { required: true, positional: true }) }, example: 'barkdown profile create "Client work"' },
   { name: 'profile.switch', tier: 'admin', where: 'renderer', summary: 'Switch to another profile, as the switch in Settings does', args: { profile: arg('string', 'profile id or name', { required: true, positional: true }) }, example: 'barkdown profile switch "Client work"', timeoutMs: 120 * 1000 },
@@ -99,10 +100,11 @@ const COMMANDS = [
 ];
 
 // What no caller may do through this surface, Full YOLO or not, and why.
+const APPROVAL_MODE_PERSON_ONLY = 'The approval mode can only be changed in the Barkdown window.';
 const FORBIDDEN = {
-  'fullyolo.set': 'Full YOLO is switched on and off by a person in Settings › Assistant. Barkdown cannot switch it for itself.',
-  'fullyolo.on': 'Full YOLO is switched on and off by a person in Settings › Assistant. Barkdown cannot switch it for itself.',
-  'fullyolo.off': 'Full YOLO is switched on and off by a person in Settings › Assistant. Barkdown cannot switch it for itself.',
+  'fullyolo.set': APPROVAL_MODE_PERSON_ONLY,
+  'fullyolo.on': APPROVAL_MODE_PERSON_ONLY,
+  'fullyolo.off': APPROVAL_MODE_PERSON_ONLY,
   'app.quit': 'Barkdown does not turn itself off: quitting is the person\'s.',
   'app.relaunch': 'Barkdown does not turn itself off and on: restarting is the person\'s.',
   'app.start': 'Barkdown does not start itself: a person opens it.',
@@ -114,11 +116,12 @@ const FORBIDDEN = {
   'goal.complete': 'Completing a goal is a person\'s word that its results were verified: do it in the goal view (barkdown goal open).',
   'goal.reconcile': 'Confirming that a worker has stopped is a person\'s: do it in the goal view (barkdown goal open).',
 };
-// Settings a command may never write, whatever the tier: the switch itself and secrets.
-const SETTINGS_NEVER = [/^control(\.|$)/, /^apiKey/i, /token/i, /^barkpark\.local\.source$/];
+// Settings a command may never write, whatever the tier: approval mode, secrets and private machine paths.
+const APPROVAL_SETTINGS = /^(approvals|control)(\.|$)/i;
+const SETTINGS_NEVER = [APPROVAL_SETTINGS, /^apiKey/i, /token/i, /^barkpark\.local\.source$/];
 
 const byName = new Map();
 for (const command of COMMANDS) { byName.set(command.name, command); for (const alias of command.aliases || []) byName.set(alias, command); }
 const find = name => byName.get(String(name || '').toLowerCase()) || null;
 
-module.exports = { COMMANDS, FORBIDDEN, SETTINGS_NEVER, find };
+module.exports = { COMMANDS, FORBIDDEN, APPROVAL_SETTINGS, SETTINGS_NEVER, find };

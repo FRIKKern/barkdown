@@ -117,3 +117,13 @@ test('server refusal stays terminal for the same intent and old servers fail clo
 test('a wrong-row acknowledgement requires independent exact evidence',async()=>{
   const f=fixture();f.malformed();f.historyAvailable(false);assert.equal((await f.service().remove(f.id,f.revision)).status,'sent');assert.equal(f.posts.length,1);
 });
+test('refused deletions leave no uncertain writer; an unconfirmed one stays uncertain',async()=>{
+  const { controller } = require('../main/writer-admission');
+  const f=fixture(),pending=()=>controller(f.store).inspect().pending;
+  await assert.rejects(createPaperDeletions({...f.options,config:{...f.options.config,writes:false}}).remove(f.id,f.revision),/Enable/);
+  assert.deepEqual(pending(),[]);
+  await assert.rejects(f.service().remove(f.id,'other-revision'),/changed/);assert.deepEqual(pending(),[]);
+  f.refuse(409);await assert.rejects(f.service().remove(f.id,f.revision),/refused/);assert.deepEqual(pending(),[]);
+  const g=fixture();g.offline(true);await assert.rejects(g.service().remove(g.id,g.revision));
+  assert.deepEqual(controller(g.store).inspect().pending.map(p=>p.status),['uncertain']);
+});

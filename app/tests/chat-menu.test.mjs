@@ -44,6 +44,18 @@ test('an empty chat is a title and a date line only', () => {
   assert.equal(chatMarkdown({ title: 'Nothing yet', messages: [] }, { target: 'file', now }), '# Nothing yet\n\nSaved from Barkdown on 2026-11-18 · no messages\n');
 });
 
+test('a chat exported with two side chats lists both after the main transcript, each under its heading, in order', () => {
+  const later = { id: 's2', title: 'Night *watch*', parent: 'c1', side: true, createdAt: '2026-11-17T09:00:00.000Z', messages: [{ role: 'user', text: 'When do they wake?', at }, { role: 'assistant', text: 'At dusk.\n\n```\nunclosed', at }] };
+  const earlier = { id: 's1', title: 'Diet', parent: 'c1', side: true, createdAt: '2026-11-16T09:00:00.000Z', messages: [{ role: 'user', text: 'What do they eat?', at }] };
+  const md = chatMarkdown(chat(), { target: 'file', now, sideChats: [later, earlier] });
+  const order = ['# Badger plans', '*No reply: The provider stopped.*', '## Side chat: Diet', 'Started 2026-11-16 · 1 message', '## You\n\nWhat do they eat?', '## Side chat: Night \\*watch\\*', 'Started 2026-11-17 · 2 messages', '## You\n\nWhen do they wake?', '## Barkdown\n\nAt dusk.'];
+  let from = -1;
+  for (const part of order) { const i = md.indexOf(part); assert(i > from, `missing or out of order: ${part}\n---\n${md}`); from = i; }
+  assert(md.endsWith('unclosed\n```\n'), 'a side chat ending inside a code block is closed');
+  assert.equal(chatMarkdown(chat(), { target: 'file', now }).includes('Side chat:'), false, 'plain export has no side chats');
+  assert.equal(chatMarkdown(chat(), { target: 'paper', now, sideChats: [earlier] }).includes('Side chat:'), false, 'a note never takes side chats');
+});
+
 test('pinned chats list first in the order they were pinned; the rest keep their recent order', () => {
   const chats = { a: { id: 'a' }, b: { id: 'b', pinnedAt: '2026-11-18T10:02:00Z' }, c: { id: 'c' }, d: { id: 'd', pinnedAt: '2026-11-18T10:01:00Z' }, e: { id: 'e', pinnedAt: null } };
   assert.deepEqual(sidebarOrder(['a', 'b', 'c', 'gone', 'd', 'e'], chats).map(c => c.id), ['d', 'b', 'a', 'c', 'e']);

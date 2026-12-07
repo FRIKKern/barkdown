@@ -14,6 +14,9 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const [runtimeArg, checkoutArg] = process.argv.slice(2);
 if (!runtimeArg || !checkoutArg) { console.error('Usage: node scripts/collect-runtime-notices.mjs <runtime folder> <barkpark checkout>'); process.exit(2); }
 const runtime = path.resolve(runtimeArg), checkout = path.resolve(checkoutArg), deps = path.join(checkout, 'api', 'deps');
+// Refuse incomplete inputs before the existing notices are removed, so a bad run never leaves them half gone.
+const absent = [[path.join(runtime, 'barkdown-release.json'), 'the runtime folder has no barkdown-release.json'], [path.join(runtime, 'lib'), 'the runtime folder has no lib/'], [deps, 'the checkout has no api/deps (run mix deps.get there)']].filter(([f]) => !fs.existsSync(f));
+if (absent.length) { for (const [f, why] of absent) console.error(`collect-runtime-notices: ${why}: ${f}`); console.error('Nothing was changed.'); process.exit(2); }
 const stamp = JSON.parse(fs.readFileSync(path.join(runtime, 'barkdown-release.json'), 'utf8'));
 const out = path.join(root, 'docs', 'third-party', 'runtime'), texts = path.join(out, 'licenses');
 fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(texts, { recursive: true });

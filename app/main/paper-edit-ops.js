@@ -2,7 +2,7 @@ const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function editableBody(blocks) {
   const title = blocks[0]?.role === 'title' && blocks[0]?.locked === true ? blocks[0] : null;
-  if (blocks.some(b => b.locked && b !== title)) throw new Error('This paper has additional locked blocks. Use targeted edits instead of replacing its body.');
+  if (blocks.some(b => b.locked && b !== title)) throw Object.assign(new Error('This paper has additional locked blocks. Use targeted edits instead of replacing its body.'), { status: 409 }); // refused before sending: answered, not uncertain
   return title ? blocks.slice(1) : blocks;
 }
 
@@ -19,7 +19,7 @@ function restoreBlocks(current, before) {
   const target = editableBody(before);
   editableBody(current);
   const oldTitle = before.find(b => b.locked), title = current.find(b => b.locked);
-  if (!equal(oldTitle, title)) throw new Error('The locked title changed. Undo was not applied.');
+  if (!equal(oldTitle, title)) throw Object.assign(new Error('The locked title changed. Undo was not applied.'), { status: 409 });
   return replaceBody(current, target);
 }
 

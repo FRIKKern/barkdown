@@ -31,7 +31,9 @@ function files({ storeDir, profileId, attemptId }) {
 function readOwned(options) {
   const names = files(options);
   if (!fs.existsSync(names.launch) || !fs.existsSync(names.receipt)) return null;
-  const launch = JSON.parse(fs.readFileSync(names.launch, 'utf8')), receipt = JSON.parse(fs.readFileSync(names.receipt, 'utf8'));
+  // A crash mid-write can leave a cut-off file; report it as an untrusted owner or receipt, not a JSON error.
+  const parse = (file, message) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new Error(message); } };
+  const launch = parse(names.launch, 'Invalid process launch owner'), receipt = parse(names.receipt, 'Invalid process lifecycle receipt');
   check(launch.version === 1 && receipt.version === 1 && receipt.containment === CONTAINMENT && launch.profileId === options.profileId && launch.attemptId === options.attemptId && UUID.test(launch.nonce), 'Invalid process launch owner');
   check(['profileId', 'attemptId', 'nonce', 'jobName'].every(k => receipt[k] === launch[k]) && receipt.jobName === `Local\\BarkdownGoal-${launch.nonce}`, 'Process receipt owner mismatch');
   check(Number.isInteger(receipt.helperPid) && receipt.helperPid > 0 && (WINDOWS ? /^\d+$/.test(receipt.helperStarted) : typeof receipt.helperStarted === 'string') && ['prepared', 'assigned', 'stopped'].includes(receipt.phase), 'Invalid process lifecycle receipt');
@@ -99,7 +101,7 @@ async function launchOwnedWorkerInternal({ storeDir, profileId, attemptId, scrip
     connection.setEncoding('utf8'); connection.on('error', () => {});
     connection.on('data', chunk => {
       buffer += chunk;
-      if (buffer.length > MAX_MESSAGE_CHARS) { protocolError = new Error('Worker message exceeds the512MiB protocol limit'); connection.destroy(); stop(); return; }
+      if (buffer.length > MAX_MESSAGE_CHARS) { protocolError = new Error('Worker message exceeds the 512 MiB protocol limit'); connection.destroy(); stop(); return; }
       let end;
       while ((end = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
@@ -120,7 +122,7 @@ async function launchOwnedWorkerInternal({ storeDir, profileId, attemptId, scrip
     const pgid = helperProcess?.pid; if (!pgid) return;
     killGroup(pgid, 'SIGTERM'); setTimeout(() => killGroup(pgid, 'SIGKILL'), 1000).unref();
   }
-  function send(message) { check(bound && socket && !socket.destroyed, 'Worker connection is unavailable'); const data=JSON.stringify(message); check(data.length<=MAX_MESSAGE_CHARS,'Worker request exceeds the512MiB protocol limit'); socket.write(data + '\n'); }
+  function send(message) { check(bound && socket && !socket.destroyed, 'Worker connection is unavailable'); const data=JSON.stringify(message); check(data.length<=MAX_MESSAGE_CHARS,'Worker request exceeds the 512 MiB protocol limit'); socket.write(data + '\n'); }
   const commandLine = [process.execPath, script, pipe, nonce, ...args].map(quote).join(' ');
   dispatch.started = true;
   if (WINDOWS) {

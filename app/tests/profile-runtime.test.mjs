@@ -163,6 +163,13 @@ await test('invalid/foreign/colliding descriptors fail before runtime creation',
   }
 });
 
+await test('another profile with a broken descriptor is named when starting a healthy profile', async () => {
+  const f = fixture('other-broken');
+  f.registry.storeFor(f.b.id).writeJson('runtime.json', { version: 2 });
+  await assert.rejects(f.pool.acquire(f.a.id, { source: f.source, ownerId: 'run' }), error => error.message.includes('"B"') && error.message.includes(f.b.id) && /invalid runtime descriptor/.test(error.message));
+  assert.equal(f.runtimes.length, 0); await f.pool.shutdown();
+});
+
 await test('descriptor lease refuses another writer and does not change its ownership', async () => {
   const f = fixture('writer'), file = path.join(root, 'writer', 'runtime-descriptors.lock');
   fs.writeFileSync(file, JSON.stringify({ pid: process.pid }));

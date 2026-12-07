@@ -5,6 +5,7 @@
 // launchctl on macOS and the registry on Windows. The result is for finding and running the
 // user's own tools; it is never applied to the packaged runtime, which keeps a system-only PATH.
 // Each shell is given a bounded time; a shell that hangs on its rc files is skipped, not waited for.
+// A shell that timed out is tried once more with a longer budget: a cold first launch can be slow.
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -29,7 +30,12 @@ function runCapture(file, args, { timeoutMs, env, spawnImpl = spawn }) {
     child.on('error', error => finish({ ok: false, error: error.message }));
     child.stdout.on('data', chunk => { out += chunk; });
     child.stderr.on('data', chunk => { err += chunk; });
-    child.on('close', code => finish(code === 0 ? { ok: true, stdout: out } : { ok: false, error: `exit ${code}: ${err.trim().slice(0, 200)}` }));
+    // A shell ended by a signal closes with code null; name the signal instead of 'exit null'.
+    child.on('close', (code, signal) => {
+      if (code === 0) return finish({ ok: true, stdout: out });
+      const detail = err.trim().slice(0, 200);
+      finish({ ok: false, error: code === null && signal ? `stopped by ${signal}${detail ? `: ${detail}` : ''}` : `exit ${code}: ${detail}` });
+    });
   });
 }
 // A login shell is told to print its environment after a sentinel line, so banners from rc files
@@ -48,10 +54,10 @@ function parseRegistryPath(stdout, env) {
   const expanded = match[1].trim().replace(/%([^%]+)%/g, (whole, name) => { const key = Object.keys(env).find(k => k.toLowerCase() === name.toLowerCase()); return key ? env[key] : whole; });
   return splitPath(expanded, ';');
 }
-function createShellEnvironment({ platform = process.platform, env = process.env, home = os.homedir(), user = os.userInfo().username, timeoutMs = 3000, spawnImpl = spawn, launchctl = ['launchctl', 'getenv', 'PATH'], reg = 'reg.exe', exists = file => { try { return fs.statSync(file).isFile() || fs.statSync(file).isDirectory(); } catch { return false; } }, log = () => {} } = {}) {
+function createShellEnvironment({ platform = process.platform, env = process.env, home = os.homedir(), user = os.userInfo().username, timeoutMs = 3000, retryTimeoutMs = 8000, spawnImpl = spawn, launchctl = ['launchctl', 'getenv', 'PATH'], reg = 'reg.exe', exists = file => { try { return fs.statSync(file).isFile() || fs.statSync(file).isDirectory(); } catch { return false; } }, log = () => {} } = {}) {
   const delimiter = platform === 'win32' ? ';' : ':';
   const pathKey = pathKeyOf(env);
-  let hydrated = null, pending = null;
+  let hydrated = null, pending = null, off = false;
   const knownDirs = () => (platform === 'win32'
     ? [path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm'), path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'Microsoft', 'WinGet', 'Links'), path.join(home, '.local', 'bin')]
     : [path.join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.npm-global', 'bin'), path.join(home, '.volta', 'bin'), path.join(home, '.bun', 'bin'), path.join(home, '.cargo', 'bin')]).filter(exists);
@@ -63,15 +69,20 @@ function createShellEnvironment({ platform = process.platform, env = process.env
     list.push(platform === 'darwin' ? '/bin/zsh' : '/bin/bash', '/bin/sh');
     return list;
   }
-  async function probeShell(shell) {
-    const result = await runCapture(shell, ['-ilc', `echo ${SENTINEL}; printenv`], { timeoutMs, env, spawnImpl });
-    if (!result.ok) return { shell, ok: false, ms: result.ms, error: result.error };
+  async function probeShell(shell, budget = timeoutMs) {
+    const result = await runCapture(shell, ['-ilc', `echo ${SENTINEL}; printenv`], { timeoutMs: budget, env, spawnImpl });
+    if (!result.ok) return { shell, ok: false, ms: result.ms, error: result.error, timedOut: /^timed out/.test(result.error) };
     const values = parsePrintenv(result.stdout);
     if (!values || !values.PATH) return { shell, ok: false, ms: result.ms, error: 'no PATH in the shell output' };
     return { shell, ok: true, ms: result.ms, values };
   }
   async function hydratePosix() {
     const probed = [], tried = new Set();
+    // What is kept about a probe is the shell, whether it answered and how long it took: never its environment.
+    const record = (outcome, note = '') => {
+      probed.push({ shell: outcome.shell, ok: outcome.ok, ms: outcome.ms, ...(outcome.error ? { error: outcome.error } : {}) });
+      log(`[shell-env] ${outcome.shell}${note}: ${outcome.ok ? 'ok' : outcome.error} (${outcome.ms} ms)`);
+    };
     for (const candidate of candidates()) {
       let shell = candidate;
       if (typeof candidate === 'object') {
@@ -81,10 +92,12 @@ function createShellEnvironment({ platform = process.platform, env = process.env
       }
       if (tried.has(shell) || !path.isAbsolute(shell) || !exists(shell)) continue;
       tried.add(shell);
-      // What is kept about a probe is the shell, whether it answered and how long it took: never its environment.
-      const outcome = await probeShell(shell); probed.push({ shell: outcome.shell, ok: outcome.ok, ms: outcome.ms, ...(outcome.error ? { error: outcome.error } : {}) });
-      log(`[shell-env] ${shell}: ${outcome.ok ? 'ok' : outcome.error} (${outcome.ms} ms)`);
-      if (outcome.ok) return { source: `login-shell:${shell}`, values: outcome.values, probed };
+      let outcome = await probeShell(shell); record(outcome);
+      if (outcome.timedOut && retryTimeoutMs > timeoutMs) { outcome = await probeShell(shell, retryTimeoutMs); record(outcome, ' (retry)'); }
+      if (outcome.ok) {
+        if (probed[0].shell !== shell) log(`[shell-env] fallback shell used: ${shell}`);
+        return { source: `login-shell:${shell}`, values: outcome.values, probed };
+      }
     }
     if (platform === 'darwin') {
       const got = await runCapture(launchctl[0], launchctl.slice(1), { timeoutMs, env, spawnImpl });
@@ -123,12 +136,14 @@ function createShellEnvironment({ platform = process.platform, env = process.env
   // The best environment known right now: the shell's contribution over the live environment, or the
   // live environment plus the known folders before the probe has answered.
   function current() { return compose(hydrated ? hydrated.probedFound : null); }
-  return Object.freeze({ hydrate, current, status: () => hydrated ? { source: hydrated.source, pathEntries: hydrated.pathEntries, probed: hydrated.probed } : { source: 'pending' } });
+  // `off` marks a session started with hydration switched off: the probe is never coming, so the
+  // status says so instead of 'pending' for good.
+  return Object.freeze({ hydrate, current, disable: () => { off = true; }, status: () => hydrated ? { source: hydrated.source, pathEntries: hydrated.pathEntries, probed: hydrated.probed } : { source: off ? 'off' : 'pending' } });
 }
 let installed = null, enabled = true;
 // The environment to find and run the user's tools in: the installed instance's, else this process's own.
 function providerEnv() { return installed ? installed.current() : process.env; }
 // The same, after the probe has finished (bounded by its timeouts); the first caller pays the wait.
 async function providerEnvReady() { if (installed && enabled) await installed.hydrate(); return providerEnv(); }
-function install(instance, { hydrate = true } = {}) { installed = instance; enabled = hydrate; if (hydrate) instance.hydrate().catch(() => {}); return instance; }
+function install(instance, { hydrate = true } = {}) { installed = instance; enabled = hydrate; if (hydrate) instance?.hydrate?.()?.catch(() => {}); else instance?.disable?.(); return instance; }
 module.exports = { createShellEnvironment, providerEnv, providerEnvReady, install, mergePath, parsePrintenv, parseRegistryPath };

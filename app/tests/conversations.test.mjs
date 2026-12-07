@@ -25,6 +25,7 @@ fs.writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify({ version: 1, 
     { role: 'assistant', text: 'Yes, the funicular runs in any weather.', at: iso(1) },
   ] },
   side2: { id: 'side2', title: 'Empty side', side: true, parent: 'main1', updatedAt: iso(10), tabs: [], messages: [] },
+  direct: { id: 'direct', title: 'Direct', side: false, parent: null, updatedAt: iso(0), tabs: [], messages: [{ role: 'user', text: 'internal', at: iso(0) }] },
 } }));
 
 // list: newest first, kinds and links right, empty side chat still listed
@@ -32,6 +33,7 @@ const rows = conversations.listConversations();
 assert(rows.map(r => r.id).join(',') === 'side1,main1,side2', 'order newest first: ' + rows.map(r => r.id).join(','));
 assert(rows[1].kind === 'main chat' && rows[1].sideChats.length === 2 && rows[1].tabs.join('|') === 'Overview|Bergen guide' && rows[1].running === false, 'main row shape');
 assert(rows[0].parent.id === 'main1' && rows[0].lastQuestion.includes('Fløyen') && rows[0].lastReply.includes('funicular'), 'side row shape');
+assert(!rows.some(r => r.id === 'direct'), 'internal direct chat left out');
 console.log('ok list_conversations');
 
 // read: transcript carries tools, opened targets, image note, a streaming reply
@@ -41,7 +43,14 @@ assert(t.includes('open beside it: Overview, Bergen guide') && t.includes('side 
 assert(t.includes('[tools: read_document · opened: Opened Overview]'), 'tool and event notes: ' + t);
 assert(t.includes('[1 image(s) attached]') && t.includes('(still writing)'), 'image note and streaming marker');
 assert(conversations.readConversation('nope') === null, 'unknown id is null');
+for (const id of ['direct', 'constructor', '__proto__']) {
+  let read;
+  try { read = conversations.readConversation(id); } catch (error) { read = 'threw ' + error.message; }
+  assert(read === null, `'${id}' is no conversation: ` + read);
+}
 assert(conversations.readConversation('main1', { limit: 1 }).split('\n').filter(l => /^(You|Barkdown) \(/.test(l)).length === 1, 'limit applies');
+const spoken = opts => conversations.readConversation('main1', opts).split('\n').filter(l => /^(You|Barkdown) \(/.test(l)).join('\n');
+assert(spoken({ limit: -2 }) === spoken({ limit: 1 }) && spoken({ limit: 0 }) === spoken({ limit: 1 }), 'a limit below 1 reads the latest message only');
 console.log('ok read_conversation');
 
 // context: a side chat hears the main conversation; the main chat hears its side chats
@@ -59,7 +68,22 @@ assert(conversations.contextNote('side1').includes("connected to the bp CLI's ac
 fs.rmSync(path.join(dir, 'barkpark.json'));
 const lone = conversations.contextNote('main1', { budget: 80 });
 assert(lone.length <= 80 && lone.endsWith('…'), 'budget clips');
+const ws = JSON.parse(fs.readFileSync(path.join(dir, 'workspace.json'), 'utf8'));
+ws.chats.main1.messages = Array.from({ length: 6 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: 'x'.repeat(1000), at: iso(3) }));
+fs.writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify(ws));
+const longSide = conversations.contextNote('side1');
+assert(longSide.length <= 3500 && longSide.includes('Barkpark:') && longSide.endsWith(conversations.contextNote('main1').split('\n').pop()), 'long parent keeps the Barkpark line within budget: ' + longSide.length);
 console.log('ok context notes');
+
+// undated: a message without 'at' and a chat without updatedAt show no age, never decades
+const undated = JSON.parse(fs.readFileSync(path.join(dir, 'workspace.json'), 'utf8'));
+undated.chats.main1.messages = [{ role: 'user', text: 'No time here.' }, { role: 'assistant', text: 'Nor here.', at: 'not a date' }];
+delete undated.chats.main1.updatedAt; delete undated.chats.side1.updatedAt;
+fs.writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify(undated));
+const undatedText = conversations.readConversation('main1') + '\n' + conversations.contextNote('side1') + '\n' + conversations.contextNote('main1');
+assert(undatedText.split('\n').includes('You: No time here.') && undatedText.includes('Barkdown: Nor here.'), 'undated lines carry no age: ' + undatedText);
+assert(!/updated\s*(·|$)/m.test(undatedText) && !undatedText.includes(', )') && !/\d{5,} d ago/.test(undatedText), 'no empty or epoch-based age: ' + undatedText);
+console.log('ok undated messages');
 
 // Claude Code and the API take the note as workspaceNote (their system channel); Codex keeps it ahead of the
 // message, in prompt and in the last user turn; the raw params are untouched either way (C089 F5)

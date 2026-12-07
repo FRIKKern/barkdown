@@ -7,7 +7,9 @@ const { planningPrompt } = require('./goal-coordinator');
 const { advanceCoordinated } = require('./goal-coordination');
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const boundedText = (value, label, max = 20000) => {
-  check(typeof value === 'string' && value.trim() && value.length <= max, `Invalid ${label}`); return value;
+  check(value === undefined || value === null || typeof value === 'string', `The ${label} must be text`);
+  check(value?.trim(), `The ${label} is empty`);
+  check(value.length <= max, `The ${label} is longer than ${max} characters`); return value;
 };
 
 function createGoalService({ registry, profiles, agent, sendEvent = () => {}, sendProviderEvent = () => {}, verifyTermination, now = Date.now, heartbeatMs = 1000 }) {
@@ -65,9 +67,10 @@ function createGoalService({ registry, profiles, agent, sendEvent = () => {}, se
     }
     return schedulers.get(profileId);
   }
-  function ownerChat(owner) {
+  function ownerChat(owner, creating = false) {
     const profileId = profiles.validate(owner), ws = workspaces.load(profileId), chat = ws.chats[owner.chatId];
-    check(chat && !chat.goalId, 'Goal workers cannot create recursive goals');
+    check(chat, 'This chat is not in this profile');
+    check(!chat.goalId, creating ? 'Goal workers cannot create recursive goals' : "This is a goal's worker chat; its goals are on its coordinator chat");
     return { profileId, chat };
   }
   function owned(owner, id) {
@@ -100,7 +103,7 @@ function createGoalService({ registry, profiles, agent, sendEvent = () => {}, se
   function history(profileId) { return drained.has(profileId) ? structuredClone(drained.get(profileId)) : scheduler(profileId).list(profileId); }
   function create(owner, input) {
     input = structuredClone(input);
-    const { profileId, chat } = ownerChat(owner), settings = profiles.settings(profileId);
+    const { profileId, chat } = ownerChat(owner, true), settings = profiles.settings(profileId);
     profiles.launchAdmission.assertOpen(profileId);
     boundedText(input.objective, 'objective');
     check(Number.isFinite(input.durationMinutes) && input.durationMinutes >= 1 && input.durationMinutes <= 10080, 'Time window must be 1–10080 minutes');
@@ -131,7 +134,9 @@ function createGoalService({ registry, profiles, agent, sendEvent = () => {}, se
       // Unknown native descendants consume an unquantifiable slot, so block new
       // starts until they are reconciled rather than treating a restart as capacity.
       for (const profile of registry.load().profiles) {
-        check(!history(profile.id).some(g => g.tasks.some(t => t.status === 'interrupted' && !Number.isFinite(t.attempts.at(-1)?.stoppedAt))), 'Reconcile interrupted workers before starting more work');
+        const blocker = history(profile.id).find(g => g.tasks.some(t => t.status === 'interrupted' && !Number.isFinite(t.attempts.at(-1)?.stoppedAt)));
+        // Name the blocking goal: it may be another goal, even in another profile.
+        check(!blocker, blocker && `Reconcile interrupted workers in “${blocker.objective}”${profile.id === profileId ? '' : ` (profile ${profile.name})`} before starting more work`);
       }
       stage(goal);
       const contexts = Object.fromEntries(goal.tasks.filter(t => t.status === 'pending' || t.role === 'plan').map(t => [t.id, captureWorker(profileId, goal, t)]));

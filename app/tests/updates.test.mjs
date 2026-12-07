@@ -38,6 +38,7 @@ assert.equal(channelOf('0.6.0-nightly.20261001.1'), 'nightly'); assert.equal(cha
   const timers = { calls: 0, setTimeout(fn, ms) { this.calls++; return { unref() {} }; }, clearTimeout() {} };
   const updates = createUpdates({ app: { isPackaged: true }, autoUpdater: u, version: '0.6.0', repository: { owner: 'o', repo: 'r' }, timers });
   assert.equal((await updates.check()).phase, 'error'); assert.match(updates.status().message, /ENOTFOUND/);
+  const retried = await updates.download(); assert.equal(u.downloads, 0, 'no download after a failed check'); assert.equal(retried.phase, 'error'); assert.match(retried.message, /Check for updates first/);
   updates.start(); assert.equal(timers.calls, 1); updates.stop();
 }
 {

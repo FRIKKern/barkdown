@@ -97,7 +97,9 @@ test('goal IPC delegates to generation gate and rejects worker coordinators and 
   const f = setup(t), goal = f.service.create(f.owner(), plan), handlers = new Map();
   registerGoalIpc({ register: (name, fn) => handlers.set(name, fn), profiles: f.profiles, service: f.service });
   assert.equal(handlers.get('goals:list')('main')[0].id, goal.id);
-  assert.throws(() => handlers.get('goals:list')(goal.tasks[0].chatId), /recursive goals/);
+  assert.throws(() => handlers.get('goals:list')(goal.tasks[0].chatId), /worker chat; its goals are on its coordinator chat/);
+  assert.throws(() => f.service.create({ ...f.owner(), chatId: goal.tasks[0].chatId }, plan), /recursive goals/);
+  assert.throws(() => handlers.get('goals:list')('missing'), /not in this profile/);
   assert.throws(() => f.service.create(f.owner(), { ...plan, assignments: [] }), /three/);
   const ws = f.profiles.load(f.owner()); ws.chats.other = { ...snapshot('other').chats.main, id: 'other' }; ws.order.push('other'); f.profiles.save(f.owner(), ws);
   await assert.rejects(f.service.command({ ...f.owner(), chatId: 'other' }, goal.id, 'start'), /another coordinator/);
@@ -123,10 +125,16 @@ test('recovered reservation cannot be reviewed or retried until trusted shutdown
   assert.equal(service.list(owner)[0].tasks[0].status, 'interrupted');
   await assert.rejects(service.command(owner, goal.id, 'reviewTask', review), /termination/);
   await assert.rejects(service.command(owner, goal.id, 'reconcileTermination', { taskId: task.id, proof: true }), /not been established/);
-  const second = service.create(owner, plan); await assert.rejects(service.command(owner, second.id, 'start'), /Reconcile/);
+  const second = service.create(owner, { ...plan, objective: 'Unrelated later goal' }); await assert.rejects(service.command(owner, second.id, 'start'), /Reconcile interrupted workers in “Prove three independent results” before/);
   proven = true; await service.command(owner, goal.id, 'reconcileTermination', { taskId: task.id });
   assert.equal(f.profiles.workspaces.load(f.a.id).ownership.attempts[attemptId].driverFinished, true);
   await service.command(owner, goal.id, 'reviewTask', review);
   assert.equal(service.list(owner).find(g => g.id === goal.id).tasks[0].status, 'pending');
   assert.equal(runs.runs.size, 0);
+});
+
+test('an empty or too long goal objective is refused with what is wrong', t => {
+  const f = setup(t);
+  assert.throws(() => f.service.create(f.owner(), { ...plan, objective: '' }), /The objective is empty/);
+  assert.throws(() => f.service.create(f.owner(), { ...plan, objective: 'x'.repeat(20001) }), /The objective is longer than 20000 characters/);
 });

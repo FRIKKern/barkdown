@@ -12,11 +12,19 @@ const legacyRetired = () => Object.assign(new Error('Notes live on Paper now. Th
 const ownership = require('./paper-evidence-owner').createPaperEvidenceOwner(store);
 const receiptPath = id => 'agent-edits/' + crypto.createHash('sha256').update(id).digest('hex') + '.json';
 const ownedPath = (id, owner) => 'agent-edits/remote-' + crypto.createHash('sha256').update(JSON.stringify([id, owner])).digest('hex') + '.json';
+// A refusal before anything is sent carries a 409, so the writer fence records it as answered, not as an
+// uncertain write that would hold back an export or the Paper switch until the process ends (C095).
+const refused = message => Object.assign(new Error(message), { status: 409 });
+// Markdown conversion and cell patches are pure and run before anything is sent, so their errors are refusals too.
+const unsent = convert => { try { return convert(); } catch (error) { throw refused(error.message); } };
 async function withReceipt(id, config, operation) {
   const owner = id.startsWith('bp:') ? ownership.identify(config, { create: true }) : null;
   const name = owner ? ownedPath(id, owner) : receiptPath(id), file = store.filePath(name);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const lease = require('./file-lease').acquireFileLease(store.filePath(name + '.lock'), { completeOwner: true, busy: 'Another agent edit is running for this document. Read it again before retrying.' });
+  const busy = 'Another agent edit is running for this document. Read it again before retrying.';
+  let lease;
+  try { lease = require('./file-lease').acquireFileLease(store.filePath(name + '.lock'), { completeOwner: true, busy }); }
+  catch (error) { if (error.message === busy) error.status = 409; throw error; }
   try {
     let previous = null;
     try { previous = fs.readFileSync(file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -34,16 +42,13 @@ function latest(id, config) {
   return legacy ? { ...legacy, undoUnavailable: require('./paper-evidence-owner').unavailable } : null;
 }
 function remote(config) {
-  if (!config?.enabled || !config.writes) throw new Error('Live editing is off. Enable Barkpark live editing before changing this paper.');
+  if (!config?.enabled || !config.writes) throw refused('Live editing is off. Enable Barkpark live editing before changing this paper.');
   const notes = require('./draft-notes').ownedDraftNotes(store, config);
   return {
     get: slug => notes && slug.startsWith('drafts.') ? notes.read(slug) : config.viaCli ? barkpark.cliGetPaper(slug, config.cliRouting) : barkpark.getPaper(config, slug),
     apply: (slug, ops, rev) => notes && slug.startsWith('drafts.') ? notes.apply(slug, ops, rev) : config.viaCli ? barkpark.cliApplyOps(slug, ops, rev, config.cliRouting) : barkpark.applyOps(config, slug, ops, rev),
   };
 }
-// A refusal before anything is sent carries a 409, so the writer fence records it as answered, not as an
-// uncertain write that would hold back an export or the Paper switch until the process ends (C095).
-const refused = message => Object.assign(new Error(message), { status: 409 });
 function validate(input, blocks) {
   if (!['append', 'replace', 'replace_block'].includes(input.mode) || typeof input.markdown !== 'string') throw refused('Invalid document edit.');
   if (input.mode === 'replace_block' && (!Number.isInteger(input.blockIndex) || !blocks[input.blockIndex])) throw refused('Block no longer exists. Read the document again.');
@@ -62,14 +67,14 @@ async function apply(input, config, persist) {
     before = await api.get(slug);
     guard(before.rev, baseRev);
     const blocks = before.blocks;
-    if (!Array.isArray(blocks)) throw new Error('This paper has no editable blocks.');
+    if (!Array.isArray(blocks)) throw refused('This paper has no editable blocks.');
     validate(input, blocks);
-    const added = markdownToBlocks(input.markdown).map(block => ({ ...block, id: 'agent-' + crypto.randomUUID() }));
+    const added = unsent(() => markdownToBlocks(input.markdown)).map(block => ({ ...block, id: 'agent-' + crypto.randomUUID() }));
     let ops;
     if (input.mode === 'append') ops = added.map(block => ({ op: 'append-block', block }));
     else if (input.mode === 'replace') ops = require('./paper-edit-ops').replaceBody(blocks, added);
     else {
-      if (blocks[input.blockIndex].locked) throw new Error('This block is locked. Agent body edits preserve the title and locked slots.');
+      if (blocks[input.blockIndex].locked) throw refused('This block is locked. Agent body edits preserve the title and locked slots.');
       const target = blocks[input.blockIndex].id;
       if (!added.length) ops = [{ op: 'remove-block', id: target }];
       else {
@@ -101,15 +106,15 @@ async function apply(input, config, persist) {
   return receipt;
 }
 async function applyTable(input, config, persist) {
-  if (typeof input.id !== 'string' || !input.id.startsWith('bp:')) throw new Error('Structured table edits require a Barkpark paper.');
+  if (typeof input.id !== 'string' || !input.id.startsWith('bp:')) throw refused('Structured table edits require a Barkpark paper.');
   config = structuredClone(config);
   const paperOwner = ownership.identify(config, { create: true });
   const api = remote(config), slug = input.id.slice(3), before = await api.get(slug);
   guard(before.rev, input.baseRev);
   const matches = (before.blocks || []).map((block, index) => ({ block, index })).filter(item => item.block.id === input.blockId);
-  if (typeof input.blockId !== 'string' || !input.blockId || matches.length !== 1) throw new Error('Table identity no longer resolves uniquely. Read it again.');
+  if (typeof input.blockId !== 'string' || !input.blockId || matches.length !== 1) throw refused('Table identity no longer resolves uniquely. Read it again.');
   const { block, index } = matches[0];
-  const patch = require('../shared/table-edits').tablePatch(block, input.cells);
+  const patch = unsent(() => require('../shared/table-edits').tablePatch(block, input.cells));
   const result = await api.apply(slug, [{ op: 'patch-block', id: block.id, patch }], input.baseRev);
   if (!Number.isFinite(result.rev)) throw new Error('Server did not acknowledge a revision; read the paper before retrying.');
   const receipt = { id: crypto.randomUUID(), documentId: input.id, beforeRev: before.rev, afterRev: result.rev, mode: 'replace_block', blockIndex: index, blockId: block.id, summary: input.summary || 'Edited table cells', at: new Date().toISOString(), before: { blocks: before.blocks } };
@@ -120,8 +125,10 @@ async function applyTable(input, config, persist) {
 async function undo(id, editId, config, persist) {
   config = config && structuredClone(config);
   const edit = latest(id, config);
+  const gone = () => refused('This edit is no longer available to undo.');
+  if (!edit) throw gone();
   if (id.startsWith('bp:')) ownership.assert(edit, config);
-  if (!edit || edit.id !== editId || edit.undone) throw new Error('This edit is no longer available to undo.');
+  if (edit.id !== editId || edit.undone) throw gone();
   let result;
   if (id.startsWith('bp:')) {
     const api = remote(config), slug = id.slice(3), current = await api.get(slug);

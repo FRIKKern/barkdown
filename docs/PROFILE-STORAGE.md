@@ -1,6 +1,6 @@
 # Profile storage foundation
 
-`app/main/profile-registry.js` is an opt-in foundation with real filesystem recovery fixtures. It is **not called by desktop startup**. The current UI and existing workspace authority are unchanged. See the [ownership contract](PROFILE-OWNERSHIP.md), [C003 handoff](cycles/C003-profile-registry.md) and [A1 acceptance](ACCEPTANCE.md#a1--profile-ownership-and-isolation).
+This page records the C003 foundation for `app/main/profile-registry.js`, built with real filesystem recovery fixtures. Desktop startup now uses the registry: profiles are the ordinary launch, and boot creates the registry under `profile-data` unless `--legacy` is passed. See the [ownership contract](PROFILE-OWNERSHIP.md), [C003 handoff](cycles/C003-profile-registry.md) and [A1 acceptance](ACCEPTANCE.md#a1--profile-ownership-and-isolation).
 
 ## Boundaries
 

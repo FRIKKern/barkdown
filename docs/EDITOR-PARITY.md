@@ -14,7 +14,7 @@ The canvas already *is* Tiptap: one ProseMirror document over the whole paper (S
 
 ## Definition of done
 
-Every row in the matrix is a behaviour Barkdown's Tiptap document tab ([app/renderer/src/tabs/document.js](../app/renderer/src/tabs/document.js)) already gives an author. A row is green when a live test proves the canvas does it **and the server holds the same result the canvas shows**. The test is [app/tests/editor-gaps.live.mjs](../app/tests/editor-gaps.live.mjs) and its siblings, run against the local Barkpark. The goal is met when every row is green in both repos' CI and the Tiptap tab is deleted.
+Every row in the matrix is a behaviour Barkdown's Tiptap document tab gave an author before it was retired in C087; [app/renderer/src/tabs/document.js](../app/renderer/src/tabs/document.js) is now a read-only renderer for retained originals. A row is green when a live test proves the canvas does it **and the server holds the same result the canvas shows**. The test is [app/tests/editor-gaps.live.mjs](../app/tests/editor-gaps.live.mjs) and its siblings, run against the local Barkpark. The goal is met when every row is green in both repos' CI; the Tiptap tab is already deleted (row 17).
 
 "Green in the canvas but wrong on the server" is red. The continuous canvas gives multi-block editing for free; the ops diff and the echo reconciliation are where it can silently diverge, so every row checks both sides.
 
@@ -44,7 +44,7 @@ Status as of 2026-09-20. Verified rows come from the live suites (`editor.live.m
 | 16 | A 500-block paper: no visible lag while typing; ops batched, not one per keystroke | **3/3** in `editor-perf.live.mjs` (2026-09-21, three runs, local server). Numbers: a 500-block paper opens in ~2.4 s; 70 keystrokes near the end paint at median ~5 ms, p95 ~8 ms, max ~20 ms (budget p95 ≤ 50 ms, max ≤ 150 ms); no batch leaves while typing, the run lands as one patch; the diff over 500 blocks (runToOps + projection) takes ~25 ms (budget ≤ 150 ms); a grip drag near the end lands as one batch and the server holds the canvas order. Nothing needed fixing; the budgets are now checked on every run. |
 | 17 | Local documents open in the canvas on the local Barkpark; the Tiptap tab is gone | verified: the Tiptap editor and its packages are removed and every new note is a paper on the local Barkpark (C087); a real agent's `create_document` opens in the canvas (`agent-library.live.mjs`, C092); a library switch with interruption, resume and rollback is rehearsed on a 24-note corpus (C083). A real library has not switched yet (plan stage P2). |
 
-Add rows when the Tiptap tab is found to do something not listed; never remove a row to make the matrix greener.
+Add rows when the retired Tiptap tab is found to have done something not listed; never remove a row to make the matrix greener.
 
 Beyond the matrix, the plan's authoring items that are proven live: the highlight mark (#15, `editor-highlight.live.mjs`) find and replace (#17, `editor-find.live.mjs` — Ctrl+F/Ctrl+H in the paper tab, the canvas paints the matches and replaces in one transaction, so undo is one step and the save one batch), "@" as an alias for the wikilink autocomplete (#19, `editor-mention.live.mjs`), the ":" emoji picker (#18, `editor-emoji.live.mjs` — a local shortcode table, plain text on pick), and subscript/superscript marks (#20, `editor-subsup.live.mjs` — `sub`/`sup` inline wrappers, `<sub>`/`<sup>` on both surfaces, Ctrl+, / Ctrl+. and the bubble). Text alignment (#21, `editor-align.live.mjs` — the bubble's three align buttons on paragraphs and headings; the server holds `align: center | right` and drops the key on back-to-left, the paper page renders `text-align`, BPML spells `<p align>`; a reload agrees; 6/6, three runs, 2026-09-21. Fixed in Barkpark: `convert.js` maps `align` ⇄ `textAlign`, `run-convert.js` patches `align:null` when only the acknowledged baseline held an alignment, `compose.ex`/`walk.ex` render it, the BPML printer and parser carry it on `<p>` and `<h1..3>`). Link hover preview (#23, `editor-linkpreview.live.mjs` — resting on an address shows its host and address with Open and Edit; on a wikilink the target paper's title and first line, fetched through the Barkpark adapter; Edit selects the link and opens the bubble's link row seeded with the href; Open goes to a paper tab for a wikilink and to the system browser for an address; 6/6, three runs, 2026-09-21. Built in Barkpark as `canvas/link-preview.js` with an injected `linkPreviewSource` and a cancelable `bp-canvas-open-link`; mounted unit test 9/9). Code highlighting (#27, `editor-codehl.live.mjs` — one tokenizer for both surfaces: the canvas code node paints hljs tokens in a layer under its textarea, the reader page carries `data-lang` and loads `/assets/bp-paper-code.js` built from the same module; the row runs that asset over the fetched page and compares token signatures with the canvas for a JavaScript and an Elixir block; typing and a lang change repaint at once and the server holds them; 4/4, three runs, 2026-09-21). Merged table cells (#24, `editor-tablespans.live.mjs` — select two cells and merge from the table chrome, merge down, type into the merged cell, Tab past the covered position, split; the server holds the rectangular grid with placeholders plus `spans`, the reader page renders `colspan`/`rowspan` on the origin and no cell for what a span covers, a reload agrees; 7/7, three runs, 2026-09-21. Built in Barkpark as `canvas/table-grid.js` (grid ⇄ visible rows, span-aware transforms) with `spans` on the block, compose/walk/BPML support and the contract's Merged cells section). Column resize (#25, `editor-tablewidths.live.mjs` — drag a column's edge in the canvas; the column takes the width at once, the server holds `cols[i].width` beside the reader's column types, a reload agrees, the paper page renders a `<colgroup>`; 5/5, three runs, 2026-09-21. Built in Barkpark: a `colWidths` node attribute painted as a colgroup with per-column grips, `cols` on the patch, compose/walk `widths`, and BPML now spells `<col type width/>` so column types no longer drop on a pull/push).
 
@@ -53,7 +53,7 @@ Header columns and cell alignment (#26, `editor-tablehead.live.mjs`, 2026-09-21)
 
 ## Order of work
 
-1. Row 10, tables. The Tiptap tab has GFM tables through TableKit; the canvas has `table-node.js` with cell ops. Biggest visible gap, fully testable.
+1. Row 10, tables. The retired Tiptap tab had GFM tables through TableKit; the canvas has `table-node.js` with cell ops. Biggest visible gap, fully testable.
 2. Row 11, multi-block edits across the round trip. Cheap to write, and the most likely place for silent divergence.
 3. Row 12, the opaque set. Enumerate first; the list is short for notes because run splitters are down to schema field kinds (`composite`, `object`, `arrayOf`, `codelist`, `localizedText`) that never appear in a note.
 4. Row 13, images.
@@ -64,22 +64,28 @@ Also: `__save_ack_mounted.test.mjs` fails on Barkpark `main` untouched. Fix it e
 
 ## Process
 
-- The whole suite is one run: `cd app && npm run test:parity` (every live row, one table, red if any row is red). Barkdown's `.github/workflows/parity.yml` boots the pinned server weekly and on dispatch, following the local-authority policy. Upstream `barkdown-parity.yml` targets editor/PortableDoc PRs, but its obsolete private-repository token guard still skips all rows. Both repositories are public. The [13 October audit and prepared patch](cycles/evidence/C105/g2-preparation-03/review.md) retain the actual skipped hosted steps; the repair is not adopted. Bump `app/BARKPARK_REF` when the vendored bundle moves.
+- The whole suite is one run: `cd app && npm run test:parity` (every live row, one table, red if any row is red). Each row is cut off after 10 minutes (`PARITY_ROW_TIMEOUT_MS` overrides) and shows red as timed out while the table is still written; pick rows with `PARITY_ROWS=tables,align` or row names as arguments. Barkdown's `.github/workflows/parity.yml` boots the pinned server weekly and on dispatch, following the local-authority policy. Upstream `barkdown-parity.yml` targets editor/PortableDoc PRs, but its obsolete private-repository token guard still skips all rows. Both repositories are public. The [13 October audit and prepared patch](cycles/evidence/C105/g2-preparation-03/review.md) retain the actual skipped hosted steps; the repair is not adopted. Bump `app/BARKPARK_REF` when the vendored bundle moves.
 - Editor work happens in the Barkpark repo (`barkpark-editor` checkout, branch `barkdown/editor-quality`) and merges through Barkpark's own gates, as PR #19366 did. Barkpark is the single source of editor truth.
 - Barkdown loads the canvas bundle from the Barkpark it is connected to (`/assets/bp-paper-editor.bundle.js`) instead of a hand-copied file in `app/renderer/vendor`, and records the Barkpark version it targets. The vendored copy is a fallback for a session with no server, not the source.
 - G2 still requires actual matrix execution in both repositories and a deliberate broken-Tab regression that blocks the upstream PR. The current upstream required checks omit `Barkdown parity rows`; a public checkout alone will not establish enforcement.
 
 ## Running the suite locally
 
-The live suites need a Barkpark on this machine. On Windows the toolchain is installed by Barkpark's `scripts\setup-windows.ps1` (Scoop: Erlang, Elixir, PostgreSQL, ImageMagick). Two things the script does not say, learned 2026-09-20:
+The live suites need a Barkpark checkout that builds on this machine. On Windows the toolchain is installed by Barkpark's `scripts\setup-windows.ps1` (Scoop: Erlang, Elixir, PostgreSQL, ImageMagick). Two things the script does not say, learned 2026-09-20:
 
 - `argon2_elixir` compiles a C NIF and needs `nmake`; run `mix` inside a Visual Studio `vcvars64` environment (the guide's "no Visual Studio" is wrong for this dependency).
 - Postgres on Windows can start refusing to spawn backends (`could not reserve shared memory region … error 487` in `pg.log`); the migrator then hangs. Restart the cluster with `pg_ctl` and retry. A Barkdown sidecar must detect this and restart rather than wait.
 
-With Phoenix on `:4000` and the `demo` seed (token `barkpark-dev-token`), point `bp` or Barkdown's Settings at `http://localhost:4000`, then:
+A live suite may reach only the Barkpark its own run started (`app/tests/lib/bp-runner.mjs` refuses any other server, and no variable overrides that), so do not point `bp` or Settings at a hand-started server. Run each suite through the isolated harness, which boots a disposable runtime from the Barkpark checkout named by `BARKDOWN_TEST_BP_SOURCE` (default: the sibling `barkpark-editor`) and stops it afterwards:
 
 ```sh
-cd app && npm run test:tables && npm run test:editor && node tests/editor-gaps.live.mjs && npm run test:paper
+cd app && BARKDOWN_TEST_BP_SOURCE=/path/to/barkpark-editor node tests/status-shots-isolated.mjs tests/editor-tables.live.mjs
+```
+
+For several suites on one runtime, hand the harness `tests/run-isolated-chain.mjs` and the suites (a suite that owns the dataset or publishes a fixed slug still needs its own run):
+
+```sh
+cd app && node tests/status-shots-isolated.mjs tests/run-isolated-chain.mjs tests/editor-tables.live.mjs tests/editor.live.mjs tests/editor-code.live.mjs tests/editor-gaps.live.mjs tests/paper.live.mjs
 ```
 
 `test:tables` registers the tags it needs and publishes its scratch paper with a description, because a current Barkpark runs a publish wall on new papers (`label_spine`, `unknown_tag`). The older live suites publish bare papers and will trip that wall on a local server until they do the same.
@@ -98,4 +104,4 @@ E011 candidate fallback/pin now selects54579debe, with byte-bound shipped notice
 
 E012 candidate fallback/pin now selectsbf23f773c (JS3a94), adding stable split/checklist IDs and non-mutating live-attribute projection. Exact connected-source split/checklist/history/reload proof and full upstream pass; new fallback compatibility and combined final visual validation remain pending. Original E011 audit/manifests are archived under docs/archive/editor-consumption.49 shipped notice versions/text remain unchanged and reverified. [Handoff](cycles/E012-block-identity.md).
 
-C074 (25 September) consumes merged b70214090 as the pin and byte-exact fallback. All49 notices and the locked bundle reproduction pass. [Current consumption checkpoint](cycles/C074-original-history.md) records new fallback/full-parity results; the E012 paragraph above is historical evidence, not the current pin.
+Historical: C074 (25 September) consumed merged b70214090 as the pin and byte-exact fallback; the current pin is 1482fb675 in [`app/BARKPARK_REF`](../app/BARKPARK_REF). All49 notices and the locked bundle reproduction pass. [The C074 checkpoint](cycles/C074-original-history.md) recorded its fallback/full-parity results; the E012 paragraph above is historical evidence, not the current pin.

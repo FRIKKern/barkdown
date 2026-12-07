@@ -70,7 +70,8 @@ function createBrowserSession({ session, partition, store, ask, openBeside, pare
     if (!pending.has(key)) {
       const detail = permission === 'media' ? { mediaTypes: Array.isArray(details?.mediaTypes) ? details.mediaTypes : [] } : {};
       pending.set(key, Promise.resolve().then(() => ask({ origin, permission, ...detail })).then(decision => decision === 'allow' ? 'allow' : 'deny', error => { log(`[browser] permission prompt failed: ${error.message}`); return 'deny'; })
-        .then(decision => { remember(origin, permission, decision); return decision; }).finally(() => pending.delete(key)));
+        // A decision that cannot be saved is still the person's answer: the page gets it, only the memory is lost.
+        .then(decision => { try { remember(origin, permission, decision); } catch (error) { log(`[browser] permission not remembered: ${error.message}`); } return decision; }).finally(() => pending.delete(key)));
     }
     pending.get(key).then(decision => callback(decision === 'allow'));
   });

@@ -9,6 +9,9 @@ const { createDraftNotes, exactDraft } = require('./draft-notes');
 const bp = require('./barkpark');
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = message => Object.assign(new Error(message), { code: 'paper_deletion' });
+// A refusal ends the write: nothing was sent, or the server answered. The writer
+// fence counts the status as answered; only an unconfirmed deletion stays uncertain.
+const refuse = (message, status = 409) => Object.assign(fail(message), { status });
 
 function createPaperDeletions(options) {
   const { store, profileId, paperOwner, assertOwned, request = bp.request } = options;
@@ -27,6 +30,11 @@ function createPaperDeletions(options) {
     if (r.copyId && r.copyId !== `drafts.bd-note-${r.recoveryRequest}`) throw fail('The recovered copy identity does not match its request.');
     return r;
   }
+  // A record cut off by a crash is named, not reported as a raw parse error.
+  function parseRecord(bytes, key) {
+    try { return JSON.parse(bytes); }
+    catch { throw fail(`Deletion record ${key} is unreadable; inspect it before recovery.`); }
+  }
   function fileFor(key) {
     assertOwned();
     if (!/^[a-f0-9]{64}$/.test(key || '')) throw fail('Invalid recovery record identity.');
@@ -37,8 +45,8 @@ function createPaperDeletions(options) {
     const lease = acquireFileLease(store.filePath(`paper-deletions/${key}.lock`), { completeOwner: true, busy: 'This note recovery request is already running.' });
     try {
       let bytes = null, record = null;
-      try { bytes = fs.readFileSync(file); record = validate(JSON.parse(bytes), key); }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      try { bytes = fs.readFileSync(file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (bytes) record = validate(parseRecord(bytes, key), key);
       const save = value => {
         validate(value, key); assertOwned(); lease.assertOwned();
         const next = Buffer.from(JSON.stringify(value, null, 2) + '\n');
@@ -47,7 +55,7 @@ function createPaperDeletions(options) {
       return await action(record, save);
     } finally { lease.release(); }
   }
-  function writes() { assertOwned(); if (!config.writes) throw fail('Enable local Paper writes before deleting or recovering a note.'); }
+  function writes() { assertOwned(); if (!config.writes) throw refuse('Enable local Paper writes before deleting or recovering a note.'); }
   async function reconcileRecord(record, save) {
     if (record.status !== 'sent') return view(record);
     // Absence alone may mean lost access. Only matching retained deletion
@@ -68,16 +76,16 @@ function createPaperDeletions(options) {
   }
   async function remove(id, revision) {
     writes();
-    if (typeof id !== 'string' || !/^drafts\.[a-zA-Z0-9_-]+$/.test(id) || typeof revision !== 'string' || !revision) throw fail('An exact draft and its saved revision are required.');
+    if (typeof id !== 'string' || !/^drafts\.[a-zA-Z0-9_-]+$/.test(id) || typeof revision !== 'string' || !revision) throw refuse('An exact draft and its saved revision are required.');
     const key = keyFor(id, revision);
     return locked(key, async (record, save) => {
       if (!record) {
         const snapshot = (await notes.read(id)).raw;
-        if (snapshot._rev !== revision) throw fail('The note changed. Reload it before deleting; no content was removed.');
+        if (snapshot._rev !== revision) throw refuse('The note changed. Reload it before deleting; no content was removed.');
         record = { version: 1, key, id, revision, profileId, paperOwner, snapshot, snapshotHash: hash(snapshot),
           at: new Date().toISOString(), recoveryRequest: crypto.randomUUID(), status: 'prepared' }; save(record);
       }
-      if (record.status === 'refused') throw fail('The server already refused this deletion. Reload the current note before trying again.');
+      if (record.status === 'refused') throw refuse('The server already refused this deletion. Reload the current note before trying again.');
       if (record.status !== 'prepared') return reconcileRecord(record, save);
       record.status = 'sent'; save(record);
       try {
@@ -89,7 +97,7 @@ function createPaperDeletions(options) {
         if (hash(receipt.document.blocks) !== hash(record.snapshot.blocks)) throw fail('Deletion receipt differs from its retained snapshot.');
         record.status = 'deleted'; save(record); return view(record);
       } catch (error) {
-        if ([400, 401, 403, 404, 409, 412, 422].includes(error.status)) { record.status = 'refused'; save(record); throw fail('The server refused deletion. Reload the note; its recovery snapshot was retained.'); }
+        if ([400, 401, 403, 404, 409, 412, 422].includes(error.status)) { record.status = 'refused'; save(record); throw refuse('The server refused deletion. Reload the note; its recovery snapshot was retained.'); }
         try { return await reconcileRecord(record, save); }
         catch { throw fail('Deletion is unconfirmed. Open Deleted notes to check it or recover a copy. No deletion will be replayed.'); }
       }
@@ -97,7 +105,7 @@ function createPaperDeletions(options) {
   }
   async function reconcile(key) {
     return locked(key, async (record, save) => {
-      if (!record) throw fail('Recovery record not found.');
+      if (!record) throw refuse('Recovery record not found.');
       return reconcileRecord(record, save);
     });
   }
@@ -114,7 +122,9 @@ function createPaperDeletions(options) {
     const dir = store.filePath('paper-deletions'); let files;
     try { files = fs.readdirSync(dir); } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
     return files.filter(name => name.endsWith('.json')).map(name => {
-      const key = name.slice(0, -5), r = JSON.parse(fs.readFileSync(fileFor(key), 'utf8'));
+      const key = name.slice(0, -5), text = fs.readFileSync(fileFor(key), 'utf8'); let r;
+      // One cut-off file must not hide every other retained record.
+      try { r = JSON.parse(text); } catch { return null; }
       // Different library bindings in one profile retain separate evidence.
       if (r.profileId === profileId && r.paperOwner !== paperOwner) return null;
       return view(validate(r, key));

@@ -2,7 +2,8 @@
 // may run (main/control.js); this carries it out through the functions a person's click reaches, so a
 // command and a click cannot drift apart. Nothing here decides permission, and nothing here can switch
 // Full YOLO: that is the Settings switch alone.
-import { blocksToMarkdown } from '../../shared/portabledoc.js';
+import { blocksToMarkdown, blocksToText, markdownToBlocks } from '../../shared/portabledoc.js';
+import { outlineRows, countWords, readingMinutes, outlineSummary } from './note-outline-model.js';
 import { isSubmitting } from './submission-state.js';
 import { libraryScope } from './library-refresh.js';
 
@@ -81,7 +82,7 @@ export function mountControl(ctx) {
   }
   const tail = (text, lines) => lines ? text.split('\n').slice(-lines).join('\n') : text;
   // A dotted key and a value become the patch Settings would save. Only what Settings itself can change.
-  const SETTABLE = { theme: v => ['system', 'light', 'dark'].includes(v), approvals: v => ['none', 'ask'].includes(v), chatWidth: v => Number.isFinite(v) && v >= 30 && v <= 70, sidebarWidth: v => Number.isFinite(v), provider: v => ['claude', 'codex', 'api'].includes(v), model: v => typeof v === 'string', claudeModel: v => typeof v === 'string', codexModel: v => typeof v === 'string',
+  const SETTABLE = { theme: v => ['system', 'light', 'dark'].includes(v), chatWidth: v => Number.isFinite(v) && v >= 30 && v <= 70, sidebarWidth: v => Number.isFinite(v), provider: v => ['claude', 'codex', 'api'].includes(v), model: v => typeof v === 'string', claudeModel: v => typeof v === 'string', codexModel: v => typeof v === 'string', 'providerBinary.codex': v => typeof v === 'string',
     'browser.mode': v => typeof v === 'string', 'browser.loggedOut': v => typeof v === 'boolean', 'browser.blocking.enabled': v => typeof v === 'boolean', 'browser.blocking.allow': Array.isArray, 'browser.sites.mode': v => ['all', 'list'].includes(v), 'browser.sites.list': Array.isArray,
     'barkpark.enabled': v => typeof v === 'boolean', 'barkpark.writes': v => typeof v === 'boolean', 'barkpark.dataset': v => typeof v === 'string', 'barkpark.server': v => typeof v === 'string', 'barkpark.local.enabled': v => typeof v === 'boolean' };
 
@@ -153,6 +154,14 @@ export function mountControl(ctx) {
     },
     'note.search': async ({ query }) => (await api.barkpark.search(query)).map(hit => ({ id: hit.id || hit.slug, title: hit.title, snippet: hit.snippet || hit.excerpt || '' })),
     'note.read': async ({ note: ref }) => { const note = await noteOf(ref); const open = [...controllers.values()].find(c => c.type === 'doc' && c.tab.source === 'barkpark' && c.tab.path.at(-1) === note.id && c.markdown); const paper = await api.barkpark.get(note.id, undefined, note.paperOwner), typing = Boolean(open?.isDirty?.()); return { id: note.id, title: paper?.title || note.title, rev: paper?.rev ?? null, ...(typing ? { unsaved: true } : {}), text: typing ? open.markdown() : blocksToMarkdown(paper.blocks || []) }; },
+    // The Outline panel's numbers: the first heading is the note's title, not a section, and not counted.
+    'note.outline': async ({ note: ref }) => {
+      const note = await noteOf(ref); const open = [...controllers.values()].find(c => c.type === 'doc' && c.tab.source === 'barkpark' && c.tab.path.at(-1) === note.id && c.markdown); const paper = await api.barkpark.get(note.id, undefined, note.paperOwner), typing = Boolean(open?.isDirty?.());
+      const blocks = (typing ? markdownToBlocks(open.markdown()) : paper?.blocks) || [], body = blocks[0]?.type === 'heading' ? blocks.slice(1) : blocks;
+      const rows = outlineRows(body.filter(block => block?.type === 'heading').map(block => ({ level: block.level, text: blocksToText([block]) })));
+      const words = countWords(blocksToText(body));
+      return { id: note.id, title: paper?.title || note.title, words, minutes: readingMinutes(words), ...(typing ? { unsaved: true } : {}), text: [...rows.map(row => '  '.repeat(row.depth) + row.text), outlineSummary(words, 0).text].join('\n') };
+    },
     'note.new': async ({ markdown, title }, context) => {
       if (!state.profileId || !state.settings?.barkpark?.local?.enabled) throw fail('failed', 'Notes need this profile\'s local library, which is off. See: barkdown library status');
       let body = String(markdown || ''), name = String(title || '').trim();
@@ -238,7 +247,27 @@ export function mountControl(ctx) {
     'tab.rename': async ({ tab: ref, title }, context) => { const chat = chatOf(null, context); const tab = tabOf(chat, ref); await ctx.renameTab(chat, tab.id, title); if (tab.title !== String(title).trim()) throw fail('failed', 'The tab was not renamed (a note must be open and saved before its title changes).'); ctx.save(); return tabRow(chat, tab, chat.tabs.indexOf(tab)); },
     'tab.close': async ({ tab: ref }, context) => { const chat = chatOf(null, context); const tab = tabOf(chat, ref); await ctx.closeTab(chat, tab.id); if (chat.tabs.includes(tab)) throw fail('failed', 'The tab stayed open: it has unsaved work or a shell that could not be verified stopped.'); return { closed: tab.id, title: tab.title }; },
 
-    'terminal.run': async ({ command, wait }, context) => { const chat = chatOf(null, context); const controller = await terminalOf(chat); await api.term.write(controller.session(), String(command) + '\r'); await sleep(Math.min(110, Math.max(0, wait ?? 2)) * 1000); return { chat: chat.id, text: tail(controller.text(), 40) }; },
+    'terminal.run': async ({ command, wait, until }, context) => {
+      let pattern = null;
+      if (until !== undefined) {
+        if (!String(until)) throw fail('usage', 'until needs a pattern, e.g. --until "passing|failing"');
+        try { pattern = new RegExp(String(until)); } catch (error) { throw fail('usage', `until is not a regular expression: ${error.message}`); }
+      }
+      const chat = chatOf(null, context); const controller = await terminalOf(chat); const line = String(command);
+      const before = controller.text();
+      await api.term.write(controller.session(), line + '\r');
+      if (!pattern) { await sleep(Math.min(110, Math.max(0, wait ?? 2)) * 1000); return { chat: chat.id, text: tail(controller.text(), 40) }; }
+      // Only output after the typed line counts, so an earlier run's "passing" on screen does not end this one.
+      // A line the terminal wrapped is not found; then the whole changed screen is searched.
+      const fresh = text => { const at = text.lastIndexOf(line); return at >= 0 ? text.slice(at + line.length) : text; };
+      const deadline = Date.now() + Math.min(590, Math.max(0, wait ?? 110)) * 1000;
+      for (;;) {
+        const text = controller.text();
+        if (text !== before && pattern.test(fresh(text))) return { chat: chat.id, matched: true, text: tail(text, 40) };
+        if (Date.now() >= deadline) return { chat: chat.id, matched: false, text: tail(text, 40) };
+        await sleep(Math.min(200, Math.max(0, deadline - Date.now())));
+      }
+    },
     'terminal.read': ({ lines }, context) => { const chat = chatOf(null, context); const tab = chat.tabs.find(t => t.type === 'terminal'); const controller = tab && controllers.get(tab.id); if (!controller) throw fail('not_found', 'This chat has no terminal tab on screen. Open one: barkdown tab open terminal'); return { chat: chat.id, text: tail(controller.text(), lines) }; },
 
     'favorite.list': () => state.favorites.map(f => ({ id: f.id, label: f.label, kind: f.target.kind, where: f.target.url || f.target.path || f.target.id || '' })),

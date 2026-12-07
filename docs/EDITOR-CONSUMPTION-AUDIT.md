@@ -1,6 +1,6 @@
-# Consumed Paper editor baseline
+# Consumed Paper editor baseline (historical C074 record)
 
-C074 consumes merged Barkpark `b702140907921e82e9ce5eecb3e2445f13ab2d6e` from main (PR #20020). The locked esbuild reproduction exactly matches committed JavaScript; CSS is copied byte-for-byte. The bundled closure and all 49 notice versions/texts remain unchanged and verified. [Hash inventory](editor-consumption-audit.json), [shipped provenance](../app/renderer/vendor/paper-editor-provenance.json) and [C074 validation](cycles/C074-original-history.md) separate byte provenance from runtime proof.
+Historical: the current pin is `1482fb675` in [`app/BARKPARK_REF`](../app/BARKPARK_REF). C074 consumed merged Barkpark `b702140907921e82e9ce5eecb3e2445f13ab2d6e` from main (PR #20020). The locked esbuild reproduction exactly matches committed JavaScript; CSS is copied byte-for-byte. The bundled closure and all 49 notice versions/texts remain unchanged and verified. [Hash inventory](editor-consumption-audit.json), [shipped provenance](../app/renderer/vendor/paper-editor-provenance.json) and [C074 validation](cycles/C074-original-history.md) separate byte provenance from runtime proof.
 
 Barkdown popup styling, flags, Mermaid helper and original Barkpark license are preserved. Resolution remains connected server → verified profile-owned cache → vendored fallback; this pin does not update a reachable older server or cache. Restart the renderer to change its loaded custom element.
 

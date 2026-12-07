@@ -79,15 +79,15 @@ function waitForRunFinish(runId) {
   return Promise.reject(new Error('Unknown or expired run completion'));
 }
 
-// Approvals (D-no-approvals). The main process hands in a policy that is asked each time, so the toggle under the
-// composer takes effect in the middle of a run. A process that was handed none (the goal worker) asks: its
+// Approvals (D-no-approvals). Main checks the run's own scope each time, so its profile's toggle
+// takes effect in the middle of a run. A process that was handed none (the goal worker) asks: its
 // request travels to the main process, which decides. The browser's pauses on sensitive actions are a separate
 // layer with its own setting and never pass through here.
 let approvalPolicy = () => false;
 function setApprovalPolicy(skips) { approvalPolicy = typeof skips === 'function' ? skips : () => false; }
 
 function requestApproval(run, request) {
-  let skip = false; try { skip = approvalPolicy(request) === true; } catch { skip = false; }
+  let skip = false; try { skip = approvalPolicy(request, run.scope) === true; } catch { skip = false; }
   if (skip) return Promise.resolve(true);
   return new Promise(resolve => {
     const id = crypto.randomUUID();
@@ -120,7 +120,7 @@ function cancel(runId) {
 function relativeTo(folder, file) {
   if (!folder || !file) return null;
   const rel = path.relative(folder, path.resolve(folder, file)).split(path.sep).join('/');
-  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : null;
+  return rel && rel !== '..' && !rel.startsWith('../') && !path.isAbsolute(rel) ? rel : null;
 }
 
 // Map a provider's tool call to a Barkdown activity (which work tab to open) and refresh caches touched by MCP tools.

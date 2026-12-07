@@ -68,8 +68,12 @@ function createProfileRuntimePool({ registry, readSecrets, onStatus = () => {}, 
       const used = new Set();
       for (const profile of registry.load().profiles) {
         if (profile.id === profileId) continue;
-        const other = registry.storeFor(profile.id).readJson('runtime.json', null);
-        if (other) { const validated = validateDescriptor(other, profile.id); used.add(validated.port); used.add(validated.pgPort); }
+        // Another profile's broken descriptor blocks allocation here; name that profile so the
+        // person inspects its files, not the healthy profile they were starting.
+        let validated = null;
+        try { const other = registry.storeFor(profile.id).readJson('runtime.json', null); if (other) validated = validateDescriptor(other, profile.id); }
+        catch (error) { throw new Error(`Profile "${profile.name}" (${profile.id}) has an invalid runtime descriptor; no runtime started`, { cause: error }); }
+        if (validated) { used.add(validated.port); used.add(validated.pgPort); }
       }
       if (!descriptor) {
         if (typeof source !== 'string' || !path.isAbsolute(source)) throw new Error('A built source path is required for a new profile runtime');

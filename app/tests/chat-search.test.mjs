@@ -144,3 +144,64 @@ test('a search reads during preparation: chats:search is on the read list', asyn
   assert.equal(await foreground.run('p', 'chats:search', () => 'hits'), 'hits');
   assert.throws(() => foreground.run('p', 'state:save', () => 'no'), /preparing/);
 });
+
+test('a snippet starts after a line break before the match, not in the middle of a word', async () => {
+  const C = profile({
+    lines: { id: 'lines', title: 'Lines', side: false, parent: null, updatedAt: iso(1), messages: [
+      { role: 'assistant', text: 'Intro ' + 'x'.repeat(60) + '\nfunicular after the break.' },
+    ] },
+  });
+  const [hit] = await createChatSearch().search(C.store, 'funicular');
+  assert.equal(hit.snippet, '…funicular after the break.');
+  assert.equal(hit.match.start, 1);
+});
+
+test('a cut-off snippet ends at a word boundary and keeps the whole match', async () => {
+  const words = ['alpine', 'meadow', 'glacier', 'harbour', 'lantern', 'orchard', 'pebble'];
+  let text = 'funicular';
+  for (let n = 0; text.length < 400; n++) text += ' ' + words[n % words.length];
+  const C = profile({
+    long: { id: 'long', title: 'Long', side: false, parent: null, updatedAt: iso(1), messages: [{ role: 'assistant', text }] },
+  });
+  const [hit] = await createChatSearch().search(C.store, 'funicular');
+  assert.ok(hit.snippet.endsWith('…'), hit.snippet);
+  const body = hit.snippet.slice(0, -1);
+  assert.ok(body.startsWith('funicular '), body);
+  assert.ok(words.includes(body.split(' ').pop()), 'ends with a whole word: ' + body);
+  assert.ok(text.startsWith(body + ' '), body);
+});
+
+test('a match followed by one long word ends after the match, and a cut start drops the space', async () => {
+  const C = profile({
+    url: { id: 'url', title: 'Url', side: false, parent: null, updatedAt: iso(2), messages: [
+      { role: 'assistant', text: 'see needle https://' + 'x'.repeat(200) },
+    ] },
+    lead: { id: 'lead', title: 'Lead', side: false, parent: null, updatedAt: iso(1), messages: [
+      { role: 'assistant', text: 'x'.repeat(60) + ' ' + 'y'.repeat(39) + 'needle end.' },
+    ] },
+  });
+  const hits = await createChatSearch().search(C.store, 'needle');
+  const url = hits.find(h => h.chatId === 'url'), lead = hits.find(h => h.chatId === 'lead');
+  assert.equal(url.snippet, 'see needle…');
+  assert.equal(lead.snippet, '…' + 'y'.repeat(39) + 'needle end.');
+});
+
+test('a quoted phrase matches only adjacent words, from:me skips replies, and the snippet marks the phrase', async () => {
+  const P = profile({
+    boats: { id: 'boats', title: 'Boats', side: false, parent: null, updatedAt: iso(1), messages: [
+      { role: 'user', text: 'Which fjord boat leaves first?' },
+      { role: 'assistant', text: 'The early fjord\n  boat leaves at eight; another boat crosses the fjord later.' },
+      { role: 'assistant', text: 'A boat on the fjord is slower.' },
+    ] },
+  });
+  const { search } = createChatSearch();
+  const phrase = await search(P.store, 'leaves "fjord boat"');
+  assert.deepEqual(phrase.map(h => h.messageId), ['boats-1', 'boats-0'], 'the words must stand side by side');
+  const [reply] = phrase;
+  assert.equal(reply.snippet.slice(reply.match.start, reply.match.start + reply.match.length), 'fjord boat', 'the phrase is marked, its whitespace squashed');
+  assert.deepEqual((await search(P.store, 'boat fjord')).map(h => h.messageId), ['boats-2', 'boats-1', 'boats-0'], 'plain words still match anywhere');
+  assert.deepEqual((await search(P.store, '"fjord boat" from:me')).map(h => [h.messageId, h.role]), [['boats-0', 'user']]);
+  assert.deepEqual((await search(P.store, 'from:assistant "fjord boat"')).map(h => h.messageId), ['boats-1']);
+  assert.deepEqual((await search(P.store, '"boat the fjord')).map(h => h.messageId), ['boats-2', 'boats-1'], 'an unclosed quote reads as plain words');
+  assert.deepEqual(await search(P.store, 'from:me'), [], 'a filter alone finds nothing');
+});

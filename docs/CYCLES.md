@@ -75,7 +75,7 @@ Documentation outside current visual inputs needs link, claim and generation che
 
 Convenience means grouping related work and choosing checkpoints well. It never means moving files outside watched paths, hiding changes, relabeling old evidence, approving unread images, deleting failures, skipping assertions or using a cancelled run as a pass. Preserve a failing result and its fix; do not repeatedly rerun a flaky test until it happens to pass. No finite suite guarantees 100% quality: acceptance claims remain limited to the demonstrated scenarios.
 
-Verify CI runs on PR updates and manual dispatch; duplicate post-merge runs are disabled, consistent with the local-authority decision below. It retains the same `concept` job and full `npm run verify`; obsolete runs on the same ref are cancelled, not counted as proof. Create/update the existing draft PR at a reviewable checkpoint instead of pushing each sentence. Visual/parity CI remains conservative and may rerun on later pushes to an app-changing PR. Narrower triggers or cross-commit proof reuse require a separately tested implementation; never simulate them with a skip flag.
+Verify CI runs on PR updates and manual dispatch; duplicate post-merge runs are disabled, consistent with the local-authority decision below. It retains the same `concept` job and full `npm run verify`; obsolete runs on the same ref are cancelled, not counted as proof. Create/update the existing draft PR at a reviewable checkpoint instead of pushing each sentence. On a PR, Desktop CI also runs when `app/**`, the package manifests or its workflow change; visual CI runs only on manual dispatch and parity CI weekly or on dispatch, never per push. Narrower triggers or cross-commit proof reuse require a separately tested implementation; never simulate them with a skip flag.
 
 ## Make CI wait useful and measurable
 
@@ -150,7 +150,7 @@ Keep the cycle `active` when unfinished, or `blocked` with the concrete dependen
 
 ## Record fields and checks
 
-`cycle.json` requires an ID, stage, status (`planned`, `active`, `blocked`, `done`), goal, scope, acceptance, checkpoint timestamp, handoff, next action, evidence and review notes. `npm run check:cycle` validates these records and local evidence paths; it cannot determine whether prose is truthful or tests really passed. Root verification enforces the structure. Human/agent inspection supplies the evidence.
+`cycle.json` requires `version: 1`, an ID (`C` plus digits), a stage or gate from the plan, status (`planned`, `active`, `blocked`, `done`), goal, non-empty scope and acceptance lists, a checkpoint date (`YYYY-MM-DD`, no time), handoff, next action, an evidence list and both review fields (`truthReview`, `screenshotReview`). A blocked cycle needs a `reason`; a done cycle needs evidence and non-empty reviews. `delivery` needs a `phase` (`implementing`, `validating`, `integrating`, `delivered`), an `owner` and a `remaining` list that is non-empty until the phase is `delivered` and empty once it is. The handoff and every non-URL evidence entry must be a file inside the repository. `npm run check:cycle` validates these records and local evidence paths; it cannot determine whether prose is truthful or tests really passed. Root verification enforces the structure. Human/agent inspection supplies the evidence.
 
 ## Visual closeout
 

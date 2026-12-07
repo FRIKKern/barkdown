@@ -66,9 +66,13 @@ try {
   await page.locator('.palette:not([hidden])').waitFor({ timeout: 3000 });
   await page.keyboard.type('get started');
   assert.match(await page.locator('#qo-list').innerText(), /Get started/);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'qo-input', 'Tab stays inside quick open');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'qo-input', 'Shift+Tab stays inside quick open');
   await page.keyboard.press('Escape');
   assert.ok(await page.locator('.palette[hidden]').count(), 'Esc closes quick open');
-  passed.push('Quick open opens with Ctrl+K, searches the page and closes with Esc');
+  passed.push('Quick open opens with Ctrl+K, searches the page, keeps Tab inside and closes with Esc');
 
   assert.deepEqual(errors, [], 'no errors in the console');
   passed.push('No console errors');

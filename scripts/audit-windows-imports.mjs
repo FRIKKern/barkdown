@@ -164,9 +164,11 @@ export function auditWindowsImports({ bundle, dumpbin, output }) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    const [bundle, dumpbin, output, ...extra] = process.argv.slice(2);
-    if (!bundle || !dumpbin || !output || extra.length) throw Error('Usage: node scripts/audit-windows-imports.mjs <package-directory> <dumpbin.exe> <new-evidence-directory>');
+  const [bundle, dumpbin, output, ...extra] = process.argv.slice(2);
+  if (!bundle || !dumpbin || !output || extra.length) {
+    console.error('Usage: node scripts/audit-windows-imports.mjs <package-directory> <dumpbin.exe> <new-evidence-directory>');
+    process.exitCode = 2;
+  } else try {
     const report = auditWindowsImports({ bundle, dumpbin, output });
     console.log(JSON.stringify({ status: report.status, nativeImages: report.files.length, dependencies: report.dependencies.length, elapsedMs: report.elapsedMs, distributionReady: false }));
     if (report.status === 'failed') process.exitCode = 1;

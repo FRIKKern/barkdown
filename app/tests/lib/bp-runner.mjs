@@ -45,6 +45,16 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
 }
 
+// Config folders this module made in the temp folder; removed when the process exits. A recorded
+// configHome belongs to whoever wrote the record and is never added here.
+const madeFolders = new Set();
+function madeConfigFolder(prefix) {
+  if (!madeFolders.size) process.once('exit', () => { for (const folder of madeFolders) fs.rmSync(folder, { recursive: true, force: true }); });
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  madeFolders.add(folder);
+  return folder;
+}
+
 let owned = null;
 export function ownedRuntime() {
   if (owned) return owned;
@@ -58,7 +68,7 @@ export function ownedRuntime() {
   if (!Number.isInteger(pid) || pid <= 0 || !alive(pid)) throw refuse('the server process in the runtime record is not running');
   for (const name of Object.keys(process.env)) if (/^(BARKPARK|BP)_/i.test(name)) delete process.env[name];
   Object.assign(process.env, { BARKPARK_API_URL: server.replace(/\/$/, ''), BARKPARK_API_TOKEN: token, BARKPARK_DATASET: dataset, BARKPARK_WORKSPACE: 'default', BARKPARK_PROJECT: 'default' });
-  process.env.XDG_CONFIG_HOME = typeof configHome === 'string' && configHome ? configHome : fs.mkdtempSync(path.join(os.tmpdir(), 'bp-runner-config-'));
+  process.env.XDG_CONFIG_HOME = typeof configHome === 'string' && configHome ? configHome : madeConfigFolder('bp-runner-config-');
   owned = Object.freeze({ server: server.replace(/\/$/, ''), dataset });
   return owned;
 }
@@ -86,7 +96,7 @@ export function ownedServer() {
 export function unreachableBarkpark(env = process.env) {
   const out = {};
   for (const [name, value] of Object.entries(env)) if (!/^(BARKPARK|BP)_/i.test(name)) out[name] = value;
-  return Object.assign(out, { BARKPARK_API_URL: 'http://127.0.0.1:9', BARKPARK_API_TOKEN: 'unreachable', BARKPARK_DATASET: 'production', BARKPARK_WORKSPACE: 'default', BARKPARK_PROJECT: 'default', XDG_CONFIG_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'bp-runner-unreachable-')) });
+  return Object.assign(out, { BARKPARK_API_URL: 'http://127.0.0.1:9', BARKPARK_API_TOKEN: 'unreachable', BARKPARK_DATASET: 'production', BARKPARK_WORKSPACE: 'default', BARKPARK_PROJECT: 'default', XDG_CONFIG_HOME: madeConfigFolder('bp-runner-unreachable-') });
 }
 
 // `bp` with JSON output. Stdin is only piped when there is input: bp refuses "piped stdin is unused".

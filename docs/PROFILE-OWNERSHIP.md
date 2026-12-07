@@ -1,8 +1,8 @@
 # Profile ownership contract and audited inventory
 
-C001 design evidence, audited against Barkdown `b8e7bfb` on 2026-09-22. This describes current code and the proposed P1 boundary separately. It does not establish A1 isolation. The [acceptance gates](ACCEPTANCE.md) remain pending.
+C001 design evidence, audited against Barkdown `b8e7bfb` on 2026-09-22. The inventory below is that audit's snapshot, kept as historical evidence; where it differs from today's code, the implemented boundaries in [ARCHITECTURE](ARCHITECTURE.md) and the [P1 completion audit](cycles/C039-completion-audit.md) supersede it. It does not establish A1 isolation. The [acceptance gates](ACCEPTANCE.md) remain pending.
 
-## Current owners and keys
+## Audited owners and keys (22 September 2026 snapshot)
 
 All paths below are relative to Electron `userData/barkdown` unless stated otherwise. No user library was opened for this audit.
 
@@ -23,7 +23,7 @@ All paths below are relative to Electron `userData/barkdown` unless stated other
 | Provider login | `providers/claude.js`, `codex.js`: home-directory CLI login/config and environment | External device login shared by current implementation, not profile-owned export data. API credential is profile-owned; explicit provider-login isolation/consent policy remains open. Do not claim all credentials isolated while SDKs inherit global login. |
 | Attachments | `main.js` `attachments:save`: `attachments/<generated-id>.<ext>`; message path/url | Bytes profile-owned. Existing absolute paths need validated source-to-target mapping during adoption; original snapshot preserves original strings. Images outside source root require explicit missing/external handling, not arbitrary copying. |
 | Canvas assets | `canvas-bundle.js`: **outside store**, `userData/canvas-bundle/current.json`, `<sha8>/` | Cached JS/CSS metadata includes server; fallback currently takes last cache regardless of selected connection. New cache root must be profile/binding-scoped; old cache may remain untouched as non-authoritative evidence. |
-| Browser sessions | `tabs/website.js`: **outside store**, `persist:barkdown-web` Electron partition | Cookies/storage are presently shared. New partition per profile; retain old partition for default adoption only with explicit mapping. No shared-session fallback for new profiles. |
+| Browser sessions | `main.js` `browserSession()`: **outside store**, `persist:barkdown-web-<profileId>` Electron partition per profile (`barkdown-web-<profileId>-private` for logged-out agent tabs) | At the audit, cookies/storage used one shared `persist:barkdown-web` partition; each profile now has its own. Plain `persist:barkdown-web` remains only when no profile service runs. No shared-session fallback for new profiles. |
 | Runtime data | `main.js`, `local-barkpark-source.js`: `local-barkpark/default/{pgdata,media,indx,bundles}`, owner/boot/seed markers and logs | Entire private runtime belongs to profile. Existing SourceDriver takes explicit dataDir, ports and secrets and owns its own processes. Registry switch cannot stop a runtime with captured active runs. Never copy/zip running PostgreSQL as a portable snapshot. |
 | Runs/approvals | `providers/runs.js`: Map by UUID; context object, approval callbacks, abort state; `agent.js` API loop | Captures chat ID but no profile; context is currently mutable by reference. Events and tools require immutable profile/chat/folder/binding capture. Approval/cancel requests must validate owner, not just ID. |
 | MCP/provider scratch | `providers/runs.js`: `mcpServerSpec(storeDir)`, `<storeDir>/scratch`; `mcp-server.js` argv[2] and readRevisions Map | Store path captured for child, token read from global env at SDK launch; MCP repeatedly reads mutable barkpark flag. Capture connection/token before first await, keep secrets out of argv/logs, qualify read revisions and local activity resolution. |

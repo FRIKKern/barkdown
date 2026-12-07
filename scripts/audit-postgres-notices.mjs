@@ -270,9 +270,11 @@ export function auditPostgresNotices({ runtime, provenance, gnu, modules, output
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    const [runtime,provenance,gnu,modules,output,...extra] = process.argv.slice(2);
-    if (!runtime || !provenance || !gnu || !modules || !output || extra.length) throw Error('Usage: node scripts/audit-postgres-notices.mjs <carried-postgres> <original-upstream-inputs> <original-gnu-inputs> <module-source-inputs> <new-output>');
+  const [runtime,provenance,gnu,modules,output,...extra] = process.argv.slice(2);
+  if (!runtime || !provenance || !gnu || !modules || !output || extra.length) {
+    console.error('Usage: node scripts/audit-postgres-notices.mjs <carried-postgres> <original-upstream-inputs> <original-gnu-inputs> <module-source-inputs> <new-output>');
+    process.exitCode = 2;
+  } else try {
     const r=auditPostgresNotices({runtime,provenance,gnu,modules,output});console.log(JSON.stringify({status:r.status,payloadFiles:r.payload.length,nativeFiles:r.native.length,sources:r.sources.length,noticeTexts:r.notices.length,gaps:r.gaps.length,distributionReady:false}));
   } catch(e) { console.error(e.message);process.exitCode=1; }
 }

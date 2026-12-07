@@ -25,7 +25,14 @@ npm run desktop
 npm run test:desktop
 ```
 
-From `app/`, `npm start` builds and launches; `npm run dev` also opens DevTools. Start the dev app only this way: launched any other way outside a packaged build, it refuses to start the Barkpark CLI unless a test runtime is recorded. Requires Node 22.13.1+, npm 11 and a desktop session. Install Playwright Chromium from the root before the Electron test suite. Live runtime/editor suites have additional prerequisites in [validation](../docs/VALIDATION.md).
+From `app/`, `npm start` builds and launches; `npm run dev` also opens DevTools. Start the dev app only this way: launched any other way outside a packaged build, it refuses to start the Barkpark CLI unless a test runtime is recorded. Requires Node 22.13.1+, npm 11 and a desktop session. Install Playwright Chromium from the root before the Electron test suite. Live runtime/editor suites reach only a Barkpark the run started itself; see `test:live` below.
+
+Other `app/` scripts:
+
+- `npm run watch` rebuilds the renderer bundle whenever a renderer source changes; it needs installed dependencies and launches nothing.
+- `npm run dist` builds, then writes an unpacked electron-builder directory to `app/release/`; it needs installed dependencies and makes no installer.
+- `npm run hosts` checks `host-profile/barkdown.json` against the pinned editor surface (`tests/host-profile.test.mjs`, 300-second timeout); it needs installed dependencies.
+- `npm run test:live` runs the live chain: providers, Paper, Paper proposal, editor, code editor, images and side chat. It needs a built app and existing provider logins, and each suite refuses any server the run did not start: run it under `tests/status-shots-isolated.mjs` (for example `node tests/status-shots-isolated.mjs tests/providers.live.mjs`), which starts a disposable Barkpark from the built checkout in `BARKDOWN_TEST_BP_SOURCE`; see the live-check rows in [Contributing](../CONTRIBUTING.md) and [source-runtime verification](../docs/visual/RULES.md).
 
 ## What runs today
 
@@ -36,7 +43,7 @@ From `app/`, `npm start` builds and launches; `npm run dev` also opens DevTools.
 | Workspaces | Per-chat working folders and tabs for notes, project files, websites, terminal, reviews and side chats. Favorites reopen individual destinations. |
 | Pages | Human-controlled nesting and order. Cloud discovery stays in Cloud archive; opening a paper does not place it. |
 | Agent work | Document read/search/create/direct-edit tools, visible activity, revision checks and Undo. File/command permissions retain their provider-specific boundaries. |
-| Local runtime | Windows source setup uses a built Barkpark checkout and an owned PostgreSQL cluster. The [C098 unsigned Windows package](../docs/cycles/evidence/C098/pty-package-review.md) carries the runtime and proves Paper save/restart, bounded forced-host recovery, reader and PowerShell terminal on the developer host. macOS nightlies also carry a runtime. Clean Windows installation remains open. |
+| Local runtime | Windows source setup uses a built Barkpark checkout and an owned PostgreSQL cluster. The [C098 unsigned Windows package](../docs/cycles/evidence/C098/pty-package-review.md) carries the runtime and proves Paper save/restart, bounded forced-host recovery, reader and PowerShell terminal on the developer host. macOS nightlies also carry a runtime. From source on Apple silicon, `npm start` fetches the packaged runtime for `app/BARKPARK_REF` into `runtime/` and starts Electron with `BARKDOWN_CARRIED_RUNTIME` ([source runtime](../docs/LOCAL-BARKPARK.md#from-source-on-apple-silicon)). Clean Windows installation remains open. |
 
 ## Providers
 
@@ -44,11 +51,31 @@ From `app/`, `npm start` builds and launches; `npm run dev` also opens DevTools.
 |---|---|---|
 | Claude Code | Existing local login, Claude Agent SDK | Per-chat sessions and folder; approval handling for file edits/commands |
 | Codex | Existing local login, Codex SDK | Per-chat sessions; sandboxed to the captured folder, read-only without a folder |
-| Claude API | Key in Settings or environment | Barkdown's streaming tool loop and tool approval handling |
+| Claude API | Key saved in Settings, or `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) in the environment; a saved key wins | Barkdown's streaming tool loop and tool approval handling |
 
 The provider truth runner (`tests/providers.live.mjs`) classifies what a provider did to one note; since the legacy retirement its successful edits land on a Paper, so `npm run test:providers-runner:isolated` runs every scenario under the isolated runtime (point `BARKDOWN_TEST_BP_SOURCE` at a packaged release under `runtime/`), and the plain `test:providers-runner` skips the three that need it.
 
 No-folder conversations remain valid. A folder selected in the composer never scopes the global sidebar. Side chats inherit settings once and may change them independently.
+
+## Command line
+
+`barkdown` controls the running app; it carries nothing out itself. From source, run `node app/main/cli/barkdown.js commands` to list what there is and what may run now, and `node app/main/cli/barkdown.js help <command>` for one command in full. The running app also writes a launcher to `bin/barkdown` (`bin\barkdown.cmd` on Windows) in its user data folder that runs on the app's own runtime; its terminal tabs have that folder on their `PATH` and `BARKDOWN_CONTROL` set, so a plain `barkdown` there reaches that app.
+
+Bare `barkdown` (or `barkdown help`) prints the catalogue even with no app running; `commands` needs a running app.
+
+`barkdown completion zsh` (or `bash`, `fish`) prints a tab-completion script for groups, actions and each command's flags, built from the same catalogue and with no app running; for example `barkdown completion zsh > _barkdown` in a folder on `$fpath`, or `barkdown completion bash >> ~/.bashrc`.
+
+Global flags: `--json` for the raw answer, `--instance <pid>` or `--user-data <dir>` to pick an app, `--timeout <seconds>`, `--version` for the running app's version, and `--help` or `-h` for one command or group. Admin commands need the No approvals mode; approval mode changes, quitting and restarting stay with the person.
+
+Text arguments take `-` for standard input and `@file` for a file's contents, and `\n` in a word or flag value becomes a line break. A folder or file argument is resolved like a shell resolves it, from the current folder or from `~`, and keeps its backslashes, so `C:\new\notes` stays a Windows folder; a folder given as `none` stays that word.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | OK |
+| 1 | The command failed |
+| 2 | Usage error, an unknown command, or more than one running app (pick one with `--instance` or `--user-data`) |
+| 3 | No running app found, including for `commands` and `--version` |
+| 4 | Needs No approvals, or the command is forbidden |
 
 ## Source map
 
@@ -67,11 +94,15 @@ No-folder conversations remain valid. A folder selected in the composer never sc
 | `main/local-barkpark*` | Private runtime lifecycle and Windows source bootstrap |
 | `main/barkpark.js`, `canvas-bundle.js`, `agent-edits.js` | Barkpark adapter, editor delivery and edit receipts |
 | `main/providers/`, `agent.js`, `mcp-server.js` | Provider orchestration and document tools |
+| `main/goals.js`, `goal-service.js`, `goal-provider.js`, `goal-process.js`, `goal-coordinator.js`, `goal-coordination.js`, `goal-worker.js`, `goal-worker-agent.js` | Durable, bounded goal orchestration: profile journals and side chats, the bridge to the provider runtime, coordinator replies that never choose ownership, and owned worker processes (Windows job or POSIX process group) |
+| `main/control.js`, `control-client.js`, `main/cli/barkdown.js`, `cli-spawn.js` | Command line: the private local control socket and its command gate, the `barkdown` CLI that sends one command to the running app, and the one place the Barkpark CLI is started |
+| `main/files.js`, `git.js`, `chat-search.js` | Project files and review: working-folder access confined to the chat's folder, read-only git for code review tabs, and read-only search inside one profile's chats |
+| `main/provider-tools.js`, `provider-cli.js`, `provider-discovery.js`, `provider-login*.js` | Provider discovery: locating and verifying the user's own Claude Code and Codex, fixed authentication commands, CLI-reported login status, and owned short-lived login processes |
 | `renderer/src/state.js`, `index.js`, `composer.js`, `tabs/` | Workspace state, shared composer and tab hosts |
 | `shared/` | PortableDoc/Markdown and operation helpers |
 | `tests/` | Unit, Electron and live adapter/editor checks |
 
-The canvas loads from the connected Barkpark, with cached and vendored fallback. The consumed fallback baseline is merged Barkpark commit `b702140907921e82e9ce5eecb3e2445f13ab2d6e` (PR #20020). [C074](../docs/cycles/C074-original-history.md) records exact bundle reproduction, preserved notices and the consumed-baseline validation. [The parity matrix](../docs/EDITOR-PARITY.md) carries the exact proof and limitations. Preserve vendored licenses. Selection remains connected server, then verified profile-owned cache, then vendored fallback. Updating the fallback or parity pin does not upgrade an older reachable server or valid old cache; a renderer restart is needed to change its loaded custom element. [The historical consumption audit](../docs/EDITOR-CONSUMPTION-AUDIT.md) preceded E011; [original consumption evidence](../docs/visual/fallback-consumption/IMPORT.md) now proves bounded fallback compatibility against private a544 and54579 servers.
+The canvas loads from the connected Barkpark, with cached and vendored fallback. The consumed fallback pin is Barkpark commit `1482fb675d14b7cce477100a6baf705ca14a9214`, recorded in [`BARKPARK_REF`](BARKPARK_REF) and the [shipped provenance](renderer/vendor/paper-editor-provenance.json) (moved 26 October). [C074](../docs/cycles/C074-original-history.md) is the earlier `b7021409` consumption record with exact bundle reproduction and preserved notices. [The parity matrix](../docs/EDITOR-PARITY.md) carries the exact proof and limitations. Preserve vendored licenses. Selection remains connected server, then verified profile-owned cache, then vendored fallback. Updating the fallback or parity pin does not upgrade an older reachable server or valid old cache; a renderer restart is needed to change its loaded custom element. [The historical consumption audit](../docs/EDITOR-CONSUMPTION-AUDIT.md) preceded E011; [original consumption evidence](../docs/visual/fallback-consumption/IMPORT.md) now proves bounded fallback compatibility against private a544 and54579 servers.
 
 ## Remaining work
 
@@ -83,7 +114,7 @@ Use [the local-runtime guide](../docs/LOCAL-BARKPARK.md) for setup and [the acce
 
 - [Workspace navigation](../docs/visual/workspace/README.md): renderer shell, sidebar, tabs and quick open.
 - [Main chat](../docs/visual/chat/README.md) and [side chat](../docs/visual/side-chat/README.md): shared composer and conversation controls.
-- [Local documents](../docs/visual/documents/README.md): the legacy editor retained pending P2; live Paper evidence remains in the root gallery.
+- [Local documents](../docs/visual/documents/README.md): retained legacy documents in the read-only viewer (legacy editing is retired); live Paper evidence remains in the root gallery.
 - [Settings](../docs/visual/settings/README.md): preferences and connection controls.
 - [Goals](../docs/visual/goals/README.md): component stills/GIFs; [actual coordinator recovery](../docs/visual/coordinator-recovery/README.md) and [authenticated C015 execution](../docs/goals/evidence/61eea4d/README.md) are separate evidence.
 
@@ -123,7 +154,7 @@ At audited candidate `3ce6b21`, the coordinator reports full desktop52348 passed
 | Switch profiles and recover explicit missing data | [C016 two-runtime restart/Undo GIF](../docs/visual/profiles/isolation-runs/README.md), [C012 missing/corrupt workspace stills](../docs/visual/workspace-recovery/README.md), [C022 repeated cold-adoption GIF](../docs/visual/adoption-repeat/README.md). No automatic repair or cross-machine portability claim. |
 | Launch the packaged Windows application | [C035 Electron38.8.6 gallery and original videos](../docs/visual/packaging38/README.md), source89a0fd2. Unpacked EXE terminal switch/crash/restart passed; this is not a clean-machine installer or bundled-runtime proof. |
 
-C034’s [actual Codex read/edit/read and stopped Job receipt](../docs/cycles/evidence/C034/codex-7e07099/manifest.json) is a local-document test at7e07099, not a screenshot tour, Claude pass or remote Paper proof. Device CLI login and environment API keys remain separate from profile-owned encrypted secrets. Electron43/44 upgrades remain unconsumed; E012's bf23f773 editor baseline was subsequently consumed in C008.
+C034’s [actual Codex read/edit/read and stopped Job receipt](../docs/cycles/evidence/C034/codex-7e07099/manifest.json) is a local-document test at7e07099, not a screenshot tour, Claude pass or remote Paper proof. Device CLI login and environment API keys remain separate from profile-owned encrypted secrets. E012's bf23f773 editor baseline was subsequently consumed in C008.
 
 ### C039 authentication recovery work
 

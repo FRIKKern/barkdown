@@ -7,11 +7,11 @@ const { MAX_MESSAGE_CHARS } = require('./goal-protocol');
 const [pipe, nonce] = process.argv.slice(2);
 let runId = null, started = false, buffer = '';
 const socket = net.connect(pipe, () => send({ type: 'hello', nonce }));
-const send = message => { const data=JSON.stringify(message); if(data.length>MAX_MESSAGE_CHARS)throw new Error('Worker event exceeds the512MiB protocol limit'); socket.write(data + '\n'); };
+const send = message => { const data=JSON.stringify(message); if(data.length>MAX_MESSAGE_CHARS)throw new Error('Worker event exceeds the 512 MiB protocol limit'); socket.write(data + '\n'); };
 socket.setEncoding('utf8'); socket.on('error', () => process.exit(2)); socket.on('end', () => { if (runId) agent.cancel(runId); process.exit(2); });
 socket.on('data', chunk => {
   buffer += chunk;
-  if (buffer.length > MAX_MESSAGE_CHARS) { fail(new Error('Worker request exceeds the512MiB protocol limit')); return; }
+  if (buffer.length > MAX_MESSAGE_CHARS) { fail(new Error('Worker request exceeds the 512 MiB protocol limit')); return; }
   let end;
   while ((end = buffer.indexOf('\n')) >= 0) {
     const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);

@@ -1,10 +1,11 @@
 name: Desktop suite
 # The app's own test chain (app/package.json "test"). Local runs are the authority; CI exists for
-# the signal a developer's machine cannot give. Pull requests that touch app/ run Windows and macOS;
+# the signal a developer's machine cannot give. Pull requests that touch app/ or the root package
+# files (they pin the Playwright every live test drives) run Windows and macOS;
 # Linux runs weekly and on dispatch. Documentation and plan changes never trigger this. Artifact uploads are diagnostics and never fail a green run.
 on:
   pull_request:
-    paths: ['app/**', '.github/workflows/desktop.yml']
+    paths: ['app/**', 'package.json', 'package-lock.json', '.github/workflows/desktop.yml']
   schedule:
     - cron: '17 3 * * 0'
   workflow_dispatch:
@@ -74,11 +75,24 @@ jobs:
         # C098 startup investigation: fail before costly Electron journeys and retain
         # phase diagnostics through the existing artifact step. The full chain stays.
         run: node --test app/tests/windows-system-tools.test.mjs
+      - name: A secret service for safeStorage (Linux only)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y -q gnome-keyring libsecret-1-0 dbus
       - name: Build and test (Linux under Xvfb)
         if: runner.os == 'Linux'
+        # The credential durability tour asserts the OS store. The runner has no keyring, so the chain
+        # runs inside its own D-Bus session with a login keyring made and unlocked by a fixed password (an empty
+        # one makes gnome-keyring ask, through a prompter that has no display, whether to store secrets unencrypted), and
+        # XDG_CURRENT_DESKTOP=GNOME makes Chromium pick libsecret instead of its plain-text fallback.
         env:
           ELECTRON_DISABLE_SANDBOX: '1'
-        run: xvfb-run -a --server-args="-screen 0 1600x1000x24" npm run test:desktop
+          XDG_CURRENT_DESKTOP: GNOME
+        run: |
+          dbus-run-session -- bash -eo pipefail -c '
+            eval "$(printf "barkdown-ci" | gnome-keyring-daemon --unlock)"
+            eval "$(gnome-keyring-daemon --start --components=secrets)"
+            export GNOME_KEYRING_CONTROL
+            xvfb-run -a --server-args="-screen 0 1600x1000x24" npm run test:desktop'
       - name: Build and test
         if: runner.os != 'Linux'
         shell: bash

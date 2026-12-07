@@ -209,11 +209,29 @@ export function renderPages(host, deps) {
   tree.addEventListener('drop', e => { if (e.target !== tree) return; e.preventDefault(); tree.classList.remove('drop-root'); const key = dragKey || e.dataTransfer.getData('text/plain'); if (key) { addPage(key, null); renderPages(host, deps); } });
 }
 
+// The page and its sub-pages as main's exportTree reads them (main/note-export.js). A local document has no
+// Paper note, so main skips it (and what sits under it) and names it in the report.
+function pageTree(key, seen = new Set()) {
+  seen.add(key);
+  const { id, source, paperOwner } = splitKey(key);
+  const kids = (ensurePages().children[key] || []).filter(k => !seen.has(k));
+  return { id, title: summaryFor(key)?.title || id, ...(source === 'local' ? { local: true } : {}), ...(paperOwner ? { paperOwner } : {}), children: kids.map(k => pageTree(k, seen)) };
+}
+function treeExportReport(result) {
+  if (!result) return null;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  let text = `Exported ${plural(result.notes, 'note')} to ${String(result.folder).split(/[\\/]/).pop()}`;
+  if (result.images) text += ` · ${plural(result.images, 'picture')}`;
+  if (result.missing) text += ` · ${plural(result.missing, 'picture')} could not be fetched and stay links`;
+  if (result.skipped?.length) text += ` · skipped ${result.skipped.join(', ')}`;
+  return text;
+}
+
 function showMenu(anchor, key, host, deps) {
   document.querySelector('.bw-page-menu')?.remove();
   const { source } = splitKey(key);
   const placed = inTree(key);
-  const menu = el(`<div class="bw-menu bw-page-menu"><button data-act="sub">${iconHtml('plus')}New sub-page</button>${placed ? `<button data-act="archive">${iconHtml('minus')}Move to archive</button>` : `<button data-act="place">${iconHtml('arrow-left')}Add to pages</button>`}<button data-act="side">${iconHtml('file-text')}Open beside chat</button>${source === 'barkpark' ? `<button data-act="import">${iconHtml('download')}Import a local copy</button>` : ''}${source === 'local' ? `<button data-act="delete" class="bw-negative">${iconHtml('trash')}Delete document</button>` : ''}</div>`);
+  const menu = el(`<div class="bw-menu bw-page-menu"><button data-act="sub">${iconHtml('plus')}New sub-page</button>${placed ? `<button data-act="archive">${iconHtml('minus')}Move to archive</button>` : `<button data-act="place">${iconHtml('arrow-left')}Add to pages</button>`}<button data-act="side">${iconHtml('file-text')}Open beside chat</button>${source === 'barkpark' ? `<button data-act="import">${iconHtml('download')}Import a local copy</button>` : ''}${source === 'barkpark' && ensurePages().children[key]?.length ? `<button data-act="export-tree">${iconHtml('folder-output')}Export with sub-pages…</button>` : ''}${source === 'local' ? `<button data-act="delete" class="bw-negative">${iconHtml('trash')}Delete document</button>` : ''}</div>`);
   const rect = anchor.getBoundingClientRect();
   menu.style.left = Math.min(rect.left + 12, window.innerWidth - 260) + 'px';
   menu.style.top = rect.bottom + 4 + 'px';
@@ -224,6 +242,8 @@ function showMenu(anchor, key, host, deps) {
   setTimeout(() => document.addEventListener('pointerdown', onDown, true), 0);
   const importButton = menu.querySelector('[data-act="import"]');
   if (importButton) importButton.onclick = () => { close(); deps.onImport(splitKey(key).id, splitKey(key).paperOwner); };
+  const exportTree = menu.querySelector('[data-act="export-tree"]');
+  if (exportTree) exportTree.onclick = async () => { close(); try { const report = treeExportReport(await window.barkdown.barkpark.exportTree(pageTree(key))); if (report) toast(report); } catch (error) { toast('Could not export: ' + (error?.message || error), 'error'); } };
   menu.querySelector('[data-act="sub"]').onclick = () => { close(); deps.onNewSubpage(key); };
   menu.querySelector('[data-act="archive"]') && (menu.querySelector('[data-act="archive"]').onclick = () => { close(); const pages = ensurePages(); const kids = pages.children[key] || []; const parent = parentOf(key); removeFromTree(key); for (const k of kids) addPage(k, parent); delete pages.children[key]; (pages.archived ||= {})[key] = true; save(); renderPages(host, deps); });
   menu.querySelector('[data-act="place"]') && (menu.querySelector('[data-act="place"]').onclick = () => { close(); delete (ensurePages().archived ||= {})[key]; addPage(key, null); renderPages(host, deps); });

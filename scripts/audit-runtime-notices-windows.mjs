@@ -275,8 +275,10 @@ export function auditWindowsNotices({ runtime, checkout, provenance, output }) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [runtime, checkout, provenance, output, ...extra] = process.argv.slice(2);
-  try {
-    if (!runtime || !checkout || !provenance || !output || extra.length) throw Error('Usage: node scripts/audit-runtime-notices-windows.mjs <runtime> <pinned-checkout> <retained-exact-version-texts> <new-output>');
+  if (!runtime || !checkout || !provenance || !output || extra.length) {
+    console.error('Usage: node scripts/audit-runtime-notices-windows.mjs <runtime> <pinned-checkout> <retained-exact-version-texts> <new-output>');
+    process.exitCode = 2;
+  } else try {
     const mark = json(path.join(path.resolve(runtime), 'barkdown-release.json'));
     if (mark.upstream !== fs.readFileSync(path.join(root, 'app/BARKPARK_REF'), 'utf8').trim()) throw Error('Runtime does not match current app pin');
     const report = auditWindowsNotices({ runtime, checkout, provenance, output });
