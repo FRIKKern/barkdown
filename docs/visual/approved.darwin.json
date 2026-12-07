@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-11-22T22-07-45-351Z/manifest.json",
-  "report": "docs/visual/runs/2026-11-22T22-07-45-351Z/comparison.json",
-  "manifestHash": "fcf6a864dc0262f2a507954b8365a7c1440dc5ee2cbad255082cbf076b23bd85",
-  "reportHash": "904513a73a2bbb13ef0c0a9c398426819550dde26a8e612335b78729636dd67f",
+  "manifest": "docs/visual/runs/2026-12-07T02-37-23-061Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T02-37-23-061Z/comparison.json",
+  "manifestHash": "529c2fca189293a18ec5c84c9375398a94eec078596d82955f84e7ecfe028371",
+  "reportHash": "7724fc145d3d1766c0652706d0e71c388e5d5901ef7c59f852d735c331becf73",
   "reviewer": "Codex",
-  "note": "Reviewed all 45 macOS frames, including wide and 390 px settings, plus both pixel diffs and unchanged geometry. A focused Electron regression verified that background runs keep their own profile approval mode after a profile switch.",
-  "reviewedAt": "2026-11-22T22:09:47.920Z",
-  "reviewPath": "docs/visual/reviews/approval-bbbd40553e5c1e2c8ec33f4fd53769bbd6d12d01f4ed3690b09f4070307dd333.json",
-  "reviewHash": "bbbd40553e5c1e2c8ec33f4fd53769bbd6d12d01f4ed3690b09f4070307dd333"
+  "note": "Reviewed all 45 fixture frames, their prior macOS views and differences, and the nine GIFs. Narrow layouts and visible controls held. The OS version changed. The main pixel differences show goal deadline formatting, and the settings geometry records a Sign in button below the viewport. The light reader frames check theme contrast. All 65 targeted control and capture tests passed. Live Paper capture and its labeled sample transcript have separate provenance.",
+  "reviewedAt": "2026-12-07T02:39:13.008Z",
+  "reviewPath": "docs/visual/reviews/approval-8bf873be2707a61173be19169b6e7ce107d9e6ed83474f3cc3611a9e1ccc66a6.json",
+  "reviewHash": "8bf873be2707a61173be19169b6e7ce107d9e6ed83474f3cc3611a9e1ccc66a6"
 }

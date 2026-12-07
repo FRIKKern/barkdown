@@ -37,7 +37,7 @@ A notebook in motion: write together, check things off, find your next idea. Thi
 <details>
 <summary>Still view</summary>
 
-![Barkdown: a conversation beside a Paper document in dark mode.](docs/images/status/paper-dark.4fa88c49.png)
+![Barkdown: a conversation beside a Paper document in dark mode.](docs/images/status/paper-dark.ed062ee6.png)
 
 </details>
 
