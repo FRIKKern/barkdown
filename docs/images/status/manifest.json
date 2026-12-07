@@ -59,6 +59,11 @@
       "commit": "d507386b0c85282789460c0eb58ccf7894e62052",
       "reason": "The main process removes a repeated opening title from agent-created notes and clarifies Markdown tool guidance. The status gallery covers the Paper workspace, quick open and connection settings.",
       "date": "2026-12-07"
+    },
+    {
+      "commit": "a70169745433512b32614228a16d99307023e223",
+      "reason": "The merge combines the two exempted main-process changes. Its only conflict resolution preserves both exemptions in this manifest.",
+      "date": "2026-12-07"
     }
   ]
 }
