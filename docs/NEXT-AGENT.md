@@ -1,12 +1,13 @@
 # Current handoff
 
-## Paper tab reconnect — #126
+## Paper tab reconnect — #126, PR #192
 
 An open Paper reloads in place after a port move when the connection’s other identity fields match. The banner opens the Paper from a different library in a new tab. A successful assistant read refreshes the matching tab or replaces a clean stale view in that chat. Pending edits stay with their original connection.
 
-- The focused Node tests and [Electron journey](../app/tests/paper-connection-ui.test.mjs) passed on Air after merging the Pages changes from main. The journey reached the banner at 820 px and exercised the app’s read tool with disposable HTTP fixtures and scripted model responses. The Pages keyboard and touch tests passed too.
-- [Live status capture](images/status/manifest.json) uses the pinned Barkpark in a private library with a labeled sample conversation. The [macOS comparison](visual/runs/2026-12-07T22-40-02-455Z/README.md) found no control geometry changes. The README links still point to their archived capture.
-- This fix leaves the migration estimate unchanged. The repository has eight local worktrees, including four detached checkouts. Review open PRs and matching remote tips before retiring the fix branch or other delivery lanes.
+- **Affected boundaries.** Runtime readiness and Paper ownership, inactive tabs in the assistant’s chat, provider read activity, and the status screenshot freshness check.
+- **During work.** Check the CLI runner scan, Paper connection and provider units, then exercise reconnection and inactive-tab reuse in Electron at normal and narrow widths.
+- **Ready checkpoint.** Capture the combined post-#191 source on Air with the standard live status and visual fixture routes. Inspect, approve and commit the evidence, then run root verification and confirm PR mergeability.
+- The migration estimate still applies. The registered worktrees include four detached checkouts, the separate review checkout for #192 and active lanes for other PRs. The repository owner should check open PRs, dirty files and remote tips after #192 integrates before retiring delivery lanes or detached worktrees.
 
 ## Markdown import recovery — PR #186
 

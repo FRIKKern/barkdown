@@ -36,6 +36,8 @@ This is C032 actual8b51fbc motion, joining two recorded Electron sessions at hal
 
 ## Changelog
 
+- 8 December — Open Papers can reload in place when the local runtime comes back on a different port with the same library identity. A successful assistant read can reuse a clean stale Paper tab while you work in another tab. Unsaved edits stay with their original connection. [Electron connection journey](../../tests/paper-connection-ui.test.mjs)
+
 - 7 December: The Pages grip supports keyboard and touch moves. Press Space or Enter to pick up and drop, Up or Down to reorder, Right to nest under the previous sibling, Left to move out, or Escape to cancel. On touch, drag the grip to a row edge to reorder or to the middle to nest. The workspace saves on drop. `npm --prefix app run test:pages` exercises both paths and reload in disposable Electron profiles.
 
 - 22 November: **No approvals** includes Full YOLO in one choice. Assistants can change settings, manage profiles and delete items without a second switch; **Ask first** restores approval prompts and those administrative restrictions. The Settings segment and composer chip both use the same approval setter.

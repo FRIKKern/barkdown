@@ -40,7 +40,7 @@ await captureWithCleanup({ runtime, data,
     if ((release ? releaseOf(source)?.upstream : cleanSource(source).commit) !== commit) throw Error('Runtime source commit changed during capture');
     const outputs = phase === 'after-capture' && statusCapture;
     if (cleanSource(hostRoot, { allowEvidence: true, allowStatusOutputs: outputs }).commit !== host.commit) throw Error('Host source commit changed during capture');
-    if (outputs) verifyStatusReadme(hostRoot, originalReadme, process.env.BARKDOWN_SHOTS_KEEP_README === '1');
+    if (outputs) verifyStatusReadme(hostRoot, originalReadme);
   },
   launch() {
     // The runtime record tests/lib/bp-runner.mjs requires before any CLI call: the server this run

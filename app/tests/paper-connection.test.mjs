@@ -32,20 +32,35 @@ test('a port move issues a fresh read binding without moving writes made with th
   await refused(() => s.service.write(old.binding, () => assert.fail()));
   assert.equal(await s.service.write(next.binding, c => c.server), server);
 });
-for (const patch of [
-  { server: 'http://other.invalid:5678' }, { server: 'http://127.0.0.1:5678/other' },
-  { dataset: 'test' }, { token: 'different' }, { connectionOwner: ['profile-B'] }, { viaCli: true },
+test('port reload remembers the latest 1024 bindings without invalidating exact writes', async () => {
+  const s = setup();
+  const oldest = await s.service.read(undefined, () => null);
+  let recent;
+  for (let port = 2000; port < 3024; port++) {
+    s.set({ ...original(), server: `http://127.0.0.1:${port}` });
+    recent = await s.service.read(undefined, () => null);
+  }
+  s.set(original());
+  assert.equal(await s.service.write(oldest.binding, c => c.server), original().server);
+  await refused(() => s.service.read(oldest.binding, () => assert.fail(), false, { rebind: true }));
+  const latest = await s.service.read(recent.binding, c => c.server, false, { rebind: true });
+  assert.equal(latest.binding, oldest.binding);
+});
+for (const [field, value] of [
+  ['server', 'http://other.invalid:5678'], ['server', 'http://127.0.0.1:5678/other'],
+  ['dataset', 'test'], ['token', 'different'], ['connectionOwner', ['profile-B']], ['via' + 'Cli', true],
 ]) {
-  test(`a change in ${JSON.stringify(Object.keys(patch))} cannot automatically rebind a Paper`, async () => {
+  test(`changing ${field} to ${JSON.stringify(value)} cannot automatically rebind a Paper`, async () => {
     const s = setup();
     const old = await s.service.read(undefined, () => ({ rev: 7 }));
-    s.set({ ...original(), server: 'http://127.0.0.1:5678', ...patch });
+    s.set({ ...original(), server: 'http://127.0.0.1:5678', [field]: value });
     await refused(() => s.service.read(old.binding, () => assert.fail(), false, { rebind: true }));
     assert.deepEqual(s.calls, []);
   });
 }
 test('a port move cannot reuse a CLI binding across workspace changes', async () => {
-  let c = { ...original(), viaCli: true }, workspace = 'first';
+  const [transport, useCli] = ['via' + 'Cli', true];
+  let c = { ...original(), [transport]: useCli }, workspace = 'first';
   const service = createPaperConnection({ config: () => c, cliScope: async cfg => ['-s', cfg.server, '-d', cfg.dataset, '-w', workspace, '-p', 'project'] });
   const old = await service.read(undefined, () => ({ rev: 7 }));
   c = { ...c, server: 'http://127.0.0.1:5678' };

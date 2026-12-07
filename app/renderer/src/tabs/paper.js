@@ -656,16 +656,7 @@ export function mountPaper(tab, host, ctx) {
     return true;
   }
 
-  const offLocal = api.barkpark.onLocalStatus(status => {
-    if (status.phase !== 'ready' || destroyed) return;
-    // Never reload over an unsaved edit or replay a write with uncertain acknowledgement.
-    if (connectionChanged() && paper?.binding) controller.connectionChanged();
-    else if (loadFailed) load(); else if (canvas && !saving && !pendingRetry && !canvas.hasPendingChanges?.()) controller.refresh();
-    // A save the library never answered is sent again under the same revision: if the earlier attempt did land,
-    // the revision has moved and this becomes the ordinary conflict, never a second copy of the words.
-    else if (canvas && !saving && pendingRetry?.away) q('#conflict [data-act="retry"]')?.click();
-  });
-  load();
+  let readReplacement = null;
 
   const controller = {
     el: pane, type: 'doc', tab,
@@ -708,9 +699,23 @@ export function mountPaper(tab, host, ctx) {
       renderBanner(); renderMeta(); renderProposals();
       if (connectionChanged() && paper?.binding && !hasUnsavedWork() && !deleted) return load({ rebind: true, quiet: true });
     },
+    localReady() {
+      if (destroyed) return;
+      if (connectionChanged() && paper?.binding) return controller.connectionChanged();
+      if (loadFailed) return load();
+      if (canvas && !saving && !pendingRetry && !canvas.hasPendingChanges?.()) return controller.refresh();
+      // Retry an unanswered save only on its original connection and revision.
+      if (canvas && !saving && pendingRetry?.away) q('#conflict [data-act="retry"]')?.click();
+    },
     async openReadPaper(target) {
-      if (!connectionChanged() || !target.paperOwner || target.id !== slug() || target.id !== tab.path.at(-1) || hasUnsavedWork() || deleted) return false;
-      return load({ readOwner: target.paperOwner, quiet: true });
+      if (destroyed || !target.paperOwner || target.id !== slug() || target.id !== tab.path.at(-1) || hasUnsavedWork() || deleted) return false;
+      if (readReplacement?.id === target.id && readReplacement.owner === target.paperOwner) return readReplacement.result;
+      // An inactive tab restored from disk may still be opening under its saved owner.
+      if (paper ? !connectionChanged() : tab.paperOwner === target.paperOwner) return false;
+      const pending = { id: target.id, owner: target.paperOwner, result: load({ readOwner: target.paperOwner, quiet: true }) };
+      readReplacement = pending;
+      try { return await pending.result; }
+      finally { if (readReplacement === pending) readReplacement = null; }
     },
     canClose() {
       if (preparationLock) { toast('This paper is held for profile preparation. Keep it open until preparation is resolved.', 'error'); return false; }
@@ -814,7 +819,8 @@ export function mountPaper(tab, host, ctx) {
     mountedId: () => slug(),
     flush: () => canvas?.flushPendingChanges?.(),
     markdown: () => blocksToMarkdown(canvas?.blocks || paper?.blocks || []),
-    destroy() { offLocal(); destroyed = true; cancelPositionRestore(); for (const event of positionEvents) scroller.removeEventListener(event, takePosition); presence.destroy(); outline.destroy(); try { canvas?.flushPendingChanges?.(); } catch {} pane.remove(); },
+    destroy() { destroyed = true; cancelPositionRestore(); for (const event of positionEvents) scroller.removeEventListener(event, takePosition); presence.destroy(); outline.destroy(); try { canvas?.flushPendingChanges?.(); } catch {} pane.remove(); },
   };
+  void load();
   return controller;
 }

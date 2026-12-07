@@ -30,7 +30,7 @@ async function endpoint() {
     ] };
     const query = new URL(req.url, 'http://127.0.0.1').searchParams;
     const payload = route === 'doc' && paper ? { document: paper } : route === 'query' && paper
-      ? { documents: [paper], count: 1, total: 1, limit: Number(query.get('limit')), offset: 0, hasMore: false }
+      ? { documents: [paper], count: 1, total: 1, limit: Number(query.get('limit')), offset: 0, hasMore: false, perspective: query.get('perspective') }
       : { documents: [] };
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(payload));
@@ -59,6 +59,10 @@ try {
   const pane = page.locator('.bw-paper-pane:not([hidden])');
   const visible = text => page.waitForFunction(text => document.querySelector('.bw-paper-pane:not([hidden]) .ProseMirror')?.textContent.includes(text), text);
   const active = () => page.evaluate(() => { const s = window.__barkdown.state; const chat = s.chats[s.current]; return chat.tabs.find(t => t.id === chat.active); });
+  const paperTabs = () => page.evaluate(id => {
+    const s = window.__barkdown.state;
+    return s.chats[s.current].tabs.filter(tab => tab.source === 'barkpark' && tab.path.at(-1) === id).map(tab => tab.id);
+  }, id);
   const configure = (server, dataset) => page.evaluate(async ({ server, dataset, token }) => {
     const b = window.__barkdown;
     b.state.settings = await window.barkdown.settings.set({ theme: 'dark', apiKey: 'fixture-sdk-key', provider: 'api', barkpark: { enabled: true, writes: true, server, dataset, token } });
@@ -78,9 +82,22 @@ try {
   }, id);
   await visible(libraries.production.text);
   const first = await active();
+  const initialConnection = await page.evaluate(() => window.__barkdown.state.settings.barkpark.connectionIdentity);
   libraries.production = { rev: 14, text: 'The latest revision after the port moved.' };
-  await configure(moved.url, 'production');
+  // Change main's connection without running the renderer's Settings Save callback.
+  const movedConnection = await page.evaluate(async server => {
+    const settings = await window.barkdown.settings.set({ barkpark: { server } });
+    return settings.barkpark.connectionIdentity;
+  }, moved.url);
+  assert.notEqual(movedConnection, initialConnection);
+  assert.equal(await page.evaluate(() => window.__barkdown.state.settings.barkpark.connectionIdentity), initialConnection);
+  await app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents;
+    contents.send('barkpark:localStatus', { phase: 'starting' });
+    contents.send('barkpark:localStatus', { phase: 'ready' });
+  });
   await visible(libraries.production.text);
+  assert.equal(await page.evaluate(() => window.__barkdown.state.settings.barkpark.connectionIdentity), movedConnection);
   const rebound = await active();
   assert.equal(rebound.id, first.id);
   assert.notEqual(rebound.paperOwner, first.paperOwner);
@@ -100,20 +117,45 @@ try {
   await page.locator(`[data-tab="${first.id}"]`).hover();
   await page.locator(`[data-close="${first.id}"]`).click();
   await page.locator(`[data-tab="${first.id}"]`).waitFor({ state: 'detached' });
-  // Leave the foreign tab as the only open view of this slug.
+  // Leave the foreign tab inactive as the only open view of this slug.
+  const idle = await page.evaluate(() => window.__barkdown.openTarget({ kind: 'web', title: 'Other tab', url: '' }));
+  assert.equal((await active()).id, idle.id);
   libraries.production = { rev: 15, text: 'Latest words from the assistant’s connection.' };
   await configure(original.url, 'production');
   await sendRead();
+  await page.waitForFunction(({ tabId, paperOwner }) => {
+    const s = window.__barkdown.state;
+    const tab = s.chats[s.current].tabs.find(t => t.id === tabId);
+    return tab?.paperOwner && tab.paperOwner !== paperOwner;
+  }, { tabId: other.id, paperOwner: other.paperOwner });
+  assert.equal((await active()).id, idle.id, 'the read respects the current tab');
+  assert.deepEqual(await paperTabs(), [other.id], 'the read replaces the clean inactive tab without a duplicate');
+  await page.locator(`[data-tab="${other.id}"]`).click();
   await visible(libraries.production.text);
-  assert.equal((await active()).id, other.id, 'the read replaces the clean stale view');
+  assert.equal((await active()).id, other.id);
   libraries.production = { rev: 16, text: 'A later read refreshes the same open Paper.' };
   await sendRead();
   await visible(libraries.production.text);
   assert.equal((await active()).id, other.id);
+
+  await page.locator(`[data-tab="${idle.id}"]`).click();
+  await page.waitForFunction(async tabId => {
+    const stored = await window.barkdown.state.load();
+    return stored.chats?.[stored.current]?.active === tabId;
+  }, idle.id);
+  await page.reload();
+  await page.waitForFunction(() => window.__barkdown?.state.loaded);
+  assert.equal(await page.evaluate(id => window.__barkdown.controllers.has(id), other.id), false);
+  libraries.production = { rev: 17, text: 'The assistant read this after the window reloaded.' };
+  await configure(moved.url, 'production');
+  await sendRead();
+  await page.locator(`[data-tab="${other.id}"]`).click();
+  await visible(libraries.production.text);
+  assert.deepEqual(await paperTabs(), [other.id], 'the read also reuses a restored inactive tab');
   assert.deepEqual(errors, []);
   assert.deepEqual(agent.errors, []);
-  assert.equal(agent.requests.length, 4);
-  console.log('PASS Paper port rebind, banner switch and two read_document refreshes. Narrow banner screenshot:', out);
+  assert.equal(agent.requests.length, 6);
+  console.log('PASS runtime-ready port rebind, banner switch, mounted and restored inactive Paper reuse, and read refresh. Narrow banner screenshot:', out);
 } catch (error) {
   console.error(await page?.locator('.bw-paper-pane:not([hidden])').allTextContents());
   console.error(requests);

@@ -1,5 +1,6 @@
 // In-session Paper ownership. A revision is not a connection identity.
 const crypto = require('crypto');
+const MAX_BINDINGS = 1024;
 
 function createPaperConnection({ config, cliScope, secret = crypto.randomBytes(32) }) {
   const cliBindings = new Map();
@@ -37,7 +38,7 @@ function createPaperConnection({ config, cliScope, secret = crypto.randomBytes(3
       routing = await cliScope(c);
       assertCurrent(key);
       binding = digest([key, routing]);
-      if (!cliBindings.has(binding) && cliBindings.size >= 1024) throw new Error('Too many Paper connections in this session. Save your work before restarting Barkdown.');
+      if (!cliBindings.has(binding) && cliBindings.size >= MAX_BINDINGS) throw new Error('Too many Paper connections in this session. Save your work before restarting Barkdown.');
       cliBindings.set(binding, { key, routing: [...routing] });
     } else binding = key;
     return { config: { ...c, ...(routing ? { cliRouting: [...routing] } : {}) }, binding, identity: key };
@@ -52,7 +53,12 @@ function createPaperConnection({ config, cliScope, secret = crypto.randomBytes(3
     if (rebind && (reloadKey !== previous.key || digest(route) !== previous.route)) throw changed();
     const value = await operation(bound.config);
     assertCurrent(bound.identity);
-    if (reloadKey) reloadBindings.set(bound.binding, { key: reloadKey, route: digest(route) });
+    if (reloadKey) {
+      // Reload eligibility is disposable. Keep the most recently read bindings.
+      reloadBindings.delete(bound.binding);
+      reloadBindings.set(bound.binding, { key: reloadKey, route: digest(route) });
+      if (reloadBindings.size > MAX_BINDINGS) reloadBindings.delete(reloadBindings.keys().next().value);
+    }
     return { value, binding: bound.binding, connectionIdentity: bound.identity };
   }
   async function write(binding, operation) {
