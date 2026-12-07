@@ -64,6 +64,11 @@
       "commit": "664c469e235c3fad0744d01da975259dc5f73c55",
       "reason": "Markdown import recovers journaled note and image refusals in the main process. The status gallery shows Paper editing, quick open and connection settings.",
       "date": "2026-12-07"
+    },
+    {
+      "commit": "d507386b0c85282789460c0eb58ccf7894e62052",
+      "reason": "The main process removes a repeated opening title from agent-created notes and clarifies Markdown tool guidance. The status gallery covers the Paper workspace, quick open and connection settings.",
+      "date": "2026-12-07"
     }
   ]
 }
