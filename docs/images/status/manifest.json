@@ -43,5 +43,12 @@
       "file": "editing.3cca9927.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
     }
+  ],
+  "uiExemptions": [
+    {
+      "commit": "664c469e235c3fad0744d01da975259dc5f73c55",
+      "reason": "Markdown import recovers journaled note and image refusals in the main process. The status gallery shows Paper editing, quick open and connection settings.",
+      "date": "2026-12-07"
+    }
   ]
 }
