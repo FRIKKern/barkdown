@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-07T22-40-02-455Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T22-40-02-455Z/comparison.json",
+  "manifestHash": "2afc5083c04e3d49b77609ad80399e19b4959f777d19e1da69465138e3cf2983",
+  "reportHash": "5af489d4786d596a978588f2c8fd206d47873db760567b4d4d708c3ffd9c3e7c",
+  "reviewer": "Codex on Air",
+  "note": "Reviewed all 47 macOS fixture frames on the combined Pages and Paper reconnect tree. The narrow-workspace difference is three pixels at the send button. No controls moved. The Electron reconnect journey passed with an 820 px banner. Reviewed all five live Paper stills and 37 editing frames from the pinned private Barkpark. The status conversation is a labeled sample.",
+  "reviewedAt": "2026-12-07T22:40:56.710Z"
+}

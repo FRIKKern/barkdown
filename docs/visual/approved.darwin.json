@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-07T21-24-34-041Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-07T21-24-34-041Z/comparison.json",
-  "manifestHash": "6c00d025392b24d711b3a9f261e2db77372258aba36bac25e4cabeccfe48934a",
-  "reportHash": "45ddc607f1c769dbf2f668d8d7ac70e3153943e47b40a8533c06dda2ff96d561",
-  "reviewer": "Codex",
-  "note": "Reviewed all 47 macOS fixture stills against the library-repair baseline, including the difference views and nine GIFs. The Pages layout shifts stay in the sidebar. All eight recovery frames match the baseline within tolerance with identical control geometry, including blocked and narrow repair views. The focused Electron keyboard and touch tests passed with two tests on macOS. The light reader frames check theme contrast.",
-  "reviewedAt": "2026-12-07T21:26:47.732Z",
-  "reviewPath": "docs/visual/reviews/approval-d92b075435e7fd6c4b464f117480627f44874e3f6006554785bf465e4943d3c6.json",
-  "reviewHash": "d92b075435e7fd6c4b464f117480627f44874e3f6006554785bf465e4943d3c6"
+  "manifest": "docs/visual/runs/2026-12-07T22-40-02-455Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T22-40-02-455Z/comparison.json",
+  "manifestHash": "2afc5083c04e3d49b77609ad80399e19b4959f777d19e1da69465138e3cf2983",
+  "reportHash": "5af489d4786d596a978588f2c8fd206d47873db760567b4d4d708c3ffd9c3e7c",
+  "reviewer": "Codex on Air",
+  "note": "Reviewed all 47 macOS fixture frames on the combined Pages and Paper reconnect tree. The two-pixel difference at the narrow workspace send button leaves control geometry unchanged. The Electron reconnect journey passed with an 820 px banner. Reviewed all five live Paper stills and 37 editing frames from the pinned private Barkpark. The status conversation is a labeled sample.",
+  "reviewedAt": "2026-12-07T22:41:38.390Z",
+  "reviewPath": "docs/visual/reviews/approval-ef8b85cb65f4de5da9e9bbd875cebaeed02786ac9a41c475d19091794f6fd1f9.json",
+  "reviewHash": "ef8b85cb65f4de5da9e9bbd875cebaeed02786ac9a41c475d19091794f6fd1f9"
 }

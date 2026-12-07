@@ -1,12 +1,12 @@
 {
-  "capturedAt": "2026-12-07T21:29:16.795Z",
-  "barkdownCommit": "5673e7a963cc511a7c70ef948bfe7693cc3b9437",
+  "capturedAt": "2026-12-07T22:39:46.236Z",
+  "barkdownCommit": "8819473c6b21bb739946427342b27abd03647113",
   "barkdownTreeDirty": false,
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
   "server": {
-    "url": "http://127.0.0.1:54218",
+    "url": "http://127.0.0.1:53250",
     "version": "0.2.27.806"
   },
   "chat": {
@@ -14,7 +14,7 @@
     "seeded": true,
     "provider": "claude",
     "providersAttempted": false,
-    "reason": "The Pages checks use disposable data and skip provider calls. The live Paper capture uses a labeled sample transcript."
+    "reason": "The previous isolated capture hit a provider rate limit and timeout. This refresh uses the labeled sample transcript."
   },
   "split": "36fr",
   "rows": {},
@@ -36,19 +36,13 @@
       "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
     },
     {
-      "file": "settings-barkpark.16091ee2.png",
+      "file": "settings-barkpark.3a2413ae.png",
       "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
     },
     {
-      "file": "editing.3cca9927.gif",
+      "file": "editing.08e5a85f.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
     }
   ],
-  "uiExemptions": [
-    {
-      "commit": "664c469e235c3fad0744d01da975259dc5f73c55",
-      "reason": "Markdown import recovers journaled note and image refusals in the main process. The status gallery shows Paper editing, quick open and connection settings.",
-      "date": "2026-12-07"
-    }
-  ]
+  "readmeCapture": "2026-12-07T21-29-16-795Z.json"
 }
