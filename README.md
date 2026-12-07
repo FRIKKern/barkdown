@@ -96,3 +96,11 @@ We want to keep the notebook usable offline as we add collaboration, and make it
 [barkpark](https://github.com/FRIKKern/barkpark) · [agility-editor](https://github.com/FRIKKern/agility-editor) · [portable-doc](https://github.com/FRIKKern/portable-doc) · [barkpark-studio](https://github.com/FRIKKern/barkpark-studio) · [fluid-editor](https://github.com/FRIKKern/fluid-editor) · [barkever](https://github.com/FRIKKern/barkever) · [barkbot](https://github.com/FRIKKern/barkbot) · [barkdown](https://github.com/FRIKKern/barkdown) · [minmacs](https://github.com/FRIKKern/minmacs) · [barkpark-supervision](https://github.com/FRIKKern/barkpark-supervision) (private)
 
 Wordmark and milestone art by the Barkpark brand kit, with knitted lettering and the rose stitch.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/park-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/brand/park-light.svg">
+  <img src="docs/images/brand/park-light.svg" width="768" alt="Pixel art of a walker and a llama passing stone terraces beneath the Andes.">
+</picture>
+
+Barkdown’s Cultural World Park draws on the terraces of Cusco, Peru, and the Inca Chakana.
