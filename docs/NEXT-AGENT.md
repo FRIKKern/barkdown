@@ -1,5 +1,12 @@
 # Current handoff
 
+## Markdown import recovery — PR #186
+
+Retrying a legacy-refused note after restoring write access now also retries its authorization-refused image uploads. The journal reuses successful uploads and records permanent refusals. The [IPC regression](../app/tests/markdown-import.test.mjs) reproduced the missing uploads and passes on `664c469e2`.
+
+- On macOS, all 63 focused Markdown import, draft creation, ZIP and writer-admission tests passed. `npm run verify` passed in 76.69 seconds. The rebase preserves the [macOS repair review](visual/runs/2026-12-07T19-27-26-792Z/README.md) and records the exact squash commit in the [status screenshot manifest](images/status/manifest.json).
+- Check hosted results and review on [PR #186](https://github.com/FRIKKern/barkdown/pull/186) before merging. Check the remote tip before retiring its branch after merge.
+
 ## macOS library startup repair — PR #176
 
 The repair checks the APFS volume, folder and writer records before startup or a profile switch. It preserves the original records, drafts and writer generation. Blocked recovery can reveal the library folder, and a blocked switch can keep the current library open.
