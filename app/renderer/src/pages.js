@@ -3,6 +3,7 @@
 // Everything in the library that is not placed in the tree lives in the Archive below it.
 import { el, esc, iconHtml, toast } from './ui.js';
 import { state, save } from './state.js';
+import { bindPageMoves } from './page-move.js';
 
 export function ensurePages() {
   if (!state.pages) state.pages = { layoutVersion: 2, roots: [], children: {}, expanded: {}, archiveOpen: false, archiveFilter: '', cloudArchiveOpen: false, cloudArchiveFilter: '' };
@@ -83,12 +84,6 @@ export function addPage(key, parent = null, index = null) {
   save();
 }
 
-function isDescendant(candidate, ancestor) {
-  const pages = ensurePages();
-  const walk = key => (pages.children[key] || []).some(k => k === candidate || walk(k));
-  return walk(ancestor);
-}
-
 // Drop existing seeded documents at the root the first time, so the tree is not empty.
 export function seedTree() {
   const pages = ensurePages();
@@ -119,11 +114,14 @@ export function renderPages(host, deps) {
     const { source } = splitKey(key);
     const title = s?.title || pages.labels?.[key] || splitKey(key).id;
     return `<div class="bw-page" data-page="${esc(key)}" data-depth="${depth}" draggable="true" style="--depth:${depth}">
-      <button class="bw-nav bw-page-row ${isOpen(key) ? 'selected' : ''}" data-open="${esc(key)}" data-source="${source}" title="${esc(s?.excerpt || title)}">
+      <div class="bw-page-line">
+        <button class="bw-nav bw-page-row ${isOpen(key) ? 'selected' : ''}" data-open="${esc(key)}" data-source="${source}" title="${esc(s?.excerpt || title)}">
         <span class="bw-page-toggle ${kids.length ? '' : 'empty'}" data-toggle="${esc(key)}" aria-label="${expanded ? 'Collapse' : 'Expand'}">${iconHtml(expanded ? 'chevron-down' : 'chevron-right', 12)}</span>
         ${iconHtml(cloudPaper(key) ? 'cloud' : 'file-text', 13)}<span class="bw-page-title">${esc(title)}</span>${s?.retained ? `<span class="bw-retained" title="Retained original: this profile’s notes live on Paper since the library switch">${iconHtml('lock', 10)}</span>` : ''}${s?.proposals ? '<span class="bw-dot" title="Pending proposal"></span>' : ''}
         <span class="bw-page-actions"><span data-add="${esc(key)}" title="Add a sub-page">${iconHtml('plus', 12)}</span><span data-more="${esc(key)}" title="Options">${iconHtml("ellipsis", 12)}</span></span>
-      </button>
+        </button>
+        <button class="bw-page-move" type="button" data-move="${esc(key)}" aria-label="Move ${esc(title)}" aria-describedby="bw-page-move-help" aria-pressed="false" title="Move page">${iconHtml('grip-vertical', 14)}</button>
+      </div>
       ${expanded && kids.length ? `<div class="bw-page-children">${kids.map(k => row(k, depth + 1)).join('')}</div>` : ''}
     </div>`;
   };
@@ -147,7 +145,15 @@ export function renderPages(host, deps) {
     // A kept clip or chat-note request (clip-note.js): Retry checks the same note, Discard drops the request.
     + (deps.kept || []).filter(action => action.kept()).map(action => `<div class="bw-library-notice bw-kept-notice" role="status"><span>${esc(action.words.notice)}</span><button id="bw-${action.notice}-retry" type="button">Retry</button><button id="bw-${action.notice}-discard" type="button">Discard</button></div>`).join('');
   const importNotice = deps.importStatus ? `<div class="bw-library-notice" id="bw-import-status" role="status"><span>${esc(deps.importStatus)}</span></div>` : '';
-  host.innerHTML = `<div class="bw-label bw-pages-label"><span>Pages</span><span class="bw-spacer"></span>${state.profileId && state.settings?.barkpark?.catalogKind === 'local' ? '<button class="bw-icon-button" id="bw-deleted-notes" title="Deleted notes" aria-label="Deleted notes">' + iconHtml('trash', 13) + '</button>' : ''}${state.profileId && state.settings?.barkpark?.catalogKind === 'local' ? '<button class="bw-icon-button" id="bw-import-markdown" title="Import Markdown files or a folder" aria-label="Import Markdown">' + iconHtml('folder-input', 13) + '</button>' : ''}${state.profileId && state.settings?.barkpark?.enabled && state.settings?.barkpark?.local?.enabled ? '<button class="bw-icon-button" id="bw-today-note" title="Today’s note" aria-label="Today’s note">' + iconHtml('calendar', 13) + '</button>' : ''}<button class="bw-icon-button" id="bw-new-page" title="New page" aria-label="New page">${iconHtml('plus', 13)}</button></div><div class="bw-pages" id="bw-pages">${treeHtml}</div>${importNotice}${creationNotice}${archiveSection(false)}${archiveSection(true)}${libraryNotice}`;
+  // Keep the live region mounted when a drop rebuilds the rows.
+  let content = host.querySelector('.bw-pages-content');
+  if (!content) {
+    host.innerHTML = `<div class="bw-pages-content"></div>
+      <span class="bw-page-move-copy" id="bw-page-move-help">Press Space or Enter to pick up and drop. Use Up and Down to reorder, Right to nest, Left to move out, or Escape to cancel.</span>
+      <div class="bw-page-move-copy" id="bw-page-move-status" role="status" aria-live="polite" aria-atomic="true"></div>`;
+    content = host.querySelector('.bw-pages-content');
+  }
+  content.innerHTML = `<div class="bw-label bw-pages-label"><span>Pages</span><span class="bw-spacer"></span>${state.profileId && state.settings?.barkpark?.catalogKind === 'local' ? '<button class="bw-icon-button" id="bw-deleted-notes" title="Deleted notes" aria-label="Deleted notes">' + iconHtml('trash', 13) + '</button>' : ''}${state.profileId && state.settings?.barkpark?.catalogKind === 'local' ? '<button class="bw-icon-button" id="bw-import-markdown" title="Import Markdown files or a folder" aria-label="Import Markdown">' + iconHtml('folder-input', 13) + '</button>' : ''}${state.profileId && state.settings?.barkpark?.enabled && state.settings?.barkpark?.local?.enabled ? '<button class="bw-icon-button" id="bw-today-note" title="Today’s note" aria-label="Today’s note">' + iconHtml('calendar', 13) + '</button>' : ''}<button class="bw-icon-button" id="bw-new-page" title="New page" aria-label="New page">${iconHtml('plus', 13)}</button></div><div class="bw-pages" id="bw-pages">${treeHtml}</div>${importNotice}${creationNotice}${archiveSection(false)}${archiveSection(true)}${libraryNotice}`;
   const retry = host.querySelector('#bw-library-retry');
   if (retry) retry.onclick = async () => { retry.disabled = true; retry.textContent = 'Refreshing…'; try { await deps.onRefresh?.(); } finally { retry.disabled = false; retry.textContent = 'Retry'; } };
 
@@ -182,31 +188,7 @@ export function renderPages(host, deps) {
     if (input) input.oninput = () => { pages[filterKey] = input.value; const pos = input.selectionStart; renderPages(host, deps); const again = host.querySelector(`#${prefix}-filter`); again.focus(); if (pos != null) again.setSelectionRange(pos, pos); };
   }
 
-  // Drag and drop: drop onto the upper or lower edge to reorder, onto the middle to nest.
-  let dragKey = null;
-  host.querySelectorAll('.bw-page[draggable]').forEach(node => {
-    node.addEventListener('dragstart', e => { dragKey = node.dataset.page; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragKey); e.stopPropagation(); });
-    node.addEventListener('dragend', () => { dragKey = null; host.querySelectorAll('.drop-before,.drop-after,.drop-into').forEach(n => n.classList.remove('drop-before', 'drop-after', 'drop-into')); });
-  });
-  host.querySelectorAll('#bw-pages .bw-page-row').forEach(rowEl => {
-    const zone = e => { const r = rowEl.getBoundingClientRect(); const y = (e.clientY - r.top) / r.height; return y < 0.25 ? 'before' : y > 0.75 ? 'after' : 'into'; };
-    rowEl.addEventListener('dragover', e => { if (!dragKey) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; rowEl.classList.remove('drop-before', 'drop-after', 'drop-into'); rowEl.classList.add('drop-' + zone(e)); });
-    rowEl.addEventListener('dragleave', () => rowEl.classList.remove('drop-before', 'drop-after', 'drop-into'));
-    rowEl.addEventListener('drop', e => {
-      e.preventDefault(); e.stopPropagation();
-      const target = rowEl.dataset.open;
-      const key = dragKey || e.dataTransfer.getData('text/plain');
-      if (!key || key === target || isDescendant(target, key)) return;
-      const where = zone(e);
-      if (where === 'into') addPage(key, target);
-      else { const parent = parentOf(target); const list = parent ? pages.children[parent] : pages.roots; removeFromTree(key); const list2 = parent ? (pages.children[parent] = pages.children[parent] || []) : pages.roots; const idx = list2.indexOf(target); list2.splice(where === 'before' ? idx : idx + 1, 0, key); save(); }
-      renderPages(host, deps);
-    });
-  });
-  const tree = host.querySelector('#bw-pages');
-  tree.addEventListener('dragover', e => { if (dragKey && e.target === tree) { e.preventDefault(); tree.classList.add('drop-root'); } });
-  tree.addEventListener('dragleave', e => { if (e.target === tree) tree.classList.remove('drop-root'); });
-  tree.addEventListener('drop', e => { if (e.target !== tree) return; e.preventDefault(); tree.classList.remove('drop-root'); const key = dragKey || e.dataTransfer.getData('text/plain'); if (key) { addPage(key, null); renderPages(host, deps); } });
+  bindPageMoves(host, { pages, parentOf, addPage, render: () => renderPages(host, deps) });
 }
 
 // The page and its sub-pages as main's exportTree reads them (main/note-export.js). A local document has no
