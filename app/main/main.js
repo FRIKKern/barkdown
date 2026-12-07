@@ -946,14 +946,14 @@ function registerIpc() {
     return { ...paper, binding };
   });
   handle('barkpark:get', async value => {
-    const request = input(value), { id, binding } = request;
+    const request = input(value), { id, binding, rebind } = request;
     const drafts = profileService ? paperDrafts() : null;
     const result = await paperConnection.read(binding, async c => {
-      if (Object.hasOwn(request, 'paperOwner')) paperNavigation.assert(request.paperOwner, c);
+      if (rebind !== true && Object.hasOwn(request, 'paperOwner')) paperNavigation.assert(request.paperOwner, c);
       const paperOwner = paperNavigation.identify(c);
       const paper = await (id.startsWith('drafts.') && paperOrigin(c).kind === 'local' ? draftNotes(c).read(id) : c.viaCli ? barkpark.cliGetPaper(id, c.cliRouting) : barkpark.getPaper(c, id));
       return { ...paper, paperOwner };
-    });
+    }, false, { rebind: rebind === true });
     return { ...result.value, binding: result.binding, connectionIdentity: result.connectionIdentity,
       recoveryToken: drafts?.open({ id, paperOwner: result.value.paperOwner }) };
   });

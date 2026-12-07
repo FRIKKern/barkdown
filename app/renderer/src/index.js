@@ -737,18 +737,40 @@ async function createDocument(parent = null) {
 }
 
 // ---------- agent events ----------
+async function openAgentPaper(chat, target) {
+  const generation = state.generation;
+  // A successful agent read can replace the stale view of this same Paper in
+  // its chat. The controller fetches under the exact owner and guards human edits.
+  if (!findTabForTarget(chat, target) && !chat.closedTargets.includes(targetKey(target))) {
+    const stale = controllers.get(chat.active);
+    if (await stale?.openReadPaper?.(target)) return;
+  }
+  if (state.generation !== generation || state.chats[chat.id] !== chat) return;
+  openTarget(target, chat, false);
+  refreshAgentDocument(target);
+}
+
+function refreshAgentDocument(target) {
+  controllers.forEach(c => {
+    if (c.type === 'doc' && c.tab.path.at(-1) === target.id && (c.tab.source || 'local') === (target.source || 'local') &&
+        (target.source !== 'barkpark' || (c.tab.paperOwner || null) === (target.paperOwner || null))) c.refresh(target.id);
+  });
+}
+
 api.agent.onEvent(event => handleAgentEvent(event, {
   tool: (chat, ev) => controllers.forEach(c => { if (c.type === 'terminal' && c.chatId === chat.id) c.agentEvent(ev); }),
   render: chat => { renderChatViews(chat); renderSidebar(); },
   renderDelta: renderChatViews,
   activity: (chat, entry, event) => {
-    const owner = chat;
     const target = event.target;
     if (target.kind === 'doc' && event.libraryChanged) refreshLibrary();
     if (target.kind === 'doc' && (target.source || 'local') === 'local' && /^Created/.test(event.label || '')) { addPage(target.id); renderSidebar(); }
-    openTarget(target, owner, false);
-    if (target.kind === 'doc') controllers.forEach(c => { if (c.type === 'doc' && c.tab.path.at(-1) === target.id) c.refresh(target.id); });
-    if (target.kind === 'doc' && event.proposalId) setTimeout(() => controllers.forEach(c => { if (c.type === 'doc' && c.tab.path.at(-1) === target.id) c.refresh(target.id); }), 400);
+    if (event.paperRead) void openAgentPaper(chat, target);
+    else {
+      openTarget(target, chat, false);
+      if (target.kind === 'doc') refreshAgentDocument(target);
+    }
+    if (target.kind === 'doc' && event.proposalId) setTimeout(() => refreshAgentDocument(target), 400);
     if (event.fileChanged) controllers.forEach(c => { if (c.type === 'project') c.refresh(event.fileChanged); if (c.type === 'review') c.refresh(); });
     if (target.kind === 'doc' && event.proposalId) refreshLibrary();
   },

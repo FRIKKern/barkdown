@@ -1,5 +1,12 @@
 # Current handoff
 
+## Paper tab reconnect — #126
+
+An open Paper reloads in place after a port move when the connection’s other identity fields match. The banner opens the Paper from a different library in a new tab. A successful assistant read refreshes the matching tab or replaces a clean stale view in that chat. Pending edits stay with their original connection.
+
+- The owned read, write and navigation boundaries are covered by [binding tests](../app/tests/paper-connection.test.mjs), [Paper host tests](../app/tests/paper-host.test.mjs) and an [Electron journey](../app/tests/paper-connection-ui.test.mjs) with disposable HTTP fixtures.
+- The Air capture uses the pinned packaged Barkpark in a disposable library. The current status manifest can advance while the existing README images retain their archived capture. Review the native banner at a narrow width and the macOS visual comparison before opening the PR.
+
 ## Markdown import recovery — PR #186
 
 Retrying a legacy-refused note after restoring write access now also retries its authorization-refused image uploads. The journal reuses successful uploads and records permanent refusals. The [IPC regression](../app/tests/markdown-import.test.mjs) reproduced the missing uploads and passes on `664c469e2`.

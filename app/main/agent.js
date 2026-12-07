@@ -130,7 +130,7 @@ async function executeTool(run, name, input) {
       const remote = isPaper(input.id);
       const doc = remote ? await paperTools(run).get(input.id.slice(3)) : documents.get(input.id);
       if (!doc) throw new Error(`No document with id ${input.id}. Use list_documents.`);
-      emit({ type: 'activity', target: documentTarget(input.id, doc.title), label: `Opened ${doc.title}`, detail: 'Reading the document' });
+      emit({ type: 'activity', target: documentTarget(input.id, doc.title), label: `Opened ${doc.title}`, detail: 'Reading the document', paperRead: remote });
       (run.readRevisions ||= new Map()).set(input.id, doc.rev);
       (run.readTitles ||= new Map()).set(input.id, doc.title);
       if (!remote) return input.format === 'structured' ? JSON.stringify({ id: doc.id, title: doc.title, rev: doc.rev, content: doc.content }) : describeDocument(doc);

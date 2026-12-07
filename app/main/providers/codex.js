@@ -98,11 +98,12 @@ function start({ chatId, prompt, images, context, settings, send, storeDir, sess
           } else if (item.type === 'mcp_tool_call') {
             const name = item.tool;
             const args = item.arguments && typeof item.arguments === 'object' ? item.arguments : {};
-            if (event.type === 'item.started') { run.emit({ type: 'tool_start', tool: name, input: args, toolUseId: item.id }); if (item.server === 'barkdown' && (name === 'read_document' || name === 'open_website' || name === 'open_project_file')) { const activity = activityForTool(run, name, { ...args, __barkdown: true }); if (activity) run.emit(activity); } }
+            const paperRead = name === 'read_document' && typeof args.id === 'string' && args.id.startsWith('bp:');
+            if (event.type === 'item.started') { run.emit({ type: 'tool_start', tool: name, input: args, toolUseId: item.id }); if (item.server === 'barkdown' && (name === 'read_document' && !paperRead || name === 'open_website' || name === 'open_project_file')) { const activity = activityForTool(run, name, { ...args, __barkdown: true }); if (activity) run.emit(activity); } }
             if (event.type === 'item.completed') {
               const preview = item.error ? item.error.message : (item.result?.content || []).map(c => c.text || '').join(' ');
               run.emit({ type: 'tool_result', tool: name, toolUseId: item.id, ok: !item.error && !item.result?.isError && item.status !== 'failed', preview: String(preview).slice(0, 240), output: String(preview).slice(0, 30000) });
-              if (item.server === 'barkdown' && !item.error && !item.result?.isError && item.status !== 'failed') { if (['edit_document', 'propose_document_edit', 'edit_table'].includes(name) || name === 'create_document') { const activity = activityForTool(run, name, { ...args, __barkdown: true }, preview); if (activity) run.emit(activity); } run.emit({ type: 'library_changed' }); }
+              if (item.server === 'barkdown' && !item.error && !item.result?.isError && item.status !== 'failed') { if (paperRead || ['edit_document', 'propose_document_edit', 'edit_table', 'create_document'].includes(name)) { const activity = activityForTool(run, name, { ...args, __barkdown: true }, preview); if (activity) run.emit(activity); } run.emit({ type: 'library_changed' }); }
             }
           } else if (item.type === 'web_search' && event.type === 'item.started') run.emit({ type: 'tool_start', tool: 'WebSearch', input: { query: item.query }, toolUseId: item.id });
           else if (item.type === 'error') run.emit({ type: 'error_note', message: item.message });

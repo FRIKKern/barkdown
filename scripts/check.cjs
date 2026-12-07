@@ -30,8 +30,19 @@ const refs=JSON.parse(read('evidence/source-references.json'));if(refs.repositor
  const status=embedded.filter(p=>p.startsWith('docs/images/status/'));
  if(!status.length)fail('README embeds no status screenshot (docs/images/status/*): run `cd app && npm run shots` and embed the real app');
  let manifest;try{manifest=JSON.parse(read('docs/images/status/manifest.json'))}catch{fail('docs/images/status/manifest.json is missing: run `cd app && npm run shots`')}
- const listed=new Set((manifest.shots||[]).map(s=>'docs/images/status/'+s.file));
- for(const p of status){if(!listed.has(p))fail('README embeds '+p+' but the status manifest does not list it (stale or hand-made): run `cd app && npm run shots`');if(!fs.existsSync(path.join(root,p)))fail('Missing status screenshot '+p);}
+ let readmeCapture=manifest;
+ if(manifest.readmeCapture){
+  if(!/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.json$/.test(manifest.readmeCapture))fail('Invalid archived README status capture');
+  try{readmeCapture=JSON.parse(read('docs/images/status/history/'+manifest.readmeCapture));}catch{fail('Missing archived README status capture '+manifest.readmeCapture);}
+ }
+ const listed=new Set((readmeCapture.shots||[]).map(s=>'docs/images/status/'+s.file));
+ for(const p of status){if(!listed.has(p))fail('README embeds '+p+' but its status capture does not list it: run `cd app && npm run shots`');if(!fs.existsSync(path.join(root,p)))fail('Missing status screenshot '+p);}
+ if(manifest.readmeCapture){
+  for(const {file} of [...readmeCapture.shots,...manifest.shots]){
+   const parsed=/^[a-z-]+\.([a-f0-9]{8})\.(png|gif)$/.exec(file);
+   if(!parsed||crypto.createHash('sha1').update(fs.readFileSync(path.join(root,'docs/images/status',file))).digest('hex').slice(0,8)!==parsed[1])fail('Invalid status screenshot '+file);
+  }
+ }
  const lastUi=git(['log','-1','--format=%H','--','app/renderer','app/main','app/shared']);
  let fresh=true;try{execFileSync('git',['merge-base','--is-ancestor',lastUi,manifest.barkdownCommit],{cwd:root,stdio:'ignore'})}catch{fresh=false}
  if(!fresh){

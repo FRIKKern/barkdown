@@ -36,8 +36,12 @@ const out = path.join(repo, 'docs', 'images', 'status');
 fs.mkdirSync(out, { recursive: true });
 // Preserve the reviewed baseline before a new live capture. Prior hashed media stays intact.
 const priorManifest = path.join(out, 'manifest.json');
+const keepReadme = process.env.BARKDOWN_SHOTS_KEEP_README === '1';
+let readmeCapture;
 if (fs.existsSync(priorManifest)) {
-  archiveStatusManifest(out, JSON.parse(fs.readFileSync(priorManifest, 'utf8')));
+  const prior = JSON.parse(fs.readFileSync(priorManifest, 'utf8'));
+  const archived = archiveStatusManifest(out, prior);
+  if (keepReadme) readmeCapture = prior.readmeCapture || path.basename(archived);
 }
 
 const SLUG = 'barkdown-status';
@@ -232,6 +236,7 @@ const manifest = {
   split: await page.evaluate(() => getComputedStyle(document.getElementById("app")).getPropertyValue("--bw-chat").trim()),
   rows,
   shots,
+  ...(readmeCapture ? { readmeCapture } : {}),
 };
 // Content-hashed filenames: GitHub (camo) caches README images by URL, so a picture with the same name as
 // last time is served stale for hours after a push. Each capture writes <name>.<8-hex>.<ext>, retains the
@@ -251,7 +256,7 @@ for (const shotEntry of manifest.shots) {
   rootReadme = rootReadme.replace(new RegExp('docs/images/status/' + base + '(\\.[0-9a-f]{8})?\\.' + ext, 'g'), () => 'docs/images/status/' + hashed);
   shotEntry.file = hashed;
 }
-fs.writeFileSync(readmePath, rootReadme);
+if (!keepReadme) fs.writeFileSync(readmePath, rootReadme);
 fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 archiveStatusManifest(out, manifest);
 // Retain temporary capture data for diagnosis; shutdown always runs below.

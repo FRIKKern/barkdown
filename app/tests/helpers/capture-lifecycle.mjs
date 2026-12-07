@@ -22,7 +22,7 @@ export function cleanSource(directory, { allowEvidence = false, allowStatusOutpu
   return { commit, ignoredEvidence: records.filter(allowed).map(record => record.slice(3)) };
 }
 
-export function verifyStatusReadme(root, before) {
+export function verifyStatusReadme(root, before, keepReadme = false) {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/images/status/manifest.json'), 'utf8'));
   if (!Array.isArray(manifest.shots) || !manifest.shots.length) throw Error('Missing status output entries');
   let expected = before;
@@ -37,7 +37,7 @@ export function verifyStatusReadme(root, before) {
     if (crypto.createHash('sha1').update(bytes).digest('hex').slice(0, 8) !== hash) throw Error('Status output hash mismatch');
     expected = expected.replace(new RegExp(`docs/images/status/${base}(\\.[0-9a-f]{8})?\\.${ext}`, 'g'), `docs/images/status/${shot.file}`);
   }
-  if (fs.readFileSync(path.join(root, 'README.md'), 'utf8') !== expected) throw Error('README changed beyond the captured status image links');
+  if (fs.readFileSync(path.join(root, 'README.md'), 'utf8') !== (keepReadme ? before : expected)) throw Error('README changed beyond the captured status image links');
 }
 
 function deadline(promise, ms, message) {
