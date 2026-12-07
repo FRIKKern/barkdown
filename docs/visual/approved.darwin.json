@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-07T21-05-43-204Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-07T21-05-43-204Z/comparison.json",
-  "manifestHash": "b90e926064732888b8a128384d435e3988f0616e3be6db61d963fabf7ae87523",
-  "reportHash": "566f1314a736e12088209745119a4c42fc13db70456eff64e95025894e47e7cd",
+  "manifest": "docs/visual/runs/2026-12-07T21-24-34-041Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T21-24-34-041Z/comparison.json",
+  "manifestHash": "6c00d025392b24d711b3a9f261e2db77372258aba36bac25e4cabeccfe48934a",
+  "reportHash": "45ddc607f1c769dbf2f668d8d7ac70e3153943e47b40a8533c06dda2ff96d561",
   "reviewer": "Codex",
-  "note": "Inspected all 47 macOS fixture frames and the three small comparisons against the same-environment baseline. Control bounds matched, including the narrow settings, goals and recovery views. All 47 Markdown tests passed on the integrated source. A separate Electron smoke test verified Pages import, Paper readback and narrow rendering against the pinned disposable runtime.",
-  "reviewedAt": "2026-12-07T21:07:58.995Z",
-  "reviewPath": "docs/visual/reviews/approval-3f222a88c3ea8d0bf41345ae82c43fb156240214d1908075e2b309ff88d0de53.json",
-  "reviewHash": "3f222a88c3ea8d0bf41345ae82c43fb156240214d1908075e2b309ff88d0de53"
+  "note": "Reviewed all 47 macOS fixture stills against the library-repair baseline, including the difference views and nine GIFs. The Pages layout shifts stay in the sidebar. All eight recovery frames match the baseline within tolerance with identical control geometry, including blocked and narrow repair views. The focused Electron keyboard and touch tests passed with two tests on macOS. The light reader frames check theme contrast.",
+  "reviewedAt": "2026-12-07T21:26:47.732Z",
+  "reviewPath": "docs/visual/reviews/approval-d92b075435e7fd6c4b464f117480627f44874e3f6006554785bf465e4943d3c6.json",
+  "reviewHash": "d92b075435e7fd6c4b464f117480627f44874e3f6006554785bf465e4943d3c6"
 }
