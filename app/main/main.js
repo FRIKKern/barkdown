@@ -266,6 +266,21 @@ function reconcileLocal() {
 }
 
 // ---------- window ----------
+let shellFallbackNoticeShown = false;
+function showShellFallbackNotice(window) {
+  if (shellFallbackNoticeShown || shellEnvironment.status().source === 'off') return;
+  shellEnvironment.hydrate().then(({ fallbackToSh }) => {
+    if (!fallbackToSh || shellFallbackNoticeShown || window.isDestroyed() || localQuitting) return;
+    shellFallbackNoticeShown = true;
+    return dialog.showMessageBox(window, {
+      type: 'warning',
+      title: 'Login shell unavailable',
+      message: 'Barkdown is using /bin/sh to find command-line tools.',
+      detail: 'Barkdown couldn’t read your usual shell, so some tools may be missing. Check that your login shell opens in Terminal, then restart Barkdown.',
+      buttons: ['OK'],
+    });
+  }).catch(error => console.error(`[shell-env] Could not show fallback notice: ${error.message}`));
+}
 function createWindow() {
   const settings = readSettings();
   const bounds = settings.windowBounds || { width: 1440, height: 900 };
@@ -283,7 +298,11 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   // An unattended test run (the schedule under launchd) gets no foreground activation, and focus-dependent
   // steps — IME composition, a double-click — behave differently; the tick asks for it explicitly.
-  win.once('ready-to-show', () => { win.show(); if (process.env.BARKDOWN_TEST_FOREGROUND === '1') { app.focus({ steal: true }); win.focus(); } });
+  win.once('ready-to-show', () => {
+    win.show();
+    if (process.env.BARKDOWN_TEST_FOREGROUND === '1') { app.focus({ steal: true }); win.focus(); }
+    showShellFallbackNotice(win);
+  });
   win.on('closed', () => { win = null; });
   win.on('close', event => { const s = readSettings(); s.windowBounds = win.getBounds(); writeSettings(s); if (process.platform !== 'darwin' && !localQuitDone) { event.preventDefault(); app.quit(); } });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
