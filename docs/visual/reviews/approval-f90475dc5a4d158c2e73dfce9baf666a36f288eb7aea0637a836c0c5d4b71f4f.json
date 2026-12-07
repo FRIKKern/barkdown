@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-07T22-41-00-418Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T22-41-00-418Z/comparison.json",
+  "manifestHash": "de2a7622ad5b3057abc144e1f7a752e053de8353ecb3bca12669c54097fb3074",
+  "reportHash": "043e790e3ec73858471f518c714fd14ce8e0ec8b71bde62792fdaa9356c8923f",
+  "reviewer": "Codex",
+  "note": "Reviewed all 47 macOS fixture stills and nine motion sequences, including narrow Settings, Goals and recovery. Every frame stayed within pixel tolerance against the same-environment Pages baseline and control geometry matched. The light frames compare theme contrast. The 31 Markdown import tests and both Electron Pages tests passed. The separate status capture edited real Paper on the pinned private runtime beside a labeled sample transcript.",
+  "reviewedAt": "2026-12-07T22:42:16.739Z"
+}
