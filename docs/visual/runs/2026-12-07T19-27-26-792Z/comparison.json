@@ -1,0 +1,1536 @@
+{
+  "candidate": "docs/visual/runs/2026-12-07T19-27-26-792Z/manifest.json",
+  "candidateHash": "210fe55129eb4a31c2e9317995fee43f9456c69e5f6f91b88d1769e16e50fa1c",
+  "baseline": "docs/visual/runs/2026-12-07T02-37-23-061Z/manifest.json",
+  "environmentChanged": false,
+  "entries": [
+    {
+      "area": "workspace",
+      "step": "default",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/workspace-0.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/workspace-0.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/workspace-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "workspace",
+      "step": "quick-open",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/workspace-1.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/workspace-1.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/workspace-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "workspace",
+      "step": "dismiss",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/workspace-2.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/workspace-2.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/workspace-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "workspace",
+      "step": "narrow",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/workspace-3.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/workspace-3.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/workspace-3-diff.png",
+      "metrics": {
+        "kind": "small-difference",
+        "changedRatio": 0.0000036523009495982468,
+        "meanError": 0.0001168736303871439,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "workspace",
+      "step": "restore",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/workspace-4.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/workspace-4.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/workspace-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "chat",
+      "step": "draft",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/chat-0.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/chat-0.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/chat-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.0000012285012285012285,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "chat",
+      "step": "assistant",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/chat-1.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/chat-1.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/chat-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "chat",
+      "step": "ready",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/chat-2.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/chat-2.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/chat-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.0000012285012285012285,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "side-chat",
+      "step": "open",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/side-chat-0.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/side-chat-0.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/side-chat-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "side-chat",
+      "step": "draft",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/side-chat-1.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/side-chat-1.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/side-chat-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "side-chat",
+      "step": "assistant",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/side-chat-2.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/side-chat-2.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/side-chat-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "side-chat",
+      "step": "ready",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/side-chat-3.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/side-chat-3.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/side-chat-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "documents",
+      "step": "open",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/documents-0.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/documents-0.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/documents-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00011302211302211302,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "documents",
+      "step": "dark",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/documents-1.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/documents-1.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/documents-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00011302211302211302,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "documents",
+      "step": "light",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/documents-2.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/documents-2.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/documents-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "badge",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/retained-0.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/retained-0.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/retained-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "open",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/retained-1.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/retained-1.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/retained-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "dark",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/retained-2.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/retained-2.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/retained-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00011302211302211302,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "light",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/retained-3.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/retained-3.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/retained-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "interrupted",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/retained-4.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/retained-4.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/retained-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "general",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/settings-0.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/settings-0.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/settings-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "assistant",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/settings-1.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/settings-1.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/settings-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.0000904995904995905,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "barkpark",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/settings-2.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/settings-2.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/settings-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "library-switch",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/settings-3.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/settings-3.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/settings-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "shortcuts",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/settings-4.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/settings-4.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/settings-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "approvals-narrow",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/settings-5.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/settings-5.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/settings-5-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.008197043197043197,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "new-goal",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/goals-0.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-0.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-0-diff.png",
+      "metrics": {
+        "kind": "small-difference",
+        "changedRatio": 0.00001842751842751843,
+        "meanError": 0.000954954954954955,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "new-goal-narrow",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/goals-1.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-1.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-1-diff.png",
+      "metrics": {
+        "kind": "small-difference",
+        "changedRatio": 0.00005197505197505198,
+        "meanError": 0.0026934626934626933,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "new-goal-restore",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/goals-2.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-2.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-2-diff.png",
+      "metrics": {
+        "kind": "small-difference",
+        "changedRatio": 0.00001842751842751843,
+        "meanError": 0.0009553644553644553,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "planned",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/goals-3.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-3.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "running",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/goals-4.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-4.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "paused",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/goals-5.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-5.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-5-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "narrow",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/goals-6.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-6.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-6-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "restore",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/goals-7.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-7.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-7-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "worker-chat",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/goals-8.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-8.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/goals-8-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "profiles",
+      "step": "settings",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/profiles-0.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/profiles-0.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/profiles-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "profiles",
+      "step": "new-name",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/profiles-1.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/profiles-1.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/profiles-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "profiles",
+      "step": "narrow",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/profiles-2.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/profiles-2.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/profiles-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "profiles",
+      "step": "restore",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/profiles-3.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/profiles-3.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/profiles-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.000028665028665028665,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "confirm",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/adoption-0.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-0.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "busy",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/adoption-1.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-1.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "interrupted",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/adoption-2.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-2.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-2-diff.png",
+      "metrics": {
+        "kind": "review-required",
+        "changedRatio": 0.025136363636363637,
+        "meanError": 3.303355855855856,
+        "hotTiles": [
+          {
+            "at": "1,4",
+            "ratio": 0.0703125
+          },
+          {
+            "at": "2,4",
+            "ratio": 0.2275390625
+          },
+          {
+            "at": "3,4",
+            "ratio": 0.2021484375
+          },
+          {
+            "at": "4,4",
+            "ratio": 0.1962890625
+          },
+          {
+            "at": "5,4",
+            "ratio": 0.2158203125
+          },
+          {
+            "at": "6,4",
+            "ratio": 0.2080078125
+          },
+          {
+            "at": "7,4",
+            "ratio": 0.234375
+          },
+          {
+            "at": "8,4",
+            "ratio": 0.2265625
+          },
+          {
+            "at": "9,4",
+            "ratio": 0.2294921875
+          },
+          {
+            "at": "10,4",
+            "ratio": 0.205078125
+          },
+          {
+            "at": "11,4",
+            "ratio": 0.208984375
+          },
+          {
+            "at": "12,4",
+            "ratio": 0.2236328125
+          },
+          {
+            "at": "13,4",
+            "ratio": 0.1640625
+          },
+          {
+            "at": "14,4",
+            "ratio": 0.162109375
+          },
+          {
+            "at": "15,4",
+            "ratio": 0.1533203125
+          },
+          {
+            "at": "16,4",
+            "ratio": 0.1455078125
+          },
+          {
+            "at": "17,4",
+            "ratio": 0.15625
+          },
+          {
+            "at": "18,4",
+            "ratio": 0.1494140625
+          },
+          {
+            "at": "19,4",
+            "ratio": 0.1689453125
+          },
+          {
+            "at": "20,4",
+            "ratio": 0.15625
+          },
+          {
+            "at": "21,4",
+            "ratio": 0.0966796875
+          },
+          {
+            "at": "1,5",
+            "ratio": 0.1044921875
+          },
+          {
+            "at": "2,5",
+            "ratio": 0.2099609375
+          },
+          {
+            "at": "3,5",
+            "ratio": 0.1884765625
+          },
+          {
+            "at": "4,5",
+            "ratio": 0.171875
+          },
+          {
+            "at": "5,5",
+            "ratio": 0.1767578125
+          },
+          {
+            "at": "6,5",
+            "ratio": 0.1611328125
+          },
+          {
+            "at": "7,5",
+            "ratio": 0.060546875
+          },
+          {
+            "at": "9,5",
+            "ratio": 0.0546875
+          },
+          {
+            "at": "2,6",
+            "ratio": 0.328125
+          },
+          {
+            "at": "3,6",
+            "ratio": 0.3251953125
+          },
+          {
+            "at": "4,6",
+            "ratio": 0.287109375
+          },
+          {
+            "at": "5,6",
+            "ratio": 0.275390625
+          },
+          {
+            "at": "6,6",
+            "ratio": 0.32421875
+          },
+          {
+            "at": "7,6",
+            "ratio": 0.2509765625
+          },
+          {
+            "at": "8,6",
+            "ratio": 0.31640625
+          },
+          {
+            "at": "9,6",
+            "ratio": 0.291015625
+          },
+          {
+            "at": "10,6",
+            "ratio": 0.3154296875
+          },
+          {
+            "at": "11,6",
+            "ratio": 0.2705078125
+          },
+          {
+            "at": "12,6",
+            "ratio": 0.32421875
+          },
+          {
+            "at": "13,6",
+            "ratio": 0.310546875
+          },
+          {
+            "at": "14,6",
+            "ratio": 0.296875
+          },
+          {
+            "at": "15,6",
+            "ratio": 0.2978515625
+          },
+          {
+            "at": "16,6",
+            "ratio": 0.314453125
+          },
+          {
+            "at": "17,6",
+            "ratio": 0.1357421875
+          },
+          {
+            "at": "18,6",
+            "ratio": 0.0625
+          },
+          {
+            "at": "19,6",
+            "ratio": 0.0625
+          },
+          {
+            "at": "20,6",
+            "ratio": 0.0625
+          },
+          {
+            "at": "21,6",
+            "ratio": 0.0625
+          },
+          {
+            "at": "1,7",
+            "ratio": 0.1396484375
+          },
+          {
+            "at": "2,7",
+            "ratio": 0.28515625
+          },
+          {
+            "at": "3,7",
+            "ratio": 0.28125
+          },
+          {
+            "at": "4,7",
+            "ratio": 0.28125
+          },
+          {
+            "at": "5,7",
+            "ratio": 0.28125
+          },
+          {
+            "at": "6,7",
+            "ratio": 0.2265625
+          },
+          {
+            "at": "7,7",
+            "ratio": 0.0576171875
+          },
+          {
+            "at": "8,7",
+            "ratio": 0.07421875
+          },
+          {
+            "at": "1,8",
+            "ratio": 0.287109375
+          },
+          {
+            "at": "2,8",
+            "ratio": 0.5595703125
+          },
+          {
+            "at": "3,8",
+            "ratio": 0.5576171875
+          },
+          {
+            "at": "4,8",
+            "ratio": 0.5732421875
+          },
+          {
+            "at": "5,8",
+            "ratio": 0.5625
+          },
+          {
+            "at": "6,8",
+            "ratio": 0.458984375
+          },
+          {
+            "at": "7,8",
+            "ratio": 0.1162109375
+          },
+          {
+            "at": "8,8",
+            "ratio": 0.1220703125
+          },
+          {
+            "at": "1,9",
+            "ratio": 0.392578125
+          },
+          {
+            "at": "2,9",
+            "ratio": 0.7548828125
+          },
+          {
+            "at": "3,9",
+            "ratio": 0.7294921875
+          },
+          {
+            "at": "4,9",
+            "ratio": 0.7294921875
+          },
+          {
+            "at": "5,9",
+            "ratio": 0.7392578125
+          },
+          {
+            "at": "6,9",
+            "ratio": 0.626953125
+          },
+          {
+            "at": "7,9",
+            "ratio": 0.14453125
+          },
+          {
+            "at": "8,9",
+            "ratio": 0.1630859375
+          }
+        ]
+      },
+      "geometryChanged": true
+    },
+    {
+      "area": "adoption",
+      "step": "narrow",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/adoption-3.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-3.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-3-diff.png",
+      "metrics": {
+        "kind": "review-required",
+        "changedRatio": 0.06188867438867439,
+        "meanError": 8.371136851136852,
+        "hotTiles": [
+          {
+            "at": "1,3",
+            "ratio": 0.2353515625
+          },
+          {
+            "at": "2,3",
+            "ratio": 0.205078125
+          },
+          {
+            "at": "3,3",
+            "ratio": 0.19921875
+          },
+          {
+            "at": "4,3",
+            "ratio": 0.220703125
+          },
+          {
+            "at": "5,3",
+            "ratio": 0.2080078125
+          },
+          {
+            "at": "6,3",
+            "ratio": 0.224609375
+          },
+          {
+            "at": "7,3",
+            "ratio": 0.2451171875
+          },
+          {
+            "at": "8,3",
+            "ratio": 0.216796875
+          },
+          {
+            "at": "9,3",
+            "ratio": 0.216796875
+          },
+          {
+            "at": "10,3",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "0,4",
+            "ratio": 0.05078125
+          },
+          {
+            "at": "1,4",
+            "ratio": 0.23046875
+          },
+          {
+            "at": "2,4",
+            "ratio": 0.171875
+          },
+          {
+            "at": "3,4",
+            "ratio": 0.1611328125
+          },
+          {
+            "at": "4,4",
+            "ratio": 0.150390625
+          },
+          {
+            "at": "5,4",
+            "ratio": 0.1533203125
+          },
+          {
+            "at": "6,4",
+            "ratio": 0.138671875
+          },
+          {
+            "at": "7,4",
+            "ratio": 0.1650390625
+          },
+          {
+            "at": "8,4",
+            "ratio": 0.1611328125
+          },
+          {
+            "at": "9,4",
+            "ratio": 0.1748046875
+          },
+          {
+            "at": "10,4",
+            "ratio": 0.1328125
+          },
+          {
+            "at": "1,5",
+            "ratio": 0.216796875
+          },
+          {
+            "at": "2,5",
+            "ratio": 0.1865234375
+          },
+          {
+            "at": "3,5",
+            "ratio": 0.1728515625
+          },
+          {
+            "at": "4,5",
+            "ratio": 0.169921875
+          },
+          {
+            "at": "5,5",
+            "ratio": 0.1748046875
+          },
+          {
+            "at": "6,5",
+            "ratio": 0.0673828125
+          },
+          {
+            "at": "1,6",
+            "ratio": 0.2919921875
+          },
+          {
+            "at": "2,6",
+            "ratio": 0.4111328125
+          },
+          {
+            "at": "3,6",
+            "ratio": 0.369140625
+          },
+          {
+            "at": "4,6",
+            "ratio": 0.328125
+          },
+          {
+            "at": "5,6",
+            "ratio": 0.388671875
+          },
+          {
+            "at": "6,6",
+            "ratio": 0.2841796875
+          },
+          {
+            "at": "7,6",
+            "ratio": 0.26171875
+          },
+          {
+            "at": "8,6",
+            "ratio": 0.3388671875
+          },
+          {
+            "at": "9,6",
+            "ratio": 0.294921875
+          },
+          {
+            "at": "10,6",
+            "ratio": 0.263671875
+          },
+          {
+            "at": "11,6",
+            "ratio": 0.064453125
+          },
+          {
+            "at": "1,7",
+            "ratio": 0.1318359375
+          },
+          {
+            "at": "2,7",
+            "ratio": 0.1767578125
+          },
+          {
+            "at": "3,7",
+            "ratio": 0.177734375
+          },
+          {
+            "at": "4,7",
+            "ratio": 0.1337890625
+          },
+          {
+            "at": "5,7",
+            "ratio": 0.1748046875
+          },
+          {
+            "at": "6,7",
+            "ratio": 0.1162109375
+          },
+          {
+            "at": "0,8",
+            "ratio": 0.119140625
+          },
+          {
+            "at": "1,8",
+            "ratio": 0.58984375
+          },
+          {
+            "at": "2,8",
+            "ratio": 0.59375
+          },
+          {
+            "at": "3,8",
+            "ratio": 0.59375
+          },
+          {
+            "at": "4,8",
+            "ratio": 0.59375
+          },
+          {
+            "at": "5,8",
+            "ratio": 0.5908203125
+          },
+          {
+            "at": "6,8",
+            "ratio": 0.1025390625
+          },
+          {
+            "at": "7,8",
+            "ratio": 0.0771484375
+          },
+          {
+            "at": "0,9",
+            "ratio": 0.130859375
+          },
+          {
+            "at": "1,9",
+            "ratio": 0.4345703125
+          },
+          {
+            "at": "2,9",
+            "ratio": 0.4345703125
+          },
+          {
+            "at": "3,9",
+            "ratio": 0.4443359375
+          },
+          {
+            "at": "4,9",
+            "ratio": 0.443359375
+          },
+          {
+            "at": "5,9",
+            "ratio": 0.451171875
+          },
+          {
+            "at": "6,9",
+            "ratio": 0.1494140625
+          },
+          {
+            "at": "7,9",
+            "ratio": 0.2998046875
+          },
+          {
+            "at": "0,10",
+            "ratio": 0.111328125
+          },
+          {
+            "at": "1,10",
+            "ratio": 0.55078125
+          },
+          {
+            "at": "2,10",
+            "ratio": 0.5439453125
+          },
+          {
+            "at": "3,10",
+            "ratio": 0.5478515625
+          },
+          {
+            "at": "4,10",
+            "ratio": 0.544921875
+          },
+          {
+            "at": "5,10",
+            "ratio": 0.552734375
+          },
+          {
+            "at": "6,10",
+            "ratio": 0.072265625
+          },
+          {
+            "at": "7,10",
+            "ratio": 0.078125
+          }
+        ]
+      },
+      "geometryChanged": true
+    },
+    {
+      "area": "adoption",
+      "step": "blocked",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/adoption-4.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-4.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-4-diff.png",
+      "metrics": {
+        "kind": "review-required",
+        "changedRatio": 0.023326898326898327,
+        "meanError": 3.049214929214929,
+        "hotTiles": [
+          {
+            "at": "1,3",
+            "ratio": 0.1845703125
+          },
+          {
+            "at": "2,3",
+            "ratio": 0.1787109375
+          },
+          {
+            "at": "3,3",
+            "ratio": 0.177734375
+          },
+          {
+            "at": "4,3",
+            "ratio": 0.224609375
+          },
+          {
+            "at": "5,3",
+            "ratio": 0.193359375
+          },
+          {
+            "at": "6,3",
+            "ratio": 0.1708984375
+          },
+          {
+            "at": "7,3",
+            "ratio": 0.2236328125
+          },
+          {
+            "at": "8,3",
+            "ratio": 0.2060546875
+          },
+          {
+            "at": "9,3",
+            "ratio": 0.1923828125
+          },
+          {
+            "at": "10,3",
+            "ratio": 0.197265625
+          },
+          {
+            "at": "11,3",
+            "ratio": 0.19140625
+          },
+          {
+            "at": "1,4",
+            "ratio": 0.2265625
+          },
+          {
+            "at": "2,4",
+            "ratio": 0.2216796875
+          },
+          {
+            "at": "3,4",
+            "ratio": 0.2294921875
+          },
+          {
+            "at": "4,4",
+            "ratio": 0.212890625
+          },
+          {
+            "at": "5,4",
+            "ratio": 0.2099609375
+          },
+          {
+            "at": "6,4",
+            "ratio": 0.2119140625
+          },
+          {
+            "at": "7,4",
+            "ratio": 0.2216796875
+          },
+          {
+            "at": "8,4",
+            "ratio": 0.193359375
+          },
+          {
+            "at": "9,4",
+            "ratio": 0.1962890625
+          },
+          {
+            "at": "10,4",
+            "ratio": 0.2080078125
+          },
+          {
+            "at": "11,4",
+            "ratio": 0.123046875
+          },
+          {
+            "at": "1,5",
+            "ratio": 0.2216796875
+          },
+          {
+            "at": "2,5",
+            "ratio": 0.2080078125
+          },
+          {
+            "at": "3,5",
+            "ratio": 0.2216796875
+          },
+          {
+            "at": "4,5",
+            "ratio": 0.193359375
+          },
+          {
+            "at": "5,5",
+            "ratio": 0.189453125
+          },
+          {
+            "at": "6,5",
+            "ratio": 0.1982421875
+          },
+          {
+            "at": "7,5",
+            "ratio": 0.1611328125
+          },
+          {
+            "at": "8,5",
+            "ratio": 0.125
+          },
+          {
+            "at": "3,9",
+            "ratio": 0.1162109375
+          },
+          {
+            "at": "4,9",
+            "ratio": 0.1513671875
+          },
+          {
+            "at": "5,9",
+            "ratio": 0.15625
+          },
+          {
+            "at": "6,9",
+            "ratio": 0.1630859375
+          },
+          {
+            "at": "7,9",
+            "ratio": 0.123046875
+          },
+          {
+            "at": "3,10",
+            "ratio": 0.0576171875
+          },
+          {
+            "at": "4,10",
+            "ratio": 0.06640625
+          },
+          {
+            "at": "5,10",
+            "ratio": 0.0771484375
+          },
+          {
+            "at": "6,10",
+            "ratio": 0.07421875
+          },
+          {
+            "at": "7,10",
+            "ratio": 0.0634765625
+          }
+        ]
+      },
+      "geometryChanged": true
+    },
+    {
+      "area": "adoption",
+      "step": "restore",
+      "before": "docs/visual/runs/2026-12-07T02-37-23-061Z/adoption-5.png",
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-5.png",
+      "diff": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-5-diff.png",
+      "metrics": {
+        "kind": "review-required",
+        "changedRatio": 0.00876904176904177,
+        "meanError": 1.1293791973791973,
+        "hotTiles": [
+          {
+            "at": "1,4",
+            "ratio": 0.07421875
+          },
+          {
+            "at": "2,4",
+            "ratio": 0.203125
+          },
+          {
+            "at": "3,4",
+            "ratio": 0.185546875
+          },
+          {
+            "at": "4,4",
+            "ratio": 0.1962890625
+          },
+          {
+            "at": "5,4",
+            "ratio": 0.2333984375
+          },
+          {
+            "at": "6,4",
+            "ratio": 0.1728515625
+          },
+          {
+            "at": "7,4",
+            "ratio": 0.2099609375
+          },
+          {
+            "at": "8,4",
+            "ratio": 0.2109375
+          },
+          {
+            "at": "9,4",
+            "ratio": 0.189453125
+          },
+          {
+            "at": "10,4",
+            "ratio": 0.171875
+          },
+          {
+            "at": "11,4",
+            "ratio": 0.232421875
+          },
+          {
+            "at": "12,4",
+            "ratio": 0.2392578125
+          },
+          {
+            "at": "13,4",
+            "ratio": 0.224609375
+          },
+          {
+            "at": "14,4",
+            "ratio": 0.2119140625
+          },
+          {
+            "at": "15,4",
+            "ratio": 0.1923828125
+          },
+          {
+            "at": "16,4",
+            "ratio": 0.1533203125
+          },
+          {
+            "at": "17,4",
+            "ratio": 0.19921875
+          },
+          {
+            "at": "18,4",
+            "ratio": 0.2197265625
+          },
+          {
+            "at": "19,4",
+            "ratio": 0.2001953125
+          },
+          {
+            "at": "20,4",
+            "ratio": 0.099609375
+          },
+          {
+            "at": "21,4",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "1,5",
+            "ratio": 0.0654296875
+          },
+          {
+            "at": "2,5",
+            "ratio": 0.2333984375
+          },
+          {
+            "at": "3,5",
+            "ratio": 0.205078125
+          },
+          {
+            "at": "4,5",
+            "ratio": 0.1953125
+          },
+          {
+            "at": "5,5",
+            "ratio": 0.23828125
+          },
+          {
+            "at": "6,5",
+            "ratio": 0.2001953125
+          },
+          {
+            "at": "7,5",
+            "ratio": 0.15625
+          },
+          {
+            "at": "8,5",
+            "ratio": 0.1943359375
+          },
+          {
+            "at": "9,5",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "10,5",
+            "ratio": 0.1826171875
+          },
+          {
+            "at": "11,5",
+            "ratio": 0.083984375
+          },
+          {
+            "at": "4,9",
+            "ratio": 0.1923828125
+          },
+          {
+            "at": "5,9",
+            "ratio": 0.2060546875
+          },
+          {
+            "at": "6,9",
+            "ratio": 0.169921875
+          },
+          {
+            "at": "7,9",
+            "ratio": 0.2490234375
+          },
+          {
+            "at": "8,9",
+            "ratio": 0.0703125
+          }
+        ]
+      },
+      "geometryChanged": true
+    },
+    {
+      "area": "adoption",
+      "step": "disk-repair",
+      "before": null,
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-6.png",
+      "diff": null,
+      "metrics": {
+        "kind": "new-coverage"
+      },
+      "geometryChanged": true
+    },
+    {
+      "area": "adoption",
+      "step": "disk-repair-narrow",
+      "before": null,
+      "after": "docs/visual/runs/2026-12-07T19-27-26-792Z/adoption-7.png",
+      "diff": null,
+      "metrics": {
+        "kind": "new-coverage"
+      },
+      "geometryChanged": true
+    }
+  ]
+}

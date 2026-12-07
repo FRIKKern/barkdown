@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-07T19-27-26-792Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T19-27-26-792Z/comparison.json",
+  "manifestHash": "210fe55129eb4a31c2e9317995fee43f9456c69e5f6f91b88d1769e16e50fa1c",
+  "reportHash": "72064ba953c4028855ed732b482f42683206a68bdec1ecfa614ed95f14f1080f",
+  "reviewer": "Codex",
+  "note": "Reviewed 47 macOS fixture frames, the available before and difference views, and all nine motion sequences. Only recovery changed geometry. The new repair actions and blocked recovery fit at narrow widths. The light reader frames check contrast. Fifty-eight targeted Node tests and all three Electron recovery journeys passed, including simulated renumbering on APFS.",
+  "reviewedAt": "2026-12-07T19:29:24.657Z"
+}
