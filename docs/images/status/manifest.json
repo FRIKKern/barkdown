@@ -1,12 +1,12 @@
 {
-  "capturedAt": "2026-12-07T21:29:16.795Z",
-  "barkdownCommit": "5673e7a963cc511a7c70ef948bfe7693cc3b9437",
+  "capturedAt": "2026-12-07T23:08:48.556Z",
+  "barkdownCommit": "477957a8606258fc9cf33afec0a68be38fb14f62",
   "barkdownTreeDirty": false,
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
   "server": {
-    "url": "http://127.0.0.1:54218",
+    "url": "http://127.0.0.1:60876",
     "version": "0.2.27.806"
   },
   "chat": {
@@ -14,7 +14,7 @@
     "seeded": true,
     "provider": "claude",
     "providersAttempted": false,
-    "reason": "The Pages checks use disposable data and skip provider calls. The live Paper capture uses a labeled sample transcript."
+    "reason": "The prior isolated capture encountered a provider rate limit and timeout. This run uses the labeled sample transcript."
   },
   "split": "36fr",
   "rows": {},
@@ -36,24 +36,12 @@
       "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
     },
     {
-      "file": "settings-barkpark.16091ee2.png",
+      "file": "settings-barkpark.a1edd4b2.png",
       "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
     },
     {
-      "file": "editing.3cca9927.gif",
+      "file": "editing.ac70d139.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
-    }
-  ],
-  "uiExemptions": [
-    {
-      "commit": "664c469e235c3fad0744d01da975259dc5f73c55",
-      "reason": "Markdown import recovers journaled note and image refusals in the main process. The status gallery shows Paper editing, quick open and connection settings.",
-      "date": "2026-12-07"
-    },
-    {
-      "commit": "f0bd748823622fd2c9e4d43a8aefd906246d85c8",
-      "reason": "The main process gives zsh more time to start and shows a native notice when it falls back to /bin/sh. The status gallery covers the open Paper workspace and connection settings.",
-      "date": "2026-12-07"
     }
   ]
 }

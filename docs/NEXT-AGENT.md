@@ -4,9 +4,10 @@
 
 An open Paper reloads in place after a port move when the connection’s other identity fields match. The banner opens the Paper from a different library in a new tab. A successful assistant read refreshes the matching tab or replaces a clean stale view in that chat. Pending edits stay with their original connection.
 
-- **Affected boundaries.** Runtime readiness and Paper ownership, inactive tabs in the assistant’s chat, provider read activity, and the status screenshot freshness check.
-- **During work.** Check the CLI runner scan, Paper connection and provider units, then exercise reconnection and inactive-tab reuse in Electron at normal and narrow widths.
-- **Ready checkpoint.** Capture the combined post-#191 source on Air with the standard live status and visual fixture routes. Inspect, approve and commit the evidence, then run root verification and confirm PR mergeability.
+- Source `477957a86` includes the post-#191 merge. The focused checks cover the CLI runner scan, bounded reload bindings and Claude Code and Codex read activity. In Electron, runtime readiness triggered a port rebind, and an assistant read reused clean inactive tabs both before and after a window reload. [Electron journey](../app/tests/paper-connection-ui.test.mjs)
+- The private Barkpark journey exercised retained edits, Retry, Undo, CLI save and restart. The 820 px light-theme frame checks the recovery actions' contrast and reachability. [Native run](visual/paper-connection/runs/2026-12-07T23-08-05-255Z/manifest.json) · [Narrow frame](visual/paper-connection/runs/2026-12-07T23-08-05-255Z/04-narrow-retained-work.png)
+- Air captured the live Paper gallery with a labeled sample conversation and inspected five stills and all 37 GIF frames. The README still reproduced byte for byte. The separate fixture comparison covered 47 frames with no control geometry changes. [Status capture](images/status/manifest.json) · [Fixture comparison](visual/runs/2026-12-07T23-09-11-048Z/README.md)
+- Check the hosted Desktop suites and review on [PR #192](https://github.com/FRIKKern/barkdown/pull/192).
 - The migration estimate still applies. The registered worktrees include four detached checkouts, the separate review checkout for #192 and active lanes for other PRs. The repository owner should check open PRs, dirty files and remote tips after #192 integrates before retiring delivery lanes or detached worktrees.
 
 ## Markdown import recovery — PR #186
