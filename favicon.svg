@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#182716" stroke="#3c5e36" stroke-width="2"/>
+  <!-- Warm archival note card with stepped corner -->
+  <path d="M 15 11 H 41 L 49 19 V 53 H 15 Z" fill="#f5f1e8"/>
+  <path d="M 41 11 V 19 H 49 Z" fill="#b7d89c"/>
+  <!-- Bold forest '#' heading mark + pixel down-arrow (Bark-down!) -->
+  <rect x="20" y="18" width="14" height="4" rx="1.5" fill="#182716"/>
+  <rect x="20" y="25" width="10" height="3" rx="1.5" fill="#5e8c4c"/>
+  <!-- Crisp pixel down-arrow in rose + forest -->
+  <rect x="30" y="31" width="5" height="12" fill="#e5577a" shape-rendering="crispEdges"/>
+  <polygon points="23,41 42,41 32.5,50" fill="#e5577a"/>
+  <!-- Tiny pixel stitch dots on left margin -->
+  <rect x="20" y="34" width="3" height="3" fill="#182716" shape-rendering="crispEdges"/>
+  <rect x="20" y="40" width="3" height="3" fill="#182716" shape-rendering="crispEdges"/>
+  <rect x="20" y="46" width="3" height="3" fill="#5e8c4c" shape-rendering="crispEdges"/>
+</svg>
