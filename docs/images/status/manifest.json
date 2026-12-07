@@ -43,5 +43,12 @@
       "file": "editing.edbdfa0d.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
     }
+  ],
+  "uiExemptions": [
+    {
+      "commit": "f0bd748823622fd2c9e4d43a8aefd906246d85c8",
+      "reason": "The main process gives zsh more time to start and shows a native notice when it falls back to /bin/sh. The status gallery covers the open Paper workspace and connection settings.",
+      "date": "2026-12-07"
+    }
   ]
 }
