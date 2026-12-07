@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-07T22-32-31-136Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-07T22-32-31-136Z/comparison.json",
-  "manifestHash": "ef6e7456c229f1fd254fa31cabda3afbbbb429da5fe166e117095b19426c2a40",
-  "reportHash": "d9c0d872020fe5ab8485cfb534e45a07f2a19ac6b66f3201e73eb8925bda8615",
-  "reviewer": "Codex on Air",
-  "note": "Reviewed all 47 macOS fixture frames and the narrow-workspace difference. No control geometry changed. The separate Electron journey verified port rebind, the banner action at 820 px, and read_document replacement and refresh with disposable HTTP fixtures. Reviewed the five live status stills and 37 editing frames from the pinned private Barkpark. The status conversation is a labeled sample.",
-  "reviewedAt": "2026-12-07T22:34:16.564Z",
-  "reviewPath": "docs/visual/reviews/approval-77efce4ea169116b3b89d4e5f06f4f527c084a59eab315ddb29968bd5a315fbe.json",
-  "reviewHash": "77efce4ea169116b3b89d4e5f06f4f527c084a59eab315ddb29968bd5a315fbe"
+  "manifest": "docs/visual/runs/2026-12-07T21-24-34-041Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T21-24-34-041Z/comparison.json",
+  "manifestHash": "6c00d025392b24d711b3a9f261e2db77372258aba36bac25e4cabeccfe48934a",
+  "reportHash": "45ddc607f1c769dbf2f668d8d7ac70e3153943e47b40a8533c06dda2ff96d561",
+  "reviewer": "Codex",
+  "note": "Reviewed all 47 macOS fixture stills against the library-repair baseline, including the difference views and nine GIFs. The Pages layout shifts stay in the sidebar. All eight recovery frames match the baseline within tolerance with identical control geometry, including blocked and narrow repair views. The focused Electron keyboard and touch tests passed with two tests on macOS. The light reader frames check theme contrast.",
+  "reviewedAt": "2026-12-07T21:26:47.732Z",
+  "reviewPath": "docs/visual/reviews/approval-d92b075435e7fd6c4b464f117480627f44874e3f6006554785bf465e4943d3c6.json",
+  "reviewHash": "d92b075435e7fd6c4b464f117480627f44874e3f6006554785bf465e4943d3c6"
 }

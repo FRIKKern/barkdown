@@ -1,12 +1,12 @@
 {
-  "capturedAt": "2026-12-07T22:32:05.336Z",
-  "barkdownCommit": "499016cb82fe6411dd741a8869fcb05c72c08264",
+  "capturedAt": "2026-12-07T21:29:16.795Z",
+  "barkdownCommit": "5673e7a963cc511a7c70ef948bfe7693cc3b9437",
   "barkdownTreeDirty": false,
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
   "server": {
-    "url": "http://127.0.0.1:52404",
+    "url": "http://127.0.0.1:54218",
     "version": "0.2.27.806"
   },
   "chat": {
@@ -14,35 +14,41 @@
     "seeded": true,
     "provider": "claude",
     "providersAttempted": false,
-    "reason": "The previous isolated capture hit a provider rate limit and timeout. This refresh uses the labeled sample transcript."
+    "reason": "The Pages checks use disposable data and skip provider calls. The live Paper capture uses a labeled sample transcript."
   },
   "split": "36fr",
   "rows": {},
   "shots": [
     {
-      "file": "paper-dark.ed062ee6.png",
+      "file": "paper-dark.fe94c8a8.png",
       "caption": "Dark-mode Paper edited live beside a labeled sample transcript (providers unavailable): quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark."
     },
     {
-      "file": "paper-light.e795a5d9.png",
+      "file": "paper-light.38daefbf.png",
       "caption": "Light-theme contrast comparison of the same live Paper and conversation; other capture frames use dark mode."
     },
     {
-      "file": "slash-menu.87753f1e.png",
+      "file": "slash-menu.0caba82b.png",
       "caption": "Dark-mode slash menu showing paragraph and heading choices; more block choices continue below the visible menu."
     },
     {
-      "file": "quick-open.397b7b30.png",
+      "file": "quick-open.6ee2a35a.png",
       "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
     },
     {
-      "file": "settings-barkpark.055469cb.png",
+      "file": "settings-barkpark.16091ee2.png",
       "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
     },
     {
-      "file": "editing.5813c805.gif",
+      "file": "editing.3cca9927.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
     }
   ],
-  "readmeCapture": "2026-12-07T02-36-27-525Z.json"
+  "uiExemptions": [
+    {
+      "commit": "664c469e235c3fad0744d01da975259dc5f73c55",
+      "reason": "Markdown import recovers journaled note and image refusals in the main process. The status gallery shows Paper editing, quick open and connection settings.",
+      "date": "2026-12-07"
+    }
+  ]
 }
