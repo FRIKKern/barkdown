@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from './lib/playwright.mjs';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
 
 const require = createRequire(import.meta.url);
-const appDir = fileURLToPath(new URL('..', import.meta.url));
+const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 async function launch(t) {
   const userData = fixtureFolder('bd-page-move-');
