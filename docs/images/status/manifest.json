@@ -1,12 +1,12 @@
 {
-  "capturedAt": "2026-12-07T19:55:53.274Z",
-  "barkdownCommit": "accdb9f5b6433fff3e1b33e2c6143f3bfef325a9",
+  "capturedAt": "2026-12-07T21:29:16.795Z",
+  "barkdownCommit": "5673e7a963cc511a7c70ef948bfe7693cc3b9437",
   "barkdownTreeDirty": false,
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
   "server": {
-    "url": "http://127.0.0.1:50858",
+    "url": "http://127.0.0.1:54218",
     "version": "0.2.27.806"
   },
   "chat": {
@@ -14,46 +14,34 @@
     "seeded": true,
     "provider": "claude",
     "providersAttempted": false,
-    "reason": "This Pages change is validated in a disposable fixture without provider dispatch."
+    "reason": "The Pages checks use disposable data and skip provider calls. The live Paper capture uses a labeled sample transcript."
   },
   "split": "36fr",
   "rows": {},
   "shots": [
     {
-      "file": "paper-dark.7b43d6fd.png",
+      "file": "paper-dark.fe94c8a8.png",
       "caption": "Dark-mode Paper edited live beside a labeled sample transcript (providers unavailable): quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark."
     },
     {
-      "file": "paper-light.1808168c.png",
+      "file": "paper-light.38daefbf.png",
       "caption": "Light-theme contrast comparison of the same live Paper and conversation; other capture frames use dark mode."
     },
     {
-      "file": "slash-menu.03a81d5f.png",
+      "file": "slash-menu.0caba82b.png",
       "caption": "Dark-mode slash menu showing paragraph and heading choices; more block choices continue below the visible menu."
     },
     {
-      "file": "quick-open.5292b2e9.png",
+      "file": "quick-open.6ee2a35a.png",
       "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
     },
     {
-      "file": "settings-barkpark.4c023c20.png",
+      "file": "settings-barkpark.16091ee2.png",
       "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
     },
     {
-      "file": "editing.fbcc4db3.gif",
+      "file": "editing.3cca9927.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
-    }
-  ],
-  "uiExemptions": [
-    {
-      "commit": "ee7e5e208",
-      "reason": "The status gallery covers the open Paper workspace. The startup and profile-switch recovery dialogs have their own macOS visual review.",
-      "date": "2026-11-22"
-    },
-    {
-      "commit": "61156b567",
-      "reason": "The merge brings the recovery dialogs onto the current main baseline. The Paper status gallery applies after startup and the macOS fixture review covers the dialogs.",
-      "date": "2026-12-07"
     }
   ]
 }

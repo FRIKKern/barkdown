@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "recordedAt": "2026-12-07T21:29:50.926Z",
+  "policy": "Preserve older evidence in place; no visual approval or disk-space reduction implied",
+  "textEncoding": "UTF8 with Git LF normalisation; binary bytes unchanged",
+  "files": [
+    {
+      "file": "docs/images/status/editing.b911439e.gif",
+      "bytes": 3801102,
+      "sha256": "174355df847486c324ffa74ac29448c442a5e4d1f94c47a85c9221bef7906a06"
+    },
+    {
+      "file": "docs/images/status/paper-dark.ed062ee6.png",
+      "bytes": 146171,
+      "sha256": "a56ede9c1e1ce8e28d85b093e449c0984bbfb6bfa7d8fedd5ae94ac4d6c6f7dd"
+    },
+    {
+      "file": "docs/images/status/paper-light.e14567f5.png",
+      "bytes": 145192,
+      "sha256": "adf5bdc9e80e8e746894338cca6dedfd7f30e8990a7d5c84a936ebe8c46d08c0"
+    },
+    {
+      "file": "docs/images/status/quick-open.397b7b30.png",
+      "bytes": 147189,
+      "sha256": "87117b6fd99d946c8e185f4b5fd67d22a1f34bb17a9c73f3f32f204477305801"
+    },
+    {
+      "file": "docs/images/status/settings-barkpark.3bfcbdb5.png",
+      "bytes": 183827,
+      "sha256": "589e9e21401bbc37a874afeedbaf69a17b9fedb941659bece747dbe4f91b7734"
+    },
+    {
+      "file": "docs/images/status/slash-menu.87753f1e.png",
+      "bytes": 149813,
+      "sha256": "692671b50d17d7607a34dda612904c133448ae2d0816466da06e43663829c685"
+    }
+  ]
+}
