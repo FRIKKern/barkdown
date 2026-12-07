@@ -1,12 +1,12 @@
 {
-  "capturedAt": "2026-12-07T02:36:27.525Z",
-  "barkdownCommit": "672244aa9b74be645a394ada7fd977715aff3793",
+  "capturedAt": "2026-12-07T22:32:05.336Z",
+  "barkdownCommit": "499016cb82fe6411dd741a8869fcb05c72c08264",
   "barkdownTreeDirty": false,
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
   "server": {
-    "url": "http://127.0.0.1:54398",
+    "url": "http://127.0.0.1:52404",
     "version": "0.2.27.806"
   },
   "chat": {
@@ -24,7 +24,7 @@
       "caption": "Dark-mode Paper edited live beside a labeled sample transcript (providers unavailable): quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark."
     },
     {
-      "file": "paper-light.e14567f5.png",
+      "file": "paper-light.e795a5d9.png",
       "caption": "Light-theme contrast comparison of the same live Paper and conversation; other capture frames use dark mode."
     },
     {
@@ -36,34 +36,13 @@
       "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
     },
     {
-      "file": "settings-barkpark.3bfcbdb5.png",
+      "file": "settings-barkpark.055469cb.png",
       "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
     },
     {
-      "file": "editing.b911439e.gif",
+      "file": "editing.5813c805.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
     }
   ],
-  "uiExemptions": [
-    {
-      "commit": "ee7e5e208",
-      "reason": "The status gallery covers the open Paper workspace. The startup and profile-switch recovery dialogs have their own macOS visual review.",
-      "date": "2026-11-22"
-    },
-    {
-      "commit": "61156b567",
-      "reason": "The merge brings the recovery dialogs onto the current main baseline. The Paper status gallery applies after startup and the macOS fixture review covers the dialogs.",
-      "date": "2026-12-07"
-    },
-    {
-      "commit": "3c6f88d8672f473afc0d13efa7ad0a19d97b31a4",
-      "reason": "PR #176 was squash-merged. Its macOS fixture review covers the startup and profile-switch dialogs. The status gallery shows the open Paper workspace.",
-      "date": "2026-12-07"
-    },
-    {
-      "commit": "664c469e235c3fad0744d01da975259dc5f73c55",
-      "reason": "Markdown import recovers journaled note and image refusals in the main process. The status gallery shows Paper editing, quick open and connection settings.",
-      "date": "2026-12-07"
-    }
-  ]
+  "readmeCapture": "2026-12-07T02-36-27-525Z.json"
 }

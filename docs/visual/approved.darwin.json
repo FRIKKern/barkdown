@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-07T19-27-26-792Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-07T19-27-26-792Z/comparison.json",
-  "manifestHash": "210fe55129eb4a31c2e9317995fee43f9456c69e5f6f91b88d1769e16e50fa1c",
-  "reportHash": "72064ba953c4028855ed732b482f42683206a68bdec1ecfa614ed95f14f1080f",
-  "reviewer": "Codex",
-  "note": "Reviewed 47 macOS fixture frames, the available before and difference views, and all nine motion sequences. Only recovery changed geometry. The new repair actions and blocked recovery fit at narrow widths. The light reader frames check contrast. Fifty-eight targeted Node tests and all three Electron recovery journeys passed, including simulated renumbering on APFS.",
-  "reviewedAt": "2026-12-07T19:29:24.657Z",
-  "reviewPath": "docs/visual/reviews/approval-5f8f32baab84ba3199496743941db713ea654b127911069a20bed4c76b48bec9.json",
-  "reviewHash": "5f8f32baab84ba3199496743941db713ea654b127911069a20bed4c76b48bec9"
+  "manifest": "docs/visual/runs/2026-12-07T22-32-31-136Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T22-32-31-136Z/comparison.json",
+  "manifestHash": "ef6e7456c229f1fd254fa31cabda3afbbbb429da5fe166e117095b19426c2a40",
+  "reportHash": "d9c0d872020fe5ab8485cfb534e45a07f2a19ac6b66f3201e73eb8925bda8615",
+  "reviewer": "Codex on Air",
+  "note": "Reviewed all 47 macOS fixture frames and the narrow-workspace difference. No control geometry changed. The separate Electron journey verified port rebind, the banner action at 820 px, and read_document replacement and refresh with disposable HTTP fixtures. Reviewed the five live status stills and 37 editing frames from the pinned private Barkpark. The status conversation is a labeled sample.",
+  "reviewedAt": "2026-12-07T22:34:16.564Z",
+  "reviewPath": "docs/visual/reviews/approval-77efce4ea169116b3b89d4e5f06f4f527c084a59eab315ddb29968bd5a315fbe.json",
+  "reviewHash": "77efce4ea169116b3b89d4e5f06f4f527c084a59eab315ddb29968bd5a315fbe"
 }
