@@ -43,5 +43,17 @@
       "file": "editing.b911439e.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
     }
+  ],
+  "uiExemptions": [
+    {
+      "commit": "ee7e5e208",
+      "reason": "The status gallery covers the open Paper workspace. The startup and profile-switch recovery dialogs have their own macOS visual review.",
+      "date": "2026-11-22"
+    },
+    {
+      "commit": "61156b567",
+      "reason": "The merge brings the recovery dialogs onto the current main baseline. The Paper status gallery applies after startup and the macOS fixture review covers the dialogs.",
+      "date": "2026-12-07"
+    }
   ]
 }

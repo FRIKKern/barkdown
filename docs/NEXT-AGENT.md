@@ -4,8 +4,8 @@
 
 The repair checks the APFS volume, folder and writer records before startup or a profile switch. It preserves the original records, drafts and writer generation. Blocked recovery can reveal the library folder, and a blocked switch can keep the current library open.
 
-- Check the writer and profile contracts, both Electron recovery suites, and missing or corrupt workspace recovery with disposable libraries.
-- Refresh the fixture capture against the current macOS baseline and verify the repository and desktop suites before marking the PR ready. The [original recovery review](visual/runs/2026-11-22T21-28-01-960Z/README.md) remains available.
+- The merged source passed 58 targeted Node tests and all three Electron recovery journeys with disposable libraries. The APFS journey simulated the old device number and exercised startup, restart, profile-switch cancellation and repair, and draft preservation.
+- The [macOS fixture review](visual/runs/2026-12-07T19-27-26-792Z/README.md) covers the help and repair actions at narrow widths. Review the hosted Desktop checks on the updated head before integration.
 - Review and retire the branch after integration and a remote-tip check. The Windows custody handoff and its migration estimate still apply.
 
 ## Approval mode and Codex path — merged in PR #177

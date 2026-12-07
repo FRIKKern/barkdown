@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-07T02-37-23-061Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-07T02-37-23-061Z/comparison.json",
-  "manifestHash": "529c2fca189293a18ec5c84c9375398a94eec078596d82955f84e7ecfe028371",
-  "reportHash": "7724fc145d3d1766c0652706d0e71c388e5d5901ef7c59f852d735c331becf73",
+  "manifest": "docs/visual/runs/2026-12-07T19-27-26-792Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T19-27-26-792Z/comparison.json",
+  "manifestHash": "210fe55129eb4a31c2e9317995fee43f9456c69e5f6f91b88d1769e16e50fa1c",
+  "reportHash": "72064ba953c4028855ed732b482f42683206a68bdec1ecfa614ed95f14f1080f",
   "reviewer": "Codex",
-  "note": "Reviewed all 45 fixture frames, their prior macOS views and differences, and the nine GIFs. Narrow layouts and visible controls held. The OS version changed. The main pixel differences show goal deadline formatting, and the settings geometry records a Sign in button below the viewport. The light reader frames check theme contrast. All 65 targeted control and capture tests passed. Live Paper capture and its labeled sample transcript have separate provenance.",
-  "reviewedAt": "2026-12-07T02:39:13.008Z",
-  "reviewPath": "docs/visual/reviews/approval-8bf873be2707a61173be19169b6e7ce107d9e6ed83474f3cc3611a9e1ccc66a6.json",
-  "reviewHash": "8bf873be2707a61173be19169b6e7ce107d9e6ed83474f3cc3611a9e1ccc66a6"
+  "note": "Reviewed 47 macOS fixture frames, the available before and difference views, and all nine motion sequences. Only recovery changed geometry. The new repair actions and blocked recovery fit at narrow widths. The light reader frames check contrast. Fifty-eight targeted Node tests and all three Electron recovery journeys passed, including simulated renumbering on APFS.",
+  "reviewedAt": "2026-12-07T19:29:24.657Z",
+  "reviewPath": "docs/visual/reviews/approval-5f8f32baab84ba3199496743941db713ea654b127911069a20bed4c76b48bec9.json",
+  "reviewHash": "5f8f32baab84ba3199496743941db713ea654b127911069a20bed4c76b48bec9"
 }
