@@ -4,8 +4,8 @@
 // user's login shell what PATH it has, merges that with what was inherited, and falls back to
 // launchctl on macOS and the registry on Windows. The result is for finding and running the
 // user's own tools; it is never applied to the packaged runtime, which keeps a system-only PATH.
-// Each shell is given a bounded time; a shell that hangs on its rc files is skipped, not waited for.
-// A shell that timed out is tried once more with a longer budget: a cold first launch can be slow.
+// Each shell gets a bounded wait and one retry on timeout. zsh gets the longer budget from the
+// first attempt so slow first-run startup files can finish without being interrupted and rerun.
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -69,7 +69,7 @@ function createShellEnvironment({ platform = process.platform, env = process.env
     list.push(platform === 'darwin' ? '/bin/zsh' : '/bin/bash', '/bin/sh');
     return list;
   }
-  async function probeShell(shell, budget = timeoutMs) {
+  async function probeShell(shell, budget) {
     const result = await runCapture(shell, ['-ilc', `echo ${SENTINEL}; printenv`], { timeoutMs: budget, env, spawnImpl });
     if (!result.ok) return { shell, ok: false, ms: result.ms, error: result.error, timedOut: /^timed out/.test(result.error) };
     const values = parsePrintenv(result.stdout);
@@ -78,6 +78,7 @@ function createShellEnvironment({ platform = process.platform, env = process.env
   }
   async function hydratePosix() {
     const probed = [], tried = new Set();
+    let preferredShell;
     // What is kept about a probe is the shell, whether it answered and how long it took: never its environment.
     const record = (outcome, note = '') => {
       probed.push({ shell: outcome.shell, ok: outcome.ok, ms: outcome.ms, ...(outcome.error ? { error: outcome.error } : {}) });
@@ -90,13 +91,17 @@ function createShellEnvironment({ platform = process.platform, env = process.env
         shell = found.ok ? candidate.parse(found.stdout) : null;
         if (!shell) continue;
       }
-      if (tried.has(shell) || !path.isAbsolute(shell) || !exists(shell)) continue;
+      if (tried.has(shell) || !path.isAbsolute(shell)) continue;
+      preferredShell ??= shell;
+      if (!exists(shell)) continue;
       tried.add(shell);
-      let outcome = await probeShell(shell); record(outcome);
+      const budget = path.basename(shell) === 'zsh' ? Math.max(timeoutMs, retryTimeoutMs) : timeoutMs;
+      let outcome = await probeShell(shell, budget); record(outcome);
       if (outcome.timedOut && retryTimeoutMs > timeoutMs) { outcome = await probeShell(shell, retryTimeoutMs); record(outcome, ' (retry)'); }
       if (outcome.ok) {
-        if (probed[0].shell !== shell) log(`[shell-env] fallback shell used: ${shell}`);
-        return { source: `login-shell:${shell}`, values: outcome.values, probed };
+        const fallbackToSh = shell === '/bin/sh' && shell !== preferredShell;
+        if (fallbackToSh || probed[0].shell !== shell) log(`[shell-env] fallback shell used: ${shell}`);
+        return { source: `login-shell:${shell}`, values: outcome.values, probed, fallbackToSh };
       }
     }
     if (platform === 'darwin') {
@@ -123,7 +128,7 @@ function createShellEnvironment({ platform = process.platform, env = process.env
       // lays it over the live environment each time, so a variable set after launch still reaches a run.
       found.shellPath = splitPath(found.values.PATH, delimiter);
       const merged = compose(found);
-      hydrated = Object.freeze({ get env() { return compose(found); }, probedFound: found, source: found.source, probed: found.probed, pathEntries: splitPath(merged[pathKey], delimiter).length });
+      hydrated = Object.freeze({ get env() { return compose(found); }, probedFound: found, source: found.source, probed: found.probed, pathEntries: splitPath(merged[pathKey], delimiter).length, fallbackToSh: found.fallbackToSh === true });
       return hydrated;
     })();
   }

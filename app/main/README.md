@@ -26,9 +26,11 @@ Run the affected real-adapter tests and the required desktop/visual/root gates i
 
 ## Shell environment for provider tools
 
-Started from Finder, the Dock or a launcher, Barkdown inherits a minimal PATH, so Claude Code and Codex can look absent. `shell-environment.js` finds the user's PATH once per launch: on macOS and Linux it asks the login shell (`$SHELL`, the account's shell, then `/bin/zsh` or `/bin/bash`, then `/bin/sh`), each with a 3 s wait; a shell that times out is asked once more with 8 s before the next is tried. It falls back to `launchctl getenv PATH` on macOS; on Windows it reads the machine and user `Path` from the registry. The answer is merged with the inherited PATH and known tool folders. It is used only to find and run the user's tools, never the packaged runtime.
+Started from Finder, the Dock or a launcher, Barkdown inherits a minimal PATH, so Claude Code and Codex can look absent. On macOS and Linux, `shell-environment.js` looks up PATH once per launch. It tries `$SHELL`, the account's login shell, `/bin/zsh` on macOS or `/bin/bash` on Linux, then `/bin/sh`. zsh gets up to 8 seconds on the first attempt so its startup files have time to finish. Other shells get up to 3 seconds. On a timeout, Barkdown tries the same shell once more with an 8-second wait.
 
-Each step logs a `[shell-env]` line to stderr: the shell tried with `ok` or its error and time (`<shell> (retry)` for the 8 s attempt), `fallback shell used: <shell>` when a later shell answers, `launchctl PATH used`, a failed registry read, or `hydration failed`. `providers:shellEnvironment` reports the source and probed shells, never their values. Set `BARKDOWN_SHELL_ENV=off` to skip the probe; the source then reads `off` and tools then see the inherited PATH plus the known folders.
+If Barkdown falls back to `/bin/sh`, the desktop window shows a notice once per launch. It explains why tools from the usual shell may be missing and how to try again. If no shell answers on macOS, Barkdown asks `launchctl` for PATH. On Windows it reads the machine and user `Path` from the registry. Barkdown merges the result with the inherited PATH and known tool folders for finding and running the user's tools. The packaged runtime uses a system-only PATH.
+
+`[shell-env]` lines on stderr report the shells tried, their timings and errors, and any fallback or retry. `providers:shellEnvironment` reports the source and probe results without environment values. Set `BARKDOWN_SHELL_ENV=off` to skip the lookup and use the inherited PATH plus known tool folders. The source then reads `off`.
 
 ## Current authority and recovery checkpoints
 
