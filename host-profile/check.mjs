@@ -26,7 +26,7 @@
 // Run: node check.mjs <host-profile.json> [surface.json]   (exit 1 on a failure,
 // 2 without a profile or when a file cannot be read as JSON)
 
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -62,13 +62,42 @@ const attribute = (name) => new RegExp([
   `<[\\w-]+[^<>]*\\s${escape(name)}(?=[\\s/>])`,
   `["'\`]${escape(name)}["'\`]`,
   `\\[\\s*${escape(name)}(?![\\w-])`,
-  ...(name.startsWith("data-") ? [`\\.dataset\\.${camel(name)}(?![\\w$])`] : []),
+  ...(name.startsWith("data-") ? [`\\.dataset\\.${escape(camel(name))}(?![\\w$])`] : []),
 ].join("|"));
 
-const files = (root, sources) => sources.filter((source) => existsSync(path.join(root, source))).flatMap((source) => {
-  const walk = (p) => statSync(p).isDirectory() ? readdirSync(p).sort().flatMap((n) => walk(path.join(p, n))) : SCANNED.test(p) ? [p] : [];
-  return walk(path.join(root, source));
-});
+const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const text = (value) => typeof value === "string" && value.trim().length > 0;
+const names = (value) => Array.isArray(value) && value.every(text);
+const groups = (value) => record(value) && Object.values(value).every((kinds) => record(kinds) && Object.values(kinds).every(names));
+const exceptions = (value) => Array.isArray(value) && value.every((entry) => record(entry) && names(entry.names));
+const version = (value) => {
+  if (typeof value !== "string" || !/^\d+\.\d+\.\d+$/.test(value)) return null;
+  const parts = value.split(".").map(Number);
+  return parts.every(Number.isSafeInteger) ? parts : null;
+};
+
+function withinRoot(root, file) {
+  const relative = path.relative(root, file);
+  if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw Error(`source escapes root: ${file}`);
+  }
+}
+
+function* sourceFiles(root, file, parents = new Set()) {
+  withinRoot(root, file);
+  const real = realpathSync(file);
+  withinRoot(root, real);
+  const stat = statSync(real);
+  if (stat.isDirectory()) {
+    if (parents.has(real)) throw Error(`source directory cycle: ${file}`);
+    parents.add(real);
+    for (const name of readdirSync(real).sort()) yield* sourceFiles(root, path.join(file, name), parents);
+    parents.delete(real);
+  } else if (SCANNED.test(file)) {
+    if (!stat.isFile()) throw Error(`source is not a regular file: ${file}`);
+    yield { file, real };
+  }
+}
 
 const firstUse = (texts, pattern, scriptsOnly) => {
   for (const { file, lines, script } of texts) {
@@ -82,16 +111,48 @@ const firstUse = (texts, pattern, scriptsOnly) => {
 const entries = (groups) => Object.entries(groups).flatMap(([element, kinds]) => Object.entries(kinds).flatMap(([kind, names]) => names.map((name) => ({ element, kind, name }))));
 
 export function check(profile, surface, profileDir) {
+  if (!record(profile)) return ["profile must be an object"];
   const missing = REQUIRED.filter((key) => profile[key] === undefined);
   if (missing.length) return missing.map((key) => `profile has no ${key}`);
-  const root = path.resolve(profileDir, profile.root);
-  const errors = profile.sources.filter((source) => !existsSync(path.join(root, source))).map((source) => `no such source: ${source}`);
-  const texts = files(root, profile.sources).map((file) => {
-    const raw = readFileSync(file, "utf8");
-    const text = file.endsWith(".ex") ? raw : stripComments(raw);
-    return { file: path.relative(root, file), lines: text.split("\n"), script: MEMBER_SCANNED.test(file) };
-  });
+  if (!text(profile.host)) return ["profile host must be a nonempty string"];
+  if (!text(profile.root) || profile.root.includes("\0")) return ["profile root must be a path"];
+  if (typeof profile.fleet !== "boolean") return ["profile fleet must be a boolean"];
+  if (!names(profile.sources) || profile.sources.some((source) => source.includes("\0") || path.win32.isAbsolute(source) || /^[a-z]:/i.test(source))) {
+    return ["profile sources must be an array of relative paths"];
+  }
+  if (!groups(profile.uses)) return ["profile uses must group names by element and kind"];
+  for (const key of ["notEditor", "internals"]) {
+    if (!exceptions(profile[key] ?? [])) return [`profile ${key} must be an array of entries with names`];
+  }
+  const minimum = version(profile.minContract);
+  if (!minimum) return [`minContract ${typeof profile.minContract === "string" ? profile.minContract : "value"} is not major.minor.patch`];
+
+  if (!record(surface)) return ["surface must be an object"];
+  const offered = version(surface.contract);
+  if (!offered) return ["surface contract must be major.minor.patch"];
+  if (!groups(surface.declared)) return ["surface declared must group names by element and kind"];
+  const { internal } = surface;
+  if (!record(internal?.members) || ![internal.members.canvas, internal.members.editor, internal.classes, internal.attributes, internal.events].every(names)) {
+    return ["surface internal must list member, class, attribute and event names"];
+  }
+
+  let root;
+  try { root = realpathSync(path.resolve(profileDir, profile.root)); }
+  catch (error) { return [`cannot read source root ${profile.root}: ${error.message}`]; }
+  const errors = [], texts = [];
+  for (const source of profile.sources) {
+    try {
+      for (const { file, real } of sourceFiles(root, path.resolve(root, source))) {
+        const raw = readFileSync(real, "utf8");
+        const content = file.endsWith(".ex") ? raw : stripComments(raw);
+        texts.push({ file: path.relative(root, file), lines: content.split("\n"), script: MEMBER_SCANNED.test(file) });
+      }
+    } catch (error) {
+      errors.push(error.code === "ENOENT" ? `no such source: ${source}` : `cannot read source ${source}: ${error.message}`);
+    }
+  }
   if (texts.length === 0) errors.push(`no source files under ${profile.sources.join(", ")}`);
+  if (errors.length) return errors;
 
   const contract = entries(surface.declared);
   const uses = entries(profile.uses);
@@ -104,7 +165,7 @@ export function check(profile, surface, profileDir) {
   }
   const elsewhere = new Set((profile.notEditor ?? []).flatMap((o) => o.names));
   for (const o of profile.notEditor ?? []) {
-    if (!o.why) errors.push(`notEditor entry without a why: ${o.names.join(", ")}`);
+    if (!text(o.why)) errors.push(`notEditor entry without a why: ${o.names.join(", ")}`);
   }
   for (const name of elsewhere) {
     const named = contract.filter((c) => c.name === name);
@@ -118,8 +179,8 @@ export function check(profile, surface, profileDir) {
     if (at) errors.push(`undeclared ${c.element} ${c.kind} ${c.name} at ${at}`);
   }
 
-  const { members, classes, attributes, events } = surface.internal;
-  const internal = [
+  const { members, classes, attributes, events } = internal;
+  const internalNames = [
     ...[...new Set([...members.canvas, ...members.editor])].filter((name) => !firstUse(texts, defines(name), true)).map((name) => ({ name, what: "private member", pattern: member(name), scriptsOnly: true })),
     ...classes.filter((name) => EDITOR_CLASS.test(name)).map((name) => ({ name, what: "internal class", pattern: className(name) })),
     ...attributes.filter((name) => EDITOR_ATTRIBUTE.test(name)).map((name) => ({ name, what: "internal attribute", pattern: attribute(name) })),
@@ -128,14 +189,14 @@ export function check(profile, surface, profileDir) {
   ];
   const allowed = new Set((profile.internals ?? []).flatMap((i) => i.names));
   for (const i of profile.internals ?? []) {
-    if (!i.why) errors.push(`internals entry without a why: ${i.names.join(", ")}`);
+    if (!text(i.why)) errors.push(`internals entry without a why: ${i.names.join(", ")}`);
   }
   for (const name of allowed) {
-    const known = internal.find((i) => i.name === name);
+    const known = internalNames.find((i) => i.name === name);
     if (!known) errors.push(`internals lists ${name}, which is not internal to build ${surface.build}`);
     else if (!firstUse(texts, known.pattern, known.scriptsOnly)) errors.push(`internals lists ${name} but no source touches it`);
   }
-  for (const i of internal) {
+  for (const i of internalNames) {
     if (allowed.has(i.name)) continue;
     const at = firstUse(texts, i.pattern, i.scriptsOnly);
     if (at) errors.push(`reach-in: ${i.what} ${i.name} at ${at}`);
@@ -143,15 +204,21 @@ export function check(profile, surface, profileDir) {
 
   const paints = listed.has("bp-fleet-paint");
   if (profile.fleet !== paints) errors.push(`fleet is ${profile.fleet} but the profile ${paints ? "lists" : "does not list"} bp-fleet-paint`);
-  const version = (v) => v.split(".").map(Number);
-  const [a, b] = [version(profile.minContract), version(surface.contract)];
-  if (a.some(Number.isNaN) || a.length !== 3) errors.push(`minContract ${profile.minContract} is not major.minor.patch`);
-  else if (a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])))) errors.push(`minContract ${profile.minContract} is above the build's contract ${surface.contract}`);
+  const changedPart = minimum.findIndex((part, index) => part !== offered[index]);
+  if (changedPart >= 0 && minimum[changedPart] > offered[changedPart]) errors.push(`minContract ${profile.minContract} is above the build's contract ${surface.contract}`);
   return errors;
 }
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [profilePath, surfacePath = path.join(path.dirname(fileURLToPath(import.meta.url)), "surface.json")] = process.argv.slice(2);
-  if (!profilePath) {
+const script = fileURLToPath(import.meta.url);
+function invokedDirectly(entry) {
+  if (entry === script) return true;
+  if (!entry) return false;
+  try { return realpathSync(entry) === script; }
+  catch { return false; }
+}
+
+if (invokedDirectly(process.argv[1])) {
+  const [profilePath, surfacePath = path.join(path.dirname(script), "surface.json"), ...extra] = process.argv.slice(2);
+  if (!profilePath || !surfacePath || extra.length) {
     console.error("usage: node check.mjs <host-profile.json> [surface.json]");
     process.exit(2);
   }
@@ -165,7 +232,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   };
   const profile = read(profilePath);
   const errors = check(profile, read(surfacePath), path.dirname(profilePath));
-  for (const e of errors) console.log(`FAIL  ${profile.host}: ${e}`);
+  const host = text(profile?.host) ? profile.host : path.basename(profilePath);
+  for (const e of errors) console.log(`FAIL  ${host}: ${e}`);
   if (errors.length) process.exit(1);
   console.log(`PASS  ${profile.host}: every editor name its sources use is in its profile`);
 }

@@ -147,6 +147,12 @@
   "internals": [
     {
       "names": [
+        "_mode"
+      ],
+      "why": "Barkdown reads the canvas mode during send settlement to avoid flushing unsaved Markdown source and exiting source mode."
+    },
+    {
+      "names": [
         "ProseMirror",
         "_editor",
         "bp-block-drop",
