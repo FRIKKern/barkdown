@@ -9,17 +9,18 @@ const duration = (start, end) => {
   const value = (Date.parse(end) - Date.parse(start)) / 1000;
   return Number.isFinite(value) && value >= 0 ? value : null;
 };
+const namedRecord = row => row && typeof row.name === 'string' && row.name.trim();
+const validJob = job => job && typeof job.status === 'string' && job.status &&
+  (job.steps == null || (Array.isArray(job.steps) && job.steps.every(step =>
+    namedRecord(step) && typeof step.status === 'string' && step.status)));
 
 export function summarize(snapshot) {
   if (typeof snapshot?.capturedAt !== 'string' || !Number.isFinite(Date.parse(snapshot.capturedAt)) ||
       !Array.isArray(snapshot.runs)) throw Error('Invalid CI snapshot');
   const workflows = new Map(), groups = new Map(), steps = new Map();
-  const namedRecord = row => row && typeof row.name === 'string' && row.name.trim();
   for (const run of snapshot.runs) {
     if (!namedRecord(run) || typeof run.headSha !== 'string' || !run.headSha || !Array.isArray(run.jobs) ||
-        run.jobs.some(job => !job || typeof job.status !== 'string' || !job.status ||
-          (job.steps != null && (!Array.isArray(job.steps) || job.steps.some(step =>
-            !namedRecord(step) || typeof step.status !== 'string' || !step.status))))) throw Error('Invalid CI run, job or step');
+        !run.jobs.every(validJob)) throw Error('Invalid CI run, job or step');
     if (!workflows.has(run.name)) workflows.set(run.name, { runs: 0, finishedJobSeconds: 0, cancelledJobSeconds: 0, jobsWithoutDuration: 0, unfinishedJobs: 0, observedUnfinishedSeconds: 0, preJobDelaySeconds: [] });
     const row = workflows.get(run.name);
     row.runs++;
@@ -59,14 +60,18 @@ export function summarize(snapshot) {
 }
 
 async function gh(args) { return JSON.parse((await exec('gh', args, { maxBuffer: 8 * 1024 * 1024 })).stdout); }
-export async function collect(repo, branch, limit) {
-  const runs = await gh(['run','list','--repo',repo,'--branch',branch,'--limit',String(limit),'--json','databaseId,name,event,status,conclusion,headSha,createdAt,url,attempt']);
+export async function collect(repo, branch, limit, request = gh) {
+  const runs = await request(['run','list','--repo',repo,'--branch',branch,'--limit',String(limit),'--json','databaseId,name,event,status,conclusion,headSha,createdAt,url,attempt']);
+  if (!Array.isArray(runs) || runs.some(run => !Number.isSafeInteger(run?.databaseId) || run.databaseId < 1)) {
+    throw Error('Invalid CI run list');
+  }
   let index = 0;
   await Promise.all(Array.from({ length: Math.min(3, runs.length) }, async () => {
     while (index < runs.length) {
       const run = runs[index++];
-      const data = await gh(['api',`repos/${repo}/actions/runs/${run.databaseId}/jobs?filter=latest&per_page=100`]);
-      if (!Array.isArray(data.jobs) || data.total_count !== data.jobs.length) throw new Error('Incomplete jobs response; reduce scope or add pagination before reporting costs');
+      const data = await request(['api',`repos/${repo}/actions/runs/${run.databaseId}/jobs?filter=latest&per_page=100`]);
+      if (!Array.isArray(data?.jobs) || data.total_count !== data.jobs.length) throw Error('Incomplete jobs response; reduce scope or add pagination before reporting costs');
+      if (!data.jobs.every(validJob)) throw Error('Invalid CI job or step');
       run.jobs = data.jobs.map(j => ({ name:j.name, status:j.status, conclusion:j.conclusion, started_at:j.started_at, completed_at:j.completed_at, steps:(j.steps ?? []).map(s => ({ name:s.name, status:s.status, conclusion:s.conclusion, started_at:s.started_at, completed_at:s.completed_at })) }));
     }
   }));
