@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { verifyGnuSourceInputs, gnuOriginalsPath } from './prepare-gnu-sources.mjs';
+import { prepareGnuSourceBundle, verifyGnuSourceInputs, gnuOriginalsPath } from './prepare-gnu-sources.mjs';
 
 const pin = JSON.parse(fs.readFileSync(new URL('./windows-gnu-source-pin.json', import.meta.url)));
 const originals = new URL('../' + gnuOriginalsPath + '/', import.meta.url);
@@ -42,6 +44,22 @@ test('a changed or absent package marker refuses before any original read', () =
     args.readOriginal = () => { reads++; throw Error('Unexpected original read'); };
     assert.throws(() => verifyGnuSourceInputs(args), /GNU package marker/); assert.equal(reads, 0);
   }
+});
+
+test('non-file and oversized package markers refuse before allocating output', t => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-gnu-inputs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const marker = path.join(root, pin.postgresMarker.path);
+  const output = path.join(root, 'unallocated');
+  const args = { output, runtimeRoot: root, provenanceRoot: root,
+    inputs: pin.sources.map(source => ({ name: source.name, file: path.join(root, source.archive.path) })) };
+  fs.mkdirSync(marker);
+  assert.throws(() => prepareGnuSourceBundle(args), /GNU package marker requires a regular file of the expected size/);
+  fs.rmdirSync(marker);
+  fs.writeFileSync(marker, '');
+  fs.truncateSync(marker, pin.postgresMarker.bytes + 1);
+  assert.throws(() => prepareGnuSourceBundle(args), /GNU package marker requires a regular file of the expected size/);
+  assert.equal(fs.existsSync(output), false);
 });
 
 test('missing, changed and newline-normalized original notices cannot be carried', () => {

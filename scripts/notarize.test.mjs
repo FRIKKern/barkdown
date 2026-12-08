@@ -17,6 +17,8 @@ const next = replies[verb].shift(); fs.writeFileSync(file, JSON.stringify(replie
 if (next === 'offline') { process.stderr.write('Error: The Internet connection appears to be offline.'); process.exit(1); }
 if (next === 'lost') { process.stdout.write('The staple and validate action failed! Error 68.'); process.exit(68); }
 if (next === 'stapled') { process.stdout.write('The staple and validate action worked!'); process.exit(0); }
+if (next === 'stalled') { setTimeout(() => process.stdout.write('{"status":"Accepted"}'), 2000); return; }
+if (next === 'credentials') { process.stdout.write(JSON.stringify([process.env.APPLE_API_KEY, process.env.APPLE_API_KEY_ID, process.env.APPLE_API_ISSUER])); process.exit(1); }
 if (next?.exit) { process.stdout.write(JSON.stringify(next.body)); process.exit(next.exit); }
 process.stdout.write(typeof next === 'string' ? next : JSON.stringify(next));
 `, { mode: 0o755 });
@@ -73,7 +75,27 @@ test('a verdict for another submission and unbounded retry options are refused',
   fs.writeFileSync(script, JSON.stringify({ submit: [{ id: 'sub-4' }], info: [{ status: 'Accepted', id: 'different' }] }));
   await assert.rejects(notarize('/tmp/Barkdown.dmg', quiet), /different submission id/);
   await assert.rejects(notarize('/tmp/Barkdown.dmg', { ...quiet, minutes: Infinity }), /invalid polling or retry limits/);
+  await assert.rejects(notarize('/tmp/Barkdown.dmg', { ...quiet, poll: 2 ** 31 }), /invalid polling or retry limits/);
   await assert.rejects(staple('/tmp/Barkdown.app', { attempts: 0 }), /invalid retry limits/);
+});
+
+test('a stalled info call cannot accept a submission past the polling deadline', async () => {
+  fs.writeFileSync(script, JSON.stringify({ submit: [{ id: 'stalled' }], info: ['stalled'] }));
+  await assert.rejects(notarize('/tmp/Barkdown.dmg', { ...quiet, minutes: 0.005 }), /had not finished Barkdown\.dmg \(stalled\)/);
+});
+
+test('failed commands and the Apple rejection log redact exact credential values', async () => {
+  const key = path.join(dir, 'Fixture "Key".p8');
+  process.env.APPLE_API_KEY = key;
+  const logs = [];
+  try {
+    fs.writeFileSync(script, JSON.stringify({ submit: ['credentials', { id: 'sub-6' }], info: [{ status: 'Invalid' }], log: ['credentials'] }));
+    await assert.rejects(notarize('/tmp/Barkdown.dmg', { ...quiet, log: message => logs.push(message) }), error => {
+      assert.match(error.message, /\["<redacted>","<redacted>","<redacted>"\]/);
+      return true;
+    });
+    assert.match(logs[0], /\["<redacted>","<redacted>","<redacted>"\]/);
+  } finally { process.env.APPLE_API_KEY = credentials.APPLE_API_KEY; }
 });
 
 test('rejection diagnostics hide account names in paths', async () => {

@@ -24,7 +24,7 @@ assert.equal(bindLiveViewNotices(pin.provenance, payload(), read).notices.length
 let refusals = 0;
 function refuse(value) { let reads = 0; assert.throws(() => bindLiveViewNotices(value, payload(), () => { reads++; }), /Unsupported\/changed/); assert.equal(reads, 0); refusals++; }
 for (const value of [null, false, [], {}, [pin.provenance]]) refuse(value);
-for (const change of [p => p.version++, p => p.component = 'other', p => p.upstream = 'a'.repeat(40),
+for (const change of [p => p.version++, p => p.component = 'other', p => p.upstream = 'a'.repeat(40), p => p.files.length++,
   p => p.sourceRevision = 'b'.repeat(40), p => p.distributionReady = true, p => p.packages.pop(), p => p.packages.push(p.packages[0]),
   p => p.packages[0].sourceCommit = 'c'.repeat(40), p => p.packages[0].archiveSha256 = 'd'.repeat(64),
   p => p.packages[0].integrity = 'sha512:other', p => p.packages[0].packageJsonSha256 = 'e'.repeat(64),

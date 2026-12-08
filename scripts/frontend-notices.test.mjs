@@ -27,7 +27,7 @@ supplied[0].fill(0); assert.deepEqual(kept.notices[0].bytes, read(kept.notices[0
 let refusals = 0;
 function refuse(value) { let reads = 0; assert.throws(() => bindFrontendNotices(value, payload(), () => { reads++; }), /Unsupported\/changed/); assert.equal(reads, 0); refusals++; }
 for (const value of [null, false, [], {}, [pin.provenance]]) refuse(value);
-for (const change of [p => p.version++, p => p.component = 'other', p => p.upstream = 'a'.repeat(40),
+for (const change of [p => p.version++, p => p.component = 'other', p => p.upstream = 'a'.repeat(40), p => p.files.length++,
   p => p.distributionReady = true, p => p.sourceRevision = 'b'.repeat(40),
   p => p.assets.pop(), p => p.assets.push(p.assets[0]), p => p.assets.reverse(),
   p => p.editor.lockSha256 = 'c'.repeat(64), p => p.editor.compiler.version = '0.20.2',

@@ -50,7 +50,8 @@ export function buildReaderAssets({ checkout, upstream, directory, go }) {
   if (!version) throw Error('Pinned reader Go version is missing');
   const tree = git(['ls-tree', '-r', upstream, '--', ...sourcePaths]);
   if (tree.split('\n').some(line => !/^100644 |^100755 /.test(line))) throw Error('Reader source contains unsupported links or entries');
-  fs.mkdirSync(output, { recursive: true });
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  fs.mkdirSync(output);
   const started = Date.now(), report = { version: 1, status: 'running', upstream, goVersion: version,
     builderSha256: sha256(fileURLToPath(import.meta.url)),
     startedAt: new Date().toISOString(), steps: [] };

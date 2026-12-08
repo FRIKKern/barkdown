@@ -31,8 +31,8 @@ export function normalizeVcRegistration(record) {
   }
   if (!Array.isArray(record.views) || record.views.length !== 2) throw Error('Require both explicit registry views');
   const seen = new Set();
-  const views = record.views.map(row => {
-    keys(row, row.status === 'unreadable' ? ['view', 'status', 'values', 'error'] : ['view', 'status', 'values']);
+  const views = Array.from(record.views, row => {
+    keys(row, row?.status === 'unreadable' ? ['view', 'status', 'values', 'error'] : ['view', 'status', 'values']);
     if (!['Registry32', 'Registry64'].includes(row.view) || seen.has(row.view)) throw Error('Invalid or duplicate registry view');
     seen.add(row.view);
     if (!Array.isArray(row.values)) throw Error('Expected typed values');

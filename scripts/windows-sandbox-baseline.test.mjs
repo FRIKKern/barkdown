@@ -15,7 +15,8 @@ test('configuration maps only baseline input and output with fixed guest command
   for(const name of ['vGPU','Networking','AudioInput','VideoInput','PrinterRedirection','ClipboardRedirection']) assert.ok(xml.includes(`<${name}>Disable</${name}>`));
   assert.ok(!xml.includes('Barkdown.exe')&&!xml.includes('runtime'));
 });
-for(const bad of ['relative','\\\\host\\share','C:\\%USERPROFILE%\\input','C:\\a\ninput','C:\\a\\..\\input','C:\\a\\\\input','C:/input','C:input','C:\\input\0',null]) {
+for(const bad of ['relative','\\\\host\\share','C:\\%USERPROFILE%\\input','C:\\a\ninput','C:\\a\\..\\input','C:\\a\\\\input','C:/input','C:input','C:\\input\0',
+  'C:\\', 'C:\\input\\', 'C:\\input.\\child', 'C:\\input ', 'C:\\input:stream', 'C:\\AUX.txt', 'C:\\COM¹', null]) {
   test('refuse unsafe literal mapping '+JSON.stringify(bad),()=>assert.throws(()=>baselineConfiguration(bad,'D:\\output')));
 }
 for(const [input,output] of [['C:\\input','c:\\INPUT'],['C:\\data','c:\\DATA\\nested'],['C:\\data\\nested','c:\\DATA']]) {

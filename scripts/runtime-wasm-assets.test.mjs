@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import assert from 'node:assert/strict';
 import { readReaderAssets, attachReaderAssets, readerFiles, readerLoader } from './runtime-wasm-assets.mjs';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-reader-assets-'));
+const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-reader-assets-'));
 const wasm = Buffer.from('0061736d01000000', 'hex');
 function fixture(name) {
   const source = path.join(root, name, 'source'), target = path.join(root, name, 'target');

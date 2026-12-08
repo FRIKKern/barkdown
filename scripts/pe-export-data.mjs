@@ -39,7 +39,8 @@ function readExportImage(bytes) {
   const exportRva = bytes.readUInt32LE(optional + directoryOffset), exportSize = bytes.readUInt32LE(optional + directoryOffset + 4);
   if (!exportRva || exportSize < 40) throw Error('Missing PE export directory');
   const exp = locate(exportRva, exportSize).offset, functionCount = bytes.readUInt32LE(exp + 20), nameCount = bytes.readUInt32LE(exp + 24);
-  if (!functionCount || !nameCount || nameCount > functionCount || functionCount > 1000000) throw Error('Invalid PE export counts');
+  // Multiple names can refer to the same address-table entry, but both tables must be bounded.
+  if (!functionCount || !nameCount || functionCount > 1000000 || nameCount > 1000000) throw Error('Invalid PE export counts');
   const functions = locate(bytes.readUInt32LE(exp + 28), functionCount * 4).offset;
   const names = locate(bytes.readUInt32LE(exp + 32), nameCount * 4).offset;
   const ordinals = locate(bytes.readUInt32LE(exp + 36), nameCount * 2).offset, named = new Map();
@@ -63,7 +64,7 @@ function readExportImage(bytes) {
 }
 
 export function readLibxsltIdentity(bytes) {
-  const { arch, pointerSize, imageBase, locate, stringAt, namedExport } = readExportImage(bytes);
+  const { arch, pointerSize, imageBase, stringAt, namedExport } = readExportImage(bytes);
   const engine = namedExport('xsltEngineVersion',pointerSize), compiled = namedExport('xsltLibxsltVersion',4);
   const pointer = pointerSize === 8 ? bytes.readBigUInt64LE(engine.offset) : BigInt(bytes.readUInt32LE(engine.offset));
   const target = pointer - imageBase;

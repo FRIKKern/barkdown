@@ -34,7 +34,7 @@ for(let i=0;i<6;i++) check(() => {const a=input();a.views[0].values[i]={name:a.v
 check(() => {const a=input();a.views[0].values[0].value=0;assert.equal(normalizeVcRegistration(a).status,'incomplete');});
 check(() => {const a=input();a.views[0].values[1].value='v14.50.35719.0';a.views[0].values[3].value=50;a.views[0].values[4].value=35719;assert.equal(normalizeVcRegistration(a).status,'conflict');});
 const mutations = [a=>a.hive='HKCU',a=>a.path=path.replace('SOFTWARE','SOFTWARE\\Wow6432Node'),a=>a.architecture='x86',
- a=>a.extra=true,a=>a.views.pop(),a=>a.views.push(view('Registry64')),a=>a.views={},a=>a.views[0].view='Default',
+ a=>a.extra=true,a=>a.views.pop(),a=>a.views.push(view('Registry64')),a=>a.views={},a=>delete a.views[1],a=>a.views[1]=null,a=>a.views[0].view='Default',
  a=>a.views[1].view='Registry32',a=>a.views[0].status='unknown',a=>a.views[0].values.pop(),
  a=>a.views[0].values[0].name='Other',a=>a.views[0].values[1].name='Installed',a=>a.views[0].values[0].present=1,
  a=>a.views[0].values[0].kind='String',a=>a.views[0].values[1].kind='ExpandString',a=>a.views[0].values[0].value=2,
