@@ -132,7 +132,8 @@ function activityForTool(run, toolName, input = {}, resultText = '') {
   if (isBarkdown || ['read_document', 'edit_document', 'propose_document_edit', 'edit_table', 'create_document', 'open_website', 'open_project_file'].includes(name)) {
     if ((name === 'read_document' || ['edit_document', 'propose_document_edit', 'edit_table'].includes(name)) && typeof input.id === 'string' && input.id.startsWith('bp:')) {
       const slug = input.id.slice(3);
-      return { type: 'activity', target: { kind: 'doc', id: slug, source: 'barkpark', title: slug }, label: name === 'read_document' ? `Opened paper ${slug}` : `Edited paper ${slug}`, detail: name === 'read_document' ? 'Reading the Barkpark paper' : input.summary || '', agentEdit: name !== 'read_document', libraryChanged: name !== 'read_document' };
+      const paperRead = name === 'read_document';
+      return { type: 'activity', target: { kind: 'doc', id: slug, source: 'barkpark', title: slug }, label: paperRead ? `Opened paper ${slug}` : `Edited paper ${slug}`, detail: paperRead ? 'Reading the Barkpark paper' : input.summary || '', paperRead, agentEdit: !paperRead, libraryChanged: !paperRead };
     }
     if (name === 'read_document' || ['edit_document', 'propose_document_edit', 'edit_table'].includes(name)) {
       documents.reload(input.id);

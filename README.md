@@ -54,12 +54,12 @@
 
 ![A working notebook with a checklist, table and callout: an agent rewrites the opening, Undo restores it, and a person checks a task, edits a cell and finds a note.](docs/visual/agent-notes/runs/2026-11-19T10-34-17-290Z-notebook/readme-notebook.gif)
 
-The recording uses the real app and scripted agent responses. The still shows live Paper beside a sample conversation in an isolated local profile. [Recording details](docs/visual/agent-notes/README.md#readme-demo) · [Capture provenance](docs/images/status/manifest.json).
+The recording uses the real app and scripted agent responses. The still shows live Paper beside a labeled sample conversation in an isolated local library. [Recording details](docs/visual/agent-notes/README.md#readme-demo) · [Capture provenance](docs/images/status/manifest.json).
 
 <details>
 <summary>Still view</summary>
 
-![Barkdown: a conversation beside a Paper document in dark mode.](docs/images/status/paper-dark.7ee0a1f6.png)
+![Barkdown: a conversation beside a Paper document in dark mode.](docs/images/status/paper-dark.fe94c8a8.png)
 
 </details>
 

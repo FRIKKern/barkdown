@@ -58,10 +58,12 @@ export function mountPaper(tab, host, ctx) {
   let pendingRetry = null;
   let latestSeq = null;
   let mergeAfterSave = false;
+  let navigationMismatch = false;
   const slug = () => mountedPath.at(-1);
   const hasUnsavedContent = () => Boolean(composing.size || deletionPending || saving || titleDirty || pendingRetry || canvas?.hasPendingChanges?.());
   const hasUnsavedWork = () => Boolean(preparationLock || quitLock || hasUnsavedContent());
-  const connectionChanged = () => Boolean(paper?.connectionIdentity && paper.connectionIdentity !== state.settings?.barkpark?.connectionIdentity);
+  const currentConnection = () => state.settings?.barkpark?.connectionIdentity;
+  const connectionChanged = () => navigationMismatch || Boolean(paper?.connectionIdentity && paper.connectionIdentity !== currentConnection());
   const writesOn = () => Boolean(state.settings?.barkpark?.writes) && !connectionChanged() && !deletionPending && !deleted;
   const writeUnavailable = () => connectionChanged() ? 'Restore this Paper’s original connection to use this action.' : 'Barkpark writes are off';
 
@@ -190,9 +192,27 @@ export function mountPaper(tab, host, ctx) {
   function renderBanner() {
     const banner = q('#banner');
     banner.innerHTML = '';
-    if (connectionChanged() && pendingRetry?.connectionChanged) return;
+    q('#conflict [data-act="open-current"]')?.remove();
     if (connectionChanged()) {
-      banner.appendChild(el('<div class="bw-conflict"><strong>Connection changed.</strong> This Paper stays with its original library. Restore that connection in Settings to save or reload it. Unsaved edits stay in this window.</div>'));
+      const conflict = pendingRetry?.connectionChanged && q('#conflict .bw-conflict');
+      const node = conflict || el('<div class="bw-conflict"><strong>Connection changed.</strong> This Paper is still open from the previous library. </div>');
+      if (state.settings?.barkpark?.enabled) {
+        const button = el('<button type="button" data-act="open-current">Open from current connection</button>');
+        button.onclick = async () => {
+          button.disabled = true;
+          const id = slug(), connection = currentConnection(), generation = loadGeneration;
+          try {
+            const fresh = await api.barkpark.get(id);
+            if (!destroyed && generation === loadGeneration && connection === currentConnection()) {
+              ctx.openTarget({ kind: 'doc', id, title: fresh.title, source: 'barkpark', paperOwner: fresh.paperOwner });
+            }
+          } catch (error) {
+            if (!destroyed && generation === loadGeneration) toast('Could not open this Paper. ' + errorMessage(error), 'error');
+          } finally { button.disabled = false; }
+        };
+        node.appendChild(button);
+      }
+      if (!conflict) banner.appendChild(node);
     } else if (!writesOn()) {
       const node = el(`<div class="bw-conflict"><strong>Read-only.</strong> Barkpark writes are off, so edits stay in this window. <button data-act="enable">Enable live editing</button></div>`);
       node.querySelector('[data-act="enable"]').onclick = async () => { try { state.settings = await api.settings.set({ barkpark: { writes: true } }); toast('Live editing enabled for Barkpark papers'); if (canvas && paper?.blocks) { canvas.setAttribute('editable', 'true'); q('#title').disabled = false; renderBanner(); renderMeta(); } else load(); } catch (error) { toast(error.message, 'error'); } };
@@ -218,7 +238,7 @@ export function mountPaper(tab, host, ctx) {
     const copy = el(`<button title="Import a local copy">${iconHtml('download')}</button>`);
     copy.onclick = async () => { try { const local = await ctx.importPaper(slug(), paper?.binding); toast('Imported as ' + local.title); ctx.openLinked(tab, local.id, 'local', true); } catch (error) { toast(error.message, 'error'); } };
     const reload = el(`<button title="Reload from server">${iconHtml('rotate-cw')}</button>`);
-    reload.onclick = () => load();
+    reload.onclick = () => load({ rebind: connectionChanged() && Boolean(paper?.binding) });
     const exporter = exportButton(() => connectionChanged() ? 'Restore this Paper’s original connection before exporting it.' : hasUnsavedWork() ? 'Finish saving this note before exporting it.' : !paper?.blocks ? 'This paper is stored as HTML. Convert it to blocks before exporting it.' : { id: slug(), binding: paper?.binding, paperOwner: tab.paperOwner || null });
     actions.append(ask, open, copy, exporter, outline.button, reload);
     if (paper?.paperOrigin?.kind === 'local' && slug().startsWith('drafts.') && !deleted) {
@@ -456,7 +476,7 @@ export function mountPaper(tab, host, ctx) {
   }
 
   let loadFailed = false;
-  async function load() {
+  async function load({ rebind = false, readOwner, quiet = false } = {}) {
     if (hasUnsavedWork()) {
       tab.path = [...mountedPath]; tab.source = mountedSource;
       ctx.tabChanged(tab);
@@ -465,15 +485,15 @@ export function mountPaper(tab, host, ctx) {
     }
     cancelPositionRestore();
     const generation = ++loadGeneration, path = [...tab.path], source = tab.source, id = path.at(-1);
+    const connection = currentConnection();
     const restorePosition = tab.scroll || 0, restoreIntent = positionIntent;
     const beforeInput = inputVersion, beforeRev = rev;
     const current = () => !destroyed && generation === loadGeneration;
     loadFailed = false;
-    q('#conflict').innerHTML = '';
-    setSaveState('');
     let fetched;
-    try { fetched = await api.barkpark.get(id, paper?.binding, tab.paperOwner || null); } catch (error) {
+    try { fetched = await api.barkpark.get(id, readOwner ? undefined : paper?.binding, readOwner || tab.paperOwner || null, rebind); } catch (error) {
       if (current()) {
+        if (quiet) return false;
         loadFailed = true;
         if (canvas) { tab.path = [...mountedPath]; tab.source = mountedSource; ctx.tabChanged(tab); toast('Could not open ' + id + ': ' + errorMessage(error), 'error'); }
         else {
@@ -482,6 +502,8 @@ export function mountPaper(tab, host, ctx) {
           q('#canvas-host').innerHTML = `<div class="bw-reference-notice" role="status"><p class="bw-error">${esc(errorMessage(error))}</p>${tab.paperOwner ? '<button class="bw-btn" data-navigation-retry>Retry original library</button>' : ''}</div>`;
           const retry = q('[data-navigation-retry]');
           if (retry) retry.onclick = () => load();
+          navigationMismatch = errorCode(error) === 'paper_navigation_owner';
+          if (navigationMismatch) renderBanner();
           if (state.settings?.barkpark?.catalogKind === 'local') {
             const recovery = el('<button class="bw-btn" data-deleted-notes>Deleted notes</button>');
             recovery.onclick = () => ctx.openDeletedNotes?.();
@@ -489,17 +511,26 @@ export function mountPaper(tab, host, ctx) {
           }
         }
       }
-      return;
+      return false;
     }
-    if (!current() || !fetched) return;
+    if (!current() || !fetched || connection !== currentConnection()) return false;
     try { fetched.proposals = await api.docs.paperProposals(id, fetched.binding); } catch { fetched.proposals = []; }
     // Resolve every asynchronous prerequisite before changing the mounted document identity.
-    try { await ensureCanvasBundle(); } catch (e) { if (current()) setSaveState('Editor bundle failed to load: ' + (e?.message || e), 'error'); return; }
-    if (!current()) return;
+    try { await ensureCanvasBundle(); } catch (e) { if (current()) setSaveState('Editor bundle failed to load: ' + (e?.message || e), 'error'); return false; }
+    if (!current() || connection !== currentConnection()) return false;
     // The old editor remains usable while the read is pending; a new human edit wins over the load.
     if (hasUnsavedWork() || inputVersion !== beforeInput || rev !== beforeRev) { tab.path = [...mountedPath]; tab.source = mountedSource; ctx.tabChanged(tab); return false; }
+    presence.stop();
+    navigationMismatch = false;
+    q('#conflict').innerHTML = '';
+    setSaveState('');
     q('.bw-paper-document').classList.remove('bw-paper-unavailable');
     paper = fetched; mountedPath = path; mountedSource = source;
+    if (rebind || readOwner) {
+      if (tab.paperOwner !== fetched.paperOwner && readOwner) tab.path = mountedPath = [id];
+      tab.paperOwner = fetched.paperOwner;
+      markedHere = unsavedMarked = false;
+    }
     api.paperDrafts.unsaved?.({ id, paperOwner: tab.paperOwner || null, rev: fetched.rev }).then(entry => {
       if (!entry || !current() || q('#conflict').children.length) return;
       unsavedMarked = true;
@@ -588,7 +619,7 @@ export function mountPaper(tab, host, ctx) {
     const blocks = paper.blocks || (paper.html ? htmlToBlocks(paper.html) : []);
     positionReady = positionIntent !== restoreIntent;
     mountCanvas(blocks, editable, current);
-    if (!current()) return;
+    if (!current()) return false;
     syncTitleRow();
     requestAnimationFrame(() => { if (!destroyed) syncTitleRow(); });
     q('#state').textContent = editable
@@ -598,7 +629,7 @@ export function mountPaper(tab, host, ctx) {
     const linksReady = renderLinks();
     if (refreshAgain) { refreshAgain = false; void controller.refresh(); }
     if (positionIntent === restoreIntent) scroller.scrollTop = restorePosition;
-    else return;
+    else return true;
     // The editor and image dimensions can arrive after its custom element mounts.
     // Keep the saved value authoritative until that initial layout is usable.
     void (async () => {
@@ -622,17 +653,10 @@ export function mountPaper(tab, host, ctx) {
         scroller.scrollTop = restorePosition;
         positionReady = true;
     })();
+    return true;
   }
 
-  const offLocal = api.barkpark.onLocalStatus(status => {
-    if (status.phase !== 'ready' || destroyed) return;
-    // Never reload over an unsaved edit or replay a write with uncertain acknowledgement.
-    if (loadFailed) load(); else if (canvas && !saving && !pendingRetry && !canvas.hasPendingChanges?.()) controller.refresh();
-    // A save the library never answered is sent again under the same revision: if the earlier attempt did land,
-    // the revision has moved and this becomes the ordinary conflict, never a second copy of the words.
-    else if (canvas && !saving && pendingRetry?.away) q('#conflict [data-act="retry"]')?.click();
-  });
-  load();
+  let readReplacement = null;
 
   const controller = {
     el: pane, type: 'doc', tab,
@@ -671,7 +695,28 @@ export function mountPaper(tab, host, ctx) {
       if (titleDirty || paper.title !== title) throw new Error('Title was not saved. Your title edit remains in the Paper for retry or discard.');
       return paper.title;
     },
-    connectionChanged() { renderBanner(); renderMeta(); renderProposals(); },
+    connectionChanged() {
+      renderBanner(); renderMeta(); renderProposals();
+      if (connectionChanged() && paper?.binding && !hasUnsavedWork() && !deleted) return load({ rebind: true, quiet: true });
+    },
+    localReady() {
+      if (destroyed) return;
+      if (connectionChanged() && paper?.binding) return controller.connectionChanged();
+      if (loadFailed) return load();
+      if (canvas && !saving && !pendingRetry && !canvas.hasPendingChanges?.()) return controller.refresh();
+      // Retry an unanswered save only on its original connection and revision.
+      if (canvas && !saving && pendingRetry?.away) q('#conflict [data-act="retry"]')?.click();
+    },
+    async openReadPaper(target) {
+      if (destroyed || !target.paperOwner || target.id !== slug() || target.id !== tab.path.at(-1) || hasUnsavedWork() || deleted) return false;
+      if (readReplacement?.id === target.id && readReplacement.owner === target.paperOwner) return readReplacement.result;
+      // An inactive tab restored from disk may still be opening under its saved owner.
+      if (paper ? !connectionChanged() : tab.paperOwner === target.paperOwner) return false;
+      const pending = { id: target.id, owner: target.paperOwner, result: load({ readOwner: target.paperOwner, quiet: true }) };
+      readReplacement = pending;
+      try { return await pending.result; }
+      finally { if (readReplacement === pending) readReplacement = null; }
+    },
     canClose() {
       if (preparationLock) { toast('This paper is held for profile preparation. Keep it open until preparation is resolved.', 'error'); return false; }
       if (!hasUnsavedWork()) return true;
@@ -700,7 +745,13 @@ export function mountPaper(tab, host, ctx) {
             if (!canvas.applyServerBlocksIfIdle?.(fresh.blocks || [])) return false;
             rev = fresh.rev; lastAcked = fresh.blocks || []; setSaveState('Saved · rev ' + rev, 'saved');
           }
-          paper = { ...fresh, proposals }; syncTitleRow(); return true;
+          paper = { ...fresh, proposals };
+          if (fresh.title && fresh.title !== tab.title) {
+            tab.title = fresh.title;
+            q('#title').value = fresh.title;
+            ctx.tabChanged(tab);
+          }
+          syncTitleRow(); return true;
         };
         // Older bundles have no synchronous acceptance contract. Keep their
         // revision pinned so subsequent input remains protected by server 412.
@@ -768,7 +819,8 @@ export function mountPaper(tab, host, ctx) {
     mountedId: () => slug(),
     flush: () => canvas?.flushPendingChanges?.(),
     markdown: () => blocksToMarkdown(canvas?.blocks || paper?.blocks || []),
-    destroy() { offLocal(); destroyed = true; cancelPositionRestore(); for (const event of positionEvents) scroller.removeEventListener(event, takePosition); presence.destroy(); outline.destroy(); try { canvas?.flushPendingChanges?.(); } catch {} pane.remove(); },
+    destroy() { destroyed = true; cancelPositionRestore(); for (const event of positionEvents) scroller.removeEventListener(event, takePosition); presence.destroy(); outline.destroy(); try { canvas?.flushPendingChanges?.(); } catch {} pane.remove(); },
   };
+  void load();
   return controller;
 }

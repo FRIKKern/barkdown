@@ -1,0 +1,43 @@
+{
+  "capturedAt": "2026-12-07T23:08:13.289Z",
+  "barkdownCommit": "477957a8606258fc9cf33afec0a68be38fb14f62",
+  "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
+  "isolatedRuntime": true,
+  "foreignRequests": [],
+  "results": [
+    "Foreign same-ID/revision recorder receives zero requests across13 foreground operations; original Paper, receipt and proposal unchanged",
+    "A-to-B-to-A Retry saves preserved human text; a fresh original-library receipt Undo restores exact blocks",
+    "Actual explicitly scoped CLI native read/edit/save passes; changing configured CLI destination refuses before lookup or transmission",
+    "Restart on the original connection restores acknowledged native content"
+  ],
+  "frames": [
+    "01-original-library.png",
+    "02-connection-changed.png",
+    "03-unsaved-work-retained.png",
+    "04-narrow-retained-work.png",
+    "05-original-connection-retry.png",
+    "06-original-guarded-undo.png",
+    "07-explicit-cli-save.png",
+    "08-cli-original-restored.png",
+    "09-restarted-original-paper.png"
+  ],
+  "artifacts": {
+    "01-original-library.png": "5040a9333111518342ffc9748aa80735d85479f82f425aea2d51f707d0fd2059",
+    "02-connection-changed.png": "bf13fd4d988c1ac916a4e81547122e0525123acdeeb2dca26f4583dbcd0dc077",
+    "03-unsaved-work-retained.png": "77f0fd41d4a911b7dfdfea1565410f29f266f13af18080452c4cd00ab840aa72",
+    "04-narrow-retained-work.png": "dca1cd22af338fba8af49a5cdcd8ba54b99613d3e9290cd00e5887f88474bc15",
+    "05-original-connection-retry.png": "2b3eb8cbe04787444989fc24eee46c3e49d9dab0e58fad55912bc2c422f40967",
+    "06-original-guarded-undo.png": "22d50cd263398aed60891545753d04da3f93c95778db6b91c1ef649519e4a4eb",
+    "07-explicit-cli-save.png": "6e88e301443b9d8c0d29f283c3f489d8bb9538a073abd4d6ecfe83c9985b36e6",
+    "08-cli-original-restored.png": "6e88e301443b9d8c0d29f283c3f489d8bb9538a073abd4d6ecfe83c9985b36e6",
+    "09-restarted-original-paper.png": "aa6ed606467abfa1facd033ddb1dbfd9534d343019efe6916fc8a04ae9119ed4",
+    "connection-recovery.webm": "6da710d0c1ff103c4f60a2972dfa86ae03fea700804f847fd44e97a271e6ec75",
+    "restart-or-failure.webm": "65e079c6407b2dda1b654c3df9ffedeca02fa556785ec8597593346d5c0e4d02"
+  },
+  "limits": [
+    "Real owned Paper plus non-persisting foreign recorder; no real user library",
+    "Connection binding is in-session; this regression explicitly selects the new CLI catalog owner after changing transport",
+    "CLI route is explicitly captured; externally changed CLI credentials are not frozen",
+    "No migration authority activation or deployment"
+  ]
+}

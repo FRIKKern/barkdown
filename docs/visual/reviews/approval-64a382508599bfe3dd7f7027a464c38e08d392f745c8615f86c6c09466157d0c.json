@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-07T23-09-11-048Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T23-09-11-048Z/comparison.json",
+  "manifestHash": "88ca4d154a8f594e6b1fcf0dbb248a18c063f30b56a1be33bcd953be1b630d4b",
+  "reportHash": "61f0b1c00dc13c804c07ea40ab41879d1f4023f201628a7e7b5d9bd0af305e58",
+  "reviewer": "Codex",
+  "note": "Reviewed 47 macOS fixture frames across nine journeys and the comparison against the prior Air capture. Control geometry matches and the only above-threshold pixel difference is in the narrow workspace, with no visible layout change. Inspected the live status stills and all 37 GIF frames. Electron fixtures cover the ready event and inactive tab reuse. A private Barkpark run covers retained edits, guarded Undo, CLI save and restart. The status transcript is a labeled sample.",
+  "reviewedAt": "2026-12-07T23:10:09.953Z"
+}

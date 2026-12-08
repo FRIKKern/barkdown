@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-07T22-41-00-418Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-07T22-41-00-418Z/comparison.json",
-  "manifestHash": "de2a7622ad5b3057abc144e1f7a752e053de8353ecb3bca12669c54097fb3074",
-  "reportHash": "043e790e3ec73858471f518c714fd14ce8e0ec8b71bde62792fdaa9356c8923f",
+  "manifest": "docs/visual/runs/2026-12-08T01-40-14-446Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-08T01-40-14-446Z/comparison.json",
+  "manifestHash": "c0ed1fff200f369a3f574dfd898df2f23d3c5c6fa76c1c45b3feddf280125f74",
+  "reportHash": "2504847b9457d63dbe0d55a43a851d79012c90e49a88211ae4f9ba47e3bc1c14",
   "reviewer": "Codex",
-  "note": "Reviewed all 47 macOS fixture stills and nine motion sequences, including narrow Settings, Goals and recovery. Every frame stayed within pixel tolerance against the same-environment Pages baseline and control geometry matched. The light frames compare theme contrast. The 31 Markdown import tests and both Electron Pages tests passed. The separate status capture edited real Paper on the pinned private runtime beside a labeled sample transcript.",
-  "reviewedAt": "2026-12-07T22:42:16.739Z",
-  "reviewPath": "docs/visual/reviews/approval-f90475dc5a4d158c2e73dfce9baf666a36f288eb7aea0637a836c0c5d4b71f4f.json",
-  "reviewHash": "f90475dc5a4d158c2e73dfce9baf666a36f288eb7aea0637a836c0c5d4b71f4f"
+  "note": "On MacBook Air, inspected 47 fixture frames and differences, including narrow and intermediate states. The capture environment and control geometry matched the prior macOS baseline. Two pixels exceeded the comparison threshold in the side-chat draft frame. The focused Electron test passed port rebind, banner navigation and restored-tab reuse. The fixture tour used disposable profiles with providers blocked.",
+  "reviewedAt": "2026-12-08T01:41:25.279Z",
+  "reviewPath": "docs/visual/reviews/approval-dc1a014b2b75ad45f17d4da8806c73d31b5b91eb22a2a2182df26bbdd3aaf206.json",
+  "reviewHash": "dc1a014b2b75ad45f17d4da8806c73d31b5b91eb22a2a2182df26bbdd3aaf206"
 }

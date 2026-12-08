@@ -1,5 +1,15 @@
 # Current handoff
 
+## Paper tab reconnect — #126, PR #192
+
+An open Paper reloads in place after a port move when the connection’s other identity fields match. The banner opens the Paper from a different library in a new tab. A successful assistant read refreshes the matching tab or replaces a clean stale view in that chat. Pending edits stay with their original connection.
+
+- Source `477957a86` includes the post-#191 merge. The focused checks cover the CLI runner scan, bounded reload bindings and Claude Code and Codex read activity. In Electron, runtime readiness triggered a port rebind, and an assistant read reused clean inactive tabs both before and after a window reload. [Electron journey](../app/tests/paper-connection-ui.test.mjs)
+- The private Barkpark journey exercised retained edits, Retry, Undo, CLI save and restart. The 820 px light-theme frame checks the recovery actions' contrast and reachability. [Native run](visual/paper-connection/runs/2026-12-07T23-08-05-255Z/manifest.json) · [Narrow frame](visual/paper-connection/runs/2026-12-07T23-08-05-255Z/04-narrow-retained-work.png)
+- On the merged source `ae774bc8b`, Air passed 47 focused tests, including the Electron reconnect journey and the Markdown and draft-note regressions. The live Paper gallery uses an isolated Barkpark and a labeled sample conversation. All five stills and 37 GIF frames were reviewed. The separate macOS fixture comparison found matching control geometry across 47 frames. [Status capture](images/status/manifest.json) · [Fixture comparison](visual/runs/2026-12-08T01-40-14-446Z/README.md)
+- The next review is the hosted Desktop result for [PR #192](https://github.com/FRIKKern/barkdown/pull/192).
+- The migration estimate still applies. The registered worktrees include four detached checkouts, the separate review checkout for #192 and active lanes for other PRs. The repository owner should check open PRs, dirty files and remote tips after #192 integrates before retiring delivery lanes or detached worktrees.
+
 ## Markdown import recovery — PR #186
 
 Retrying a legacy-refused note after restoring write access now also retries its authorization-refused image uploads. The journal reuses successful uploads and records permanent refusals. The [IPC regression](../app/tests/markdown-import.test.mjs) reproduced the missing uploads and passes on `664c469e2`.

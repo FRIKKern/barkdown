@@ -123,7 +123,7 @@ function start({ chatId, prompt, images, context, settings, send, storeDir, sess
               pendingTools.set(block.id, { name: block.name, input: block.input || {} });
               run.emit({ type: 'tool_start', tool: block.name.replace(/^mcp__barkdown-browser__(?=app(_commands)?$)/, '').replace(/^mcp__barkdown-browser__/, 'browser.').replace(/^mcp__barkdown__/, ''), input: block.input, toolUseId: block.id });
               const activity = activityForTool(run, block.name, block.input || {});
-              if (activity && block.name !== 'mcp__barkdown__create_document' && !['mcp__barkdown__edit_document', 'mcp__barkdown__propose_document_edit', 'mcp__barkdown__edit_table'].includes(block.name)) run.emit(activity);
+              if (activity && !activity.paperRead && block.name !== 'mcp__barkdown__create_document' && !['mcp__barkdown__edit_document', 'mcp__barkdown__propose_document_edit', 'mcp__barkdown__edit_table'].includes(block.name)) run.emit(activity);
             }
           }
           const thought = (message.message.content || []).filter(b => b.type === 'thinking' && b.thinking).map(b => b.thinking).join('\n\n');
@@ -137,7 +137,8 @@ function start({ chatId, prompt, images, context, settings, send, storeDir, sess
               pendingTools.delete(block.tool_use_id);
               const preview = typeof block.content === 'string' ? block.content : (block.content || []).map(c => c.text || '').join(' ');
               run.emit({ type: 'tool_result', tool: name.replace(/^mcp__barkdown-browser__(?=app(_commands)?$)/, '').replace(/^mcp__barkdown-browser__/, 'browser.').replace(/^mcp__barkdown__/, ''), toolUseId: block.tool_use_id, ok: !block.is_error, preview: String(preview).slice(0, 240), output: String(preview).slice(0, 30000) });
-              if (!block.is_error && (['mcp__barkdown__edit_document', 'mcp__barkdown__propose_document_edit', 'mcp__barkdown__edit_table'].includes(name) || name === 'mcp__barkdown__create_document')) { const activity = activityForTool(run, name, input, preview); if (activity) run.emit(activity); }
+              const paperRead = name === 'mcp__barkdown__read_document' && typeof input.id === 'string' && input.id.startsWith('bp:');
+              if (!block.is_error && (paperRead || ['mcp__barkdown__edit_document', 'mcp__barkdown__propose_document_edit', 'mcp__barkdown__edit_table', 'mcp__barkdown__create_document'].includes(name))) { const activity = activityForTool(run, name, input, preview); if (activity) run.emit(activity); }
               if (name.startsWith('mcp__barkdown__')) run.emit({ type: 'library_changed' });
             }
           }
