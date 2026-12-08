@@ -49,6 +49,16 @@
       "commit": "f0bd748823622fd2c9e4d43a8aefd906246d85c8",
       "reason": "The main process gives zsh more time to start and shows a native notice when it falls back to /bin/sh. The status gallery covers the open Paper workspace and connection settings.",
       "date": "2026-12-07"
+    },
+    {
+      "commit": "d507386b0c85282789460c0eb58ccf7894e62052",
+      "reason": "The main process removes a repeated opening title from agent-created notes and clarifies Markdown tool guidance. The status gallery covers the Paper workspace, quick open and connection settings.",
+      "date": "2026-12-07"
+    },
+    {
+      "commit": "a70169745433512b32614228a16d99307023e223",
+      "reason": "The merge combines the two exempted main-process changes. Its only conflict resolution preserves both exemptions in this manifest.",
+      "date": "2026-12-07"
     }
   ]
 }
