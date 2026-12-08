@@ -4,20 +4,29 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { after, test } from 'node:test';
 import { notarize, staple } from './notarize.mjs';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-notarize-'));
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const script = path.join(dir, 'replies.json');
 fs.writeFileSync(path.join(dir, 'xcrun'), `#!/usr/bin/env node
 const fs = require('fs'); const file = ${JSON.stringify(script)};
 const replies = JSON.parse(fs.readFileSync(file, 'utf8')); const verb = process.argv[3];
+if (process.argv[2] === 'notarytool' && process.argv[6] !== process.env.APPLE_API_KEY) throw new Error('key path argument changed');
 const next = replies[verb].shift(); fs.writeFileSync(file, JSON.stringify(replies));
 if (next === 'offline') { process.stderr.write('Error: The Internet connection appears to be offline.'); process.exit(1); }
 if (next === 'lost') { process.stdout.write('The staple and validate action failed! Error 68.'); process.exit(68); }
 if (next === 'stapled') { process.stdout.write('The staple and validate action worked!'); process.exit(0); }
+if (next?.exit) { process.stdout.write(JSON.stringify(next.body)); process.exit(next.exit); }
 process.stdout.write(typeof next === 'string' ? next : JSON.stringify(next));
 `, { mode: 0o755 });
 const quiet = { poll: 1, retry: 1, log: () => {} };
 process.env.PATH = dir + path.delimiter + process.env.PATH;
+for (const name of ['APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID', 'APPLE_KEYCHAIN', 'APPLE_KEYCHAIN_PROFILE']) {
+  delete process.env[name];
+}
+const credentials = { APPLE_API_KEY: path.join(dir, 'Fixture Key.p8'), APPLE_API_KEY_ID: 'FIXTUREKEY', APPLE_API_ISSUER: 'fixture-issuer' };
+Object.assign(process.env, credentials);
 fs.writeFileSync(script, JSON.stringify({ submit: ['offline', { id: 'sub-1' }], info: ['offline', { status: 'In Progress' }, 'offline', { status: 'Accepted' }] }));
 assert.equal(await notarize('/tmp/Barkdown.dmg', quiet), 'sub-1');
 fs.writeFileSync(script, JSON.stringify({ submit: [{ id: 'sub-2' }], info: [{ status: 'Invalid' }], log: ['{"issues":[{"message":"The binary is not signed."}]}'] }));
@@ -30,5 +39,51 @@ fs.writeFileSync(script, JSON.stringify({ staple: ['lost', 'lost', 'stapled'] })
 await staple('/tmp/Barkdown.app', { wait: 1, log: () => {} });
 fs.writeFileSync(script, JSON.stringify({ staple: ['lost', 'lost'] }));
 await assert.rejects(staple('/tmp/Barkdown.app', { attempts: 2, wait: 1, log: () => {} }), /could not staple Barkdown\.app after 2 tries: .*Error 68/);
-fs.rmSync(dir, { recursive: true, force: true });
 console.log('Notarize: a failed upload retried, a dropped connection outlasted, a rejection with its log, the time limit, and a staple retried after a lost connection passed.');
+
+test('invalid credentials stop before calling xcrun', async () => {
+  const pending = JSON.stringify({ submit: [{ id: 'unused' }] });
+  fs.writeFileSync(script, pending);
+  for (const [name, value] of Object.entries(credentials)) {
+    for (const bad of [undefined, '', ' \t ']) {
+      if (bad === undefined) delete process.env[name];
+      else process.env[name] = bad;
+      await assert.rejects(notarize('/tmp/Barkdown.dmg', quiet), new RegExp(`missing or blank ${name}`));
+    }
+    process.env[name] = value;
+  }
+  process.env.APPLE_ID = 'fixture@example.invalid';
+  try {
+    await assert.rejects(notarize('/tmp/Barkdown.dmg', quiet), /conflict with APPLE_ID/);
+  } finally {
+    delete process.env.APPLE_ID;
+  }
+  assert.equal(fs.readFileSync(script, 'utf8'), pending);
+});
+
+test('an ID or acceptance from a failed command never counts', async () => {
+  const failedSubmit = { exit: 1, body: { id: 'unconfirmed' } };
+  const failedInfo = { exit: 1, body: { status: 'Accepted' } };
+  fs.writeFileSync(script, JSON.stringify({ submit: [failedSubmit, null, { id: 'confirmed' }], info: [failedInfo, { status: 'Accepted', id: 'confirmed' }] }));
+  assert.equal(await notarize('/tmp/Barkdown.dmg', quiet), 'confirmed');
+  assert.deepEqual(JSON.parse(fs.readFileSync(script, 'utf8')), { submit: [], info: [] });
+});
+
+test('a verdict for another submission and unbounded retry options are refused', async () => {
+  fs.writeFileSync(script, JSON.stringify({ submit: [{ id: 'sub-4' }], info: [{ status: 'Accepted', id: 'different' }] }));
+  await assert.rejects(notarize('/tmp/Barkdown.dmg', quiet), /different submission id/);
+  await assert.rejects(notarize('/tmp/Barkdown.dmg', { ...quiet, minutes: Infinity }), /invalid polling or retry limits/);
+  await assert.rejects(staple('/tmp/Barkdown.app', { attempts: 0 }), /invalid retry limits/);
+});
+
+test('rejection diagnostics hide account names in paths', async () => {
+  const fixturePath = '/Users/Fíxture. Person-Test/artifact.zip';
+  fs.writeFileSync(script, JSON.stringify({
+    submit: [{ id: 'sub-5' }], info: [{ status: 'Invalid' }], log: [{ path: fixturePath }],
+  }));
+  await assert.rejects(notarize('/tmp/Barkdown.dmg', quiet), error => {
+    assert.ok(!error.message.includes(fixturePath));
+    assert.match(error.message, /\/Users\/<user>\/artifact\.zip/);
+    return true;
+  });
+});
