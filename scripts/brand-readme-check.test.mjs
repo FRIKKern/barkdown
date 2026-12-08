@@ -60,6 +60,39 @@ test('checks picture candidates, fallback images, and inline and reference Markd
   assert.doesNotMatch(present.links, /round\(2/);
 });
 
+test('decodes complete HTML character references in Markdown image paths once', t => {
+  const { root, write } = fixture(t);
+  const cases = [
+    ['decimal&#46;svg', 'decimal.svg'],
+    ['hex&#X1F600;.svg', 'hex😀.svg'],
+    ['named&AMP;&copy;&NotEqualTilde;&period;svg', 'named&©≂̸.svg'],
+    ['legacy&#x80;.svg', 'legacy€.svg'],
+    ['invalid&#0;&#xD800;&#1114112;.svg', 'invalid���.svg'],
+    ['literal&constructor;&unknown;&copy&amp;sol;.svg', 'literal&constructor;&unknown;&copy&sol;.svg'],
+  ];
+  for (const [, file] of cases) write(file);
+  const result = checkReadme(root, `${news}\n${cases.map(([url]) => `![image](${url})`).join('\n')}`);
+  assert.deepEqual(result.problems, []);
+  assert.deepEqual(result.images, cases.map(([, file]) => file));
+});
+
+test('rejects trailing text on a reference definition line before a later blank line', t => {
+  const { root, write } = fixture(t);
+  write('valid.svg');
+  const readme = `${news}
+![invalid][plain]
+![invalid][titled]
+![valid][clean]
+
+[plain]: missing.svg trailing text
+[titled]: also-missing.svg "Title" trailing text
+
+[clean]: valid.svg "Title" \t`;
+  const result = checkReadme(root, readme);
+  assert.deepEqual(result.problems, []);
+  assert.deepEqual(result.images, ['valid.svg']);
+});
+
 test('ignores external URLs and examples while requiring exact repository files', t => {
   const { root, write } = fixture(t);
   write('images/exact.svg');
