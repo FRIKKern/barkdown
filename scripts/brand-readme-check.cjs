@@ -1,14 +1,34 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const cheerio = require('cheerio');
-const { decodeHTMLStrict } = require('entities');
 const { checkSvg } = require('./brand-svg-xml.cjs');
+const namedCharacterReferences = require('./html-named-character-references.cjs');
 
 const brandDir = 'docs/images/brand';
 const maxSvgBytes = 300_000;
 const blank = text => text.replace(/[^\r\n]/g, ' ');
-const unescapeMarkdown = text => decodeHTMLStrict(text.replace(/\\([!-/:-@[-`{-~])/g, '$1'));
 const labelKey = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
+// HTML's numeric character reference replacements for legacy Windows-1252 values.
+const legacyCodePoints = {
+  0x80: 0x20AC, 0x82: 0x201A, 0x83: 0x0192, 0x84: 0x201E, 0x85: 0x2026,
+  0x86: 0x2020, 0x87: 0x2021, 0x88: 0x02C6, 0x89: 0x2030, 0x8A: 0x0160,
+  0x8B: 0x2039, 0x8C: 0x0152, 0x8E: 0x017D, 0x91: 0x2018, 0x92: 0x2019,
+  0x93: 0x201C, 0x94: 0x201D, 0x95: 0x2022, 0x96: 0x2013, 0x97: 0x2014,
+  0x98: 0x02DC, 0x99: 0x2122, 0x9A: 0x0161, 0x9B: 0x203A, 0x9C: 0x0153,
+  0x9E: 0x017E, 0x9F: 0x0178,
+};
+
+function decodeHtmlReferences(text) {
+  return text.replace(/&(?:#([0-9]+)|#[xX]([0-9a-fA-F]+)|([a-zA-Z][a-zA-Z0-9]*));/g, (reference, decimal, hex, name) => {
+    if (name) return Object.hasOwn(namedCharacterReferences, name) ? namedCharacterReferences[name] : reference;
+    const codePoint = decimal === undefined ? Number.parseInt(hex, 16) : Number.parseInt(decimal, 10);
+    if (!codePoint || codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF)) return '\uFFFD';
+    return String.fromCodePoint(legacyCodePoints[codePoint] ?? codePoint);
+  });
+}
+
+const unescapeMarkdown = text => decodeHtmlReferences(text.replace(/\\([!-/:-@[-`{-~])/g, '$1'));
 
 function withoutCodeBlocks(markdown) {
   let fence;
@@ -94,14 +114,16 @@ function destinationAt(text, start) {
 
 const title = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\))`;
 const inlineEnd = new RegExp(`^(?:\\s+${title})?\\s*\\)`);
-const definitionEnd = new RegExp(`^(?:[ \\t]+${title})?[ \\t]*$`, 'm');
+const definitionEnd = new RegExp(`^(?:[ \\t]+${title})?[ \\t]*$`);
 
 function markdownImages(source, markdownOnly) {
   const definitions = new Map();
   for (const match of markdownOnly.matchAll(/^ {0,3}\[((?:\\.|[^\[\]\\\r\n])+)\]:[ \t]*/gm)) {
     const destination = destinationAt(source, match.index + match[0].length);
     const key = labelKey(match[1]);
-    if (destination?.url && definitionEnd.test(source.slice(destination.end)) && !definitions.has(key)) {
+    if (!destination?.url || definitions.has(key)) continue;
+    const [remainder] = source.slice(destination.end).split('\n', 1);
+    if (definitionEnd.test(remainder)) {
       definitions.set(key, destination.url);
     }
   }

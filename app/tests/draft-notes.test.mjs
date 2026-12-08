@@ -63,6 +63,21 @@ test('agent initial content is one create with a locked title; replay cannot cha
   assert.equal(f.requests.filter(r => r.method === 'POST').length, 1);
 });
 
+test('agent creation removes the normalized opening title and keeps the body and later headings', async () => {
+  const f = fixture();
+  const paper = await f.service().create(f.requestId, {
+    title: 'Bug reporting for Barkdown',
+    markdown: '\r\n  # **Bug reporting**  for Barkdown ##  \r\n\r\nFirst line  \r\nSecond line\r\n\r\n# Bug reporting for Barkdown',
+  });
+  assert.deepEqual(paper.blocks, [
+    { id: 'tpl-title', type: 'heading', level: 1, role: 'title', locked: true, text: 'Bug reporting for Barkdown' },
+    { id: 'initial-0', type: 'paragraph', content: [
+      { type: 'text', value: 'First line' }, { type: 'text', value: '\n' }, { type: 'text', value: 'Second line' },
+    ] },
+    { id: 'initial-1', type: 'heading', level: 1, text: 'Bug reporting for Barkdown' },
+  ]);
+});
+
 test('a cooperating process holding the request lease prevents any network mutation', async () => {
   const f = fixture(), file = f.store.filePath(`paper-creation/${f.requestId}.json.lock`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -192,6 +207,14 @@ test('draft ops require an exact row and integer Paper revision, and reject inva
 test('a body opening with the title as H1 drops it; another H1 stays (#127)', () => {
   assert.equal(withoutTitleHeading('# Plan\n\nBody', 'Plan'), 'Body');
   assert.equal(withoutTitleHeading('\n# plan #\nBody', 'Plan'), 'Body');
+  assert.equal(withoutTitleHeading('#\u00a0Plan\nBody', 'Plan'), 'Body');
+  assert.equal(withoutTitleHeading('\t\r\n#\tProject   Plan ### \r\n \r\nBody  \r\nNext', '  Project Plan  '), 'Body  \r\nNext');
+  assert.equal(withoutTitleHeading('# Plan', 'Plan'), '');
+  assert.equal(withoutTitleHeading('# Batch_1_schedule\nBody', 'Batch_1_schedule'), 'Body');
+  assert.equal(withoutTitleHeading('# Learn C#\nBody', 'Learn C#'), 'Body');
   assert.equal(withoutTitleHeading('# Other\n\nBody', 'Plan'), '# Other\n\nBody');
+  assert.equal(withoutTitleHeading('## Plan\n\nBody', 'Plan'), '## Plan\n\nBody');
+  assert.equal(withoutTitleHeading('    # Plan\n\nBody', 'Plan'), '    # Plan\n\nBody');
+  assert.equal(withoutTitleHeading('```md\n# Plan\n```', 'Plan'), '```md\n# Plan\n```');
   assert.equal(withoutTitleHeading('Intro\n# Plan', 'Plan'), 'Intro\n# Plan');
 });

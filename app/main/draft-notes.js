@@ -6,17 +6,21 @@ const barkpark = require('./barkpark');
 const { atomicWrite } = require('./atomic-write');
 const { readCatalog } = require('./paper-catalog');
 const { refusedForGood } = require('../shared/error-code');
+const { parseInline } = require('../shared/markdown');
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const flights = new Map();
 const invalid = message => Object.assign(new Error(message), { code: 'draft_identity' });
-// The locked title block already shows the title, so a body opening with the same H1 drops it (#127,
-// the rule of markdown-import.js titleAndBody).
+const normalizeTitle = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
+// The locked title already shows this text. Only the opening H1 can duplicate it.
 function withoutTitleHeading(markdown, title) {
-  const lines = markdown.replace(/\r\n?/g, '\n').split('\n'), first = lines.findIndex(line => line.trim());
-  const h1 = first >= 0 && /^#\s+\S/.test(lines[first]) ? lines[first].replace(/^#\s+/, '').replace(/\s+#+\s*$/, '').trim() : null;
-  if (!h1 || !title.trim() || h1.toLowerCase() !== title.trim().toLowerCase()) return markdown;
-  lines.splice(first, 1);
-  return lines.join('\n').replace(/^\n+/, '');
+  const opening = /^(?:[^\S\r\n]*(?:\r\n|\r(?!\n)|\n))* {0,3}#[^\S\r\n]+([^\r\n]*)/.exec(markdown);
+  const normalizedTitle = normalizeTitle(title);
+  if (!opening || !normalizedTitle) return markdown;
+  const heading = opening[1].trimEnd().replace(/(?:^|\s)#+$/, '').trim();
+  const headingText = parseInline(heading).map(node => node.text).join('');
+  if (normalizeTitle(heading) !== normalizedTitle && normalizeTitle(headingText) !== normalizedTitle) return markdown;
+  return markdown.slice(opening[0].length).replace(/^(?:[^\S\r\n]*(?:\r\n?|\n))+/, '');
 }
 
 function exactDraft(document, id, content = true) {
