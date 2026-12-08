@@ -1,12 +1,12 @@
 {
-  "capturedAt": "2026-12-07T21:29:16.795Z",
-  "barkdownCommit": "5673e7a963cc511a7c70ef948bfe7693cc3b9437",
+  "capturedAt": "2026-12-07T22:40:54.096Z",
+  "barkdownCommit": "c886d5f7b3f26ea39f7408a9e178a58f39e1ecf4",
   "barkdownTreeDirty": false,
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
   "server": {
-    "url": "http://127.0.0.1:54218",
+    "url": "http://127.0.0.1:53617",
     "version": "0.2.27.806"
   },
   "chat": {
@@ -14,13 +14,13 @@
     "seeded": true,
     "provider": "claude",
     "providersAttempted": false,
-    "reason": "The Pages checks use disposable data and skip provider calls. The live Paper capture uses a labeled sample transcript."
+    "reason": "The isolated Markdown import verification uses disposable data and the labeled sample transcript. Provider calls were skipped."
   },
   "split": "36fr",
   "rows": {},
   "shots": [
     {
-      "file": "paper-dark.fe94c8a8.png",
+      "file": "paper-dark.7ee0a1f6.png",
       "caption": "Dark-mode Paper edited live beside a labeled sample transcript (providers unavailable): quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark."
     },
     {
@@ -36,20 +36,15 @@
       "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
     },
     {
-      "file": "settings-barkpark.16091ee2.png",
+      "file": "settings-barkpark.996dc88d.png",
       "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
     },
     {
-      "file": "editing.3cca9927.gif",
+      "file": "editing.edbdfa0d.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
     }
   ],
   "uiExemptions": [
-    {
-      "commit": "664c469e235c3fad0744d01da975259dc5f73c55",
-      "reason": "Markdown import recovers journaled note and image refusals in the main process. The status gallery shows Paper editing, quick open and connection settings.",
-      "date": "2026-12-07"
-    },
     {
       "commit": "f0bd748823622fd2c9e4d43a8aefd906246d85c8",
       "reason": "The main process gives zsh more time to start and shows a native notice when it falls back to /bin/sh. The status gallery covers the open Paper workspace and connection settings.",

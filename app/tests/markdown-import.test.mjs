@@ -10,6 +10,20 @@ const require = createRequire(import.meta.url);
 const { planImport, readNote, noteBlocks, resolveImage, titleAndBody } = require('../main/markdown-import.js');
 const { importOne, readJournal, writeJournal, assignRequests } = require('../main/markdown-import-ipc.js');
 const { createStore } = require('../main/store.js');
+const { toMarkdown } = require('../main/note-export.js');
+const { markdownToDoc } = require('../shared/markdown.js');
+
+for (const markdown of ['-   \n  x\n', '- \n  x\n']) {
+  test(`a list item keeps its first indented text in ${JSON.stringify(markdown)}`, () => {
+    assert.deepEqual(markdownToDoc(markdown), {
+      type: 'doc',
+      content: [{
+        type: 'bulletList',
+        content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] }],
+      }],
+    });
+  });
+}
 
 const HEX = '0123456789abcdef0123456789abcdef';
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
@@ -192,6 +206,27 @@ function harness(files, answer, uploadMedia = async () => assert.fail('no pictur
   };
   return { root, rows, posts, run, errors, seedLegacyRefusal };
 }
+
+test('re-importing exported newline-leading list text and aliases keeps the list and its children', async () => {
+  const text = value => ({ type: 'text', value });
+  const child = value => ({ type: 'list', ordered: false, items: [[text(value)]] });
+  const markdown = toMarkdown([{
+    type: 'list', ordered: true, items: [
+      { content: [text('\nx')], children: [child('nested under x')] },
+      [{ type: 'wikilink', target: 'Other note', alias: '\ny' }],
+      { content: [], children: [child('nested under an empty item')] },
+    ],
+  }], { title: 'A' });
+  const h = harness({ 'a.md': markdown }, () => {});
+  assert.deepEqual(await h.run(), [['Vault', 'created'], ['A', 'created']]);
+  const list = [...h.rows.values()].find(row => row.title === 'A').blocks.find(block => block.type === 'list');
+  assert.equal(list.ordered, true);
+  assert.deepEqual(list.items, [
+    { content: [text('x')], children: [child('nested under x')] },
+    [text('y')],
+    { content: [], children: [child('nested under an empty item')] },
+  ]);
+});
 
 test('a link or picture link to javascript:, data: or file: imports as its text, never as a link', async () => {
   const h = harness({ 'a.md': '# A\n\nRun [this](javascript:alert(1)), [that](data:text/html,x) and [file](file:///etc/passwd); keep [web](https://example.com) and [mail](mailto:a@b.c).\n\nSee [Bee](b.md) and [[B]].', 'b.md': '# B' }, () => {});

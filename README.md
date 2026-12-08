@@ -59,7 +59,7 @@ The recording uses the real app and scripted agent responses. The still shows li
 <details>
 <summary>Still view</summary>
 
-![Barkdown: a conversation beside a Paper document in dark mode.](docs/images/status/paper-dark.fe94c8a8.png)
+![Barkdown: a conversation beside a Paper document in dark mode.](docs/images/status/paper-dark.7ee0a1f6.png)
 
 </details>
 
