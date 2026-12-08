@@ -46,7 +46,11 @@ export function planRelease(options) {
   }
   throw new Error('channel is nightly or stable');
 }
-export const nextPatch = version => { const [a, b, c] = version.split('.').map(Number); return `${a}.${b}.${c + 1}`; };
+export function nextPatch(version) {
+  if (typeof version !== 'string' || !VERSION.test(version)) throw Error('A release version must be X.Y.Z');
+  const [major, minor, patch] = version.split('.');
+  return `${major}.${minor}.${BigInt(patch) + 1n}`;
+}
 // Whether a scheduled nightly is due: new commits on main since the last nightly, and at least six
 // hours since it was cut. A manual nightly skips this. `isAncestor(lastSha, headSha)` says whether the
 // last nightly's commit is behind HEAD.
@@ -65,18 +69,28 @@ export function nightlyDue({ lastNightly = null, headSha, isAncestor, now = Date
 // "arm64" and on an Intel Mac one whose name does not, so the release carries one feed with every file.
 // The feed's top-level path/sha512 (read by updaters older than the files list) stay the first feed's.
 export function mergeMacFeeds(feeds) {
+  if (!Array.isArray(feeds) || !feeds.length) throw Error('Expected at least one updater feed');
   const parse = text => {
     const lines = text.replace(/\r\n/g, '\n').trimEnd().split('\n'), start = lines.indexOf('files:');
     if (start < 0) throw new Error('a feed without a files list');
     let end = start + 1; while (end < lines.length && lines[end].startsWith('  ')) end++;
-    const files = []; for (const line of lines.slice(start + 1, end)) { if (line.startsWith('  - ')) files.push([line]); else files.at(-1).push(line); }
-    const version = /^version: (.+)$/m.exec(text)?.[1];
+    const files = [];
+    for (const line of lines.slice(start + 1, end)) {
+      if (/^  - url: \S/.test(line)) files.push([line]);
+      else if (/^    [\w-]+: /.test(line) && files.length) files.at(-1).push(line);
+      else throw Error('Malformed updater files list');
+    }
+    if (!files.length || lines.lastIndexOf('files:') !== start) throw Error('Empty or repeated updater files list');
+    const version = lines.find(line => line.startsWith('version: '))?.slice(9).trim();
     if (!version) throw new Error('a feed without a version');
     return { version, head: lines.slice(0, start + 1), files, tail: lines.slice(end) };
   };
   const parsed = feeds.map(parse);
   if (new Set(parsed.map(p => p.version)).size !== 1) throw new Error(`the feeds name different versions: ${parsed.map(p => p.version).join(', ')}`);
-  const files = parsed.flatMap(p => p.files), urls = files.map(f => f[0].slice(4));
+  const files = parsed.flatMap(p => p.files), urls = files.map(([line]) => {
+    const url = line.slice('  - url: '.length).trim();
+    return /^(['"])[\w.-]+\1$/.test(url) ? url.slice(1, -1) : url;
+  });
   if (new Set(urls).size !== urls.length) throw new Error('two feeds list the same file: ' + urls.join(', '));
   return [...parsed[0].head, ...files.flat(), ...parsed[0].tail].join('\n') + '\n';
 }

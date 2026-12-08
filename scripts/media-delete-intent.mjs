@@ -7,11 +7,16 @@ import { observationKey, compareMediaObservations } from './media-ownership-obse
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function exact(value, fields) {
   if (!value || Object.getPrototypeOf(value) !== Object.prototype ||
-      Object.keys(value).sort().join('\0') !== [...fields].sort().join('\0')) throw Error('Unsupported intent shape');
+      Object.keys(value).length !== fields.length || fields.some(field => !Object.hasOwn(value, field))) throw Error('Unsupported intent shape');
 }
 function decimal(value, zero = true) {
   if (typeof value !== 'string' || !/^(0|[1-9][0-9]{0,19})$/.test(value) ||
       (!zero && value === '0') || BigInt(value) > 18446744073709551615n) throw Error('Unsupported native identity');
+}
+function timestamp(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString() === value;
 }
 export function validateMediaDeleteIntent(input) {
   exact(input, ['version', 'operationId', 'mediaId', 'expectedKey', 'root', 'file']);
@@ -34,9 +39,8 @@ export function validateMediaDeleteIntent(input) {
   decimal(input.file.device); decimal(input.file.inode, false);
   if (input.file.device !== input.root.device || input.file.links !== 1 ||
       !Number.isSafeInteger(input.file.bytes) || input.file.bytes < 0 || input.file.bytes > 67108864 ||
-      typeof input.file.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(input.file.sha256) || typeof input.file.observedAt !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(input.file.observedAt) ||
-      new Date(input.file.observedAt).toISOString() !== input.file.observedAt) throw Error('Unsupported file observation');
+      typeof input.file.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(input.file.sha256) ||
+      !timestamp(input.file.observedAt)) throw Error('Unsupported file observation');
   return input;
 }
 
@@ -168,10 +172,9 @@ export function parsePreparedMediaDeleteIntent(value, expected) {
   function equal(a, b) {
     if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
     const keys = Object.keys(a).sort();
-    return keys.join('\0') === Object.keys(b).sort().join('\0') && keys.every(k => equal(a[k], b[k]));
+    return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && equal(a[k], b[k]));
   }
-  if (!equal(value.request, expected) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value.preparedAt) ||
-      new Date(value.preparedAt).toISOString() !== value.preparedAt) throw Error('Intent receipt binding differs');
+  if (!equal(value.request, expected) || !timestamp(value.preparedAt)) throw Error('Intent receipt binding differs');
   const comparison = compareMediaObservations({ version: 1, source: { id: 'prepared-intent', platform: 'win32' },
     bounds: { maxRows: 1, maxFiles: 1 }, rows: [value.rawRow], files: [] });
   const row = comparison.entries[0].claimants[0];

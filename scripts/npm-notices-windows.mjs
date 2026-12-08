@@ -47,7 +47,7 @@ export function verifyNpmNoticeInputs({ packages, readOriginal, packaged = false
 }
 
 function noLinks(target) {
-  for (let current = target; ; current = path.dirname(current)) {
+  for (let current = path.resolve(target); ; current = path.dirname(current)) {
     if (fs.lstatSync(current).isSymbolicLink()) throw Error('Npm input traverses a link');
     if (current === path.dirname(current)) break;
   }
@@ -73,14 +73,18 @@ export function verifyPackagedNpmNotices({ asar, archive, resources }) {
   noLinks(archive);
   const directory = path.join(resources, 'licenses/app-npm'); noLinks(directory);
   const allPaths = asar.listPackage(archive).map(file => file.replaceAll('\\', '/').replace(/^\//, ''));
+  if (!asar.statFile(archive, 'node_modules', false).files) throw Error('Npm archive node_modules must be a directory');
   const packages = pin.packages.map(pkg => {
+    if (!asar.statFile(archive, path.normalize(pkg.root), false).files) throw Error('Npm archive package root must be a directory');
     const files = allPaths.filter(file => file.startsWith(pkg.root + '/')).filter(file => {
-      const entry = asar.statFile(archive, path.normalize(file));
-      if (entry.link) throw Error('Npm archive contains a link');
+      if (file.split('/').some(part => !part || part === '.' || part === '..')) throw Error('Unsafe npm archive path');
+      const name = path.normalize(file), entry = asar.statFile(archive, name, false);
+      if (Object.hasOwn(entry, 'link')) throw Error('Npm archive contains a link');
+      if (!entry.files && entry.unpacked) noLinks(path.join(archive + '.unpacked', name));
       return !entry.files && file !== pkg.root + '/package.json';
-    }).map(file => { const bytes = asar.extractFile(archive, path.normalize(file));
+    }).map(file => { const bytes = asar.extractFile(archive, path.normalize(file), false);
       return { path: file, bytes: bytes.length, sha256: sha(bytes) }; });
-    const manifest = JSON.parse(asar.extractFile(archive, path.normalize(pkg.root + '/package.json')));
+    const manifest = JSON.parse(asar.extractFile(archive, path.normalize(pkg.root + '/package.json'), false));
     return { name: pkg.name, manifest, files };
   });
   const result = verifyNpmNoticeInputs({ packages, packaged: true, readOriginal: file => fs.readFileSync(path.join(directory, file)) });

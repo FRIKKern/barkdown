@@ -15,7 +15,7 @@ export function verifyTerminalNoticeInputs({ lock, manifest, nativeInventory, re
     throw Error('Terminal package manifest differs');
   }
   if (!Array.isArray(nativeInventory) || nativeInventory.some(file => !file || typeof file.path !== 'string' ||
-      !Number.isSafeInteger(file.bytes) || !/^[a-f0-9]{64}$/.test(file.sha256 || '') ||
+      !Number.isSafeInteger(file.bytes) || file.bytes < 0 || !/^[a-f0-9]{64}$/.test(file.sha256 || '') ||
       JSON.stringify(Object.keys(file).sort()) !== JSON.stringify(['bytes', 'path', 'sha256']))) {
     throw Error('Terminal native inventory is malformed');
   }
@@ -36,12 +36,12 @@ export function verifyTerminalNoticeInputs({ lock, manifest, nativeInventory, re
     complete: false, limits: pin.limits }) };
 }
 
-function noLinks(directory) {
-  for (let current = directory; ; current = path.dirname(current)) {
+function noLinks(target) {
+  for (let current = path.resolve(target); ; current = path.dirname(current)) {
     if (fs.lstatSync(current).isSymbolicLink()) throw Error('Terminal input traverses a link');
     if (current === path.dirname(current)) break;
   }
-  if (fs.readdirSync(directory, { recursive: true, withFileTypes: true }).some(entry => entry.isSymbolicLink())) {
+  if (fs.statSync(target).isDirectory() && fs.readdirSync(target, { recursive: true, withFileTypes: true }).some(entry => entry.isSymbolicLink())) {
     throw Error('Terminal input contains a link');
   }
 }
@@ -49,26 +49,42 @@ function noLinks(directory) {
 export function readTerminalNoticeInputs(repository) {
   const packageRoot = path.join(repository, 'app/node_modules/node-pty');
   const originals = path.join(repository, terminalOriginalsPath);
-  noLinks(packageRoot); noLinks(originals);
+  const lockPath = path.join(repository, 'app/package-lock.json');
+  noLinks(lockPath); noLinks(packageRoot); noLinks(originals);
   // Compute receipts from actual bytes here; callers cannot replace this filesystem scan with a claimed digest.
-  const nativeInventory = fs.readdirSync(packageRoot, { recursive: true }).filter(file => nativePattern.test(file))
-    .map(file => { const bytes = fs.readFileSync(path.join(packageRoot, file));
-      return { path: 'node_modules/node-pty/' + file.replaceAll('\\', '/'), bytes: bytes.length, sha256: sha(bytes) }; });
-  const lock = JSON.parse(fs.readFileSync(path.join(repository, 'app/package-lock.json'))).packages['node_modules/node-pty'];
+  const nativeInventory = fs.readdirSync(packageRoot, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && nativePattern.test(entry.name))
+    .map(entry => {
+      const file = path.join(entry.parentPath, entry.name), bytes = fs.readFileSync(file);
+      return { path: 'node_modules/node-pty/' + path.relative(packageRoot, file).split(path.sep).join('/'), bytes: bytes.length, sha256: sha(bytes) };
+    });
+  const lock = JSON.parse(fs.readFileSync(lockPath)).packages['node_modules/node-pty'];
   const manifest = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json')));
   return verifyTerminalNoticeInputs({ lock, manifest, nativeInventory,
     readOriginal: file => fs.readFileSync(path.join(originals, file)) });
 }
 
 export function verifyPackagedTerminalNotices({ asar, archive, resources, expected }) {
-  const nativePaths = asar.listPackage(archive).map(file => file.replaceAll('\\', '/').replace(/^\//, ''))
-    .filter(file => file.startsWith('node_modules/node-pty/') && nativePattern.test(file));
-  const nativeInventory = nativePaths.map(file => { const bytes = asar.extractFile(archive, path.normalize(file));
-    return { path: file, bytes: bytes.length, sha256: sha(bytes) }; });
-  const manifest = JSON.parse(asar.extractFile(archive, path.normalize('node_modules/node-pty/package.json')));
-  const result = verifyTerminalNoticeInputs({ lock: expected.attribution.lock, manifest, nativeInventory,
-    readOriginal: file => fs.readFileSync(path.join(resources, 'licenses/app-terminal', file)) });
   const directory = path.join(resources, 'licenses/app-terminal');
+  noLinks(archive); noLinks(directory);
+  const packageRoot = 'node_modules/node-pty';
+  for (const dir of ['node_modules', packageRoot]) {
+    if (!asar.statFile(archive, path.normalize(dir), false).files) throw Error('Terminal archive package root must be a directory');
+  }
+  const nativePaths = asar.listPackage(archive).map(file => file.replaceAll('\\', '/').replace(/^\//, ''))
+    .filter(file => file.startsWith(packageRoot + '/'));
+  const nativeInventory = nativePaths.flatMap(file => {
+    if (file.split('/').some(part => !part || part === '.' || part === '..')) throw Error('Unsafe terminal archive path');
+    const name = path.normalize(file), entry = asar.statFile(archive, name, false);
+    if (Object.hasOwn(entry, 'link')) throw Error('Terminal archive contains a link');
+    if (!entry.files && entry.unpacked) noLinks(path.join(archive + '.unpacked', name));
+    if (entry.files || !nativePattern.test(file)) return [];
+    const bytes = asar.extractFile(archive, name, false);
+    return [{ path: file, bytes: bytes.length, sha256: sha(bytes) }];
+  });
+  const manifest = JSON.parse(asar.extractFile(archive, path.normalize(packageRoot + '/package.json'), false));
+  const result = verifyTerminalNoticeInputs({ lock: expected.attribution.lock, manifest, nativeInventory,
+    readOriginal: file => fs.readFileSync(path.join(directory, file)) });
   if (JSON.stringify(fs.readdirSync(directory).sort()) !==
       JSON.stringify([...pin.originals.map(file => file.path), 'attribution.json'].sort())) {
     throw Error('Packaged terminal notice roster differs');

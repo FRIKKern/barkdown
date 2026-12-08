@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { checkEvidenceLink, checkPlanRecords } from './check-plan.mjs';
+
+test('plan evidence must resolve to an owned file or a valid HTTPS link', t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-plan-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const root = path.join(tmp, 'repo'), outside = path.join(tmp, 'outside');
+  fs.mkdirSync(root); fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(root, 'proof.md'), 'fixture');
+  fs.writeFileSync(path.join(outside, 'proof.md'), 'outside fixture');
+  fs.symlinkSync(outside, path.join(root, 'alias'), 'junction');
+  assert.doesNotThrow(() => checkEvidenceLink(root, 'proof.md#result'));
+  assert.doesNotThrow(() => checkEvidenceLink(root, 'https://example.invalid/proof'));
+  for (const entry of ['.', '../outside/proof.md', 'absent.md', 'alias/proof.md', '/proof.md', 'a\\..\\proof.md']) {
+    assert.throws(() => checkEvidenceLink(root, entry), /evidence/);
+  }
+  for (const link of ['https://', 'https://fixture@example.invalid/proof', 'https://example.invalid/space here']) {
+    assert.throws(() => checkEvidenceLink(root, link), /Invalid HTTPS evidence link/);
+  }
+  assert.throws(() => checkEvidenceLink(root, 'alias'), /linked evidence/);
+  fs.mkdirSync(path.join(root, 'directory'));
+  assert.throws(() => checkEvidenceLink(root, 'directory'), /Evidence is not a file/);
+});
+
+test('plan checks require stage headings and roadmap rows at the start of a line', () => {
+  const plan = { stages: [{ id: 'P1', acceptance: 'A1', evidence: [] }], gates: [{ id: 'G1', evidence: [] }] };
+  const acceptance = '## A1 — Fixture', roadmap = '| P1 | First |\n| G1: gate | state |';
+  assert.doesNotThrow(() => checkPlanRecords(plan, acceptance, roadmap));
+  assert.throws(() => checkPlanRecords(plan, 'Example: ' + acceptance, roadmap), /Missing acceptance/);
+  assert.throws(() => checkPlanRecords(plan, acceptance, 'Example: ' + roadmap), /Missing roadmap stage/);
+  assert.throws(() => checkPlanRecords(plan, acceptance, '| P1 | G1: mentioned only here |'), /Missing roadmap gate/);
+});

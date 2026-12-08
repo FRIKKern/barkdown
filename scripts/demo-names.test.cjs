@@ -104,4 +104,15 @@ assert.match(problems({ statusShots: status("author: 'Ada'") }).join('\n'), /no 
 assert.match(problems({ previews: { preview: page() + '<span>{{demo.person}}</span>' } }).join('\n'), /unfilled \{\{demo\.person\}\}/);
 assert.throws(() => demo.fill('{{demo.nobody}}'), /Unknown demo token/);
 
+const citeKey = String.raw`'c\u0069te'`;
+assert.deepEqual(problems({ statusShots: status(realCite.replace('cite', citeKey)) }), []);
+assert.deepEqual(problems({ statusShots: status(realCite).replace('slug: SLUG, blocks:', 'SLUG, blocks:') }), []);
+const escapedAttribution = status(realCite).replace("content: text('A note.')", "content: text('A note.'), " + citeKey + ": 'Sam Other'");
+assert.match(problems({ statusShots: escapedAttribution }).join('\n'), /cite "Sam Other"/);
+const duplicateBlocks = status(realCite).replace(
+  '] }));', "], blocks: [{ type: 'blockquote', cite: 'Sam Other' }] }));");
+assert.match(problems({ statusShots: duplicateBlocks }).join('\n'), /unique, plain property keys/);
+const duplicateType = status(realCite).replace("type: 'paragraph',", "type: 'blockquote', type: 'paragraph',");
+assert.match(problems({ statusShots: duplicateType }).join('\n'), /duplicate block property type/);
+
 console.log(`Demo names: ${Object.keys(plants).length + Object.keys(countPlants).length + Object.keys(statusPlants).length + 3} plants refused across badge, avatars, bylines, workspace titles, quote attributions and status cites; unfilled tokens checked.`);
