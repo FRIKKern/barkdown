@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-07T21-05-43-204Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T21-05-43-204Z/comparison.json",
+  "manifestHash": "b90e926064732888b8a128384d435e3988f0616e3be6db61d963fabf7ae87523",
+  "reportHash": "566f1314a736e12088209745119a4c42fc13db70456eff64e95025894e47e7cd",
+  "reviewer": "Codex",
+  "note": "Inspected all 47 macOS fixture frames and the three small comparisons against the same-environment baseline. Control bounds matched, including the narrow settings, goals and recovery views. All 47 Markdown tests passed on the integrated source. A separate Electron smoke test verified Pages import, Paper readback and narrow rendering against the pinned disposable runtime.",
+  "reviewedAt": "2026-12-07T21:07:58.995Z"
+}

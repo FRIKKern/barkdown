@@ -82,10 +82,16 @@ function parseList(lines, start, legacy = false) {
     if (!m || m[1].length < indent) break;
     if (m[1].length > indent) { const child = parseList(lines, i, legacy); const last = node.content.at(-1); if (last) last.content.push(child.node); else node.content.push({ type: 'listItem', content: [child.node] }); i = child.next; continue; }
     if (/\d/.test(m[2]) !== ordered) break; // the other kind at the same indent starts a new list
-    node.content.push({ type: 'listItem', content: [paragraph(m[3], legacy)] });
+    const body = paragraph(m[3], legacy);
+    node.content.push({ type: 'listItem', content: [body] });
     i++;
-    // Continuation lines: indented text under an item that is not itself an item joins the item's paragraph.
-    while (i < lines.length && lines[i].trim() && !LIST_ITEM.test(lines[i]) && /^\s{2,}/.test(lines[i]) && lines[i].search(/\S/) > indent) { const p = node.content.at(-1).content[0]; p.content.push(...parseInline(' ' + lines[i].trim(), legacy)); i++; }
+    // An empty marker line may be followed by the item's first text.
+    while (i < lines.length && lines[i].trim() && !LIST_ITEM.test(lines[i]) && /^\s{2,}/.test(lines[i]) && lines[i].search(/\S/) > indent) {
+      const content = body.content ??= [];
+      const separator = content.length ? ' ' : '';
+      content.push(...parseInline(separator + lines[i].trim(), legacy));
+      i++;
+    }
   }
   return { node, next: i };
 }

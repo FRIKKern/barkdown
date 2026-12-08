@@ -1,0 +1,262 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const cheerio = require('cheerio');
+const { decodeHTMLStrict } = require('entities');
+const { checkSvg } = require('./brand-svg-xml.cjs');
+
+const brandDir = 'docs/images/brand';
+const maxSvgBytes = 300_000;
+const blank = text => text.replace(/[^\r\n]/g, ' ');
+const unescapeMarkdown = text => decodeHTMLStrict(text.replace(/\\([!-/:-@[-`{-~])/g, '$1'));
+const labelKey = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
+function withoutCodeBlocks(markdown) {
+  let fence;
+  return markdown.split('\n').map(line => {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
+      return blank(line);
+    }
+    if (!marker || (marker[1][0] === '`' && marker[2].includes('`'))) return line;
+    fence = marker[1];
+    return blank(line);
+  }).join('\n');
+}
+
+function maskRange(buffer, start, end) {
+  for (let i = start; i < end; i++) {
+    if (buffer[i] !== '\n') buffer[i] = ' ';
+  }
+}
+
+// Keep raw HTML intact for Cheerio and skip its tags when looking for Markdown images.
+function readmeMarkup(markdown) {
+  const source = withoutCodeBlocks(markdown.replace(/\r\n?/g, '\n'));
+  const news = [];
+  const markdownOnly = source.split('');
+  const html = source.split('');
+  const tokens = /<!--[\s\S]*?(?:-->|$)|<\/?[a-z][\w-]*(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>|\\[^\r\n]|`+/gi;
+  for (const token of source.matchAll(tokens)) {
+    const [value] = token;
+    const start = token.index;
+    const end = start + value.length;
+    if (markdownOnly[start] === ' ') continue;
+    const marker = /^<!-- news:(start|end) -->$/.exec(value);
+    if (marker) news.push(marker[1]);
+    if (value.startsWith('<')) {
+      maskRange(markdownOnly, start, end);
+    } else if (value.startsWith('`')) {
+      const closingRun = new RegExp('(?<!`)' + value + '(?!`)');
+      const close = closingRun.exec(source.slice(end).split(/\n[ \t\r]*\n/, 1)[0]);
+      if (!close) continue;
+      const limit = end + close.index + value.length;
+      maskRange(markdownOnly, start, limit);
+      maskRange(html, start, limit);
+    } else if (value === '\\!' || value === '\\<') {
+      markdownOnly[start + 1] = html[start + 1] = ' ';
+    }
+  }
+  return { source, markdownOnly: markdownOnly.join(''), html: html.join(''), news };
+}
+
+function bracketEnd(text, start) {
+  let depth = 1;
+  for (let i = start; i < text.length; i++) {
+    if (text[i] === '\\') i++;
+    else if (text[i] === '[') depth++;
+    else if (text[i] === ']' && --depth === 0) return i;
+  }
+  return -1;
+}
+
+// A Markdown destination may be angle-bracketed or contain escaped and balanced parentheses.
+function destinationAt(text, start) {
+  const offset = start + /^\s*/.exec(text.slice(start))[0].length;
+  if (text[offset] === '<') {
+    const angle = /^<((?:\\[^\r\n]|[^<>\r\n\\])*)>/.exec(text.slice(offset));
+    return angle && { url: angle[1], end: offset + angle[0].length };
+  }
+  let depth = 0;
+  let end = offset;
+  for (; end < text.length; end++) {
+    const char = text[end];
+    if (/\s/.test(char)) break;
+    if (char === '\\' && /[!-/:-@[-`{-~]/.test(text[end + 1] || '')) end++;
+    else if (char === '(') depth++;
+    else if (char === ')') {
+      if (depth === 0) break;
+      depth--;
+    }
+  }
+  return depth === 0 ? { url: text.slice(offset, end), end } : null;
+}
+
+const title = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\))`;
+const inlineEnd = new RegExp(`^(?:\\s+${title})?\\s*\\)`);
+const definitionEnd = new RegExp(`^(?:[ \\t]+${title})?[ \\t]*$`, 'm');
+
+function markdownImages(source, markdownOnly) {
+  const definitions = new Map();
+  for (const match of markdownOnly.matchAll(/^ {0,3}\[((?:\\.|[^\[\]\\\r\n])+)\]:[ \t]*/gm)) {
+    const destination = destinationAt(source, match.index + match[0].length);
+    const key = labelKey(match[1]);
+    if (destination?.url && definitionEnd.test(source.slice(destination.end)) && !definitions.has(key)) {
+      definitions.set(key, destination.url);
+    }
+  }
+
+  const urls = [];
+  const imageSpans = [];
+  for (const match of markdownOnly.matchAll(/!\[/g)) {
+    if (match.index < (imageSpans.at(-1)?.end ?? 0)) continue;
+    const altStart = match.index + 2;
+    const altEnd = bracketEnd(markdownOnly, altStart);
+    if (altEnd < 0) continue;
+    let end = altEnd + 1;
+    let url;
+    if (source[end] === '(') {
+      const destination = destinationAt(source, end + 1);
+      const close = destination && inlineEnd.exec(source.slice(destination.end));
+      if (close) {
+        url = destination.url;
+        end = destination.end + close[0].length;
+      }
+    }
+    if (url === undefined) {
+      let label = markdownOnly.slice(altStart, altEnd);
+      if (source[end] === '[') {
+        const labelEnd = bracketEnd(markdownOnly, end + 1);
+        if (labelEnd < 0) continue;
+        label = markdownOnly.slice(end + 1, labelEnd) || label;
+        end = labelEnd + 1;
+      }
+      url = definitions.get(labelKey(label));
+    }
+    if (url === undefined) continue;
+    urls.push(unescapeMarkdown(url));
+    imageSpans.push({ start: match.index, end });
+  }
+  return { urls, imageSpans };
+}
+
+function maskImages(text, imageSpans) {
+  let out = '';
+  let cursor = 0;
+  for (const { start, end } of imageSpans) {
+    out += text.slice(cursor, start) + blank(text.slice(start, end));
+    cursor = end;
+  }
+  return out + text.slice(cursor);
+}
+
+// A srcset URL can contain commas (including data URLs). Whitespace ends the URL,
+// and commas after a URL or its descriptors separate candidates.
+function srcsetUrls(srcset) {
+  const urls = [];
+  let rest = srcset;
+  for (;;) {
+    rest = rest.replace(/^[\t\n\f\r ,]+/, '');
+    if (!rest) return urls;
+    const [url] = /^[^\t\n\f\r ]+/.exec(rest);
+    urls.push(url.replace(/,+$/, ''));
+    rest = rest.slice(url.length);
+    if (!url.endsWith(',')) rest = rest.replace(/^(?:\([^)]*\)|[^,(])*,?/, '');
+  }
+}
+
+function localPath(url) {
+  if (/^(?:file:|[a-z]:[/\\])/i.test(url)) throw Error('expected a repository path');
+  if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url)) return;
+  const pathname = url.split(/[?#]/, 1)[0];
+  if (!pathname) return;
+  const relative = path.posix.normalize(decodeURIComponent(pathname).replace(/^\/+/, ''));
+  if (/^(?:\.\.(?:\/|$))|[\\\x00]/.test(relative)) throw Error('expected a repository path');
+  return relative;
+}
+
+function isRepositoryFile(root, relative) {
+  const parts = relative.split('/');
+  let directory = root;
+  for (const [i, part] of parts.entries()) {
+    // Directory entries enforce exact spelling on case-insensitive filesystems, too.
+    const entry = fs.readdirSync(directory, { withFileTypes: true }).find(item => item.name === part);
+    if (i === parts.length - 1) return entry?.isFile();
+    if (!entry?.isDirectory()) return false;
+    directory = path.join(directory, part);
+  }
+}
+
+function checkReadme(root, readme) {
+  const { source, markdownOnly, html, news } = readmeMarkup(readme);
+  const { urls, imageSpans } = markdownImages(source, markdownOnly);
+  const $ = cheerio.load(maskImages(html, imageSpans), {}, false);
+  $('img[src]').each((_, element) => urls.push($(element).attr('src')));
+  $('source[srcset], img[srcset]').each((_, element) => {
+    urls.push(...srcsetUrls($(element).attr('srcset')));
+  });
+
+  const problems = [];
+  const images = new Set();
+  if (news.join(',') !== 'start,end') {
+    problems.push('README.md must contain one <!-- news:start --> followed by one <!-- news:end -->.');
+  }
+  for (const url of new Set(urls.map(value => value.trim()))) {
+    let relative;
+    try {
+      relative = localPath(url);
+    } catch {
+      problems.push(`Invalid local image path in README.md: ${url}`);
+      continue;
+    }
+    if (!relative || images.has(relative)) continue;
+    images.add(relative);
+    if (!isRepositoryFile(root, relative)) problems.push(`Missing local image in README.md: ${relative}`);
+  }
+  return { problems, images: [...images], links: maskImages(markdownOnly, imageSpans) };
+}
+
+function checkBrandSvgs(root) {
+  const problems = [];
+  function checkDirectory(relative) {
+    const entries = fs.readdirSync(path.join(root, relative), { withFileTypes: true });
+    const byName = new Map(entries.map(entry => [entry.name, entry]));
+    for (const name of [...byName.keys()].sort()) {
+      const entry = byName.get(name);
+      const file = `${relative}/${name}`;
+      if (entry.isDirectory()) {
+        checkDirectory(file);
+        continue;
+      }
+      if (!/\.svg$/i.test(name)) continue;
+      const variant = /^(.*)-(dark|light)(\.svg)$/i.exec(name);
+      if (variant) {
+        const [, stem, theme, ext] = variant;
+        const counterpart = theme.toLowerCase() === 'dark' ? 'light' : 'dark';
+        const partner = `${stem}-${counterpart}${ext}`;
+        if (!byName.get(partner)?.isFile()) problems.push(`${file}: missing ${partner}`);
+      }
+      if (!entry.isFile()) {
+        problems.push(`${file}: expected a regular SVG file`);
+        continue;
+      }
+      const absolute = path.join(root, file);
+      if (fs.statSync(absolute).size > maxSvgBytes) {
+        problems.push(`${file}: exceeds ${maxSvgBytes} bytes (300 KB)`);
+        continue;
+      }
+      try {
+        checkSvg(fs.readFileSync(absolute));
+      } catch (error) {
+        problems.push(`${file}: ${error.message}`);
+      }
+    }
+  }
+  if (!fs.lstatSync(path.join(root, brandDir), { throwIfNoEntry: false })?.isDirectory()) {
+    return [`${brandDir}: missing brand directory`];
+  }
+  checkDirectory(brandDir);
+  return problems;
+}
+
+module.exports = { checkReadme, checkBrandSvgs };
