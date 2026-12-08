@@ -2,22 +2,46 @@
 // exist, which tag the notes compare against, and which nightly a stable promotes. Pure, so it is
 // tested without a repository (scripts/release-plan.test.mjs); scripts/release.mjs feeds it facts.
 const NIGHTLY = /^v(\d+\.\d+\.\d+)-nightly\.(\d{8})\.(\d+)$/, STABLE = /^v\d+\.\d+\.\d+$/;
-export const isNightlyTag = tag => NIGHTLY.test(tag), isStableTag = tag => STABLE.test(tag);
+const VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+export const isNightlyTag = tag => typeof tag === 'string' && NIGHTLY.test(tag);
+export const isStableTag = tag => typeof tag === 'string' && STABLE.test(tag);
+
+function validDate(date) {
+  if (typeof date !== 'string' || !/^\d{8}$/.test(date)) return false;
+  const iso = `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}`;
+  const parsed = new Date(iso);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().startsWith(iso + 'T');
+}
+
 // app/package.json holds the NEXT stable version: a nightly previews it, a stable releases it.
-export function planRelease({ channel, tags, manifestVersion, date, from = null, version = null }) {
+export function planRelease(options) {
+  // The CLI passes null for omitted flags and undefined if a flag has no argument.
+  const { channel, tags, manifestVersion, date, from, version } = { from: null, version: null, ...options };
+  if (from === undefined) throw new Error('--from needs a nightly tag');
+  if (version === undefined) throw new Error('--version needs X.Y.Z');
   const nightlies = tags.filter(isNightlyTag), stables = tags.filter(isStableTag);
   if (channel === 'nightly') {
-    if (!/^\d+\.\d+\.\d+$/.test(manifestVersion)) throw new Error(`app/package.json version must be X.Y.Z, not ${manifestVersion}`);
-    const n = nightlies.filter(t => t.startsWith(`v${manifestVersion}-nightly.${date}.`)).length + 1;
-    const v = `${manifestVersion}-nightly.${date}.${n}`;
+    if (from !== null || version !== null) throw new Error('--from and --version are only for stable releases');
+    if (typeof manifestVersion !== 'string' || !VERSION.test(manifestVersion)) throw new Error('app/package.json version must be X.Y.Z');
+    if (!validDate(date)) throw new Error('a nightly date must be a valid YYYYMMDD date');
+    const prefix = `${manifestVersion}-nightly.${date}.`;
+    let latest = 0n;
+    for (const tag of nightlies) {
+      if (!tag.startsWith('v' + prefix)) continue;
+      const n = BigInt(tag.slice(prefix.length + 1));
+      if (n > latest) latest = n;
+    }
+    const v = prefix + (latest + 1n);
     return { channel, version: v, tag: 'v' + v, previousTag: nightlies[0] || null, fromTag: null, prerelease: true };
   }
   if (channel === 'stable') {
-    const fromTag = from || nightlies[0];
-    if (!fromTag) throw new Error('no nightly to promote; cut one first');
+    const fromTag = from ?? nightlies[0];
+    if (fromTag === undefined) throw new Error('no nightly to promote; cut one first');
     if (!isNightlyTag(fromTag)) throw new Error(`${fromTag} is not a nightly tag`);
-    const v = version || NIGHTLY.exec(fromTag)[1];
-    if (!/^\d+\.\d+\.\d+$/.test(v)) throw new Error('a stable version is X.Y.Z');
+    if (!nightlies.includes(fromTag)) throw new Error(`nightly tag ${fromTag} does not exist`);
+    const v = version ?? NIGHTLY.exec(fromTag)[1];
+    if (typeof v !== 'string' || !VERSION.test(v)) throw new Error('a stable version is X.Y.Z');
+    if (stables.includes('v' + v)) throw new Error(`v${v} already exists`);
     return { channel, version: v, tag: 'v' + v, previousTag: stables[0] || null, fromTag, prerelease: false };
   }
   throw new Error('channel is nightly or stable');
@@ -30,6 +54,7 @@ export const NIGHTLY_GAP_MS = 6 * 60 * 60 * 1000;
 export function nightlyDue({ lastNightly = null, headSha, isAncestor, now = Date.now() }) {
   if (!lastNightly) return { due: true, reason: 'no nightly yet' };
   const age = now - Date.parse(lastNightly.at);
+  if (!Number.isFinite(age)) return { due: false, reason: 'the last nightly has no valid timestamp or the clock is invalid' };
   if (age < NIGHTLY_GAP_MS) return { due: false, reason: `the last nightly ${lastNightly.tag} is ${Math.round(age / 60000)} minutes old; six hours must pass` };
   if (lastNightly.sha === headSha) return { due: false, reason: `${lastNightly.tag} already shipped ${headSha.slice(0, 9)}` };
   if (!isAncestor(lastNightly.sha, headSha)) return { due: false, reason: `${lastNightly.tag} is not behind ${headSha.slice(0, 9)}; nothing to ship from here` };

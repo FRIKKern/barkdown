@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // node scripts/redact-beam-paths.mjs [--dry] FILE.beam...
 //
-// Replaces the user folder of local user paths (C:\Users\<x>, c:/Users/<x>, /Users/<x>/ where <x> is not a neutral
-// account) with <user> inside compiled Erlang/Elixir modules kept as evidence. The pattern names no one.
+// Replaces personal home-folder names with <user> inside compiled Erlang/Elixir modules kept as evidence.
 //
 // Every term chunk is rewritten at the byte level of the external term format: only the string, binary and atom
 // nodes that hold such a path change, together with their length prefixes; every other byte stays as it was (map key
@@ -14,18 +13,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+import { redactUserFolders, userFolders } from './redaction-note.mjs';
 
-const NEUTRAL = '(?:RUNNER~1|RUNNER~2|RUNNER|runneradmin|me|PS|<user>|Public|Default|All Users|Shared)';
-const WIN = new RegExp(String.raw`([A-Za-z]:(?:\\+|/+)Users(?:\\+|/+))(?!` + NEUTRAL + String.raw`(?:[\\/"'\s]|$))([^\\/"'\s<>]+)`, 'gi');
-const MAC = new RegExp(String.raw`((?<![A-Za-z0-9.])/Users/)(?!` + NEUTRAL + String.raw`/)([^/"'\s<>\x00-\x1f]+)(?=/)`, 'g');
+const NEUTRAL = new Set(['runner~1', 'runner~2', 'runner', 'runneradmin', 'me', 'ps', '<user>', 'public', 'default', 'all users', 'shared']);
+const isNeutral = name => NEUTRAL.has(name.toLowerCase());
+// A byte immediately before a home path may be a length field, even if it looks like a letter.
+const hasHomeRoot = buf => /[\\/](?:Users|home)[\\/]/i.test(buf.toString('latin1'));
 
 export function swap(buf) {
-  const s = buf.toString('latin1');
-  let n = 0;
-  const out = s.replace(WIN, (_, head) => { n++; return head + '<user>'; }).replace(MAC, (_, head) => { n++; return head + '<user>'; });
-  return { buf: n ? Buffer.from(out, 'latin1') : buf, n };
+  const { value, replaced } = redactUserFolders(buf.toString('latin1'), isNeutral);
+  return { buf: replaced ? Buffer.from(value, 'latin1') : buf, n: replaced };
 }
-export const hasPath = buf => { const s = buf.toString('latin1'); WIN.lastIndex = MAC.lastIndex = 0; return WIN.test(s) || MAC.test(s); };
+export const hasPath = buf => {
+  for (const [, , name] of userFolders(buf.toString('latin1'))) {
+    if (!isNeutral(name)) return true;
+  }
+  return false;
+};
 
 class Refused extends Error {}
 const u32 = n => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
@@ -94,8 +98,6 @@ function term(b, i, out, st) {
   }
 }
 
-function count(st, start) { st.nodes++; return start; }
-
 // One external-format term (with its leading 131), compressed or not.
 function etf(data, st) {
   if (data[0] !== 131) throw new Refused('not an external term');
@@ -122,7 +124,8 @@ function litt(data, st) {
   let j = 4;
   for (let k = 0; k < n; k++) {
     const size = table.readUInt32BE(j), lit = table.subarray(j + 4, j + 4 + size);
-    const neu = etf(lit, st);
+    const neu = hasHomeRoot(lit) || inflatedHas(lit, hasHomeRoot) ? etf(lit, st) : lit;
+    if (hasPath(neu) || inflatedHas(neu, hasPath)) throw new Refused('path left in literal table');
     parts.push(u32(neu.length), neu);
     j += 4 + size;
   }
@@ -132,21 +135,34 @@ function litt(data, st) {
   return compressed ? Buffer.concat([u32(body.length), zlib.deflateSync(body, { level: 6 })]) : Buffer.concat([u32(0), body]);
 }
 
-// Line chunk: the file-name table at the end holds <<Len:16, Name:Len>> entries. Each path start is checked against
-// the length prefix just before it; entries are rewritten from the last to the first so earlier offsets hold.
+// Version 0 stores compact line numbers and optional file indexes before the file-name table.
+// Find the table from the header counts. A path can appear inside a name, after its length prefix.
 function line(data, st) {
-  const s = data.toString('latin1'), starts = [];
-  for (const m of s.matchAll(new RegExp(WIN.source, 'gi'))) starts.push(m.index);
-  for (const m of s.matchAll(new RegExp(MAC.source, 'g'))) if (!/[A-Za-z]:$/.test(s.slice(Math.max(0, m.index - 2), m.index))) starts.push(m.index);
-  let d = data;
-  for (const at of [...new Set(starts)].sort((a, b) => b - a)) {
-    const len = d.readUInt16BE(at - 2), name = d.subarray(at, at + len);
-    const { buf, n } = swap(name);
-    if (!n) throw new Refused('Line entry does not start at a path');
-    st.replaced += n;
-    d = Buffer.concat([d.subarray(0, at - 2), u16(buf.length), buf, d.subarray(at + len)]);
+  if (data.length < 20 || data.readUInt32BE(0) !== 0) throw new Refused('unrecognized Line header');
+  const lines = data.readUInt32BE(12), names = data.readUInt32BE(16);
+  let at = 20;
+  const skip = tag => {
+    const head = data[at];
+    if (head === undefined || (head & 7) !== tag) throw new Refused('invalid compact value in Line chunk');
+    if ((head & 0xf8) === 0xf8) throw new Refused('oversized compact value in Line chunk');
+    at += !(head & 8) ? 1 : !(head & 16) ? 2 : 3 + (head >> 5);
+  };
+  for (let i = 0; i < lines; i++) {
+    if ((data[at] & 7) === 2) skip(2); // optional file index (atom tag)
+    skip(1); // line number (integer tag)
   }
-  return d;
+  const parts = [data.subarray(0, at)];
+  for (let i = 0; i < names; i++) {
+    const len = data.readUInt16BE(at);
+    at += 2;
+    const name = data.subarray(at, at + len);
+    const { buf, n } = swap(name);
+    st.replaced += n;
+    parts.push(u16(buf.length), buf);
+    at += len;
+  }
+  if (at !== data.length) throw new Refused('invalid file-name table in Line chunk');
+  return Buffer.concat(parts);
 }
 
 export function chunks(bin) {
@@ -167,8 +183,8 @@ export function build(list) {
   return Buffer.concat([Buffer.from('FOR1', 'latin1'), u32(body.length), body]);
 }
 
-const inflatedHasPath = d => {
-  if (d[0] === 131 && d[1] === 80) return hasPath(zlib.inflateSync(d.subarray(6)));
+const inflatedHas = (d, check) => {
+  if (d[0] === 131 && d[1] === 80) return check(zlib.inflateSync(d.subarray(6)));
   return false;
 };
 
@@ -177,20 +193,19 @@ export function redact(bin) {
   if (!build(list).equals(bin)) throw new Refused('container does not rebuild to the same bytes');
   const st = { nodes: 0, replaced: 0 }, log = [];
   const out = list.map(([id, d]) => {
-    const litPath = id === 'LitT' && d.readUInt32BE(0) !== 0 && hasPath(zlib.inflateSync(d.subarray(4)));
-    if (!hasPath(d) && !inflatedHasPath(d) && !litPath) return [id, d];
     const before = st.replaced;
     let neu;
     if (id === 'LitT') neu = litt(d, st);
-    else if (id === 'Line') neu = line(d, st);
-    else if (d[0] === 131) neu = etf(d, st);
-    else throw new Refused(`path in chunk ${id}, which this tool cannot rewrite`);
-    log.push(`${id} ${d.length} -> ${neu.length} bytes, ${st.replaced - before} replaced`);
+    else if (id === 'Line' && hasHomeRoot(d)) neu = line(d, st);
+    else if (d[0] === 131 && (hasHomeRoot(d) || inflatedHas(d, hasHomeRoot))) neu = etf(d, st);
+    else if (hasPath(d)) throw new Refused(`path in chunk ${id}, which this tool cannot rewrite`);
+    else return [id, d];
+    if (st.replaced > before) log.push(`${id} ${d.length} -> ${neu.length} bytes, ${st.replaced - before} replaced`);
     return [id, neu];
   });
   const result = build(out);
   for (const [id, d] of chunks(result)) {
-    if (hasPath(d) || inflatedHasPath(d) || (id === 'LitT' && d.readUInt32BE(0) !== 0 && hasPath(zlib.inflateSync(d.subarray(4)))))
+    if (hasPath(d) || inflatedHas(d, hasPath))
       throw new Refused(`path left in chunk ${id}`);
   }
   return { result, log, replaced: st.replaced };
@@ -206,14 +221,16 @@ if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.
   }
   let bad = 0;
   for (const file of files) {
+    const name = path.basename(file);
     try {
       const { result, log, replaced } = redact(fs.readFileSync(file));
-      for (const l of log) console.log(`${file}: ${l}`);
-      console.log(`${file}: ${replaced} replaced`);
+      for (const l of log) console.log(`${name}: ${l}`);
+      console.log(`${name}: ${replaced} replaced`);
       if (!dry && replaced) fs.writeFileSync(file, result);
     } catch (e) {
-      if (!(e instanceof Refused)) throw e;
-      console.log(`REFUSED ${file}: ${e.message}`); bad++;
+      const reason = e instanceof Refused ? e.message : e.code || e.name;
+      console.error(`REFUSED ${name}: ${reason}`);
+      bad++;
     }
   }
   process.exitCode = bad ? 1 : 0;

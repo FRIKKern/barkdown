@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { REDACTION_FIELD, REDACTION_NOTE, REDACTION_ORDER, noteKind, redactionValue } from './redaction-note.mjs';
+import { REDACTION_FIELD, REDACTION_NOTE, REDACTION_ORDER, noteKind, redactionValue, userFolders } from './redaction-note.mjs';
 
 const F = 'Redacted copy: a user folder, name or email is replaced by <user>, <name> or <email> in text, or covered by a box in a picture; nothing else changed.';
 const V = 'Redacted copy: a user folder, name or email is covered by a box; re-encoded losslessly (VP9), so every pixel outside the boxes is unchanged.';
@@ -68,11 +68,12 @@ const gitValue = args => { try { return git(args).trim(); } catch { return ''; }
 const personal = process.env.CI ? [] : [...new Set([...gitValue(['config', 'user.name']).split(/\s+/),
   gitValue(['config', 'user.email']).split('@')[0], process.env.USER || ''].map(w => w.toLowerCase()).filter(w => w.length >= 4))];
 if (!personal.length) console.log('name check skipped: no name set');
-const userFolder = /(?:[A-Za-z]:(?:\\{1,2}|\/)+Users(?:\\{1,2}|\/)+|\/Users\/|\/home\/)(?!<user>)[^\\/\s"'<>|:]+/i;
 const stillPersonal = [];
 for (const record of noted.keys()) {
   const text = fs.readFileSync(new URL(record, root), 'utf8');
-  if (userFolder.test(text)) stillPersonal.push(`${record}: a user folder that is not <user>`);
+  // Normalize JSON escapes so an escaped slash or letter cannot hide a user folder.
+  const normalized = JSON.stringify(JSON.parse(text));
+  if ([...userFolders(normalized)].some(([, , name]) => name !== '<user>')) stillPersonal.push(`${record}: a user folder that is not <user>`);
   // An owner/repo reference (the Barkpark repository by its owner) names an account, not a person: its owner part
   // is left out. The same word in free text, or as a folder inside a longer path, still counts.
   const prose = text.replace(/(?<![\\/\p{L}\p{N}_.-])[\p{L}\p{N}_.-]+\/(?=[\p{L}\p{N}_.-]+(?![\\/\p{L}\p{N}_.-]))/gu, '');
