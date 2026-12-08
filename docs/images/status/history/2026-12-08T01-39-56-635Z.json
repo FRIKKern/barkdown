@@ -1,0 +1,47 @@
+{
+  "capturedAt": "2026-12-08T01:39:56.635Z",
+  "barkdownCommit": "ae774bc8ba51f1bc7def9e497d5bdc1973686670",
+  "barkdownTreeDirty": false,
+  "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
+  "barkparkTreeDirty": false,
+  "isolatedRuntime": true,
+  "server": {
+    "url": "http://127.0.0.1:50692",
+    "version": "0.2.27.806"
+  },
+  "chat": {
+    "real": false,
+    "seeded": true,
+    "provider": "claude",
+    "providersAttempted": false,
+    "reason": "The previous isolated capture encountered a provider rate limit and timeout. This refresh uses the labeled sample transcript."
+  },
+  "split": "36fr",
+  "rows": {},
+  "shots": [
+    {
+      "file": "paper-dark.fe94c8a8.png",
+      "caption": "Dark-mode Paper edited live beside a labeled sample transcript (providers unavailable): quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark."
+    },
+    {
+      "file": "paper-light.38daefbf.png",
+      "caption": "Light-theme contrast comparison of the same live Paper and conversation; other capture frames use dark mode."
+    },
+    {
+      "file": "slash-menu.0caba82b.png",
+      "caption": "Dark-mode slash menu showing paragraph and heading choices; more block choices continue below the visible menu."
+    },
+    {
+      "file": "quick-open.6ee2a35a.png",
+      "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
+    },
+    {
+      "file": "settings-barkpark.d27aba41.png",
+      "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
+    },
+    {
+      "file": "editing.539f2920.gif",
+      "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
+    }
+  ]
+}

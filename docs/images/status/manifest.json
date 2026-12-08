@@ -1,12 +1,12 @@
 {
-  "capturedAt": "2026-12-07T23:08:48.556Z",
-  "barkdownCommit": "477957a8606258fc9cf33afec0a68be38fb14f62",
+  "capturedAt": "2026-12-08T01:39:56.635Z",
+  "barkdownCommit": "ae774bc8ba51f1bc7def9e497d5bdc1973686670",
   "barkdownTreeDirty": false,
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
   "server": {
-    "url": "http://127.0.0.1:60876",
+    "url": "http://127.0.0.1:50692",
     "version": "0.2.27.806"
   },
   "chat": {
@@ -14,7 +14,7 @@
     "seeded": true,
     "provider": "claude",
     "providersAttempted": false,
-    "reason": "The prior isolated capture encountered a provider rate limit and timeout. This run uses the labeled sample transcript."
+    "reason": "The previous isolated capture encountered a provider rate limit and timeout. This refresh uses the labeled sample transcript."
   },
   "split": "36fr",
   "rows": {},
@@ -36,29 +36,12 @@
       "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
     },
     {
-      "file": "settings-barkpark.a1edd4b2.png",
+      "file": "settings-barkpark.d27aba41.png",
       "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
     },
     {
-      "file": "editing.ac70d139.gif",
+      "file": "editing.539f2920.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
-    }
-  ],
-  "uiExemptions": [
-    {
-      "commit": "f0bd748823622fd2c9e4d43a8aefd906246d85c8",
-      "reason": "The main process gives zsh more time to start and shows a native notice when it falls back to /bin/sh. The status gallery covers the open Paper workspace and connection settings.",
-      "date": "2026-12-07"
-    },
-    {
-      "commit": "d507386b0c85282789460c0eb58ccf7894e62052",
-      "reason": "The main process removes a repeated opening title from agent-created notes and clarifies Markdown tool guidance. The status gallery covers the Paper workspace, quick open and connection settings.",
-      "date": "2026-12-07"
-    },
-    {
-      "commit": "a70169745433512b32614228a16d99307023e223",
-      "reason": "The merge combines the two exempted main-process changes. Its only conflict resolution preserves both exemptions in this manifest.",
-      "date": "2026-12-07"
     }
   ]
 }
