@@ -1,10 +1,37 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { verifyNpmNoticeInputs, npmOriginalsPath } from './npm-notices-windows.mjs';
+import { verifyNpmNoticeInputs, verifyPackagedNpmNotices, npmOriginalsPath } from './npm-notices-windows.mjs';
 
 const pin = JSON.parse(fs.readFileSync(new URL('./windows-npm-notices-pin.json', import.meta.url)));
 const originalRoot = new URL('../' + npmOriginalsPath + '/', import.meta.url);
+test('packaged npm receipts refuse archive links before extraction', t => {
+  const resources = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-npm-links-'));
+  t.after(() => fs.rmSync(resources, { recursive: true, force: true }));
+  const archive = path.join(resources, 'app.asar');
+  fs.writeFileSync(archive, '');
+  fs.mkdirSync(path.join(resources, 'licenses/app-npm'), { recursive: true });
+
+  const file = path.normalize(pin.packages[0].files[0].path);
+  const asar = {
+    listPackage: () => ['/' + file],
+    statFile: (_archive, name, follow = true) => {
+      if (name === file) return follow ? { size: 5 } : { link: 'other/file' };
+      return { files: {} };
+    },
+    extractFile: () => assert.fail('Linked archive member was extracted'),
+  };
+  assert.throws(() => verifyPackagedNpmNotices({ asar, archive, resources }), /Npm archive contains a link/);
+  const unpacked = archive + '.unpacked';
+  const borrowed = path.join(resources, 'outside', file);
+  fs.mkdirSync(path.dirname(borrowed), { recursive: true });
+  fs.writeFileSync(borrowed, 'original package bytes');
+  fs.symlinkSync(path.join(resources, 'outside'), unpacked, 'junction');
+  asar.statFile = (_archive, name) => name === file ? { unpacked: true } : { files: {} };
+  assert.throws(() => verifyPackagedNpmNotices({ asar, archive, resources }), /Npm input traverses a link/);
+});
 const input = (packaged = false) => ({ packaged, packages: pin.packages.map(pkg => ({
   name: pkg.name, lock: structuredClone(pkg.lock), manifest: structuredClone(pkg.manifest),
   files: structuredClone(packaged ? pkg.files : pkg.installedFiles) })),

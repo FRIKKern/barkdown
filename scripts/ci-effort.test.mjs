@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { summarize } from './ci-effort.mjs';
 const t = s => `2026-09-24T00:00:${String(s).padStart(2,'0')}Z`;
 const job = (status, conclusion, start, end) => ({status,conclusion,started_at:start,completed_at:end,steps:[]});
@@ -45,3 +46,33 @@ const invalid=spawnSync(process.execPath,[script,'--repo','FRIKKern/barkdown','-
 assert.equal(invalid.status,2); // A wrong call exits 2; collection, read and write failures exit 1.
 assert.match(invalid.stderr,/limit/);
 console.log('Offline replay, retained-snapshot overwrite refusal and bounded live input passed.');
+
+test('workflow names cannot collide with object properties or another run identity', () => {
+  const snapshot = { capturedAt: t(40), runs: [
+    { ...runs[0], name: '__proto__' },
+    { ...runs[1], name: 'constructor' },
+    { ...runs[0], name: 'A:B', headSha: 'C' },
+    { ...runs[1], name: 'A', headSha: 'B:C' },
+  ] };
+  const report = summarize(snapshot);
+  assert.equal(Object.getPrototypeOf(report.workflows), Object.prototype);
+  assert.equal(report.workflows.__proto__.finishedJobSeconds, 10);
+  assert.equal(report.workflows.constructor.finishedJobSeconds, 20);
+  assert.deepEqual(report.pushAndPrCandidates, []);
+});
+
+test('malformed offline snapshots leave no output and malformed flags exit as usage errors', () => {
+  const bad = path.join(folder, 'invalid.json'), output = path.join(folder, 'would-be-written.json');
+  for (const snapshot of [{ capturedAt: t(40), runs: [{ ...runs[0], jobs: [null] }] },
+    { capturedAt: 'invalid', runs }, { capturedAt: t(40), runs: null }]) {
+    fs.writeFileSync(bad, JSON.stringify(snapshot));
+    const result = spawnSync(process.execPath, [script, '--input', bad, '--output', output], { encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /Invalid CI/);
+    assert.equal(fs.existsSync(output), false);
+  }
+  for (const args of [['--input', '--output'], ['--repo', 'a/b', '--branch', 'main', '--limit', '0x10']]) {
+    const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { ...process.env, PATH: '' } });
+    assert.equal(result.status, 2, result.stderr);
+  }
+});

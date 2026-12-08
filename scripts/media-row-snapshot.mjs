@@ -32,7 +32,8 @@ COMMIT;
 `;
 }
 function record(value, names, label) {
-  if (!value || Object.getPrototypeOf(value) !== Object.prototype || Object.keys(value).sort().join('\0') !== [...names].sort().join('\0')) throw Error('Unsupported ' + label);
+  if (!value || Object.getPrototypeOf(value) !== Object.prototype ||
+      Object.keys(value).length !== names.length || names.some(name => !Object.hasOwn(value, name))) throw Error('Unsupported ' + label);
 }
 export function parseMediaRowsSnapshot(value, expected) {
   record(expected, ['database', 'dataDirectoryHex', 'maxRows'], 'expected row identity');
@@ -48,7 +49,7 @@ export function parseMediaRowsSnapshot(value, expected) {
   const seen = new Set();
   for (const c of value.schema.columns) {
     record(c, ['name', 'type', 'notNull'], 'media column');
-    if (!Object.hasOwn(columnTypes, c.name) || seen.has(c.name) || c.type !== columnTypes[c.name] || typeof c.notNull !== 'boolean') throw Error('Unknown or duplicate media column');
+    if (typeof c.name !== 'string' || !Object.hasOwn(columnTypes, c.name) || seen.has(c.name) || c.type !== columnTypes[c.name] || typeof c.notNull !== 'boolean') throw Error('Unknown or duplicate media column');
     if (['id', 'filename', 'original_name', 'path', 'dataset'].includes(c.name) && !c.notNull) throw Error('Required media column is nullable');
     seen.add(c.name);
   }
@@ -61,6 +62,7 @@ export function parseMediaRowsSnapshot(value, expected) {
     previous = r.id;
     for (const field of ['filename', 'original_name']) if (typeof r[field] !== 'string' || !r[field].length || r[field].length > 4096 || !r[field].isWellFormed()) throw Error('Invalid raw media name');
     if (r.mime_type !== null && (typeof r.mime_type !== 'string' || r.mime_type.length > 4096 || !r.mime_type.isWellFormed())) throw Error('Invalid raw media MIME');
+    if (r.size !== null && (!Number.isInteger(r.size) || r.size < 0 || r.size > 2147483647)) throw Error('Invalid raw media size');
     for (const field of ['inserted_at', 'updated_at']) if (typeof r[field] !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?$/.test(r[field])) throw Error('Unsupported raw media timestamp');
     return { ...r };
   });

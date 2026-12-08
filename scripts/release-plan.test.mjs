@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { planRelease, nextPatch, isNightlyTag, isStableTag, fixedImages } from './release-plan.mjs';
+import { planRelease, nextPatch, isNightlyTag, isStableTag, fixedImages, mergeMacFeeds } from './release-plan.mjs';
 const tags = ['v0.6.0-nightly.20261001.2', 'v0.6.0-nightly.20261001.1', 'v0.5.0', 'v0.5.0-nightly.20260930.1', 'archive/old'];
 // The first nightly of a day is .1; the third of a day that already has two is .3; notes compare to the newest nightly.
 assert.deepEqual(planRelease({ channel: 'nightly', tags: [], manifestVersion: '0.6.0', date: '20261001' }), { channel: 'nightly', version: '0.6.0-nightly.20261001.1', tag: 'v0.6.0-nightly.20261001.1', previousTag: null, fromTag: null, prerelease: true });
@@ -22,6 +22,23 @@ const staged = [{ arch: 'arm64', image: 'Barkdown-0.6.0-arm64.dmg' }, { arch: 'x
 assert.deepEqual(fixedImages('stable', staged).map(f => f.fixed), ['Barkdown-arm64.dmg', 'Barkdown-x64.dmg']);
 assert.deepEqual(fixedImages('nightly', staged), []);
 console.log('Release plan: nightly numbering per day, stable promotion of a nightly, previous tag per channel and the refusals passed.');
+
+test('patch suggestions preserve every version digit', () => {
+  assert.equal(nextPatch('42949672960000000001.2.9007199254740992'), '42949672960000000001.2.9007199254740993');
+  assert.throws(() => nextPatch('1.2.3-beta'), /X\.Y\.Z/);
+});
+
+test('updater feeds reject missing entries, orphan metadata and duplicate quoted URLs', () => {
+  const head = 'version: 1.2.3\r\nfiles:\r\n';
+  const feed = head + '  - url: Barkdown-arm64.zip\r\n    sha512: digest\r\n    size: 12\r\n';
+  const second = feed.replace('Barkdown-arm64.zip', 'Barkdown-x64.zip').replaceAll('\r\n', '\n');
+  assert.match(mergeMacFeeds([feed, second]), /Barkdown-x64\.zip/);
+  assert.throws(() => mergeMacFeeds([]), /at least one/);
+  assert.throws(() => mergeMacFeeds([head]), /Empty or repeated/);
+  assert.throws(() => mergeMacFeeds([head + '    sha512: orphan']), /Malformed updater/);
+  assert.throws(() => mergeMacFeeds([feed + 'files:\r\n']), /Empty or repeated/);
+  assert.throws(() => mergeMacFeeds([feed, feed.replace('Barkdown-arm64.zip', "'Barkdown-arm64.zip'")]), /same file/);
+});
 
 test('numbering advances past the highest existing nightly suffix even with gaps', () => {
   const plan = planRelease({

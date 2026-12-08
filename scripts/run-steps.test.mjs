@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { prepare, runSteps } from './run-steps.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-steps-'));
@@ -49,3 +52,32 @@ try {
 } finally { process.chdir(caller); }
 
 console.log('Checked steps: cwd, literal arguments, fail-fast, retained diagnostics, no overwrite and full preflight passed.');
+
+test('malformed later steps cannot leave earlier commands or an output directory behind', () => {
+  const variants = [null, { ...step('numeric', ''), name: 1 }, step('con', ''),
+    step('absolute', '', path.resolve(root)), { ...step('sparse', ''), argv: ['node', , ''] }];
+  for (const later of variants) {
+    assert.throws(() => runSteps(plan(step('first', 'throw new Error("must not run")'), later), output, root),
+      /Invalid or duplicate step name|explicit cwd|Expected argv/);
+    assert.equal(fs.existsSync(output), false);
+  }
+});
+
+test('the CLI records a log-open failure and stops the remaining steps', () => {
+  const output = path.join(root, 'log-collision'), conflicting = path.join(output, 'collision.log');
+  const planFile = path.join(root, 'collision-plan.json');
+  fs.writeFileSync(planFile, JSON.stringify(plan(
+    step('first', `require('node:fs').writeFileSync(${JSON.stringify(conflicting)}, 'previous bytes')`),
+    step('collision', 'throw new Error("must not run")'),
+    step('last', 'throw new Error("must not run")'),
+  )));
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./run-steps.mjs', import.meta.url)), planFile, output], { encoding: 'utf8' });
+  assert.equal(result.status, 1, result.stderr);
+  const report = JSON.parse(fs.readFileSync(path.join(output, 'result.json')));
+  assert.equal(report.status, 'failed');
+  assert.deepEqual(report.steps.map(step => step.status), ['passed', 'failed', 'not-run']);
+  assert.equal(report.steps[1].exitCode, null);
+  assert.match(report.steps[1].error, /EEXIST/);
+  assert.equal(fs.readFileSync(conflicting, 'utf8'), 'previous bytes');
+  assert.equal(fs.existsSync(path.join(output, 'result.json.tmp')), false);
+});

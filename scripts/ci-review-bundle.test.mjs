@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { prepare,bundle,verifyBundle } from './ci-review-bundle.mjs';
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-review-bundle-'));
@@ -56,3 +57,67 @@ for(const [name,mutate,pattern] of [
 const failed=fixture();failed.fresh();const diag=bundle(failed.source,failed.out,{head:'new',capture:'failure',compare:'skipped'});
 assert.equal(diag.status,'diagnostic-only');assert(!verifyBundle(diag.directory).files.some(f=>f.path.includes('/baseline/')));
 console.log('Review bundle: self-contained media/provenance, extraction, hashes, stale capture, escapes, missing media, approval changes, overwrite refusal and diagnostics passed.');
+
+test('prepare and pack reject output aliases that resolve into the source tree', () => {
+  const f = fixture();
+  const alias = path.join(f.out, 'alias');
+  fs.symlinkSync(f.source, alias, 'junction');
+  const nested = path.join(alias, 'nested', 'out');
+  assert.throws(() => prepare(f.source, nested, 'new'), /outside the source tree/);
+  assert.throws(() => bundle(f.source, nested, { head: 'new' }), /outside the source tree/);
+  assert.equal(fs.existsSync(path.join(f.source, 'nested')), false);
+});
+
+test('candidate or approval without a binding hash publishes diagnostics only', () => {
+  for (const [file, key] of [['docs/visual/runs/candidate/comparison.json', 'candidateHash'],
+    ['docs/visual/approved.json', 'reportHash'], ['docs/visual/approved.json', 'manifestHash']]) {
+    const f = fixture();
+    f.fresh();
+    const row = JSON.parse(fs.readFileSync(path.join(f.source, file)));
+    delete row[key];
+    f.write(file, row);
+    if (file.endsWith('approved.json')) {
+      const snapshot = JSON.parse(fs.readFileSync(path.join(f.out, 'state.json')));
+      snapshot.approvalHash = hash(fs.readFileSync(path.join(f.source, file)));
+      fs.writeFileSync(path.join(f.out, 'state.json'), JSON.stringify(snapshot));
+    }
+    assert.throws(() => f.pack(), /Comparison candidate mismatch|Missing approval hashes/);
+    assert.equal(verifyBundle(path.join(f.out, 'artifact')).status, 'diagnostic-only');
+  }
+});
+
+test('verify requires every artifact to appear exactly once in the index', () => {
+  const f = fixture(); f.fresh();
+  const { directory } = f.pack(), filename = path.join(directory, 'bundle.json');
+  const index = verifyBundle(directory);
+  for (const [changed, error] of [
+    [{ ...index, version: 2 }, /Invalid bundle index/],
+    [{ ...index, files: [] }, /Missing bundle README/],
+    [{ ...index, files: [...index.files, index.files[0]] }, /Invalid bundle entry/],
+    [{ ...index, files: index.files.filter(entry => !entry.path.endsWith('/screen.png')) }, /Missing review link/],
+    [{ ...index, files: index.files.filter(entry => !entry.path.includes('reviews/approval-')) }, /Unlisted bundle file/],
+  ]) {
+    fs.writeFileSync(filename, JSON.stringify(changed));
+    assert.throws(() => verifyBundle(directory), error);
+  }
+  const readme = index.files.find(entry => entry.path === 'README.md');
+  fs.writeFileSync(filename, JSON.stringify({ ...index, files: [...index.files, { ...readme, path: 'readme.md' }] }));
+  assert.throws(() => verifyBundle(directory), /ENOENT|Missing indexed bundle file/);
+  fs.writeFileSync(filename, JSON.stringify(index));
+  fs.writeFileSync(path.join(directory, 'extra'), 'unlisted');
+  assert.throws(() => verifyBundle(directory), /Unlisted bundle file/);
+});
+
+test('an interrupted artifact write leaves the preparation reusable', t => {
+  const f = fixture(); f.fresh();
+  const index = path.join(fs.realpathSync(f.out), 'artifact', 'bundle.json');
+  const writeFile = fs.writeFileSync;
+  const mock = t.mock.method(fs, 'writeFileSync', (name, ...args) => {
+    if (name === index) throw Error('fixture write failure');
+    return writeFile(name, ...args);
+  });
+  assert.throws(() => f.pack(), /fixture write failure/);
+  assert.equal(fs.existsSync(path.join(f.out, 'artifact')), false);
+  mock.mock.restore();
+  assert.equal(f.pack().status, 'review-ready');
+});

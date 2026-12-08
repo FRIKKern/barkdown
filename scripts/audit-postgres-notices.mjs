@@ -37,14 +37,15 @@ function noLinks(file) {
 function relativeFile(base, name) {
   // Notice paths must also be safe when later copied to Windows. A colon can
   // name an NTFS alternate data stream rather than a delivered notice file.
-  if (typeof name !== 'string' || !name || name.split('/').some(p => !p || p === '.' || p === '..' || /[\\:<>"|?*\x00-\x1f]/.test(p) || /[. ]$/.test(p) || /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(p))) throw Error('Unsafe notice path: ' + name);
+  if (typeof name !== 'string' || !name || name.split('/').some(p => !p || p === '.' || p === '..' || /[\\:<>"|?*\x00-\x1f\x7f]/.test(p) || /[. ]$/.test(p) || /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(p))) throw Error('Unsafe notice path: ' + name);
   const file = path.resolve(base, name);
   if (!contains(base, file) || file === base) throw Error('Escaped notice path: ' + name);
   noLinks(file); return file;
 }
 function record(base, name, expected) {
-  const file = relativeFile(base, name), bytes = fs.readFileSync(file);
-  if (!fs.statSync(file).isFile()) throw Error('Expected notice file: ' + name);
+  const file = relativeFile(base, name);
+  if (!fs.lstatSync(file).isFile()) throw Error('Expected notice file: ' + name);
+  const bytes = fs.readFileSync(file);
   const row = { path: name, bytes: bytes.length, sha256: sha(bytes) };
   if (expected && (row.bytes !== expected.bytes || row.sha256 !== expected.sha256)) throw Error('Changed notice/payload input: ' + name);
   return { bytes, row };
@@ -121,15 +122,17 @@ export function auditPostgresNotices({ runtime, provenance, gnu, modules, output
   if ([runtime, provenance, gnu, modules].some(p => contains(p, output) || contains(output, p))) throw Error('Output overlaps notice input');
   const marker = record(runtime, 'barkdown-postgres.json'), mark = JSON.parse(marker.bytes);
   if (mark.version !== 1 || mark.platform !== 'win32' || mark.arch !== 'x64' || !/^\d+\.\d+$/.test(mark.postgres) || !/^[a-f0-9]{64}$/.test(mark.sourceSha256) || !Array.isArray(mark.files)) throw Error('Expected stamped Windows PostgreSQL payload');
-  const expected = new Map();
+  const expected = new Map(), spellings = new Set();
   for (const row of mark.files) {
     relativeFile(runtime, row.path);
-    if (expected.has(row.path.toLowerCase())) throw Error('Duplicate payload record');
-    expected.set(row.path.toLowerCase(), row);
+    const key = row.path.normalize('NFC').toLowerCase();
+    if (spellings.has(key)) throw Error('Duplicate payload record');
+    spellings.add(key);
+    expected.set(row.path, row);
   }
   const actual = walk(runtime).filter(p => p !== 'barkdown-postgres.json');
-  if (actual.length !== expected.size || actual.some(p => !expected.has(p.toLowerCase()))) throw Error('Payload roster differs from stamp');
-  const payload = actual.map(p => record(runtime, p, expected.get(p.toLowerCase())).row);
+  if (actual.length !== expected.size || actual.some(p => !expected.has(p))) throw Error('Payload roster differs from stamp');
+  const payload = actual.map(p => record(runtime, p, expected.get(p)).row);
   const primary = record(provenance, 'provenance.json'), prepared = JSON.parse(primary.bytes), gnuRecord = record(gnu, 'provenance.json'), archives = JSON.parse(gnuRecord.bytes);
   if ([prepared, archives].some(r => r.version !== 1 || r.status !== 'incomplete-preparation' || r.distributionReady !== false || !Array.isArray(r.sources))) throw Error('Notice preparation is unfinished/invalid');
   if (Object.hasOwn(prepared,'icuToolIdentity')) {
@@ -155,7 +158,7 @@ export function auditPostgresNotices({ runtime, provenance, gnu, modules, output
   const keep = (base, file, metadata) => {
     const { bytes, row } = record(base, file.path, file);
     if (!bytes.length || bytes.includes(0) || !Buffer.from(bytes.toString('utf8')).equals(bytes)) throw Error('Notice is not nonempty UTF8');
-    const target = 'licenses/' + metadata.kind + '/' + file.path, key = target.toLowerCase();
+    const target = 'licenses/' + metadata.kind + '/' + file.path, key = target.normalize('NFC').toLowerCase();
     relativeFile(output, target);
     if (texts.has(key)) throw Error('Duplicate notice destination');
     texts.set(key, { bytes, row: { ...row, path: target, ...metadata } }); return target;
@@ -235,12 +238,14 @@ export function auditPostgresNotices({ runtime, provenance, gnu, modules, output
   if (!Array.isArray(mark.licenses) || !mark.licenses.length) throw Error('No supplied vendor notices');
   for (const name of mark.licenses) keep(runtime, { ...record(runtime, name).row }, { source:mark.sourceUrl, archiveSha256:mark.sourceSha256, kind:'vendor' });
   const gaps = [], native = payload.filter(r => /\.(dll|exe)$/i.test(r.path)).map(row => {
-    const bytes = record(runtime, row.path, row).bytes, name = component(row.path, declarations, pgxsPrograms), source = sources.get(name), basename=path.posix.basename(row.path).toLowerCase(), resource = byFile.get(basename);
+    const bytes = record(runtime, row.path, row).bytes, name = component(row.path, declarations, pgxsPrograms), source = sources.get(name), basename=path.posix.basename(row.path).toLowerCase();
+    const isBinDll = /^bin\/[^/]+\.dll$/i.test(row.path);
+    const resource = isBinDll ? byFile.get(basename) : null;
     const publisherArtifact=publisherArtifacts.find(artifact=>artifact.native.path===row.path);
     const isIcuTool=name==='icu' && basename==='icutu77.dll';
     // An ordinary ICU filename family remains a candidate. Only this measured
     // x64 tool layout has a reviewed compiled version table and source binding.
-    const embeddedIdentity = name === 'libxslt' ? readLibxsltIdentity(bytes) : isIcuTool && prepared.icuToolIdentity ? readIcuToolIdentity(bytes) : null;
+    const embeddedIdentity = isBinDll && name === 'libxslt' ? readLibxsltIdentity(bytes) : isBinDll && isIcuTool && prepared.icuToolIdentity ? readIcuToolIdentity(bytes) : null;
     const attribution = { ...row, arch:peArchitecture(bytes), component:name, resourceVersion:resource?.fileVersion ?? null, sourceVersion:source?.version ?? null, texts:source?.texts || [], moduleDeclaration:row.path.startsWith('lib/') ? moduleDeclaration(basename.slice(0,-4), declarations) ?? null : null, programDeclaration:pgxsPrograms.find(r => r.payloadPath.toLowerCase() === row.path.toLowerCase()) ?? null, ...(embeddedIdentity ? {embeddedIdentity} : {}) };
     if (publisherArtifact) {
       attribution.publisherArtifact=publisherArtifact;
@@ -248,7 +253,7 @@ export function auditPostgresNotices({ runtime, provenance, gnu, modules, output
       gaps.push({path:row.path,component:name,reason:'Exact publisher artifact and original notices bound; compiled source revision and patches remain unresolved'});
     }
     else if (!name || !source) gaps.push({ path:row.path, component:name, reason:'No exact component source/notice version established' });
-    else if (/^bin\/.*\.dll$/i.test(row.path)) {
+    else if (isBinDll) {
       const version = versionKey(resource?.fileVersion);
       if (embeddedIdentity) {
         const label=isIcuTool ? 'ICU tool' : 'libxslt',observed=isIcuTool ? prepared.icuToolIdentity : prepared.libxsltIdentity;
@@ -259,12 +264,15 @@ export function auditPostgresNotices({ runtime, provenance, gnu, modules, output
       }
       else if (!version) gaps.push({ path:row.path, component:name, reason:'Missing/non-release resource version; filename family is only an attribution candidate' });
       else if (version !== versionKey(source.version)) throw Error('Native resource version differs from source release: ' + row.path);
-    } else if (name === 'postgresql' && source.version !== mark.postgres) throw Error('PostgreSQL source differs from vendor release');
+    } else if (name === 'postgresql') {
+      if (source.version !== mark.postgres) throw Error('PostgreSQL source differs from vendor release');
+    } else gaps.push({ path:row.path, component:name, reason:'Missing byte-bound native version evidence' });
     return attribution;
   });
   gaps.push({ component:'vendor build provenance', reason:'Resource versions/archive lineage do not prove compiler flags, patches or complete embedded/static component applicability' }, { component:'GNU libraries', reason:'Exact original source archives are retained privately; source delivery/offers, modifications and relinking obligations remain unproven' }, { component:'optional PostgreSQL language modules', reason:'Perl/Python/Tcl imports remain in carried modules; external runtime selection/deployment remains separate' }, { component:'Windows prerequisites', reason:'Ordinary VC runtime deployment and clean-machine installation remain unaccepted' });
   const report = { version:1, status:'incomplete-preparation', distributionReady:false, postgres:mark.postgres, archiveSha256:mark.sourceSha256, marker:marker.row, primaryProvenance:primary.row, gnuProvenance:gnuRecord.row, moduleProvenance:moduleInput.row, moduleDeclarations:declarations, pgxsPrograms, versionEvidence:versionInput.row, payload, native, sources:[...sources.values()], publisherArtifacts, notices:[...texts.values()].map(t => t.row), gaps, limits:['Offline notice attribution only, no legal/distribution approval','Payload, source notices and previous outputs are immutable; missing attribution is explicit','Native versions are measured Windows resources bound to full payload hashes, not a reproducible vendor build','Source declaration line numbers are logical lines after joining Make continuations; they are not physical source positions','Publisher artifact/notice association is separate from compiled source identity; unresolved source revisions remain gaps'] };
-  fs.mkdirSync(output, { recursive:true });
+  fs.mkdirSync(path.dirname(output), { recursive:true });
+  fs.mkdirSync(output);
   for (const text of texts.values()) { const file=relativeFile(output,text.row.path);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text.bytes,{flag:'wx'}); }
   fs.writeFileSync(path.join(output,'audit.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'}); return report;
 }

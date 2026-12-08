@@ -10,10 +10,11 @@ import { bindLiveViewNotices } from './liveview-notices.mjs';
 import { bindClientNotices } from './client-notices.mjs';
 import { bindFrontendNotices, frontendFiles } from './frontend-notices.mjs';
 import { readReaderAssets, readerFiles, readerLoader } from './runtime-wasm-assets.mjs';
+import { unusedDestination } from './runtime-postgres-bundle.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
-const json = p => JSON.parse(fs.readFileSync(p, 'utf8'));
+const json = p => JSON.parse(readFile(p));
 const relative = (base, p) => path.relative(base, p).split(path.sep).join('/');
 const OTP = new Set(['asn1', 'compiler', 'crypto', 'inets', 'kernel', 'os_mon', 'public_key', 'runtime_tools', 'sasl', 'ssl', 'stdlib', 'syntax_tools', 'xmerl']);
 const ELIXIR = new Set(['elixir', 'eex', 'iex', 'logger', 'mix', 'ex_unit']);
@@ -21,11 +22,16 @@ const ELIXIR = new Set(['elixir', 'eex', 'iex', 'logger', 'mix', 'ex_unit']);
 function safePath(file) {
   let current = path.resolve(file);
   while (true) {
-    if (fs.existsSync(current) && fs.lstatSync(current).isSymbolicLink()) throw Error('Linked input/output path: ' + current);
+    if (fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) throw Error('Linked input/output path: ' + current);
     const parent = path.dirname(current);
     if (parent === current) return;
     current = parent;
   }
+}
+function readFile(file) {
+  safePath(file);
+  if (!fs.lstatSync(file).isFile()) throw Error('Expected a regular input file: ' + file);
+  return fs.readFileSync(file);
 }
 function walk(base, dir = base) {
   safePath(dir);
@@ -38,14 +44,13 @@ function walk(base, dir = base) {
   });
 }
 function inputRecord(base, file) {
-  safePath(file);
-  const bytes = fs.readFileSync(file);
+  const bytes = readFile(file);
   return { path: relative(base, file), bytes: bytes.length, sha256: sha(bytes) };
 }
 function within(base, name) {
   // A Windows notice must be a delivered file, not a device, an alternate data
   // stream or a trailing-dot/space alias of another retained input.
-  if (typeof name !== 'string' || !name || name.split('/').some(p => !p || p === '.' || p === '..' || /[\\:<>"|?*\x00-\x1f]/.test(p) || /[. ]$/.test(p) || /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(p)) || path.isAbsolute(name)) throw Error('Unsafe relative input: ' + name);
+  if (typeof name !== 'string' || !name || name.split('/').some(p => !p || p === '.' || p === '..' || /[\\:<>"|?*\x00-\x1f\x7f]/.test(p) || /[. ]$/.test(p) || /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(p)) || path.isAbsolute(name)) throw Error('Unsafe relative input: ' + name);
   const p = path.resolve(base, name);
   if (!p.startsWith(path.resolve(base) + path.sep)) throw Error('Escaped input: ' + name);
   safePath(p);
@@ -61,23 +66,27 @@ function contained(base, dest) {
 export function auditWindowsNotices({ runtime, checkout, provenance, output }) {
   [runtime, checkout, provenance, output] = [runtime, checkout, provenance, output].map(p => path.resolve(p));
   for (const p of [runtime, checkout, provenance, output]) safePath(p);
-  if (fs.existsSync(output)) throw Error('Output already exists; preserve prior evidence: ' + output);
+  output = unusedDestination(output);
   if ([runtime, checkout, provenance].some(p => contained(p, output) || contained(output, p))) throw Error('Output overlaps an input');
   const mark = json(path.join(runtime, 'barkdown-release.json'));
   if (mark.platform !== 'win32' || mark.arch !== 'x64' || !/^[0-9a-f]{40}$/.test(mark.upstream)) throw Error('Expected stamped Windows x64 release');
   const actual = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: checkout, encoding: 'utf8' }).trim();
   if (actual !== mark.upstream) throw Error('Checkout does not match release upstream');
-  execFileSync('git', ['diff', '--exit-code', 'HEAD'], { cwd: checkout, stdio: 'pipe' });
+  execFileSync('git', ['diff', '--exit-code', 'HEAD', '--'], { cwd: checkout, stdio: 'pipe' });
   const lock = inputRecord(checkout, path.join(checkout, 'api/mix.lock'));
   if (lock.sha256 !== mark.mixLockSha256) throw Error('Lock does not match built release');
   const fetched = json(path.join(provenance, 'result.json'));
   if (!Array.isArray(fetched.results)) throw Error('Missing exact-version notice provenance');
-  const texts = new Map();
-  const keep = (source, target, metadata) => {
-    const bytes = fs.readFileSync(source);
+  const texts = new Map(), targetKeys = new Set();
+  const keep = (source, target, metadata, expected) => {
+    const bytes = readFile(source), sha256 = sha(bytes);
+    if (expected && (sha256 !== expected.sha256 || bytes.length !== expected.bytes)) throw Error('Changed retained notice: ' + source);
     if (!bytes.length || bytes.includes(0) || !Buffer.from(bytes.toString('utf8')).equals(bytes)) throw Error('Notice is not nonempty UTF8 text: ' + source);
-    if (texts.has(target)) throw Error('Duplicate notice target: ' + target);
-    const record = { path: target, bytes: bytes.length, sha256: sha(bytes), ...metadata };
+    within(output, target);
+    const key = target.normalize('NFC').toLowerCase();
+    if (targetKeys.has(key)) throw Error('Duplicate notice target: ' + target);
+    targetKeys.add(key);
+    const record = { path: target, bytes: bytes.length, sha256, ...metadata };
     texts.set(target, { bytes, record });
     return target;
   };
@@ -92,25 +101,27 @@ export function auditWindowsNotices({ runtime, checkout, provenance, output }) {
     for (const file of [...(row.files || []), ...(row.embeddedLicenseInputs || [])]) {
       if (!file.url.startsWith('https://raw.githubusercontent.com/' + row.repo + '/' + row.commit + '/')) throw Error('Notice URL does not bind its immutable commit');
       const source = within(provenance, file.path);
-      if (sha(fs.readFileSync(source)) !== file.sha256 || fs.statSync(source).size !== file.bytes) throw Error('Changed retained notice: ' + file.path);
-      files.push(keep(source, 'licenses/retained/' + file.path, { source: file.url, tag: row.tag, commit: row.commit, kind: file.kind || 'exact-version original text' }));
+      files.push(keep(source, 'licenses/retained/' + file.path, { source: file.url, tag: row.tag, commit: row.commit, kind: file.kind || 'exact-version original text' }, file));
     }
     supplied.set(row.name, { ...row, texts: files });
   }
   if (fetched.standardTerms) {
     const t = fetched.standardTerms, file = within(provenance, t.path);
-    if (sha(fs.readFileSync(file)) !== t.sha256 || fs.statSync(file).size !== t.bytes || t.url !== 'https://www.apache.org/licenses/LICENSE-2.0.txt') throw Error('Changed or unreviewed referenced Apache terms');
-    keep(file, 'licenses/referenced/Apache-2.0.txt', { source: t.url, kind: 'unmodified full terms referenced by original package declarations; original copyrights retained separately' });
+    if (t.url !== 'https://www.apache.org/licenses/LICENSE-2.0.txt') throw Error('Changed or unreviewed referenced Apache terms');
+    keep(file, 'licenses/referenced/Apache-2.0.txt', { source: t.url, kind: 'unmodified full terms referenced by original package declarations; original copyrights retained separately' }, t);
   }
-  const gaps = [], applications = [];
-  for (const dir of fs.readdirSync(path.join(runtime, 'lib')).sort()) {
+  const gaps = [], applications = [], names = new Set();
+  const lib = within(runtime, 'lib');
+  for (const entry of fs.readdirSync(lib, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const dir = entry.name;
     const parsed = /^([a-z][a-z0-9_]*)-([0-9][\w.+-]*)$/.exec(dir);
-    if (!parsed) throw Error('Unrecognized carried application: ' + dir);
+    if (!parsed || !entry.isDirectory()) throw Error('Unrecognized carried application: ' + dir);
     const [, name, version] = parsed, dep = path.join(checkout, 'api/deps', name), metaFile = path.join(dep, 'hex_metadata.config');
+    if (names.has(name)) throw Error('Duplicate carried application: ' + name);
+    names.add(name);
     const app = { name, version, directory: 'lib/' + dir, texts: [] };
     if (fs.existsSync(metaFile)) {
-      safePath(metaFile);
-      const meta = fs.readFileSync(metaFile, 'utf8');
+      const meta = readFile(metaFile).toString('utf8');
       if (!meta.includes('{<<"name">>,<<"' + name + '">>}') || !meta.includes('{<<"version">>,<<"' + version + '">>}')) throw Error('Package metadata version/name differs from payload: ' + name);
       app.metadata = inputRecord(checkout, metaFile);
       app.kind = 'Hex package';
@@ -141,7 +152,7 @@ export function auditWindowsNotices({ runtime, checkout, provenance, output }) {
     }
     applications.push(app);
   }
-  if (!mark.postgres || !Array.isArray(mark.postgres.licenses)) throw Error('Carried PostgreSQL notices missing from stamp');
+  if (!mark.postgres || !Array.isArray(mark.postgres.licenses) || !mark.postgres.licenses.length) throw Error('Carried PostgreSQL notices missing from stamp');
   for (const name of mark.postgres.licenses) {
     const p = within(path.join(runtime, 'postgres'), name);
     keep(p, 'licenses/postgres/' + name, { source: mark.postgres.sourceUrl, archiveSha256: mark.postgres.sourceSha256, kind: 'unchanged supplied archive notice; per-DLL applicability remains open' });
@@ -244,7 +255,7 @@ export function auditWindowsNotices({ runtime, checkout, provenance, output }) {
     const inventoried = files.find(file => file.path === input.path);
     if (!inventoried || inventoried.bytes !== input.bytes || inventoried.sha256 !== input.sha256) throw Error('Frontend payload changed during audit');
   }
-  const native = files.filter(f => /\.(dll|exe)$/i.test(f.path));
+  const native = files.filter(f => /\.(dll|exe|node)$/i.test(f.path));
   // Inventory is evidence of bytes, not evidence that every embedded component's
   // copyright/notice requirements have been found. Never label this preparation complete.
   gaps.push(
@@ -264,7 +275,8 @@ export function auditWindowsNotices({ runtime, checkout, provenance, output }) {
   const report = { version: 1, status: 'incomplete-preparation', distributionReady: false, platform: mark.platform, arch: mark.arch, upstream: mark.upstream,
     release: inputRecord(runtime, path.join(runtime, 'barkdown-release.json')), lock, applications, payload: files, native, reader, liveview, clients, frontend, notices: [...texts.values()].map(t => t.record), gaps,
     limits: ['Offline notice-input audit only; no legal or distribution approval', 'No installed database, real profile, source checkout or existing notice set is changed', 'Language-runtime versions need byte-bound provenance review; individual OTP application versions are not the OTP release version'] };
-  fs.mkdirSync(output, { recursive: true });
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  fs.mkdirSync(output);
   for (const [target, text] of texts) {
     const file = within(output, target); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text.bytes, { flag: 'wx' });
   }

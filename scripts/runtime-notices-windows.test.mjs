@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { auditWindowsNotices } from './audit-runtime-notices-windows.mjs';
 import { parseDependents, peArchitecture, classifyImports, auditWindowsImports } from './audit-windows-imports.mjs';
 
@@ -154,3 +156,68 @@ if (process.platform === 'win32') {
 }
 assert.deepEqual(fs.readFileSync(path.join(options('audit').output, 'licenses/retained/example-README.md')), original);
 console.log('Windows PE prerequisites: ordinary/delayed non-DLL imports, architecture and malformed-output refusals, candidate-only classification, Debug CRT, linked inputs and output preservation passed.');
+
+test('runtime evidence rejects linked provenance before reading its receipts', { skip: process.platform === 'win32' }, () => {
+  const linked = path.join(fixture, 'linked-provenance-file');
+  fs.mkdirSync(linked);
+  fs.symlinkSync(path.join(provenance, 'result.json'), path.join(linked, 'result.json'));
+  const args = { ...options('linked-result-output'), provenance: linked };
+  assert.throws(() => auditWindowsNotices(args), /Linked input\/output path/);
+  assert.equal(fs.existsSync(args.output), false);
+});
+
+test('the notice report includes native addons and refuses empty or overlapping rosters', () => {
+  saveSource(source);
+  const addon = path.join(runtime, 'lib/barkpark-0.1.0/priv/addon.node');
+  write(addon, 'test native addon bytes');
+  const result = auditWindowsNotices(options('with-node-addon'));
+  assert.ok(result.native.some(file => file.path.endsWith('/addon.node') && file.sha256 === sha('test native addon bytes')));
+
+  const stamp = path.join(runtime, 'barkdown-release.json');
+  write(stamp, JSON.stringify({ ...release, postgres: { ...release.postgres, licenses: [] } }));
+  const empty = options('no-postgres-notices');
+  try {
+    assert.throws(() => auditWindowsNotices(empty), /Carried PostgreSQL notices missing/);
+    assert.equal(fs.existsSync(empty.output), false);
+  } finally { write(stamp, JSON.stringify(release)); }
+
+  const other = 'EXAMPLE-README.md';
+  if (!fs.existsSync(path.join(provenance, other))) write(path.join(provenance, other), original);
+  saveSource({ ...source, files: [...source.files, { ...source.files[0], path: other }] });
+  const duplicate = options('duplicate-notice-target');
+  try {
+    assert.throws(() => auditWindowsNotices(duplicate), /Duplicate notice target/);
+    assert.equal(fs.existsSync(duplicate.output), false);
+  } finally { saveSource(source); }
+});
+
+test('dumpbin parsing rejects out-of-order output and folds case aliases per import kind', () => {
+  assert.throws(() => parseDependents('  Summary\nFile Type: DLL\n'), /Unrecognized dumpbin image order/);
+  assert.throws(() => parseDependents(dump + '\n  Image has the following dependencies:\n    hidden.dll\n'), /Unrecognized dumpbin dependency order/);
+  const imports = parseDependents(dump.replace('    postgres.exe', '    postgres.exe\n    POSTGRES.EXE'));
+  assert.equal(imports.direct.filter(name => name.toLowerCase() === 'postgres.exe').length, 1);
+  assert.equal(imports.delayed.filter(name => name.toLowerCase() === 'vcruntime140.dll').length, 1);
+});
+
+test('audit CLI retains failed tool status and raw streams', () => {
+  const valid = Buffer.from(image);
+  valid.writeUInt16LE(0x8664, 68);
+  valid.writeUInt16LE(0x20b, 88);
+  valid.writeUInt32LE(0, 344);
+  const bundle = path.join(fixture, 'pe-bundle'), tool = path.join(fixture, 'dumpbin.exe');
+  const output = path.join(fixture, 'failed-tool');
+  write(path.join(bundle, 'image.exe'), valid);
+  write(tool, valid);
+  if (process.platform !== 'win32') fs.chmodSync(tool, 0o600);
+  const script = new URL('./audit-windows-imports.mjs', import.meta.url);
+  const result = spawnSync(process.execPath, [fileURLToPath(script), bundle, tool, output], { encoding: 'utf8' });
+  assert.equal(result.status, 1, result.stderr);
+  const report = JSON.parse(fs.readFileSync(path.join(output, 'imports.json')));
+  assert.equal(report.status, 'failed');
+  assert.equal(report.candidateCount, 1);
+  assert.equal(report.files.length, 0);
+  assert.ok(report.failure.code || report.failure.exitCode || report.failure.signal);
+  const raw = JSON.parse(fs.readFileSync(path.join(output, 'dumpbin-output.json')));
+  assert.deepEqual(raw.map(file => file.stream), ['stdout', 'stderr']);
+  for (const file of raw) assert.equal(sha(fs.readFileSync(path.join(output, file.output))), file.sha256);
+});

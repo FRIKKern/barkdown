@@ -152,8 +152,16 @@ function statusShotProblems(source) {
   if (calls.length !== 1) return [`${STATUS}: ${calls.length} bulldocs publish calls found, expected one; the check must judge the showcase note's quote attributions`];
   const note = calls[0].arguments[1];
   const body = note && ts.isCallExpression(note) && note.getText(file).startsWith('JSON.stringify(') ? note.arguments[0] : null;
-  const blocksProp = body && ts.isObjectLiteralExpression(body) ? body.properties.find(prop => ts.isPropertyAssignment(prop) && prop.name.getText(file) === 'blocks') : null;
-  if (!blocksProp || !ts.isArrayLiteralExpression(blocksProp.initializer)) return [`${at(note || calls[0])}: the note's blocks are not a literal array the check can read`];
+  const keyOf = prop => ts.isPropertyAssignment(prop) &&
+    (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) || ts.isNumericLiteral(prop.name)) ? prop.name.text : null;
+  const noteKeys = body && ts.isObjectLiteralExpression(body)
+    ? body.properties.map(prop => ts.isShorthandPropertyAssignment(prop) ? prop.name.text : keyOf(prop))
+    : [];
+  if (noteKeys.includes(null) || new Set(noteKeys).size !== noteKeys.length) {
+    return [`${at(note)}: the note needs unique, plain property keys`];
+  }
+  const blocksProp = noteKeys.includes('blocks') ? body.properties[noteKeys.indexOf('blocks')] : null;
+  if (!blocksProp || !ts.isPropertyAssignment(blocksProp) || !ts.isArrayLiteralExpression(blocksProp.initializer)) return [`${at(note || calls[0])}: the note's blocks are not a literal array the check can read`];
   const out = [];
   // Only literals, demo.<key> and + or templates of those; anything else fails at its line.
   const resolve = node => {
@@ -170,8 +178,10 @@ function statusShotProblems(source) {
     if (!ts.isObjectLiteralExpression(block)) { out.push(`${at(block)}: a block that is not an object literal cannot be checked for a quote attribution`); continue; }
     const props = new Map();
     for (const prop of block.properties) {
-      if (!ts.isPropertyAssignment(prop) || ts.isComputedPropertyName(prop.name)) { out.push(`${at(prop)}: only plain key: value entries can be checked in a block`); continue; }
-      props.set(prop.name.getText(file).replace(/^['"]|['"]$/g, ''), prop.initializer);
+      const key = keyOf(prop);
+      if (key === null) { out.push(`${at(prop)}: only plain key: value entries can be checked in a block`); continue; }
+      if (props.has(key)) { out.push(`${at(prop)}: duplicate block property ${key}`); continue; }
+      props.set(key, prop.initializer);
     }
     const type = props.has('type') ? value(props.get('type'))?.value : undefined;
     for (const [key, node] of props) {
