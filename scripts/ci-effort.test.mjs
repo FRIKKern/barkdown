@@ -93,8 +93,17 @@ test('CI collection refuses malformed job envelopes and records and propagates c
   for (const response of [null, { total_count: 1, jobs: [] }]) {
     await assert.rejects(collect('a/b', 'main', 12, request(response)), /Incomplete jobs response/);
   }
-  for (const invalidJob of [null, { status: 'completed', steps: {} }, { status: 'completed', steps: [null] }]) {
+  for (const invalidJob of [
+    null,
+    { status: '   ', steps: [] },
+    { status: 'unknown', steps: [] },
+    { status: 'completed', steps: {} },
+    { status: 'completed', steps: [null] },
+    { status: 'completed', steps: [{ name: 'test', status: '   ' }] },
+    { status: 'completed', steps: [{ name: 'test', status: 'bad' }] },
+  ]) {
     await assert.rejects(collect('a/b', 'main', 12, request({ total_count: 1, jobs: [invalidJob] })), /Invalid CI job or step/);
+    assert.throws(() => summarize({ capturedAt: t(40), runs: [{ ...runs[0], jobs: [invalidJob] }] }), /Invalid CI run, job or step/);
   }
   const commandFailure = Error('gh exited with status 3');
   await assert.rejects(collect('a/b', 'main', 12, async ([command]) => {

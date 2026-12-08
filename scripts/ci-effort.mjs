@@ -9,10 +9,12 @@ const duration = (start, end) => {
   const value = (Date.parse(end) - Date.parse(start)) / 1000;
   return Number.isFinite(value) && value >= 0 ? value : null;
 };
+const STATUSES = new Set(['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending']);
+const validStatus = value => typeof value === 'string' && STATUSES.has(value);
 const namedRecord = row => row && typeof row.name === 'string' && row.name.trim();
-const validJob = job => job && typeof job.status === 'string' && job.status &&
+const validJob = job => job && validStatus(job.status) &&
   (job.steps == null || (Array.isArray(job.steps) && job.steps.every(step =>
-    namedRecord(step) && typeof step.status === 'string' && step.status)));
+    namedRecord(step) && validStatus(step.status))));
 
 export function summarize(snapshot) {
   if (typeof snapshot?.capturedAt !== 'string' || !Number.isFinite(Date.parse(snapshot.capturedAt)) ||
