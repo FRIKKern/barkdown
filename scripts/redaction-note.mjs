@@ -16,7 +16,7 @@ export const redactionValue = kinds => REDACTION_ORDER.filter(k => kinds.has(k))
 
 // Match the whole account component, including spaces and non-ASCII bytes. Windows separators
 // can be mixed, and a backslash can be literal or JSON-escaped.
-const USER_FOLDER = /([A-Za-z]:[\\/]+Users[\\/]+|(?<![A-Za-z0-9_.-])\/(?:Users|home)[\\/]+)(<user>|[^\\/"'<>:|\x00-\x1f]+)(?=[\\/"'<>:|\x00-\x1f]|$)/gi;
+const USER_FOLDER = /([A-Za-z]:[\\/]+Users[\\/]+|(?<![A-Za-z0-9_.-])\/(?:Users|home)[\\/]+)(<user>|(?:[^\\/"'<>:|\x00-\x1f]|'(?=[^\s\\/"'<>:|])|\\")+)(?=[\\/"'<>:|\x00-\x1f]|$)/gi;
 export const userFolders = text => text.matchAll(USER_FOLDER);
 
 export function redactUserFolders(text, keep = name => name === '<user>') {

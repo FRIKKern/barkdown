@@ -10,7 +10,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { REDACTION_NOTE, REDACTION_ORDER, redactionValue } from './redaction-note.mjs';
+import { REDACTION_NOTE, REDACTION_ORDER, redactionValue, redactUserFolders, userFolders } from './redaction-note.mjs';
 import { build, chunks, hasPath, redact, swap } from './redact-beam-paths.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -88,6 +88,14 @@ test('redaction note order and wording are fixed', () => {
   assert.ok(Object.isFrozen(REDACTION_NOTE));
   redactionValue(new Set(['video', 'file'])).reverse();
   assert.deepEqual(redactionValue(new Set(['video', 'file'])), [REDACTION_NOTE.file, REDACTION_NOTE.video]);
+});
+
+test('redacts account characters that also appear as path delimiters', () => {
+  const raw = String.raw`'C:\Users\O'Neil\work' '/home/O'Neil'`;
+  const json = JSON.stringify(['/Users/A"da/work', '/Users/Ada"', 'C:\\Users\\O\'Neil\\work']);
+  assert.deepEqual([...userFolders(raw + ' ' + json)].map(match => match[2]), ["O'Neil", "O'Neil", String.raw`A\"da`, String.raw`Ada\"`, "O'Neil"]);
+  assert.equal(redactUserFolders(raw).value, String.raw`'C:\Users\<user>\work' '/home/<user>'`);
+  assert.equal(redactUserFolders(json).value, JSON.stringify(['/Users/<user>/work', '/Users/<user>', 'C:\\Users\\<user>\\work']));
 });
 
 test('redacts the full account and preserves separators, surrounding bytes and neutral accounts', () => {

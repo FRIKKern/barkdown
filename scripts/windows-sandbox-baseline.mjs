@@ -12,10 +12,15 @@ const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 function xml(value) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 }
+function literalFolder(value) {
+  return typeof value === 'string' && value.isWellFormed() && /^[a-z]:\\./i.test(value) &&
+    path.win32.normalize(value) === value && value.slice(3).split('\\').every(part => part &&
+      !/[. ]$|[%<>:"|?*\x00-\x1f]|^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i.test(part));
+}
 export function baselineConfiguration(input, output) {
   for (const item of [input, output]) {
     // Sandbox expands environment variables on recent Windows. Only literal local paths are accepted.
-    if (typeof item !== 'string' || !/^[a-z]:\\/i.test(item) || /[%\x00-\x1f]/.test(item) || path.win32.normalize(item) !== item) throw Error('Expected a normalized literal local Windows path');
+    if (!literalFolder(item)) throw Error('Expected a normalized literal local Windows path');
   }
   if (input.toLowerCase() === output.toLowerCase() || input.toLowerCase().startsWith(output.toLowerCase() + '\\') || output.toLowerCase().startsWith(input.toLowerCase() + '\\')) throw Error('Mapped folders must be separate');
   return `<?xml version="1.0" encoding="utf-8"?>
@@ -39,7 +44,7 @@ export function prepareBaseline(outputDirectory) {
   if (process.platform !== 'win32') throw Error('Windows host required');
   if (typeof outputDirectory !== 'string' || !path.isAbsolute(outputDirectory)) throw Error('Absolute new output directory required');
   const target = path.normalize(outputDirectory);
-  if (!/^[a-z]:\\/i.test(target) || /[%\x00-\x1f]/.test(target)) throw Error('Literal local output required');
+  if (!literalFolder(target)) throw Error('Literal local output required');
   const parent = path.dirname(target);
   // Reject junctions/symlinks in the entire ancestor chain; map only newly created children.
   for (let item = parent;; item = path.dirname(item)) {
