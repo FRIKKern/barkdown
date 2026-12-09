@@ -20,6 +20,8 @@ Every row in the matrix is a behaviour Barkdown's Tiptap document tab gave an au
 
 Current Windows revalidation (7 October2026): all20 rows pass at a36bc1c4 against944a57a1e in [C097 receipts](cycles/evidence/C097/matrix-01/result.json). Visual review found Control+, opening Settings while applying subscript. The [dedicated native regression](visual/editor-shortcuts/README.md) now passes eight checks at368108c5 with focus retained and Settings closed; this repair does not grant A2 acceptance.
 
+Quote Backspace follows a declared backend contract ([D-quote-backspace](DESIGN-DECISIONS.md#d-quote-backspace--backspace-at-the-start-of-a-quote-makes-it-a-paragraph-in-place-2026-10-03)). From Barkpark `694b4d290`, including the current pin, the quote becomes a paragraph with the same identity; an older Barkpark joins it into the paragraph above. A run of `editor-gaps.live.mjs` sets `BARKDOWN_PARITY_QUOTE_BACKSPACE=paragraph` or `join` and fails at once without it. The parity workflow declares `paragraph`; a dispatch against an older `barkpark_ref` must choose `join`. The expected result is never inferred from the observed one.
+
 ## The matrix
 
 Status as of 2026-09-20. Verified rows come from the live suites (`editor.live.mjs`, `editor-code.live.mjs`, `editor-gaps.live.mjs`, `paper.live.mjs`); the rest are red until proven.
@@ -85,7 +87,7 @@ cd app && BARKDOWN_TEST_BP_SOURCE=/path/to/barkpark-editor node tests/status-sho
 For several suites on one runtime, hand the harness `tests/run-isolated-chain.mjs` and the suites (a suite that owns the dataset or publishes a fixed slug still needs its own run):
 
 ```sh
-cd app && node tests/status-shots-isolated.mjs tests/run-isolated-chain.mjs tests/editor-tables.live.mjs tests/editor.live.mjs tests/editor-code.live.mjs tests/editor-gaps.live.mjs tests/paper.live.mjs
+cd app && BARKDOWN_PARITY_QUOTE_BACKSPACE=paragraph node tests/status-shots-isolated.mjs tests/run-isolated-chain.mjs tests/editor-tables.live.mjs tests/editor.live.mjs tests/editor-code.live.mjs tests/editor-gaps.live.mjs tests/paper.live.mjs
 ```
 
 `test:tables` registers the tags it needs and publishes its scratch paper with a description, because a current Barkpark runs a publish wall on new papers (`label_spine`, `unknown_tag`). The older live suites publish bare papers and will trip that wall on a local server until they do the same.
