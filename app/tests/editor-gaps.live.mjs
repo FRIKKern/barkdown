@@ -12,13 +12,17 @@ import { publishFixture, getPaper, connectPaperFixture } from './lib/paper-fixtu
 import { MOD } from './helpers/keys.mjs';
 import { ownedServer } from './lib/bp-runner.mjs';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
-import { QUOTE_BACKSPACE_ENV, PARAGRAPH_SINCE, declaredQuoteBackspace, assertQuoteBackspace, assertServerQuoteBackspace } from './lib/quote-backspace-contract.mjs';
-// The backend's quote-Backspace contract is declared by the run, never read off the result; a missing
-// or unknown declaration stops here, before any server request (D-quote-backspace in docs/DESIGN-DECISIONS.md).
-const quoteContract = declaredQuoteBackspace(process.env);
+import { PARAGRAPH_SINCE, bootedBarkpark, assertParagraphBackend, assertRichRuns, canvasRuns, serverRuns, assertQuoteBackspace, assertServerQuoteBackspace } from './lib/quote-backspace-contract.mjs';
 ownedServer(); // the server this run started (its runtime record), or a refusal before any request
 const require = createRequire(import.meta.url);
 if (process.env.BARKDOWN_SHOTS_ISOLATED !== '1' && process.env.CI !== 'true') throw new Error('Use status-shots-isolated.mjs with a disposable Barkpark; this fixture replaces its scratch paper.');
+// The quote step asserts the owner-ruled paragraph contract (D-quote-backspace in docs/DESIGN-DECISIONS.md).
+// A Barkpark whose history does not show 694b4d290 is refused here, before the fixture is published.
+const quoteBackend = assertParagraphBackend(bootedBarkpark(process.env));
+// The quote carries bold, italic and an autolinked URL, so a conversion that rebuilt it from plain text fails.
+const QUOTE_TYPED = '> quoted **qbold** and *qitalic* and https://example.com/q end';
+const QUOTE_TEXT = 'quoted qbold and qitalic and https://example.com/q end';
+const QUOTE_RICH = [{ text: 'qbold', mark: 'bold' }, { text: 'qitalic', mark: 'italic' }, { text: 'https://example.com/q', mark: 'link', href: 'https://example.com/q' }];
 const SLUG = 'barkdown-editor-test';
 const capture = process.env.BARKDOWN_EDITOR_CAPTURE === '1';
 const out = path.resolve((capture ? '../docs/visual/editor-gap-assertions/runs/' : 'test-results/editor-gap-assertions/') + new Date().toISOString().replace(/[:.]/g, '-'));
@@ -27,7 +31,6 @@ const userData = fixtureFolder('bd-gaps-');
 const results = [], errors = [], entry = [];
 let app, page, video, editorBundle, actionProbe;
 const seededIds = new Set();
-const expectedSteps = quoteContract === 'paragraph' ? 14 : 13; // join has no converted paragraph to join a second time
 const sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const sourceDirty = Boolean(execFileSync('git', ['status', '--porcelain', '--', '.'], { encoding: 'utf8' }).trim());
 // Native history may recreate generated block IDs; retain seeded identities and
@@ -108,7 +111,16 @@ try {
   assert.equal(textOf(initial.doc.content[1]), 'Start here.');
   assert.equal(initial.diagnostic.selectionPath[0].index, 2, 'native caret is in the appended paragraph');
   await step('inline markdown marks', async () => { await page.keyboard.type('**bold** and *em* and ~~gone~~ and `mono` end'); }, doc => { for (const [text, mark] of [['bold', 'bold'], ['em', 'italic'], ['gone', 'strike'], ['mono', 'code']]) assert.ok(hasMark(doc, text, mark), `${text} must have ${mark}`); });
-  await step('blockquote shorthand', async () => { await page.keyboard.press('Enter'); await page.keyboard.type('> quoted'); }, doc => assert.ok(has(doc, n => (n.type === 'blockquote' || n.attrs?.bpType === 'blockquote') && textOf(n) === 'quoted')));
+  await step('rich blockquote shorthand', async () => { await page.keyboard.press('Enter'); await page.keyboard.type(QUOTE_TYPED); }, (doc, before, phase) => {
+    const quote = doc.content.find(n => n.type === 'blockquote' && textOf(n) === QUOTE_TEXT);
+    assert.ok(quote, 'the shorthand makes a quote holding the typed text');
+    assertRichRuns(canvasRuns(quote), QUOTE_RICH, 'canvas quote');
+    if (phase.acknowledged) {
+      const saved = phase.server.blocks.find(block => block.type === 'blockquote' && serverRuns(block.content).map(run => run.text).join('') === QUOTE_TEXT);
+      assert.ok(saved, 'the server holds the quote');
+      assertRichRuns(serverRuns(saved.content), QUOTE_RICH, 'saved quote');
+    }
+  });
   await step('task shorthand and checked item', async () => { await page.keyboard.press('Enter'); await page.keyboard.press('Enter'); await page.keyboard.type('[ ] todo'); await page.keyboard.press('Enter'); await page.keyboard.type('second todo'); await pm.locator('ul[data-type="taskList"] li input').first().click(); await pm.locator('ul[data-type="taskList"] li p').last().click(); await page.keyboard.press('End'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter'); }, doc => { assert.ok(has(doc, n => n.type === 'taskItem' && n.attrs?.checked === true && textOf(n) === 'todo')); assert.ok(has(doc, n => n.type === 'taskItem' && n.attrs?.checked === false && textOf(n) === 'second todo')); });
   await step('typed URL autolinks', async () => { await page.keyboard.press('Enter'); await page.keyboard.type('see https://example.com/x now'); }, doc => assert.ok(hasMark(doc, 'https://example.com/x', 'link', 'https://example.com/x')));
   await step('URL paste preserves selected link label', async () => { await page.keyboard.press('Enter'); await page.keyboard.type('linked words'); await page.keyboard.press('Shift+Home'); await page.waitForFunction(() => {const e=document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor;return e.state.doc.textBetween(e.state.selection.from,e.state.selection.to)==='linked words';},null,{timeout:3000}); await paste('https://example.org/'); }, doc => assert.ok(hasMark(doc, 'linked words', 'link', 'https://example.org/')));
@@ -119,10 +131,10 @@ try {
   await step('native Undo removes HTML paste', async () => { await page.keyboard.press(`${MOD}+z`); }, doc => assert.deepEqual(withoutIdentity(doc), withoutIdentity(beforeHtml)));
   await step('native Redo restores exact rich HTML state', async () => { await page.keyboard.press(`${MOD}+Shift+z`); }, doc => assert.deepEqual(withoutIdentity(doc), withoutIdentity(afterHtml)));
   // Owner ruling 2026-10-03 (issue #16), Barkpark #21524 / 694b4d290: Backspace at the start of an
-  // ordinary quote turns it into a paragraph in place (same bpId, same inline content) and does not
-  // join the block above. An older Barkpark joins instead; the run declares which one it targets.
+  // ordinary quote turns it into a paragraph in place (same bpId, same inline content with its marks
+  // and links) and does not join the block above. A second Backspace then joins it into that block.
   let paragraphAttrs;
-  await step(`Backspace at a quote start follows the declared ${quoteContract} contract`, async () => {
+  await step('Backspace at a rich quote start turns it into a paragraph in place', async () => {
     await pm.locator('blockquote[data-bp-type="blockquote"]').first().click(); await blockStart();
     actionProbe = await snapshot();
     assert.equal(actionProbe.diagnostic.selectionPath.at(-1).type, 'blockquote', 'caret is in the quote');
@@ -130,12 +142,11 @@ try {
     paragraphAttrs = await page.evaluate(() => document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor.schema.nodes.paragraph.create({ bpType: 'paragraph' }).attrs);
     await page.keyboard.press('Backspace');
   }, (doc, before, phase) => {
-    const { quoteId } = assertQuoteBackspace(doc, before, quoteContract, { paragraphAttrs, normalize: withoutIdentity });
-    if (phase.acknowledged) assertServerQuoteBackspace(phase.server.blocks, phase.serverBefore.blocks, quoteContract, quoteId);
+    const { quoteId } = assertQuoteBackspace(doc, before, { paragraphAttrs, quoteText: QUOTE_TEXT, rich: QUOTE_RICH, normalize: withoutIdentity });
+    if (phase.acknowledged) assertServerQuoteBackspace(phase.server.blocks, phase.serverBefore.blocks, quoteId, { rich: QUOTE_RICH });
   });
-  // Under the paragraph contract a second Backspace joins the converted paragraph into the block above.
-  if (quoteContract === 'paragraph') await step('second Backspace joins it into the paragraph above preserving rich content', async () => { await blockStart(); await page.keyboard.press('Backspace'); }, (doc, before) => {
-    const expected = structuredClone(before), index = expected.content.findIndex(n => n.type === 'paragraph' && textOf(n) === 'quoted');
+  await step('second Backspace joins it into the paragraph above preserving rich content', async () => { await blockStart(); await page.keyboard.press('Backspace'); }, (doc, before) => {
+    const expected = structuredClone(before), index = expected.content.findIndex(n => n.type === 'paragraph' && textOf(n) === QUOTE_TEXT);
     assert.ok(index > 0); const previous = expected.content[index - 1], turned = expected.content[index];
     assert.equal(previous.type, 'paragraph');
     for (const inline of turned.content || []) {
@@ -145,6 +156,7 @@ try {
     }
     expected.content.splice(index, 1);
     assert.deepEqual(withoutIdentity(doc), withoutIdentity(expected), 'join retains every mark, link, sibling and seeded identity');
+    assertRichRuns(canvasRuns(doc.content[index - 1]), QUOTE_RICH, 'joined paragraph');
   });
   await step('Backspace lifts first bullet without losing heading or second item', async () => { await pm.locator('ul:not([data-type="taskList"]) li p').first().click(); await blockStart(); actionProbe = await snapshot(); await page.keyboard.press('Backspace'); }, (doc, before, phase) => {
     const expected = structuredClone(before), index = expected.content.findIndex(n => n.type === 'bulletList' && n.content?.map(textOf).join('|') === 'one|two');
@@ -158,7 +170,7 @@ try {
   });
   await step('warning callout shorthand', async () => { const tail=pm.locator('p:has-text("Tail paragraph")').first();await tail.click();await tail.evaluate(el=>{const e=el.closest('bp-paper-canvas')._editor;e.view.focus();e.commands.setTextSelection(e.view.posAtDOM(el,el.childNodes.length));});await page.waitForFunction(()=>{const s=document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor.state.selection;return s.empty&&s.$from.parent.textContent==='Tail paragraph'&&s.$from.parentOffset===s.$from.parent.content.size;});await page.keyboard.press('Enter');await page.waitForFunction(()=>{const s=document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor.state.selection;return s.empty&&s.$from.parent.type.name==='paragraph'&&s.$from.parent.content.size===0;});await page.keyboard.type('> [!warning] careful'); }, doc => assert.ok(has(doc, n => n.type === 'callout' && n.attrs?.tone === 'warning' && textOf(n) === 'careful')));
   await step('select all replacement and native Undo preserve rich document', async before => { const rev = read().rev; await pm.click(); await page.keyboard.press(`${MOD}+a`); await page.keyboard.type('fresh'); const replaced = await snapshot(); assert.equal(replaced.doc.content.length, 1); assert.ok(paragraph(replaced.doc, 'fresh')); const ack = await acknowledged(rev); await page.keyboard.press(`${MOD}+z`); return { replacementRev: ack.server.rev }; }, (doc, before) => assert.deepEqual(withoutIdentity(doc), withoutIdentity(before)));
-  assert.equal(results.length, expectedSteps);
+  assert.equal(results.length, 14);
   assert.deepEqual(errors, [], 'renderer must not throw');
 } catch (error) {
   results.push({ name: 'fixture execution', pass: false, error: error.stack });
@@ -167,11 +179,11 @@ try {
   if (app) { try { await app.close(); } catch (error) { results.push({ name: 'owned Electron cleanup', pass: false, error: error.stack }); } }
   if (video) { try { const recorded = await video.path(); if (fs.existsSync(recorded)) fs.renameSync(recorded, path.join(out, 'editor-gaps.webm')); } catch (error) { results.push({ name: 'video evidence finalization', pass: false, error: error.stack }); } }
   const passed = results.filter(r => r.pass).length;
-  const report = { summary: `${passed}/${results.length} green`, quoteBackspace: { contract: quoteContract, declaredBy: QUOTE_BACKSPACE_ENV, paragraphSince: PARAGRAPH_SINCE }, entry, results, errors };
+  const report = { summary: `${passed}/${results.length} green`, quoteBackspace: { contract: 'paragraph', barkpark: quoteBackend.commit, descendsFrom: PARAGRAPH_SINCE }, entry, results, errors };
   fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(report, null, 2) + '\n');
   const artifacts = Object.fromEntries(fs.readdirSync(out).filter(f => /\.(png|webm|json)$/.test(f)).map(f => [f, createHash('sha256').update(fs.readFileSync(path.join(out, f))).digest('hex')]));
-  fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify({ sourceCommit, sourceDirty, barkparkCommit: process.env.BARKDOWN_SHOTS_BP_COMMIT, quoteBackspace: quoteContract, server: process.env.BARKDOWN_SHOTS_SERVER, editorBundle, artifacts, userData, motion: 'Native keyboard and production ClipboardEvent handlers, actual server acknowledgement; no model turn.' }, null, 2) + '\n');
+  fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify({ sourceCommit, sourceDirty, barkparkCommit: process.env.BARKDOWN_SHOTS_BP_COMMIT, quoteBackspace: { contract: 'paragraph', descendsFrom: PARAGRAPH_SINCE }, server: process.env.BARKDOWN_SHOTS_SERVER, editorBundle, artifacts, userData, motion: 'Native keyboard and production ClipboardEvent handlers, actual server acknowledgement; no model turn.' }, null, 2) + '\n');
   console.log(JSON.stringify({ summary: report.summary, failures: results.filter(r => !r.pass).map(r => ({ name: r.name, error: r.error, diagnostic: r.observed?.diagnostic })), errors }, null, 1));
   console.log('Evidence: ' + out);
-  process.exitCode = results.length === expectedSteps && passed === expectedSteps && errors.length === 0 ? 0 : 1;
+  process.exitCode = results.length === 14 && passed === 14 && errors.length === 0 ? 0 : 1;
 }
