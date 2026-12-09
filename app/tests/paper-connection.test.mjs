@@ -18,6 +18,55 @@ for (const [field, value] of [['server', 'https://other.invalid'], ['dataset', '
     await refused(() => s.service.read(read.binding, () => calls++)); await refused(() => s.service.write(read.binding, () => calls++)); assert.equal(calls, 0);
   });
 }
+test('a port move issues a fresh read binding without moving writes made with the old one', async () => {
+  const s = setup();
+  const old = await s.service.read(undefined, () => ({ rev: 7 }));
+  const server = 'http://127.0.0.1:5678';
+  s.set({ ...original(), server });
+  const next = await s.service.read(old.binding, c => {
+    assert.equal(c.server, server);
+    return { rev: 14 };
+  }, false, { rebind: true });
+  assert.equal(next.value.rev, 14);
+  assert.notEqual(next.binding, old.binding);
+  await refused(() => s.service.write(old.binding, () => assert.fail()));
+  assert.equal(await s.service.write(next.binding, c => c.server), server);
+});
+test('port reload remembers the latest 1024 bindings without invalidating exact writes', async () => {
+  const s = setup();
+  const oldest = await s.service.read(undefined, () => null);
+  let recent;
+  for (let port = 2000; port < 3024; port++) {
+    s.set({ ...original(), server: `http://127.0.0.1:${port}` });
+    recent = await s.service.read(undefined, () => null);
+  }
+  s.set(original());
+  assert.equal(await s.service.write(oldest.binding, c => c.server), original().server);
+  await refused(() => s.service.read(oldest.binding, () => assert.fail(), false, { rebind: true }));
+  const latest = await s.service.read(recent.binding, c => c.server, false, { rebind: true });
+  assert.equal(latest.binding, oldest.binding);
+});
+for (const [field, value] of [
+  ['server', 'http://other.invalid:5678'], ['server', 'http://127.0.0.1:5678/other'],
+  ['dataset', 'test'], ['token', 'different'], ['connectionOwner', ['profile-B']], ['via' + 'Cli', true],
+]) {
+  test(`changing ${field} to ${JSON.stringify(value)} cannot automatically rebind a Paper`, async () => {
+    const s = setup();
+    const old = await s.service.read(undefined, () => ({ rev: 7 }));
+    s.set({ ...original(), server: 'http://127.0.0.1:5678', [field]: value });
+    await refused(() => s.service.read(old.binding, () => assert.fail(), false, { rebind: true }));
+    assert.deepEqual(s.calls, []);
+  });
+}
+test('a port move cannot reuse a CLI binding across workspace changes', async () => {
+  const [transport, useCli] = ['via' + 'Cli', true];
+  let c = { ...original(), [transport]: useCli }, workspace = 'first';
+  const service = createPaperConnection({ config: () => c, cliScope: async cfg => ['-s', cfg.server, '-d', cfg.dataset, '-w', workspace, '-p', 'project'] });
+  const old = await service.read(undefined, () => ({ rev: 7 }));
+  c = { ...c, server: 'http://127.0.0.1:5678' };
+  workspace = 'second';
+  await refused(() => service.read(old.binding, () => assert.fail(), false, { rebind: true }));
+});
 test('A to B to A allows guarded retry with original routing', async () => {
   const s = setup(), read = await s.service.read(undefined, async () => 1);
   s.set({ ...original(), server: 'https://other.invalid' }); await refused(() => s.service.write(read.binding, () => assert.fail()));

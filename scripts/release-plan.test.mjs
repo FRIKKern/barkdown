@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { planRelease, nextPatch, isNightlyTag, isStableTag, fixedImages } from './release-plan.mjs';
+import test from 'node:test';
+import { planRelease, nextPatch, isNightlyTag, isStableTag, fixedImages, mergeMacFeeds } from './release-plan.mjs';
 const tags = ['v0.6.0-nightly.20261001.2', 'v0.6.0-nightly.20261001.1', 'v0.5.0', 'v0.5.0-nightly.20260930.1', 'archive/old'];
 // The first nightly of a day is .1; the third of a day that already has two is .3; notes compare to the newest nightly.
 assert.deepEqual(planRelease({ channel: 'nightly', tags: [], manifestVersion: '0.6.0', date: '20261001' }), { channel: 'nightly', version: '0.6.0-nightly.20261001.1', tag: 'v0.6.0-nightly.20261001.1', previousTag: null, fromTag: null, prerelease: true });
@@ -21,6 +22,51 @@ const staged = [{ arch: 'arm64', image: 'Barkdown-0.6.0-arm64.dmg' }, { arch: 'x
 assert.deepEqual(fixedImages('stable', staged).map(f => f.fixed), ['Barkdown-arm64.dmg', 'Barkdown-x64.dmg']);
 assert.deepEqual(fixedImages('nightly', staged), []);
 console.log('Release plan: nightly numbering per day, stable promotion of a nightly, previous tag per channel and the refusals passed.');
+
+test('patch suggestions preserve every version digit', () => {
+  assert.equal(nextPatch('42949672960000000001.2.9007199254740992'), '42949672960000000001.2.9007199254740993');
+  assert.throws(() => nextPatch('1.2.3-beta'), /X\.Y\.Z/);
+});
+
+test('updater feeds reject missing entries, orphan metadata and duplicate quoted URLs', () => {
+  const head = 'version: 1.2.3\r\nfiles:\r\n';
+  const feed = head + '  - url: Barkdown-arm64.zip\r\n    sha512: digest\r\n    size: 12\r\n';
+  const second = feed.replace('Barkdown-arm64.zip', 'Barkdown-x64.zip').replaceAll('\r\n', '\n');
+  assert.match(mergeMacFeeds([feed, second]), /Barkdown-x64\.zip/);
+  assert.throws(() => mergeMacFeeds([]), /at least one/);
+  assert.throws(() => mergeMacFeeds([head]), /Empty or repeated/);
+  assert.throws(() => mergeMacFeeds([head + '    sha512: orphan']), /Malformed updater/);
+  assert.throws(() => mergeMacFeeds([feed + 'files:\r\n']), /Empty or repeated/);
+  assert.throws(() => mergeMacFeeds([feed, feed.replace('Barkdown-arm64.zip', "'Barkdown-arm64.zip'")]), /same file/);
+});
+
+test('numbering advances past the highest existing nightly suffix even with gaps', () => {
+  const plan = planRelease({
+    channel: 'nightly', manifestVersion: '0.6.0', date: '20261001',
+    tags: ['v0.6.0-nightly.20261001.3', 'v0.6.0-nightly.20261001.1', 'v0.7.0-nightly.20261001.20'],
+  });
+  assert.equal(plan.tag, 'v0.6.0-nightly.20261001.4');
+});
+
+test('blank, missing and conflicting release inputs fail closed', () => {
+  const nightly = { channel: 'nightly', tags, manifestVersion: '0.6.0', date: '20261001' };
+  const stable = { ...nightly, channel: 'stable' };
+  for (const date of [undefined, '', ' ', '2026-10-01', '20260229', '20261301']) {
+    assert.throws(() => planRelease({ ...nightly, date }), /valid YYYYMMDD date/);
+  }
+  assert.equal(planRelease({ ...nightly, date: '20240229' }).tag, 'v0.6.0-nightly.20240229.1');
+  for (const from of ['', ' ', 'v9.9.9-nightly.20261001.1']) {
+    assert.throws(() => planRelease({ ...stable, from }), /not a nightly tag|does not exist/);
+  }
+  for (const version of ['', ' ', '00.6.0']) {
+    assert.throws(() => planRelease({ ...stable, version }), /X\.Y\.Z/);
+  }
+  assert.throws(() => planRelease({ ...stable, from: undefined }), /--from needs/);
+  assert.throws(() => planRelease({ ...stable, version: undefined }), /--version needs/);
+  assert.throws(() => planRelease({ ...nightly, from: tags[0] }), /only for stable/);
+  assert.throws(() => planRelease({ ...nightly, version: '0.6.0' }), /only for stable/);
+  assert.throws(() => planRelease({ ...stable, version: '0.5.0' }), /v0\.5\.0 already exists/);
+});
 {
   const { nightlyDue, NIGHTLY_GAP_MS } = await import('./release-plan.mjs');
   const now = Date.parse('2026-10-02T12:00:00Z');
@@ -30,6 +76,9 @@ console.log('Release plan: nightly numbering per day, stable promotion of a nigh
   assert.match(nightlyDue({ lastNightly: { ...last, at: new Date(now - 60000).toISOString() }, headSha: 'b'.repeat(40), isAncestor: () => true, now }).reason, /six hours/);
   assert.match(nightlyDue({ lastNightly: last, headSha: last.sha, isAncestor: () => true, now }).reason, /already shipped/);
   assert.match(nightlyDue({ lastNightly: last, headSha: 'c'.repeat(40), isAncestor: () => false, now }).reason, /not behind/);
+  assert.deepEqual(nightlyDue({ lastNightly: { ...last, at: '' }, headSha: 'b'.repeat(40), isAncestor: () => assert.fail('no ancestry check with an invalid timestamp'), now }), {
+    due: false, reason: 'the last nightly has no valid timestamp or the clock is invalid',
+  });
   console.log('Nightly due: none yet, gap, same commit, not an ancestor, and new commits passed.');
 }
 {

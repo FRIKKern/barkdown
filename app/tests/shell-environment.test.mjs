@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import test from 'node:test';
+import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { createShellEnvironment: createEnvironment, mergePath, parsePrintenv, parseRegistryPath } = require('../main/shell-environment');
@@ -31,6 +33,80 @@ function fixtureSpawn(file, args, options) {
   return require('node:child_process').spawn(process.execPath, ['-e', script], options);
 }
 const createShellEnvironment = options => createEnvironment({ spawnImpl: fixtureSpawn, ...options });
+const zsh = '/opt/homebrew/bin/zsh';
+const sh = '/bin/sh';
+function controlledShells({ preferred = zsh, accountShell, zshExists = true } = {}) {
+  const attempts = [], logs = [];
+  const shell = createEnvironment({
+    platform: 'darwin', env: { ...base, SHELL: preferred }, home,
+    exists: file => file === sh || (zshExists && file === zsh),
+    log: line => logs.push(line),
+    spawnImpl(file) {
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      const attempt = { file, killed: false, answer(stdout) { child.stdout.emit('data', stdout); child.emit('close', 0); } };
+      child.kill = () => { attempt.killed = true; };
+      attempts.push(attempt);
+      if (file === 'dscl') queueMicrotask(() => attempt.answer(accountShell ? `UserShell: ${accountShell}` : ''));
+      if (file === sh) queueMicrotask(() => attempt.answer('__BARKDOWN_SHELL_ENV__\nPATH=/fallback/bin'));
+      return child;
+    },
+  });
+  return { shell, attempts, logs };
+}
+
+await test('cold zsh has time to return its PATH on the first attempt', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { shell, attempts } = controlledShells();
+  const pending = shell.hydrate();
+  t.mock.timers.tick(3500);
+  assert.equal(attempts[0].killed, false);
+  attempts[0].answer(`__BARKDOWN_SHELL_ENV__\nPATH=${tools}`);
+  const result = await pending;
+  assert.deepEqual(attempts.map(({ file }) => file), [zsh]);
+  assert.equal(result.source, `login-shell:${zsh}`);
+  assert.equal(result.env.PATH, `${tools}:${base.PATH}`);
+  assert.equal(result.fallbackToSh, false);
+});
+
+for (const recovers of [true, false]) {
+  await test(`zsh gets one retry before sh fallback (${recovers ? 'recovers' : 'times out again'})`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { shell, attempts, logs } = controlledShells({ accountShell: zsh });
+    const pending = shell.hydrate();
+    t.mock.timers.tick(7999);
+    assert.equal(attempts[0].killed, false);
+    t.mock.timers.tick(1);
+    await new Promise(setImmediate);
+    assert.equal(attempts[0].killed, true);
+    assert.deepEqual(attempts.map(({ file }) => file), [zsh, zsh]);
+    t.mock.timers.tick(7999);
+    assert.equal(attempts[1].killed, false);
+    if (recovers) attempts[1].answer(`__BARKDOWN_SHELL_ENV__\nPATH=${tools}`);
+    else t.mock.timers.tick(1);
+    const result = await pending;
+    assert.equal(result.fallbackToSh, !recovers);
+    assert.equal(result.source, `login-shell:${recovers ? zsh : sh}`);
+    assert.equal(result.env.PATH, `${recovers ? tools : '/fallback/bin'}:${base.PATH}`);
+    assert.deepEqual(attempts.map(({ file }) => file), recovers ? [zsh, zsh] : [zsh, zsh, 'dscl', sh]);
+    assert.equal(logs.includes('[shell-env] fallback shell used: /bin/sh'), !recovers);
+  });
+}
+
+await test('sh is a fallback for missing zsh, and can also be the chosen login shell', async () => {
+  for (const [options, fallback] of [
+    [{ zshExists: false, accountShell: zsh }, true],
+    [{ preferred: sh }, false],
+    [{ preferred: '', accountShell: sh }, false],
+  ]) {
+    const { shell } = controlledShells(options);
+    const result = await shell.hydrate();
+    assert.equal(result.source, `login-shell:${sh}`);
+    assert.equal(result.fallbackToSh, fallback);
+  }
+});
+
 {
   // The login shell's PATH leads, inherited entries follow, known folders that exist come last; adopted variables arrive.
   const shell = createShellEnvironment({ platform: 'darwin', env: { ...base, SHELL: path.join(shells, 'good.sh') }, home, timeoutMs: 2000, launchctl: noLaunchctl, exists: f => f === path.join(shells, 'good.sh') || f === path.join(home, '.local', 'bin') });
@@ -123,7 +199,6 @@ const createShellEnvironment = options => createEnvironment({ spawnImpl: fixture
 }
 {
   // A shell ended by a signal closes with code null: the probe names the signal, not 'exit null'.
-  const { EventEmitter } = require('node:events');
   const killed = () => { const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.kill = () => {}; setImmediate(() => child.emit('close', null, 'SIGTERM')); return child; };
   const shell = createShellEnvironment({ platform: 'linux', env: { ...base, SHELL: '/fixture/killed-sh' }, home, timeoutMs: 1000, exists: f => f === '/fixture/killed-sh', spawnImpl: killed });
   const result = await shell.hydrate();

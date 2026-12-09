@@ -9,7 +9,7 @@ import { inventory, programs } from './runtime-postgres-bundle.mjs';
 import { npmSealedSources } from './npm-notices-windows.mjs';
 
 function sourceFixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-package-input-'));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-package-input-'));
   for (const dir of ['main', 'shared', 'renderer']) fs.mkdirSync(path.join(root, 'app', dir), { recursive: true });
   fs.writeFileSync(path.join(root, 'app/shared/kept.js'), 'tracked source\n');
   fs.writeFileSync(path.join(root, '.gitignore'), '*.log\napp/renderer/dist/\n');
@@ -75,7 +75,7 @@ test('a package directory junction refuses even when its tracked bytes remain eq
 });
 
 function fixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-installer-'));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-installer-'));
   const runtime = path.join(root, 'Runtime spaced ø'), output = path.join(root, 'installer');
   fs.mkdirSync(runtime);
   const pin = 'a'.repeat(40);
@@ -143,6 +143,13 @@ test('even inventoried database state refuses before output', () => {
   assert.equal(fs.existsSync(input.output), false);
 });
 
+test('an empty database state directory also refuses before output', () => {
+  const input = fixture();
+  fs.mkdirSync(path.join(input.runtime, 'postgres/pg_xact'));
+  assert.throws(() => prepareWindowsApp(input), /Database state/);
+  assert.equal(fs.existsSync(input.output), false);
+});
+
 test('malformed, duplicate and traversal inventory entries refuse', () => {
   for (const items of [[], [{ path: '../escape', bytes: 1, sha256: 'a'.repeat(64) }],
     [{ path: 'x', bytes: 1, sha256: 'invalid' }]]) {
@@ -153,6 +160,16 @@ test('malformed, duplicate and traversal inventory entries refuse', () => {
   const duplicate = fixture(), items = inventory(duplicate.runtime);
   fs.writeFileSync(duplicate.inventoryFile, JSON.stringify([...items, items[0]]));
   assert.throws(() => prepareWindowsApp(duplicate), /Invalid reviewed inventory/);
+});
+
+test('Windows path aliases and malformed reviewed rows are rejected before comparing bytes', () => {
+  const input = fixture(), files = inventory(input.runtime), entry = files[0];
+  for (const rows of [[null], ...['share/NUL.txt', 'share/trailing.', 'share/name ', 'share/bad\tname', 'share/bad*name'].map(file => [{ ...entry, path: file }]),
+    [{ ...entry, path: 'Share/one' }, { ...entry, path: 'share/two' }]]) {
+    fs.writeFileSync(input.inventoryFile, JSON.stringify(rows));
+    assert.throws(() => prepareWindowsApp(input), /Invalid reviewed inventory|Invalid Windows path|Case-aliased Windows paths/);
+    assert.equal(fs.existsSync(input.output), false);
+  }
 });
 
 test('runtime/output overlap and directory junctions refuse', () => {

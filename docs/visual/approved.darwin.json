@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-11-22T22-07-45-351Z/manifest.json",
-  "report": "docs/visual/runs/2026-11-22T22-07-45-351Z/comparison.json",
-  "manifestHash": "fcf6a864dc0262f2a507954b8365a7c1440dc5ee2cbad255082cbf076b23bd85",
-  "reportHash": "904513a73a2bbb13ef0c0a9c398426819550dde26a8e612335b78729636dd67f",
+  "manifest": "docs/visual/runs/2026-12-08T01-40-14-446Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-08T01-40-14-446Z/comparison.json",
+  "manifestHash": "c0ed1fff200f369a3f574dfd898df2f23d3c5c6fa76c1c45b3feddf280125f74",
+  "reportHash": "2504847b9457d63dbe0d55a43a851d79012c90e49a88211ae4f9ba47e3bc1c14",
   "reviewer": "Codex",
-  "note": "Reviewed all 45 macOS frames, including wide and 390 px settings, plus both pixel diffs and unchanged geometry. A focused Electron regression verified that background runs keep their own profile approval mode after a profile switch.",
-  "reviewedAt": "2026-11-22T22:09:47.920Z",
-  "reviewPath": "docs/visual/reviews/approval-bbbd40553e5c1e2c8ec33f4fd53769bbd6d12d01f4ed3690b09f4070307dd333.json",
-  "reviewHash": "bbbd40553e5c1e2c8ec33f4fd53769bbd6d12d01f4ed3690b09f4070307dd333"
+  "note": "On MacBook Air, inspected 47 fixture frames and differences, including narrow and intermediate states. The capture environment and control geometry matched the prior macOS baseline. Two pixels exceeded the comparison threshold in the side-chat draft frame. The focused Electron test passed port rebind, banner navigation and restored-tab reuse. The fixture tour used disposable profiles with providers blocked.",
+  "reviewedAt": "2026-12-08T01:41:25.279Z",
+  "reviewPath": "docs/visual/reviews/approval-dc1a014b2b75ad45f17d4da8806c73d31b5b91eb22a2a2182df26bbdd3aaf206.json",
+  "reviewHash": "dc1a014b2b75ad45f17d4da8806c73d31b5b91eb22a2a2182df26bbdd3aaf206"
 }

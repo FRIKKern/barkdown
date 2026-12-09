@@ -737,18 +737,54 @@ async function createDocument(parent = null) {
 }
 
 // ---------- agent events ----------
+async function openAgentPaper(chat, target) {
+  const generation = state.generation;
+  const current = () => state.generation === generation && state.chats[chat.id] === chat;
+  // A successful agent read can replace the stale view of this same Paper in
+  // its chat. The controller fetches under the exact owner and guards human edits.
+  if (!findTabForTarget(chat, target) && !chat.closedTargets.includes(targetKey(target))) {
+    const candidates = [activeTab(chat), ...chat.tabs.filter(tab => tab.id !== chat.active)];
+    for (const tab of candidates) {
+      if (!current()) return;
+      if (findTabForTarget(chat, target) || chat.closedTargets.includes(targetKey(target))) break;
+      if (tab?.source !== 'barkpark' || tab.path.at(-1) !== target.id || !chat.tabs.includes(tab)) continue;
+      let controller = controllers.get(tab.id);
+      if (!controller) {
+        controller = mountTab(chat, tab);
+        controller.el.hidden = true;
+      }
+      if (await controller.openReadPaper(target)) {
+        if (current() && chat.tabs.includes(tab) && chat.active !== tab.id) openTarget(target, chat, false);
+        return;
+      }
+    }
+  }
+  if (!current()) return;
+  openTarget(target, chat, false);
+  refreshAgentDocument(target);
+}
+
+function refreshAgentDocument(target) {
+  controllers.forEach(c => {
+    if (c.type === 'doc' && c.tab.path.at(-1) === target.id && (c.tab.source || 'local') === (target.source || 'local') &&
+        (target.source !== 'barkpark' || (c.tab.paperOwner || null) === (target.paperOwner || null))) c.refresh(target.id);
+  });
+}
+
 api.agent.onEvent(event => handleAgentEvent(event, {
   tool: (chat, ev) => controllers.forEach(c => { if (c.type === 'terminal' && c.chatId === chat.id) c.agentEvent(ev); }),
   render: chat => { renderChatViews(chat); renderSidebar(); },
   renderDelta: renderChatViews,
   activity: (chat, entry, event) => {
-    const owner = chat;
     const target = event.target;
     if (target.kind === 'doc' && event.libraryChanged) refreshLibrary();
     if (target.kind === 'doc' && (target.source || 'local') === 'local' && /^Created/.test(event.label || '')) { addPage(target.id); renderSidebar(); }
-    openTarget(target, owner, false);
-    if (target.kind === 'doc') controllers.forEach(c => { if (c.type === 'doc' && c.tab.path.at(-1) === target.id) c.refresh(target.id); });
-    if (target.kind === 'doc' && event.proposalId) setTimeout(() => controllers.forEach(c => { if (c.type === 'doc' && c.tab.path.at(-1) === target.id) c.refresh(target.id); }), 400);
+    if (event.paperRead) void openAgentPaper(chat, target);
+    else {
+      openTarget(target, chat, false);
+      if (target.kind === 'doc') refreshAgentDocument(target);
+    }
+    if (target.kind === 'doc' && event.proposalId) setTimeout(() => refreshAgentDocument(target), 400);
     if (event.fileChanged) controllers.forEach(c => { if (c.type === 'project') c.refresh(event.fileChanged); if (c.type === 'review') c.refresh(); });
     if (target.kind === 'doc' && event.proposalId) refreshLibrary();
   },
@@ -850,8 +886,18 @@ function wire() {
   const pagesToggle = q('#bw-pages-toggle');
   const setPagesOpen = open => { root.classList.toggle('bw-pages-open', open); pagesToggle.setAttribute('aria-expanded', String(open)); if (open) q('#bw-sidebar')?.querySelector('button, a, [tabindex]')?.focus(); else pagesToggle.focus(); };
   pagesToggle.onclick = () => setPagesOpen(!root.classList.contains('bw-pages-open'));
-  root.addEventListener('click', e => { if (!root.classList.contains('bw-pages-open')) return; const inside = e.target.closest('#bw-sidebar'); if (!inside && !e.target.closest('#bw-pages-toggle')) setPagesOpen(false); else if (inside && e.target.closest('button, a')) setTimeout(() => setPagesOpen(false), 0); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && root.classList.contains('bw-pages-open')) { e.stopPropagation(); setPagesOpen(false); } }, true);
+  root.addEventListener('click', e => {
+    if (!root.classList.contains('bw-pages-open') || e.defaultPrevented) return;
+    const inside = e.target.closest('#bw-sidebar');
+    if (!inside && !e.target.closest('#bw-pages-toggle')) setPagesOpen(false);
+    else if (inside && e.target.closest('button, a')) setTimeout(() => setPagesOpen(false), 0);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !root.classList.contains('bw-pages-open')) return;
+    if (e.target.closest?.('.bw-page-move[aria-pressed="true"]')) return;
+    e.stopPropagation();
+    setPagesOpen(false);
+  }, true);
   q('#bw-mobile-back').onclick = () => { if (state.mode === 'document') { state.mode = 'chat'; render(); } root.classList.toggle('mobile-chat'); };
   document.addEventListener('click', e => { const img = e.target.closest('[data-lightbox]'); const box = q('#bw-lightbox'); if (img) { box.querySelector('img').src = img.dataset.lightbox; box.hidden = false; } else if (!box.hidden) box.hidden = true; });
   q('#bw-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const chat = workspaceChat(); if (b.dataset.tab) focusTab(chat, b.dataset.tab); else if (b.dataset.close) closeTab(chat, b.dataset.close); else if (b.dataset.fav) toggleFavorite(b.dataset.fav); });
@@ -895,6 +941,19 @@ function wire() {
 (async () => {
   renderIcons(root);
   state.settings = await api.settings.get();
+  let localStatusVersion = 0;
+  api.barkpark.onLocalStatus(async status => {
+    const version = ++localStatusVersion;
+    if (status.phase !== 'ready') return;
+    try {
+      const settings = await api.settings.get();
+      if (version !== localStatusVersion || settings.userData !== state.settings.userData) return;
+      const changed = settings.barkpark.connectionIdentity !== state.settings.barkpark.connectionIdentity;
+      state.settings.barkpark = settings.barkpark;
+      for (const controller of controllers.values()) controller.localReady?.();
+      if (changed) void refreshLibrary();
+    } catch (error) { console.warn('Barkpark readiness:', error.message); }
+  });
   // When a Barkpark is connected, its canvas bundle starts loading now so the first paper tab finds
   // <bp-paper-canvas> defined; unconnected, the first paper tab resolves it (a custom element cannot
   // be redefined, so the bundle must not be pinned to the vendored copy before the connection is known).

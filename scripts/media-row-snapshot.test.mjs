@@ -11,6 +11,13 @@ const row = n => ({ id: id(n), filename: n + '.png', original_name: n + '.png', 
 const snapshot = (rows = [], maxRows = 20000, rowCount = rows.length) => ({ version: 1, maxRows, database: 'barkdown', dataDirectoryHex: expected().dataDirectoryHex,
   readOnly: 'on', isolation: 'repeatable read', serverEncoding: 'UTF8', clientEncoding: 'UTF8', snapshot: '100:101:', schema: { name: 'public', table: 'media_files', kind: 'r',
     columns: Object.entries(types).map(([name, type]) => ({ name, type, notNull: ['id', 'filename', 'original_name', 'path', 'dataset'].includes(name) })) }, rowCount, rows });
+test('column names and row values must agree with PostgreSQL types', () => {
+  const badColumn = snapshot([row(1)]);
+  badColumn.schema.columns[0].name = ['id'];
+  assert.throws(() => parseMediaRowsSnapshot(badColumn, expected()), /Unknown or duplicate media column/);
+  assert.throws(() => parseMediaRowsSnapshot(snapshot([{ ...row(1), size: 2147483648 }]), expected()), /Invalid raw media size/);
+  assert.equal(parseMediaRowsSnapshot(snapshot([{ ...row(1), size: 2147483647 }]), expected()).rows[0].size, 2147483647);
+});
 test('static SQL is bounded readonly/repeatable-read/schema-qualified and never a public scope filter', () => {
   const sql = buildMediaRowsSql(); assert.ok(sql.startsWith('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;'));
   assert.ok(sql.includes('SELECT * FROM public.media_files ORDER BY id LIMIT 20001'));

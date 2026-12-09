@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { validateMediaDeleteIntent, prepareMediaDeleteIntentSql, parsePreparedMediaDeleteIntent,
   mediaDeleteIntentMigrationSql } from './media-delete-intent.mjs';
 
@@ -38,3 +39,12 @@ for(const mutate of [r=>r.state='settled',r=>r.operationId=input.mediaId,r=>r.re
   const bad=structuredClone(receipt);mutate(bad);assert.throws(()=>parsePreparedMediaDeleteIntent(bad,input));
 }
 console.log('Prepared intent: strict request/receipt binding, encoded SQL data and no deletion/settlement/reservation authority passed.');
+
+test('intent timestamps are exact ISO text and invalid dates stay validation errors', () => {
+  for (const preparedAt of [['2026-10-11T01:00:00.000Z'], '2026-99-11T00:00:00.000Z', '2026-02-30T00:00:00.000Z']) {
+    assert.throws(() => parsePreparedMediaDeleteIntent({ ...receipt, preparedAt }, input), /Intent receipt binding differs/);
+  }
+  for (const observedAt of ['2026-99-11T00:00:00.000Z', '2026-02-30T00:00:00.000Z']) {
+    assert.throws(() => validateMediaDeleteIntent({ ...input, file: { ...input.file, observedAt } }), /Unsupported file observation/);
+  }
+});

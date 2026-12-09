@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { inventory, sha256, unusedDestination, programs } from './runtime-postgres-bundle.mjs';
+import { assertNoDatabaseState, inventory, sha256, unusedDestination, programs } from './runtime-postgres-bundle.mjs';
 import { readTerminalNoticeInputs, verifyPackagedTerminalNotices, terminalOriginalsPath } from './terminal-notices-windows.mjs';
 import { readNpmNoticeInputs, verifyPackagedNpmNotices, npmOriginalsPath, npmSealedSources } from './npm-notices-windows.mjs';
 
@@ -73,20 +73,27 @@ export function prepareWindowsApp({ runtime, output, inventoryFile, pin, manifes
   }
   const expected = JSON.parse(fs.readFileSync(inventoryFile, 'utf8'));
   if (!Array.isArray(expected) || !expected.length) throw new Error('Reviewed inventory is empty');
-  const seen = new Set();
+  const seen = new Set(), windowsPaths = new Map();
   for (const item of expected) {
-    if (typeof item.path !== 'string' || !item.path || item.path.startsWith('/') || item.path.includes('\\') ||
-        item.path.includes(':') || item.path.split('/').some(part => !part || part === '.' || part === '..') || seen.has(item.path) ||
-        !Number.isSafeInteger(item.bytes) || item.bytes < 0 || !/^[a-f0-9]{64}$/.test(item.sha256 || '')) {
+    if (typeof item?.path !== 'string' || !item.path.isWellFormed() || seen.has(item.path) ||
+        !Number.isSafeInteger(item.bytes) || item.bytes < 0 || typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)) {
       throw new Error('Invalid reviewed inventory');
+    }
+    let prefix = '';
+    for (const part of item.path.split('/')) {
+      if (!part || /[. ]$|[<>:"\\|?*\x00-\x1f]|^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i.test(part)) {
+        throw new Error('Invalid Windows path in reviewed inventory: ' + item.path);
+      }
+      prefix += '/' + part;
+      const key = prefix.toLowerCase();
+      if (windowsPaths.has(key) && windowsPaths.get(key) !== prefix) throw new Error('Case-aliased Windows paths in reviewed inventory: ' + item.path);
+      windowsPaths.set(key, prefix);
     }
     seen.add(item.path);
   }
-  const actual = inventory(source);
   // Never package an installed/live PostgreSQL cluster beside the runtime binaries.
-  if (actual.some(item => /(^|\/)(PG_VERSION|postmaster\.pid|pg_control|pg_wal|pg_xact)(\/|$)/i.test(item.path))) {
-    throw new Error('Database state is not a build input');
-  }
+  assertNoDatabaseState(source);
+  const actual = inventory(source);
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('Runtime differs from reviewed inventory');
   const config = {
     ...manifest.build,

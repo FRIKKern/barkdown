@@ -10,6 +10,20 @@ const require = createRequire(import.meta.url);
 const { planImport, readNote, noteBlocks, resolveImage, titleAndBody } = require('../main/markdown-import.js');
 const { importOne, readJournal, writeJournal, assignRequests } = require('../main/markdown-import-ipc.js');
 const { createStore } = require('../main/store.js');
+const { toMarkdown } = require('../main/note-export.js');
+const { markdownToDoc } = require('../shared/markdown.js');
+
+for (const markdown of ['-   \n  x\n', '- \n  x\n']) {
+  test(`a list item keeps its first indented text in ${JSON.stringify(markdown)}`, () => {
+    assert.deepEqual(markdownToDoc(markdown), {
+      type: 'doc',
+      content: [{
+        type: 'bulletList',
+        content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] }],
+      }],
+    });
+  });
+}
 
 const HEX = '0123456789abcdef0123456789abcdef';
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
@@ -142,7 +156,7 @@ test('a note the server refused fails alone: the rerun reports it and still crea
 
 // A selection run the way the window runs it: choose, then one request per note. A fake library answers
 // POST (create) and GET (readback); `answer` decides each create.
-function harness(files, answer) {
+function harness(files, answer, uploadMedia = async () => assert.fail('no pictures here')) {
   const { createDraftNotes } = require('../main/draft-notes.js');
   const { registerMarkdownImportIpc } = require('../main/markdown-import-ipc.js');
   const PROFILE = '00000000-0000-4000-8000-0000000000bb';
@@ -166,7 +180,7 @@ function harness(files, answer) {
   registerMarkdownImportIpc({ handle: (name, fn) => { handlers[name] = fn; }, platform: 'linux', window: () => null,
     dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [root] }) }, profileStore: () => ({ profileId: PROFILE, store }),
     paperConnection: { read: async (_b, fn) => { fn({}); return { binding: 'b' }; }, write: async (_b, fn) => fn({}) },
-    draftNotes: () => notes, uploadMedia: async () => assert.fail('no pictures here') });
+    draftNotes: () => notes, uploadMedia });
   // Like the window: one note at a time, and a stop code ends the run.
   const errors = [];
   const run = async (stop = new Set()) => {
@@ -177,8 +191,42 @@ function harness(files, answer) {
     }
     return out;
   };
-  return { root, rows, posts, run, errors };
+  const seedLegacyRefusal = (title, refused, media = {}) => {
+    const plan = planImport([root]), key = plan.notes.find(note => note.title === title).key;
+    const journal = readJournal(store, PROFILE, plan.selection);
+    const { requestId } = journal.entries[key];
+    // Before PR 148 both records were marked refused. The import journal kept only the message.
+    journal.entries[key] = { requestId, refused };
+    for (const [name, result] of Object.entries(media)) journal.media[path.join(root, name)] = result;
+    writeJournal(store, journal);
+    const file = 'paper-creation/' + requestId + '.json';
+    const record = JSON.parse(fs.readFileSync(store.filePath(file), 'utf8'));
+    store.writeJson(file, { ...record, status: 'refused' });
+    return record.id;
+  };
+  return { root, rows, posts, run, errors, seedLegacyRefusal };
 }
+
+test('re-importing exported newline-leading list text and aliases keeps the list and its children', async () => {
+  const text = value => ({ type: 'text', value });
+  const child = value => ({ type: 'list', ordered: false, items: [[text(value)]] });
+  const markdown = toMarkdown([{
+    type: 'list', ordered: true, items: [
+      { content: [text('\nx')], children: [child('nested under x')] },
+      [{ type: 'wikilink', target: 'Other note', alias: '\ny' }],
+      { content: [], children: [child('nested under an empty item')] },
+    ],
+  }], { title: 'A' });
+  const h = harness({ 'a.md': markdown }, () => {});
+  assert.deepEqual(await h.run(), [['Vault', 'created'], ['A', 'created']]);
+  const list = [...h.rows.values()].find(row => row.title === 'A').blocks.find(block => block.type === 'list');
+  assert.equal(list.ordered, true);
+  assert.deepEqual(list.items, [
+    { content: [text('x')], children: [child('nested under x')] },
+    [text('y')],
+    { content: [], children: [child('nested under an empty item')] },
+  ]);
+});
 
 test('a link or picture link to javascript:, data: or file: imports as its text, never as a link', async () => {
   const h = harness({ 'a.md': '# A\n\nRun [this](javascript:alert(1)), [that](data:text/html,x) and [file](file:///etc/passwd); keep [web](https://example.com) and [mail](mailto:a@b.c).\n\nSee [Bee](b.md) and [[B]].', 'b.md': '# B' }, () => {});
@@ -203,6 +251,74 @@ test('a 401 or 403 from the library stops the import at the first note, and noth
   allowed = true; // the person fixes the library's permissions and imports the same folder again
   assert.deepEqual((await h.run()).map(r => r[1]), ['created', 'created', 'created', 'created']);
   assert.equal(h.rows.size, 4);
+});
+
+test('legacy 401 refusals recover the original requests without duplicating an already landed note', async () => {
+  let denied = true;
+  const reason = 'missing or invalid token';
+  const h = harness({ 'a.md': '# Landed', 'b.md': '# Retry\n\nOriginal content.' }, doc => {
+    if (denied && doc.title === 'Retry') throw Object.assign(Error(reason), { status: 401 });
+  });
+  assert.deepEqual(await h.run(), [['Vault', 'created'], ['Landed', 'created'], ['Retry', 'import_forbidden']]);
+  const landedId = h.seedLegacyRefusal('Landed', reason);
+  const retryId = h.seedLegacyRefusal('Retry', reason);
+  const landed = structuredClone(h.rows.get(landedId));
+  fs.writeFileSync(path.join(h.root, 'a.md'), '# Landed\n\nChanged after creation.');
+  denied = false;
+  h.posts.length = 0;
+  assert.deepEqual(await h.run(), [['Vault', 'done'], ['Landed', 'done'], ['Retry', 'created']]);
+  assert.deepEqual(await h.run(), [['Vault', 'done'], ['Landed', 'done'], ['Retry', 'done']]);
+  assert.deepEqual(h.posts, ['Retry']);
+  assert.equal(h.rows.size, 3);
+  assert.deepEqual(h.rows.get(landedId), landed);
+  assert.match(JSON.stringify(h.rows.get(retryId)?.blocks), /Original content/);
+});
+
+test('retrying a legacy refused note recovers its auth-refused images and keeps permanent media refusals', async () => {
+  const files = { 'a.md': '# Retry', 'b.md': '# After\n\n![](permanent.png)',
+    'expired.png': PNG, 'denied.png': PNG, 'saved.png': PNG, 'invalid.png': PNG, 'permanent.png': PNG };
+  const uploads = [], mediaUrl = name => `http://127.0.0.1/media/${name}`;
+  let denied = true;
+  const h = harness(files, doc => {
+    if (denied && doc.title === 'Retry') throw Object.assign(Error('missing or invalid token'), { status: 401 });
+  }, async (_connection, { name }) => {
+    uploads.push(name);
+    if (name === 'permanent.png') throw Object.assign(Error('Forbidden'), { status: 422 });
+    return { src: mediaUrl(name) };
+  });
+  assert.deepEqual(await h.run(new Set(['import_forbidden'])), [['Vault', 'created'], ['Retry', 'import_forbidden']]);
+  const retryId = h.seedLegacyRefusal('Retry', 'missing or invalid token', {
+    'expired.png': { error: 'Missing or invalid token.' },
+    'denied.png': { error: '403 Forbidden' },
+    'saved.png': mediaUrl('saved.png'),
+    'invalid.png': { error: 'Unsupported image' },
+  });
+  fs.writeFileSync(path.join(h.root, 'a.md'), '# Retry\n\n' +
+    ['expired.png', 'denied.png', 'saved.png', 'invalid.png', 'permanent.png'].map(name => `![](${name})`).join('\n\n'));
+  denied = false;
+  assert.deepEqual(await h.run(), [['Vault', 'done'], ['Retry', 'created'], ['After', 'created']]);
+  assert.deepEqual(uploads, ['expired.png', 'denied.png', 'permanent.png']);
+  const { blocks } = h.rows.get(retryId);
+  assert.deepEqual(blocks.filter(block => block.type === 'image').map(block => block.src),
+    ['expired.png', 'denied.png', 'saved.png'].map(mediaUrl));
+  assert.match(JSON.stringify(blocks), /missing image: invalid\.png/);
+  assert.match(JSON.stringify(blocks), /missing image: permanent\.png/);
+});
+
+test('a legacy 403 refusal gets at most one recovery write even if permission is refused again', async () => {
+  let denied = true;
+  const reason = 'token lacks required permission';
+  const h = harness({ 'a.md': '# Retry', 'b.md': '# After' }, doc => {
+    if (denied && doc.title === 'Retry') throw Object.assign(Error(reason), { status: 403 });
+  });
+  assert.deepEqual(await h.run(), [['Vault', 'created'], ['Retry', 'import_forbidden'], ['After', 'import_forbidden']]);
+  const retryId = h.seedLegacyRefusal('Retry', reason);
+  h.posts.length = 0;
+  assert.deepEqual(await h.run(), [['Vault', 'done'], ['Retry', 'import_forbidden'], ['After', 'import_forbidden']]);
+  denied = false;
+  assert.deepEqual(await h.run(), [['Vault', 'done'], ['Retry', 'import_note_refused'], ['After', 'created']]);
+  assert.deepEqual(h.posts, ['Retry', 'After']);
+  assert.equal(h.rows.has(retryId), false);
 });
 
 test('a file whose create was held and that was edited before the rerun imports its new content as the same note', async () => {

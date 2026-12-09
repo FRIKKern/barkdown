@@ -1,5 +1,30 @@
 # Current handoff
 
+## Paper tab reconnect — #126, PR #192
+
+An open Paper reloads in place after a port move when the connection’s other identity fields match. The banner opens the Paper from a different library in a new tab. A successful assistant read refreshes the matching tab or replaces a clean stale view in that chat. Pending edits stay with their original connection.
+
+- Source `477957a86` includes the post-#191 merge. The focused checks cover the CLI runner scan, bounded reload bindings and Claude Code and Codex read activity. In Electron, runtime readiness triggered a port rebind, and an assistant read reused clean inactive tabs both before and after a window reload. [Electron journey](../app/tests/paper-connection-ui.test.mjs)
+- The private Barkpark journey exercised retained edits, Retry, Undo, CLI save and restart. The 820 px light-theme frame checks the recovery actions' contrast and reachability. [Native run](visual/paper-connection/runs/2026-12-07T23-08-05-255Z/manifest.json) · [Narrow frame](visual/paper-connection/runs/2026-12-07T23-08-05-255Z/04-narrow-retained-work.png)
+- On the merged source `ae774bc8b`, Air passed 47 focused tests, including the Electron reconnect journey and the Markdown and draft-note regressions. The live Paper gallery uses an isolated Barkpark and a labeled sample conversation. All five stills and 37 GIF frames were reviewed. The separate macOS fixture comparison found matching control geometry across 47 frames. [Status capture](images/status/manifest.json) · [Fixture comparison](visual/runs/2026-12-08T01-40-14-446Z/README.md)
+- The next review is the hosted Desktop result for [PR #192](https://github.com/FRIKKern/barkdown/pull/192).
+- The migration estimate still applies. The registered worktrees include four detached checkouts, the separate review checkout for #192 and active lanes for other PRs. The repository owner should check open PRs, dirty files and remote tips after #192 integrates before retiring delivery lanes or detached worktrees.
+
+## Markdown import recovery — PR #186
+
+Retrying a legacy-refused note after restoring write access now also retries its authorization-refused image uploads. The journal reuses successful uploads and records permanent refusals. The [IPC regression](../app/tests/markdown-import.test.mjs) reproduced the missing uploads and passes on `664c469e2`.
+
+- On macOS, all 63 focused Markdown import, draft creation, ZIP and writer-admission tests passed. `npm run verify` passed in 76.69 seconds. The rebase preserves the [macOS repair review](visual/runs/2026-12-07T19-27-26-792Z/README.md) and records the exact squash commit in the [status screenshot manifest](images/status/manifest.json).
+- Check hosted results and review on [PR #186](https://github.com/FRIKKern/barkdown/pull/186) before merging. Check the remote tip before retiring its branch after merge.
+
+## macOS library startup repair — PR #176
+
+The repair checks the APFS volume, folder and writer records before startup or a profile switch. It preserves the original records, drafts and writer generation. Blocked recovery can reveal the library folder, and a blocked switch can keep the current library open.
+
+- The merged source passed 58 targeted Node tests and all three Electron recovery journeys with disposable libraries. The APFS journey simulated the old device number and exercised startup, restart, profile-switch cancellation and repair, and draft preservation.
+- The [macOS fixture review](visual/runs/2026-12-07T19-27-26-792Z/README.md) covers the help and repair actions at narrow widths. Review the hosted Desktop checks on the updated head before integration.
+- Review and retire the branch after integration and a remote-tip check. The Windows custody handoff and its migration estimate still apply.
+
 ## Approval mode and Codex path — merged in PR #177
 
 The owner requested one approval mode and the local Codex executable fix on 22 November. The `codex/approval-mode-codex` branch kept this change separate from recovery and Windows custody.

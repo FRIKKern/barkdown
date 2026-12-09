@@ -57,21 +57,32 @@ export function peArchitecture(bytes) {
 // /dependents distinguishes load-time and delay-load names. Matching only .dll
 // silently loses PostgreSQL host imports and Windows .drv/.cpl dependencies.
 export function parseDependents(text) {
-  if (!/^File Type: (?:DLL|EXECUTABLE IMAGE)\s*$/m.test(text) || !/^  Summary\s*$/m.test(text)) throw Error('Unrecognized or incomplete dumpbin image output');
+  if (!/^  Summary[ \t]*\r?$/m.test(text)) throw Error('Unrecognized or incomplete dumpbin image output');
   const direct = [], delayed = [];
-  let section = null, body = false;
+  let section = null, header = false, summary = false;
   for (const line of text.split(/\r?\n/)) {
-    if (/^File Type: (?:DLL|EXECUTABLE IMAGE)\s*$/.test(line)) { body = true; continue; }
-    if (line === '  Image has the following dependencies:') { section = direct; continue; }
-    if (line === '  Image has the following delay load dependencies:') { section = delayed; continue; }
-    if (/^  Summary\s*$/.test(line)) { section = null; body = false; continue; }
-    if (!line.trim() || !body) continue;
+    if (/^File Type: (?:DLL|EXECUTABLE IMAGE)\s*$/.test(line)) {
+      if (header || summary) throw Error('Unrecognized dumpbin image order');
+      header = true; continue;
+    }
+    if (/^  Summary\s*$/.test(line)) {
+      if (!header || summary) throw Error('Unrecognized dumpbin image order');
+      summary = true; continue;
+    }
+    if (line === '  Image has the following dependencies:' || line === '  Image has the following delay load dependencies:') {
+      if (!header || summary) throw Error('Unrecognized dumpbin dependency order');
+      section = line.includes('delay load') ? delayed : direct;
+      continue;
+    }
+    if (!line.trim() || !header || summary) continue;
     if (!section) throw Error('Unrecognized dependency heading: ' + line);
     const name = /^    (\S.*)$/.exec(line)?.[1]?.trimEnd();
     if (!name || /[\x00-\x1f\x7f/\\:]/.test(name) || name === '.' || name === '..') throw Error('Unrecognized import line: ' + line);
     section.push(name);
   }
-  return { direct: [...new Set(direct)].sort(), delayed: [...new Set(delayed)].sort() };
+  if (!header || !summary) throw Error('Unrecognized or incomplete dumpbin image output');
+  const unique = names => [...new Map(names.map(name => [name.toLowerCase(), name])).values()].sort();
+  return { direct: unique(direct), delayed: unique(delayed) };
 }
 
 export function classifyImports(files) {
@@ -125,7 +136,9 @@ export function auditWindowsImports({ bundle, dumpbin, output }) {
   if (!candidates.length) throw Error('No Windows PE images found');
   // Finish link/format preflight before creating output. Once native tools run,
   // leave each original output on disk even if parsing, execution or hashing fails.
-  fs.mkdirSync(path.join(output, 'raw'), { recursive: true });
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  fs.mkdirSync(output);
+  fs.mkdirSync(path.join(output, 'raw'));
   let failure = null;
   try {
     for (const [index, candidate] of candidates.entries()) {

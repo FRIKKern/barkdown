@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-07T19-56-59-090Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-07T19-56-59-090Z/comparison.json",
+  "manifestHash": "240676b6a007cf952220c521e0d445fb535d3c4b7049a6b264bec061bd89b443",
+  "reportHash": "03e17af91395d0af2e16281210c15f38e7024e553fb1071687b67b438daef167",
+  "reviewer": "Codex",
+  "note": "Reviewed the before, after, and diff stills and all captured GIF steps. The Pages grip fits the workspace sidebar and the focused 390 px drawer. Electron keyboard and touch tests verified the saved order, cancellation, and accessible status. The candidate uses Darwin 24.5.0 and the previous baseline uses 25.6.0, so this review evaluates the rendered layouts and does not assert pixel equivalence.",
+  "reviewedAt": "2026-12-07T19:58:32.224Z"
+}

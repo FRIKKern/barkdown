@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import test from 'node:test';
 import { auditPostgresNotices, parseModuleDeclarations, parsePgxsPrograms } from './audit-postgres-notices.mjs';
 import { readLibxsltIdentity, readIcuToolIdentity } from './pe-export-data.mjs';
 import { libxsltImage, icuToolImage } from './pe-export-fixture.mjs';
@@ -14,7 +15,7 @@ const write=(file,b)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writ
 const json=(file,value)=>write(file,JSON.stringify(value,null,2)+'\n');
 const image=Buffer.alloc(512);image.write('MZ');image.writeUInt32LE(64,0x3c);image.writeUInt32LE(0x4550,64);image.writeUInt16LE(0x8664,68);image.writeUInt16LE(1,70);image.writeUInt16LE(240,84);image.writeUInt16LE(0x20b,88);
 const original=Buffer.from('Original copyright and license fixture\r\nUnchanged original bytes\r\n');
-for(const name of ['bin/icuuc77.dll','bin/new.exe','lib/utf8_and_big5.dll','lib/plpython3.dll','lib/system_stats.dll','lib/pgxs/src/test/isolation/isolationtester.exe','lib/pgxs/src/test/isolation/pg_isolation_regress.exe','lib/pgxs/src/test/regress/pg_regress.exe'])write(path.join(runtime,name),image);
+for(const name of ['bin/icuuc77.dll','bin/new.exe','lib/icuuc77.dll','lib/utf8_and_big5.dll','lib/plpython3.dll','lib/system_stats.dll','lib/pgxs/src/test/isolation/isolationtester.exe','lib/pgxs/src/test/isolation/pg_isolation_regress.exe','lib/pgxs/src/test/regress/pg_regress.exe'])write(path.join(runtime,name),image);
 const libxslt=libxsltImage();write(path.join(runtime,'bin/libxslt.dll'),libxslt);
 const icuTool=icuToolImage();write(path.join(runtime,'bin/icutu77.dll'),icuTool);
 write(path.join(runtime,'vendor.txt'),original);
@@ -51,9 +52,11 @@ assert.deepEqual(report.publisherArtifacts,[]);
 savePrepared({...prepared,publisherArtifacts:null});assert.throws(()=>auditPostgresNotices(options('invalid-publisher')),/Unsupported\/changed winpthreads/);assert.equal(fs.existsSync(path.join(fixture,'invalid-publisher')),false);
 const publisherPin=JSON.parse(fs.readFileSync(new URL('./windows-winpthreads-pin.json',import.meta.url)));
 savePrepared({...prepared,publisherArtifacts:[publisherPin]});assert.throws(()=>auditPostgresNotices(options('foreign-publisher-native')),/native bytes differ/);assert.equal(fs.existsSync(path.join(fixture,'foreign-publisher-native')),false);savePrepared(prepared);
-assert.equal(report.distributionReady,false);assert.equal(report.status,'incomplete-preparation');assert.equal(report.native.length,10);assert.equal(report.sources.length,3);
+assert.equal(report.distributionReady,false);assert.equal(report.status,'incomplete-preparation');assert.equal(report.native.length,11);assert.equal(report.sources.length,3);
 const find=p=>report.native.find(r=>r.path===p);
 assert.equal(find('bin/icuuc77.dll').component,'icu');assert.equal(find('lib/utf8_and_big5.dll').component,'postgresql');assert.equal(find('lib/plpython3.dll').moduleDeclaration.variable,'python_majorversion');
+assert.equal(find('lib/icuuc77.dll').resourceVersion, null);
+assert.ok(report.gaps.some(g => g.path === 'lib/icuuc77.dll' && g.reason.includes('byte-bound native version')));
 assert.equal(find('lib/system_stats.dll').component,null);assert.equal(find('bin/new.exe').component,null);
 for(const file of ['lib/pgxs/src/test/isolation/isolationtester.exe','lib/pgxs/src/test/isolation/pg_isolation_regress.exe','lib/pgxs/src/test/regress/pg_regress.exe'])assert.equal(find(file).component,'postgresql');
 assert.equal(find('lib/pgxs/src/test/regress/pg_regress.exe').programDeclaration.sourcePath,'src/test/regress/GNUmakefile');
@@ -106,3 +109,15 @@ write(path.join(modules,makeInputs[0][0]),'Changed declaration');assert.throws((
 assert.deepEqual(fs.readFileSync(path.join(fixture,'audit/licenses/upstream/icu/LICENSE')),original);
 assert.equal(fs.existsSync(path.join(fixture,'wrong-resource-version')),false);
 console.log('PostgreSQL notice contracts: raw preservation, full roster/hash ownership, literal/symbolic module candidates, unknown vendor modules, exact tags/resources, tamper/link/overlap/ADS/reserved path and output reuse refusals passed. Fixture: '+fixture);
+
+test('case-folded stamp entries cannot stand in for a different physical spelling', () => {
+  const renamed = structuredClone(mark);
+  renamed.files.find(row => row.path === 'vendor.txt').path = 'Vendor.txt';
+  const marker = path.join(runtime, 'barkdown-postgres.json');
+  json(marker, renamed);
+  const args = options('different-stamp-spelling');
+  try {
+    assert.throws(() => auditPostgresNotices(args), /Payload roster differs/);
+    assert.equal(fs.existsSync(args.output), false);
+  } finally { write(marker, markBytes); }
+});

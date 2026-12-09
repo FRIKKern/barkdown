@@ -7,10 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { REDACTION_NOTE } from './redaction-note.mjs';
+import { REDACTION_NOTE, REDACTION_ORDER, redactionValue, redactUserFolders, userFolders } from './redaction-note.mjs';
+import { build, chunks, hasPath, redact, swap } from './redact-beam-paths.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 const NOTE = path.join(here, 'redaction-note.test.mjs');
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 const F = [REDACTION_NOTE.file];
@@ -70,4 +73,98 @@ test('name: the owner part of an owner/repo reference is not a personal name: gr
 });
 test('name: the same word in free text is a personal name: red', () => {
   red(run(...noted(`${OWNER} wrote this`), [], named), 'a personal name');
+});
+
+test('the note gate detects escaped roots and full mixed-separator account names', () => {
+  const [base, change] = noted('/Users/Fícture. Person-Test/work');
+  change[NOTE_REC] = change[NOTE_REC].replace('/Users/', '\\u002f\\u0055sers\\u002f');
+  red(run(base, change), 'a user folder that is not <user>');
+  red(run(...noted(String.raw`C:\Users/Fícture. Person-Test\work`)), 'a user folder that is not <user>');
+  green(run(...noted(String.raw`C:\Users/<user>\work`)));
+});
+
+test('redaction note order and wording are fixed', () => {
+  assert.ok(Object.isFrozen(REDACTION_ORDER));
+  assert.ok(Object.isFrozen(REDACTION_NOTE));
+  redactionValue(new Set(['video', 'file'])).reverse();
+  assert.deepEqual(redactionValue(new Set(['video', 'file'])), [REDACTION_NOTE.file, REDACTION_NOTE.video]);
+});
+
+test('redacts account characters that also appear as path delimiters', () => {
+  const raw = String.raw`'C:\Users\O'Neil\work' '/home/O'Neil'`;
+  const json = JSON.stringify(['/Users/A"da/work', '/Users/Ada"', 'C:\\Users\\O\'Neil\\work']);
+  assert.deepEqual([...userFolders(raw + ' ' + json)].map(match => match[2]), ["O'Neil", "O'Neil", String.raw`A\"da`, String.raw`Ada\"`, "O'Neil"]);
+  assert.equal(redactUserFolders(raw).value, String.raw`'C:\Users\<user>\work' '/home/<user>'`);
+  assert.equal(redactUserFolders(json).value, JSON.stringify(['/Users/<user>/work', '/Users/<user>', 'C:\\Users\\<user>\\work']));
+});
+
+test('redacts the full account and preserves separators, surrounding bytes and neutral accounts', () => {
+  const paths = [
+    ['/Users/Fíctûre. A-Test/β.ex', '/Users/<user>/β.ex'],
+    ['file:///Users/Fíctûre. A-Test', 'file:///Users/<user>'],
+    [String.raw`C:\Users/Fïxture. B-Test\β.ex`, String.raw`C:\Users/<user>\β.ex`],
+    [String.raw`c:/\UsErS\\/Public Test/work`, String.raw`c:/\UsErS\\/<user>/work`],
+    [String.raw`D:/Users/All Users\work`, String.raw`D:/Users/All Users\work`],
+    ['/Users/Shared/work', '/Users/Shared/work'],
+    ['relative/Users/example/file', 'relative/Users/example/file'],
+  ];
+  const input = Buffer.from(paths.map(([value]) => `"${value}"`).join(' '));
+  const expected = Buffer.from(paths.map(([, value]) => `"${value}"`).join(' '));
+  assert.ok(hasPath(input));
+  assert.deepEqual(swap(input), { buf: expected, n: 4 });
+  assert.equal(hasPath(expected), false);
+  assert.deepEqual(swap(expected), { buf: expected, n: 0 });
+});
+
+const size = (bytes, n) => {
+  const header = Buffer.alloc(bytes);
+  header.writeUIntBE(n, 0, bytes);
+  return header;
+};
+const prefixed = (bytes, body) => Buffer.concat([size(bytes, body.length), body]);
+const etfString = text => Buffer.concat([Buffer.from([131, 107]), prefixed(2, Buffer.from(text))]);
+const compressed = term => Buffer.concat([Buffer.from([131, 80]), size(4, term.length - 1), zlib.deflateSync(term.subarray(1))]);
+const lineTable = (...names) => Buffer.concat([
+  // One line entry, with a file index followed by a two-byte line number.
+  Buffer.alloc(12), size(4, 1), size(4, names.length), Buffer.from([0x12, 0x09, 42]),
+  ...names.map(name => prefixed(2, Buffer.from(name))),
+]);
+
+test('BEAM redaction is byte-deterministic across ETF strings, literals and Line names', () => {
+  const folder = '/Users/Fíctûre. A-Test/';
+  // A length of 65 encodes a trailing ASCII A immediately before the POSIX root.
+  const source = folder + 'x'.repeat(65 - Buffer.byteLength(folder));
+  const cleaned = source.replace(folder, '/Users/<user>/');
+  const literal = text => {
+    const table = Buffer.concat([size(4, 1), prefixed(4, compressed(etfString(text)))]);
+    return Buffer.concat([size(4, table.length), zlib.deflateSync(table)]);
+  };
+  const prefix = 'file://';
+  const beam = text => build([
+    ['Code', Buffer.from([1, 2, 3])], ['CInf', etfString(text)], ['Dbgi', compressed(etfString(text))],
+    ['LitT', literal(text)], ['Line', lineTable(text, prefix + text)],
+  ]);
+  const original = beam(source);
+  const first = redact(original);
+  assert.equal(first.replaced, 5);
+  assert.deepEqual(chunks(first.result).map(([id]) => id), ['Code', 'CInf', 'Dbgi', 'LitT', 'Line']);
+  assert.deepEqual(first.result, beam(cleaned));
+  assert.deepEqual(redact(original), first);
+  assert.deepEqual(redact(first.result), { result: first.result, log: [], replaced: 0 });
+});
+
+test('an unsupported path or malformed Line table exits nonzero and leaves the original file intact', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown redact fixture-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'fixture.beam');
+  const cli = fileURLToPath(new URL('./redact-beam-paths.mjs', import.meta.url));
+  const account = '/Users/Fíctûre. A-Test/file.ex';
+  for (const contents of [build([['Code', Buffer.from(account)]]), build([['Line', lineTable(account).subarray(0, -1)]])]) {
+    fs.writeFileSync(file, contents);
+    const result = spawnSync(process.execPath, [cli, file], { encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /REFUSED fixture\.beam:/);
+    assert.ok(!result.stderr.includes(dir) && !result.stderr.includes(account));
+    assert.deepEqual(fs.readFileSync(file), contents);
+  }
 });

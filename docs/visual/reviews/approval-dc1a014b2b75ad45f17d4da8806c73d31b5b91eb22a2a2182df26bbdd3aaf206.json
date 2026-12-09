@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-08T01-40-14-446Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-08T01-40-14-446Z/comparison.json",
+  "manifestHash": "c0ed1fff200f369a3f574dfd898df2f23d3c5c6fa76c1c45b3feddf280125f74",
+  "reportHash": "2504847b9457d63dbe0d55a43a851d79012c90e49a88211ae4f9ba47e3bc1c14",
+  "reviewer": "Codex",
+  "note": "On MacBook Air, inspected 47 fixture frames and differences, including narrow and intermediate states. The capture environment and control geometry matched the prior macOS baseline. Two pixels exceeded the comparison threshold in the side-chat draft frame. The focused Electron test passed port rebind, banner navigation and restored-tab reuse. The fixture tour used disposable profiles with providers blocked.",
+  "reviewedAt": "2026-12-08T01:41:25.279Z"
+}

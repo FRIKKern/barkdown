@@ -42,9 +42,9 @@ const paper = (id, rev = 1) => ({ id, slug: id, title: id, rev, binding: 'connec
 const mount = (tabState = {}) => {
   const host = document.createElement('div'); document.body.append(host);
   const tab = { id: 'test', source: 'barkpark', path: ['A'], ...tabState };
-  const changes = [];
-  const controller = mountPaper(tab, host, { tabChanged() {}, libraryChanged() {}, userIsEditing() {}, documentChanged: d => changes.push(d.id) });
-  return { host, tab, changes, controller, canvas: () => host.querySelector('bp-paper-canvas'), close() { controller.destroy(); host.remove(); } };
+  const changes = [], opened = [];
+  const controller = mountPaper(tab, host, { tabChanged() {}, libraryChanged() {}, userIsEditing() {}, documentChanged: d => changes.push(d.id), openTarget: target => opened.push(target) });
+  return { host, tab, changes, opened, controller, canvas: () => host.querySelector('bp-paper-canvas'), close() { controller.destroy(); host.remove(); } };
 };
 const cases = [];
 const indexSource = fs.readFileSync(new URL('../renderer/src/index.js', import.meta.url), 'utf8');
@@ -402,6 +402,71 @@ await test('connection-change banner never labels the old paper as editing the n
   const m=mount();await tick();try {state.settings={barkpark:{writes:true,connectionIdentity:'B'}};m.controller.connectionChanged();assert.match(m.host.querySelector('#banner').textContent,/Connection changed/);assert.doesNotMatch(m.host.querySelector('#meta').textContent,/Editing live/);
     state.settings={barkpark:{writes:true,connectionIdentity:'A'}};m.controller.connectionChanged();assert.match(m.host.querySelector('#meta').textContent,/Editing live/);
   } finally {m.close();state.settings=old;}
+});
+await test('an automatic port rebind reloads the latest Paper in place and writes with the new revision and binding', async () => {
+  const old = state.settings, reads = [], writes = [];
+  const version = (id, key, rev) => ({ ...paper(id, rev), binding: key, connectionIdentity: key, paperOwner: 'owner-' + key });
+  state.settings = { barkpark: { enabled: true, writes: true, connectionIdentity: 'A' } };
+  transport = { get: async (id, binding, owner, rebind) => {
+    reads.push({ binding, owner, rebind });
+    return rebind || binding === 'B' ? version(id, 'B', 14) : version(id, 'A', 7);
+  }, applyOps: async (...args) => { writes.push(args); return { rev: 15 }; } };
+  const m = mount({ paperOwner: 'owner-A' });
+  try {
+    await tick();
+    state.settings.barkpark.connectionIdentity = 'B';
+    await m.controller.connectionChanged();
+    assert.deepEqual(reads[1], { binding: 'A', owner: 'owner-A', rebind: true });
+    assert.equal(m.tab.paperOwner, 'owner-B');
+    assert.equal(m.host.querySelector('#banner').textContent, '');
+    m.canvas().emit(); await tick();
+    assert.deepEqual(writes[0].slice(2), [14, 'B']);
+  } finally { m.close(); state.settings = old; }
+});
+await test('a foreign library stays separate until the banner button opens its current copy', async () => {
+  const old = state.settings;
+  state.settings = { barkpark: { enabled: true, writes: true, connectionIdentity: 'A' } };
+  transport = { get: async (id, binding, owner, rebind) => {
+    if (rebind) throw Error('[paper_connection_changed] Different library');
+    return { ...paper(id, owner ? 7 : 14), connectionIdentity: owner ? 'A' : 'B', paperOwner: owner || 'owner-B' };
+  } };
+  const m = mount({ paperOwner: 'owner-A' });
+  try {
+    await tick();
+    const canvas = m.canvas();
+    state.settings.barkpark.connectionIdentity = 'B';
+    await m.controller.connectionChanged();
+    assert.deepEqual(m.opened, []);
+    assert.equal(m.tab.paperOwner, 'owner-A');
+    m.host.querySelector('[data-act="open-current"]').click();
+    await tick();
+    assert.deepEqual(m.opened, [{ kind: 'doc', id: 'A', title: 'A', source: 'barkpark', paperOwner: 'owner-B' }]);
+    assert.equal(m.canvas(), canvas);
+  } finally { m.close(); state.settings = old; }
+});
+await test('read_document can replace a clean stale Paper, and preserves a pending human edit', async () => {
+  const old = state.settings;
+  state.settings = { barkpark: { enabled: true, writes: true, connectionIdentity: 'A' } };
+  transport = { get: async (id, binding, owner, rebind) => {
+    if (rebind) throw Error('[paper_connection_changed] Different library');
+    assert.ok(owner);
+    return { ...paper(id, owner === 'owner-A' ? 7 : 14), title: owner === 'owner-A' ? 'Original Paper' : 'Current Paper', connectionIdentity: owner.at(-1), paperOwner: owner };
+  } };
+  const m = mount({ paperOwner: 'owner-A' });
+  try {
+    await tick();
+    state.settings.barkpark.connectionIdentity = 'B';
+    await m.controller.connectionChanged();
+    const target = { id: 'A', paperOwner: 'owner-B' };
+    m.canvas().pending = true;
+    assert.equal(await m.controller.openReadPaper(target), false);
+    assert.equal(m.tab.paperOwner, 'owner-A');
+    m.canvas().pending = false;
+    assert.equal(await m.controller.openReadPaper(target), true);
+    assert.equal(m.tab.paperOwner, 'owner-B');
+    assert.equal(m.tab.title, 'Current Paper');
+    assert.equal(m.host.querySelector('#banner').textContent, '');
+  } finally { m.close(); state.settings = old; }
 });
 await test('recovery flushes rich node controls and retains live projection plus exact unsaved title', async () => {
   let retained;

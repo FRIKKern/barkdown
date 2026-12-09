@@ -143,8 +143,8 @@ const ALLOWED = [
   ['app/tests/paper-block-identity.live.mjs', 'b34daec4803e5417', GUARDED], // line 30
   ['app/tests/paper-callouts.live.mjs', 'b34daec4803e5417', GUARDED], // line 22
   ['app/tests/paper-catalog.test.mjs', '6974a2bf91352aec', 'compares the command name the app passed to a recording mock'], // line 32
-  ['app/tests/paper-connection.live.mjs', '13618e975193c3f6', GUARDED], // line 50
-  ['app/tests/paper-connection.live.mjs', '8e1e1fab4711d16c', GUARDED], // line 52
+  ['app/tests/paper-connection.live.mjs', '13618e975193c3f6', GUARDED], // line 52
+  ['app/tests/paper-connection.live.mjs', 'e88db6d60c0addc2', GUARDED], // line 54
   ['app/tests/paper-connection.test.mjs', 'bacb33b9431f7749', UNIT], // line 15
   ['app/tests/paper-connection.test.mjs', 'bad589966d700188', UNIT], // line 41
   ['app/tests/paper-connection.test.mjs', '203966e03af4f9e2', UNIT], // line 47

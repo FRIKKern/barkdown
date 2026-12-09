@@ -92,6 +92,35 @@ let win = null;
 if (process.env.BARKDOWN_MOCK_KEYCHAIN === '1') app.commandLine.appendSwitch('use-mock-keychain');
 const DEFAULT_SETTINGS = { approvals: 'none', sidebarWidth: 200, chatWidth: 60, theme: 'system', model: 'claude-opus-5', provider: null, claudeModel: '', codexModel: '', providerBinary: { claude: '', codex: '' }, apiKeyEncrypted: null, browser: { mode: 'auto', loggedOut: false, sites: { mode: 'all', list: [] }, blocking: { enabled: true, allow: [] } }, barkpark: { enabled: false, server: '', tokenEncrypted: null, dataset: 'production', writes: false, viaCli: false, local: { enabled: false, source: '', port: 4540, pgPort: 5540 } }, recentFolders: [], windowBounds: null };
 
+function prepareProfileWriter(profileId) {
+  const selected = profileRegistry.load().selectedProfileId;
+  const { storeDir } = profileRegistry.storeFor(profileId);
+  const source = store.createStore(storeDir, { create: false });
+  return require('./writer-admission').controller(source).prepareStartup(() => {
+    authorityOwnership.assertOwned();
+    if (profileRegistry.load().selectedProfileId !== selected || profileRegistry.storeFor(profileId).storeDir !== storeDir) {
+      throw new Error('The library selection changed. Reopen the library to check its ownership.');
+    }
+  });
+}
+
+async function checkProfileWriterBeforeSwitch(profileId) {
+  if (process.platform !== 'darwin') return;
+  let repair, failure;
+  try { repair = prepareProfileWriter(profileId); } catch (error) { failure = error; }
+  if (!repair && !failure) return;
+  const recovery = require('./adoption-window').createAdoptionWindow({ parent: win });
+  try {
+    if (failure) {
+      await recovery.choose({ status: 'blocked', error: failure.message, actions: ['cancel'] });
+      throw failure;
+    }
+    const choice = await recovery.choose({ status: 'repairable', actions: ['repair-writer', 'cancel'] });
+    if (choice !== 'repair-writer') throw new Error('Library switch canceled. Your current library is still open.');
+    repair();
+  } finally { recovery.close(); }
+}
+
 const APPEARANCE_KEYS = ['theme', 'sidebarWidth', 'chatWidth', 'windowBounds'];
 // A built application carries its runtime (Resources/runtime). A profile that has never had a
 // Barkpark connection configured runs on it; any saved choice, cloud or local, is left alone.
@@ -237,6 +266,21 @@ function reconcileLocal() {
 }
 
 // ---------- window ----------
+let shellFallbackNoticeShown = false;
+function showShellFallbackNotice(window) {
+  if (shellFallbackNoticeShown || shellEnvironment.status().source === 'off') return;
+  shellEnvironment.hydrate().then(({ fallbackToSh }) => {
+    if (!fallbackToSh || shellFallbackNoticeShown || window.isDestroyed() || localQuitting) return;
+    shellFallbackNoticeShown = true;
+    return dialog.showMessageBox(window, {
+      type: 'warning',
+      title: 'Login shell unavailable',
+      message: 'Barkdown is using /bin/sh to find command-line tools.',
+      detail: 'Barkdown couldn’t read your usual shell, so some tools may be missing. Check that your login shell opens in Terminal, then restart Barkdown.',
+      buttons: ['OK'],
+    });
+  }).catch(error => console.error(`[shell-env] Could not show fallback notice: ${error.message}`));
+}
 function createWindow() {
   const settings = readSettings();
   const bounds = settings.windowBounds || { width: 1440, height: 900 };
@@ -254,7 +298,11 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   // An unattended test run (the schedule under launchd) gets no foreground activation, and focus-dependent
   // steps — IME composition, a double-click — behave differently; the tick asks for it explicitly.
-  win.once('ready-to-show', () => { win.show(); if (process.env.BARKDOWN_TEST_FOREGROUND === '1') { app.focus({ steal: true }); win.focus(); } });
+  win.once('ready-to-show', () => {
+    win.show();
+    if (process.env.BARKDOWN_TEST_FOREGROUND === '1') { app.focus({ steal: true }); win.focus(); }
+    showShellFallbackNotice(win);
+  });
   win.on('closed', () => { win = null; });
   win.on('close', event => { const s = readSettings(); s.windowBounds = win.getBounds(); writeSettings(s); if (process.platform !== 'darwin' && !localQuitDone) { event.preventDefault(); app.quit(); } });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
@@ -488,7 +536,10 @@ function registerIpc() {
       bindForegroundStore(profileRegistry.storeFor(profileId).storeDir);
       documents.loadAll({ seed: false });
       await reconcileLocal();
-    }, () => terminal.stopAll(owner.profileId));
+    }, async () => {
+      await checkProfileWriterBeforeSwitch(profileId);
+      await terminal.stopAll(owner.profileId);
+    });
   }, true);
   handle('settings:get', async () => { await providerDiscovery.initialize(); return publicSettings(); });
   handle('settings:setApprovals', mode => {
@@ -914,14 +965,14 @@ function registerIpc() {
     return { ...paper, binding };
   });
   handle('barkpark:get', async value => {
-    const request = input(value), { id, binding } = request;
+    const request = input(value), { id, binding, rebind } = request;
     const drafts = profileService ? paperDrafts() : null;
     const result = await paperConnection.read(binding, async c => {
-      if (Object.hasOwn(request, 'paperOwner')) paperNavigation.assert(request.paperOwner, c);
+      if (rebind !== true && Object.hasOwn(request, 'paperOwner')) paperNavigation.assert(request.paperOwner, c);
       const paperOwner = paperNavigation.identify(c);
       const paper = await (id.startsWith('drafts.') && paperOrigin(c).kind === 'local' ? draftNotes(c).read(id) : c.viaCli ? barkpark.cliGetPaper(id, c.cliRouting) : barkpark.getPaper(c, id));
       return { ...paper, paperOwner };
-    });
+    }, false, { rebind: rebind === true });
     return { ...result.value, binding: result.binding, connectionIdentity: result.connectionIdentity,
       recoveryToken: drafts?.open({ id, paperOwner: result.value.paperOwner }) };
   });
@@ -1016,6 +1067,14 @@ app.whenReady().then(async () => {
     if (!profileRegistry.load()) {
       if (!boot.createEmpty) throw new Error('Verified adopted registry is missing; refusing to create an empty library');
       profileRegistry.createProfile({ name: 'Personal' });
+    }
+    if (process.platform === 'darwin') {
+      const repair = prepareProfileWriter(profileRegistry.load().selectedProfileId);
+      if (repair) {
+        const choice = await adoptionView.choose({ status: 'repairable', actions: ['repair-writer', 'quit'] });
+        if (choice !== 'repair-writer') { bootBusy = false; app.quit(); return; }
+        repair();
+      }
     }
     profilePool = require('./profile-runtime').createProfileRuntimePool({ registry: profileRegistry, readSecrets: preparedLocalSecrets,
       onStatus: profileId => { if (profileService?.view().profileId === profileId) emitLocalStatus(localStatus()); } });

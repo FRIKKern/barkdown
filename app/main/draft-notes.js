@@ -6,17 +6,21 @@ const barkpark = require('./barkpark');
 const { atomicWrite } = require('./atomic-write');
 const { readCatalog } = require('./paper-catalog');
 const { refusedForGood } = require('../shared/error-code');
+const { parseInline } = require('../shared/markdown');
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const flights = new Map();
 const invalid = message => Object.assign(new Error(message), { code: 'draft_identity' });
-// The locked title block already shows the title, so a body opening with the same H1 drops it (#127,
-// the rule of markdown-import.js titleAndBody).
+const normalizeTitle = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
+// The locked title already shows this text. Only the opening H1 can duplicate it.
 function withoutTitleHeading(markdown, title) {
-  const lines = markdown.replace(/\r\n?/g, '\n').split('\n'), first = lines.findIndex(line => line.trim());
-  const h1 = first >= 0 && /^#\s+\S/.test(lines[first]) ? lines[first].replace(/^#\s+/, '').replace(/\s+#+\s*$/, '').trim() : null;
-  if (!h1 || !title.trim() || h1.toLowerCase() !== title.trim().toLowerCase()) return markdown;
-  lines.splice(first, 1);
-  return lines.join('\n').replace(/^\n+/, '');
+  const opening = /^(?:[^\S\r\n]*(?:\r\n|\r(?!\n)|\n))* {0,3}#[^\S\r\n]+([^\r\n]*)/.exec(markdown);
+  const normalizedTitle = normalizeTitle(title);
+  if (!opening || !normalizedTitle) return markdown;
+  const heading = opening[1].trimEnd().replace(/(?:^|\s)#+$/, '').trim();
+  const headingText = parseInline(heading).map(node => node.text).join('');
+  if (normalizeTitle(heading) !== normalizedTitle && normalizeTitle(headingText) !== normalizedTitle) return markdown;
+  return markdown.slice(opening[0].length).replace(/^(?:[^\S\r\n]*(?:\r\n?|\n))+/, '');
 }
 
 function exactDraft(document, id, content = true) {
@@ -48,7 +52,7 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
     return { ...summary(d), raw: d, ...barkpark.markdownView(d.blocks), blocks: d.blocks,
       html: d.body_html || null, revision: d._rev, rev: d.rev ?? 0, description: d.description || '' };
   }
-  async function create(requestId, { title = '', markdown = '' } = {}, native = null) {
+  async function create(requestId, { title = '', markdown = '' } = {}, native = null, { retryLegacyImportRefusal = false } = {}) {
     assertOwned();
     if (!captured.writes) throw Object.assign(new Error('Enable local Paper writes before creating a note.'), { code: 'writes_disabled' });
     if (!uuid.test(requestId || '')) throw invalid('Creation request identity required.');
@@ -57,7 +61,7 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
     const shown = markdown && withoutTitleHeading(markdown, title);
     const body = shown ? require('../shared/portabledoc').markdownToBlocks(shown).map((b, i) => ({ ...b, id: `initial-${i}` })) : [];
     const blocks = native ? native.blocks : body.length ? [{ id: 'tpl-title', type: 'heading', level: 1, role: 'title', locked: true, text: title }, ...body] : [];
-    const name = `paper-creation/${requestId}.json`, file = store.filePath(name), flightKey = `${file}:${profileId}:${paperOwner}:${contentHash}`;
+    const name = `paper-creation/${requestId}.json`, file = store.filePath(name), flightKey = `${file}:${profileId}:${paperOwner}:${contentHash}:${retryLegacyImportRefusal}`;
     // Same-process calls coalesce; the request lease also serializes MCP processes.
     if (flights.has(flightKey)) return flights.get(flightKey);
     const work = (async () => {
@@ -80,20 +84,33 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
       if (record.version !== 1 || record.requestId !== requestId || record.profileId !== profileId ||
           record.paperOwner !== paperOwner || record.id !== `drafts.bd-note-${requestId}` || !uuid.test(record.nonce || '') ||
           !['prepared', 'sent', 'complete', 'refused'].includes(record.status)) throw invalid('Creation record belongs to another or unknown owner.');
-      // A prepared request was never sent, or its library refused it at the door (held, rate limited, gone or not
-      // allowed): no note exists under it, so it takes the content it is given now (a file edited since, say).
-      if (record.status === 'prepared' && record.contentHash !== contentHash) { record.contentHash = contentHash; persist(); }
-      if (record.contentHash ? record.contentHash !== contentHash : title !== '' || markdown !== '') throw invalid('This creation request has different content. Read its original note instead of replaying it.');
-      if (record.status === 'refused') throw invalid('The server refused this creation. Its existing note was not changed.');
-      const reconcile = async () => {
-        const paper = await read(record.id);
+      const reconcile = async (allowMissing = false) => {
+        const paper = await read(record.id).catch(error => {
+          if (allowMissing && error.status === 404) return null;
+          throw error;
+        });
+        if (!paper) return null;
         if (paper.raw.barkdownCreation !== record.nonce) throw invalid('Creation readback does not match this request. Existing content was retained.');
         if (record.status !== 'complete') { record.status = 'complete'; persist(); }
         return paper;
       };
-      // A sent intent is read-only on every retry, including after process restart.
-      // Missing readback remains uncertain; it never authorizes another create.
-      if (record.status !== 'prepared') return await reconcile();
+      const retryRefused = retryLegacyImportRefusal && record.status === 'refused' && !record.legacyImportRetried;
+      const sent = record.status === 'sent' || record.status === 'complete';
+      if (retryRefused || (retryLegacyImportRefusal && sent)) {
+        // Old imports recorded 401/403 as final. Check the exact draft and its nonce before
+        // reusing the request. Persist the one-time retry together with the sent intent.
+        const landed = await reconcile(retryRefused);
+        if (landed) return { ...landed, importAlreadyLanded: true };
+        record.contentHash = contentHash;
+        record.legacyImportRetried = true;
+      } else {
+        // A prepared request wrote nothing and can take the current content.
+        if (record.status === 'prepared' && record.contentHash !== contentHash) { record.contentHash = contentHash; persist(); }
+        if (record.contentHash ? record.contentHash !== contentHash : title !== '' || markdown !== '') throw invalid('This creation request has different content. Read its original note instead of replaying it.');
+        if (record.status === 'refused') throw invalid('The server refused this creation. Its existing note was not changed.');
+        // A sent intent is read-only on every retry, including after process restart.
+        if (record.status !== 'prepared') return await reconcile();
+      }
       record.status = 'sent'; persist();
       try {
         await request(captured, 'POST', `/v1/data/mutate/${dataset}`, { mutations: [{ create: {
@@ -104,10 +121,14 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
         // beside the server's own code, so the window drops the request at once instead of keeping a retry that
         // can only fail, and every caller still sees why.
         if (refusedForGood(error)) { record.status = 'refused'; persist(); throw Object.assign(error, { refused: true, code: error.code || 'creation_refused' }); }
-        // A held or recovering library refuses at its door: nothing was written, and the same request may be sent again later.
-        // So does a rate limit (429), a refused connection (the library was stopping or gone) and a token that may not
-        // write (401/403): that is the library's answer to the caller, not to this note.
-        if ((error.status === 503 && error.code === 'storage_unavailable') || [401, 403, 429].includes(error.status) || error.cause?.code === 'ECONNREFUSED') { record.status = 'prepared'; persist(); throw error; }
+        // These failures leave no note behind. Ordinary requests stay prepared. A legacy
+        // refusal has used its single recovery write and stays refused.
+        if ((error.status === 503 && error.code === 'storage_unavailable') || [401, 403, 429].includes(error.status) || error.cause?.code === 'ECONNREFUSED') {
+          record.status = retryRefused ? 'refused' : 'prepared';
+          persist();
+          if (retryRefused) error.refused = true;
+          throw error;
+        }
         // A transport error may follow a committed create. Read the exact row once.
         try { return await reconcile(); } catch { throw Object.assign(new Error('Creation is unconfirmed. Retry this request to check the same note; no second note will be created.', { cause: error }), { code: 'draft_creation_uncertain' }); }
       }

@@ -8,6 +8,7 @@ const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 function exact(actual, expected) {
   if (expected === null || typeof expected !== 'object') return actual === expected;
   if (!actual || typeof actual !== 'object' || Array.isArray(actual) !== Array.isArray(expected)) return false;
+  if (Array.isArray(expected) && actual.length !== expected.length) return false;
   const keys = Object.keys(expected).sort();
   return JSON.stringify(Object.keys(actual).sort()) === JSON.stringify(keys) && keys.every(key => exact(actual[key], expected[key]));
 }

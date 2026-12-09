@@ -1,10 +1,41 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { verifyTerminalNoticeInputs, terminalOriginalsPath } from './terminal-notices-windows.mjs';
+import { verifyPackagedTerminalNotices, verifyTerminalNoticeInputs, terminalOriginalsPath } from './terminal-notices-windows.mjs';
 
 const pin = JSON.parse(fs.readFileSync(new URL('./windows-terminal-notices-pin.json', import.meta.url)));
 const originals = new URL('../' + terminalOriginalsPath + '/', import.meta.url);
+test('packaged terminal verification refuses linked notice directories and archive members', t => {
+  const resources = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-terminal-links-'));
+  t.after(() => fs.rmSync(resources, { recursive: true, force: true }));
+  const archive = path.join(resources, 'app.asar'), directory = path.join(resources, 'licenses/app-terminal');
+  fs.writeFileSync(archive, '');
+  fs.mkdirSync(path.dirname(directory));
+  fs.symlinkSync(resources, directory, 'junction');
+  assert.throws(() => verifyPackagedTerminalNotices({ archive, resources }), /Terminal input traverses a link/);
+  fs.rmSync(directory);
+  fs.mkdirSync(directory);
+
+  const member = path.normalize(pin.native[0].path);
+  const asar = {
+    listPackage: () => ['/' + member],
+    statFile: (_archive, name, follow = true) => {
+      if (name === member) return follow ? { size: 5 } : { link: 'other/native.dll' };
+      return { files: {} };
+    },
+    extractFile: () => assert.fail('Linked archive member was extracted'),
+  };
+  assert.throws(() => verifyPackagedTerminalNotices({ asar, archive, resources }), /Terminal archive contains a link/);
+  const unpacked = archive + '.unpacked';
+  const borrowed = path.join(resources, 'outside', member);
+  fs.mkdirSync(path.dirname(borrowed), { recursive: true });
+  fs.writeFileSync(borrowed, 'original native bytes');
+  fs.symlinkSync(path.join(resources, 'outside'), unpacked, 'junction');
+  asar.statFile = (_archive, name) => name === member ? { unpacked: true } : { files: {} };
+  assert.throws(() => verifyPackagedTerminalNotices({ asar, archive, resources }), /Terminal input traverses a link/);
+});
 const input = () => ({ lock: structuredClone(pin.lock),
   manifest: { name: pin.component, version: pin.lock.version, license: pin.lock.license },
   nativeInventory: structuredClone(pin.native), readOriginal: file => fs.readFileSync(new URL(file, originals)) });

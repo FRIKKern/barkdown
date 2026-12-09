@@ -65,6 +65,15 @@ function disjoint(input, output) {
   if (inside(a, b) || inside(b, a)) throw Error('GNU output overlaps an input directory');
 }
 
+function inputBytes(file, { bytes, maxBytes = bytes }, label) {
+  noLinks(file, false);
+  const info = fs.lstatSync(file);
+  if (!info.isFile() || info.size > maxBytes || (bytes !== undefined && info.size !== bytes)) {
+    throw Error(label + ' requires a regular file of the expected size: ' + file);
+  }
+  return fs.readFileSync(file);
+}
+
 export function readGnuSourceInputs({ inputs, provenanceRoot, runtimeRoot }) {
   if (!Array.isArray(inputs) || inputs.length !== pin.sources.length || inputs.some(input => !input ||
       typeof input.name !== 'string' || typeof input.file !== 'string' || !input.file) ||
@@ -77,22 +86,21 @@ export function readGnuSourceInputs({ inputs, provenanceRoot, runtimeRoot }) {
   const originals = path.resolve(provenanceRoot), runtime = path.resolve(runtimeRoot);
   // Only named build inputs are read; do not walk a PostgreSQL tree that may contain database state.
   noLinks(originals, false); noLinks(runtime, false);
-  const markerFile = path.join(runtime, pin.postgresMarker.path); noLinks(markerFile);
-  const markerBytes = fs.readFileSync(markerFile);
+  const markerBytes = inputBytes(path.join(runtime, pin.postgresMarker.path), pin.postgresMarker, 'GNU package marker');
   const markerInventory = [{ path: pin.postgresMarker.path, bytes: markerBytes.length, sha256: sha(markerBytes) }];
   receipts(markerInventory, [pin.postgresMarker], 'GNU package marker');
-  const provenanceFile = path.join(originals, 'provenance.json'); noLinks(provenanceFile);
+  const provenance = JSON.parse(inputBytes(path.join(originals, 'provenance.json'), { maxBytes: 1024 * 1024 }, 'GNU source provenance'));
   const archives = pin.sources.map(source => {
-    const file = path.resolve(inputs.find(input => input.name === source.name).file); noLinks(file);
-    if (!fs.statSync(file).isFile()) throw Error('GNU archive input must be a regular file');
-    const bytes = fs.readFileSync(file);
+    const file = path.resolve(inputs.find(input => input.name === source.name).file);
+    const bytes = inputBytes(file, source.archive, 'GNU archive input');
     return { file, path: source.archive.path, bytes, receipt: { path: source.archive.path, bytes: bytes.length, sha256: sha(bytes) } };
   });
-  const nativeInventory = pin.native.map(file => { const target = path.join(runtime, file.path); noLinks(target); const bytes = fs.readFileSync(target);
+  const nativeInventory = pin.native.map(file => { const bytes = inputBytes(path.join(runtime, file.path), file, 'GNU native input');
     return { path: file.path, bytes: bytes.length, sha256: sha(bytes) }; });
-  const verified = verifyGnuSourceInputs({ provenance: JSON.parse(fs.readFileSync(provenanceFile)),
+  const originalFiles = new Map(pin.sources.flatMap(source => source.originals.map(file => [file.path, file])));
+  const verified = verifyGnuSourceInputs({ provenance,
     archiveInventory: archives.map(file => file.receipt), nativeInventory, markerInventory,
-    readOriginal: file => { const target = path.join(originals, file); noLinks(target); return fs.readFileSync(target); } });
+    readOriginal: file => inputBytes(path.join(originals, file), originalFiles.get(file), 'GNU original') });
   return { ...verified, archives, inputDirectories: [originals, runtime, ...archives.map(file => path.dirname(file.file))] };
 }
 
@@ -117,7 +125,8 @@ export function prepareGnuSourceBundle({ output, ...args }) {
   if (typeof output !== 'string' || !output) throw Error('Explicit unused GNU output required');
   const destination = unusedDestination(output), input = readGnuSourceInputs(args);
   for (const directory of input.inputDirectories) disjoint(directory, destination);
-  fs.mkdirSync(destination, { recursive: true });
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  fs.mkdirSync(destination);
   for (const archive of input.archives) {
     const file = path.join(destination, 'sources', archive.path); fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, archive.bytes, { flag: 'wx' });
