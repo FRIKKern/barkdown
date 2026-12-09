@@ -31,13 +31,14 @@
 ## News
 
 <!-- news:start -->
+**Tuesday 8 December.** 12 pull requests merged in Barkdown. Open Papers recover after a connection change, and Markdown imports keep nested lists when text starts on a new line. The green Mac nightly includes these fixes. [The full day](docs/news/2026-12-08.md)
+- **Papers and Markdown:** Reload the current Paper from a matching library, keep nested list text, and avoid a duplicate title in agent-created notes. ([#192](https://github.com/FRIKKern/barkdown/pull/192), [#188](https://github.com/FRIKKern/barkdown/pull/188), [#190](https://github.com/FRIKKern/barkdown/pull/190))
+- **Downloads and validation:** Find the Mac download in the README and get stricter checks for release inputs, package contents and diagnostic redaction. ([#193](https://github.com/FRIKKern/barkdown/pull/193), [#196](https://github.com/FRIKKern/barkdown/pull/196), [#199](https://github.com/FRIKKern/barkdown/pull/199))
+
 **Monday 7 December.** Six pull requests merged in Barkdown. The 7 December Mac nightly included the status screenshot refresh. Five later changes are merged, not yet in a build, including keyboard and touch page moves, macOS library repair, and one retry for a refused Markdown import. [The full day](docs/news/2026-12-07.md)
 - **Pages:** Pick up and move a page with the keyboard or drag its grip at phone width. ([#187](https://github.com/FRIKKern/barkdown/pull/187))
 - **Library and imports:** Repair a verified macOS library and retry a refused Markdown import once. ([#176](https://github.com/FRIKKern/barkdown/pull/176), [#186](https://github.com/FRIKKern/barkdown/pull/186))
 - **Startup and verification:** Retry a slow shell probe, refresh macOS visual evidence, and add the project favicon. ([#191](https://github.com/FRIKKern/barkdown/pull/191), [#185](https://github.com/FRIKKern/barkdown/pull/185), [#189](https://github.com/FRIKKern/barkdown/pull/189))
-
-**Monday 23 November.** One pull request merged. Barkdown's approval choice is now two modes: No approvals, the default, lets an assistant also change settings, manage profiles and delete items, and Ask first brings back the approval prompts and keeps those actions for the person. Each profile keeps its own choice, also for runs in the background. It is in a downloadable build: the Mac nightly of Monday morning was built from this merge. [The full day](docs/news/2026-11-23.md)
-- **Approvals:** No approvals now includes settings, profiles and deletions; Ask first keeps them for the person; one choice per profile, background runs included ([#177](https://github.com/FRIKKern/barkdown/pull/177))
 <!-- news:end -->
 
 ## Where we are
