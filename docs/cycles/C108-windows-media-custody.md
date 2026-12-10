@@ -1,5 +1,17 @@
 # C108 — Recoverable Windows media custody
 
+## Closed — 10 December 2026
+
+C108 is done. The custody checkpoint merged through PR80 (`346d1389`) and PR79 (`242eaaec`) on 17 October 2026. On 22 October, an independent non-author review accepted the checkpoint and recorded the decision to close C108 and plan a C110 real-library rehearsal. That record exists only on closed draft PR 81: [closeout receipt](https://github.com/FRIKKern/barkdown/blob/4b15d2824f6bf271d4ebd48ab2b2b39da6a22518/docs/cycles/evidence/C108/closeout-01/repository.json), [review](https://github.com/FRIKKern/barkdown/blob/4b15d2824f6bf271d4ebd48ab2b2b39da6a22518/docs/cycles/evidence/C108/independent-review-02/README.md). Neither Barkdown PR 81 nor Barkpark PR 23205 merged, and both were closed as stale.
+
+Not carried to main:
+
+- PR 81's review script (`scripts/c108-independent-review.mjs`). It checks that branch's evidence and the then-open PRs, and it has nothing to check on main.
+- The C110 plan. It depended on those merges.
+- The selected-syntax writer catalog (`writer-syntax-catalog-01`).
+
+The full [media writer catalog](evidence/media-writer-catalog-01/README.md) for Barkpark `4b81fc97` replaces that catalog (#204). Pending media cleanup stays unfenced and disabled. Media settlement continues under task-c76630810db8504a in a new cycle.
+
 The merged C105 transaction retains pending cleanup; it does not settle the physical Windows file. This independent checkpoint proves one exact file can enter recoverable custody through its held native handle, without overwriting another file or claiming complete cleanup. C106 installer/PR79 and G2 remain frozen at their separate integration gates.
 
 Affected boundaries: existing C103 NTFS identity/path/read rules, bounded source bytes, same-volume no-replace rename, an explicit quarantine directory, a retained pre-mutation record and interrupted-state inspection. Adjacent contracts: the C105 pending operation/address reservation does not grant a whole-runtime file lease; metadata access can bypass share flags, so sharing alone never establishes settled ownership. A later original-path replacement must stay untouched. No rowless orphan gets an invented intent.
