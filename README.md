@@ -31,14 +31,12 @@
 ## News
 
 <!-- news:start -->
+**Wednesday 9 December.** Barkdown merged two news updates, for Tuesday 8 December and Monday 30 November. The README and dated pages give readers a route back to the original Papers, Markdown and packaging work. [The full day](docs/news/2026-12-09.md)
+- **Documentation:** Find Tuesday’s recap and the archived Monday edition. ([#202](https://github.com/FRIKKern/barkdown/pull/202), [#184](https://github.com/FRIKKern/barkdown/pull/184))
+
 **Tuesday 8 December.** 12 pull requests merged in Barkdown. Open Papers can recover after a connection change, and Markdown imports keep nested lists when text starts on a new line. The green Mac nightly includes these fixes. [The full day](docs/news/2026-12-08.md)
 - **Papers and Markdown:** Paper tabs without unsaved work can reload from a matching library. Markdown imports keep nested list text, and agent-created notes drop a matching opening H1. ([#192](https://github.com/FRIKKern/barkdown/pull/192), [#188](https://github.com/FRIKKern/barkdown/pull/188), [#190](https://github.com/FRIKKern/barkdown/pull/190))
 - **Downloads and validation:** Find the Mac download in the README and get stricter checks for release inputs, package contents and diagnostic redaction. ([#193](https://github.com/FRIKKern/barkdown/pull/193), [#196](https://github.com/FRIKKern/barkdown/pull/196), [#199](https://github.com/FRIKKern/barkdown/pull/199))
-
-**Monday 7 December.** Six pull requests merged in Barkdown. The 7 December Mac nightly included the status screenshot refresh. The 8 December Mac nightly includes all five later Monday merges and all 12 Tuesday merges, with builds for Apple silicon and Intel. [The full day](docs/news/2026-12-07.md)
-- **Pages:** Pick up and move a page with the keyboard or drag its grip at phone width. ([#187](https://github.com/FRIKKern/barkdown/pull/187))
-- **Library and imports:** Repair a verified macOS library and retry a refused Markdown import once. ([#176](https://github.com/FRIKKern/barkdown/pull/176), [#186](https://github.com/FRIKKern/barkdown/pull/186))
-- **Startup and verification:** Retry a slow shell probe, refresh macOS visual evidence, and add the project favicon. ([#191](https://github.com/FRIKKern/barkdown/pull/191), [#185](https://github.com/FRIKKern/barkdown/pull/185), [#189](https://github.com/FRIKKern/barkdown/pull/189))
 <!-- news:end -->
 
 ## Where we are
