@@ -1,6 +1,8 @@
 name: Editor parity
 # The parity suite (docs/EDITOR-PARITY.md) against a local Barkpark (plan #4): on a pull request that
-# touches the editor Barkdown consumes or the rows themselves, weekly, and on dispatch.
+# touches the editor Barkdown consumes or the rows themselves, weekly, and on dispatch. parity-gate
+# reports on every pull request so a ruleset can require it: it passes when no editor path changed and
+# otherwise only when the rows passed.
 # Postgres as a service, a Barkpark checkout at the commit pinned in app/BARKPARK_REF booted by
 # app/tests/ci/boot-barkpark.sh (bp CLI built from that checkout, demo seed, Phoenix on :4000), then
 # every live row drives the real Electron app under Xvfb. A row can only go from red to green by a
@@ -8,25 +10,13 @@ name: Editor parity
 # app/tests/parity-floors.json is red too. The rows' table lands in the job summary. The journey test
 # (app/tests/journey.live.mjs) runs after the rows and fails the check if any step loses work.
 on:
-  # Boots a full Barkpark, so never on every push (local authority, 2026-09-28). Pull requests run it only
-  # for the paths that decide what the rows see: the Barkpark pin and vendored editor bundle, Barkdown's
-  # editor host, and the rows and their runner. That was 28 of the 155 pull requests merged from
-  # 2026-09-10 to 2026-12-10; the rest wait for the weekly run.
+  # The rows boot a full Barkpark, so never on every push (local authority, 2026-09-28). Every pull request
+  # starts this workflow, but only the seconds-long changes and parity-gate jobs run unless the pull request
+  # touches the paths that decide what the rows see (the list in the changes job): the Barkpark pin and
+  # vendored editor bundle, Barkdown's editor host, and the rows and their runner. That was 28 of the 155
+  # pull requests merged from 2026-09-10 to 2026-12-10; the rest wait for the weekly run. No paths filter
+  # here: a required check behind one would stay pending on every other pull request.
   pull_request:
-    paths:
-      - 'app/BARKPARK_REF'
-      - 'app/renderer/vendor/**'
-      - 'app/main/canvas-bundle.js'
-      - 'app/renderer/src/canvas-bundle.js'
-      - 'app/renderer/src/tabs/paper.js'
-      - 'app/renderer/paper-notion.css'
-      - 'app/shared/portabledoc.js'
-      - 'app/tests/parity.mjs'
-      - 'app/tests/parity-floors.json'
-      - 'app/tests/editor-*.live.mjs'
-      - 'app/tests/paper.live.mjs'
-      - 'app/tests/ci/**'
-      - '.github/workflows/parity.yml'
   schedule:
     - cron: '43 3 * * 0'
   workflow_dispatch:
@@ -44,8 +34,59 @@ concurrency:
   group: parity-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  changes:
+    # Decides whether the rows run: true on schedule and dispatch, and on a pull request whose diff from the
+    # merge base touches an editor path. Blob-free history is enough for names; a missing commit fails the
+    # job, and parity-gate then fails instead of passing an unchecked pull request.
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      editor: ${{ steps.decide.outputs.editor }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: .github
+      - id: decide
+        name: Editor paths touched?
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "editor=true" >> "$GITHUB_OUTPUT"
+            echo "$EVENT: the rows run"
+            exit 0
+          fi
+          # --no-renames lists a renamed file under both names, so moving an editor file away counts.
+          files="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")"
+          editor=false
+          while IFS= read -r f; do
+            case "$f" in
+              app/BARKPARK_REF | app/renderer/vendor/* | app/main/canvas-bundle.js | \
+              app/renderer/src/canvas-bundle.js | app/renderer/src/tabs/paper.js | \
+              app/renderer/paper-notion.css | app/shared/portabledoc.js | app/tests/parity.mjs | \
+              app/tests/parity-floors.json | app/tests/paper.live.mjs | app/tests/ci/* | \
+              .github/workflows/parity.yml)
+                editor=true ;;
+              # Matches the file name only, as a workflow paths glob would: not app/tests/editor-x/y.live.mjs.
+              app/tests/editor-*.live.mjs)
+                case "$f" in app/tests/editor-*/*) ;; *) editor=true ;; esac ;;
+            esac
+            if [ "$editor" = true ]; then echo "Editor path: $f"; break; fi
+          done <<< "$files"
+          echo "editor=$editor" >> "$GITHUB_OUTPUT"
+          echo "$(printf '%s\n' "$files" | grep -c .) changed files from the merge base; editor=$editor"
   parity:
     name: Parity rows against a local Barkpark
+    needs: changes
+    if: needs.changes.outputs.editor == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -165,3 +206,37 @@ jobs:
             app/test-results/editor-gap-assertions/
           if-no-files-found: ignore
           retention-days: 7
+  parity-gate:
+    # The check a ruleset requires. It always reports: green when no editor path changed, green when the
+    # rows ran and passed, red otherwise (rows failed, cancelled or timed out, or changes itself did not finish).
+    name: parity-gate
+    needs: [changes, parity]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Decide
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          EDITOR: ${{ needs.changes.outputs.editor }}
+          PARITY: ${{ needs.parity.result }}
+        run: |
+          if [ "$CHANGES" != success ]; then
+            echo "parity-gate: FAIL - the changes job ended '$CHANGES', so whether an editor path changed is unknown"
+            exit 1
+          fi
+          case "$EDITOR" in
+            false)
+              echo "parity-gate: PASS - no editor path changed; the parity rows were skipped and run weekly" ;;
+            true)
+              if [ "$PARITY" = success ]; then
+                echo "parity-gate: PASS - an editor path changed and the parity rows passed"
+              else
+                echo "parity-gate: FAIL - an editor path changed and the parity rows ended '$PARITY'"
+                exit 1
+              fi ;;
+            *)
+              echo "parity-gate: FAIL - the changes job gave no editor answer ('$EDITOR')"
+              exit 1 ;;
+          esac
