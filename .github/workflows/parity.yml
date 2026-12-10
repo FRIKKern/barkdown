@@ -1,12 +1,26 @@
 name: Editor parity
-# The parity suite (docs/EDITOR-PARITY.md) against a local Barkpark, weekly and on dispatch (plan #4):
+# The parity suite (docs/EDITOR-PARITY.md) against a local Barkpark (plan #4): on a pull request that
+# touches the editor Barkdown consumes or the rows themselves, weekly, and on dispatch. parity-gate
+# reports on every pull request so a ruleset can require it: it passes when no editor path changed and
+# otherwise only when the rows passed.
 # Postgres as a service, a Barkpark checkout at the commit pinned in app/BARKPARK_REF booted by
 # app/tests/ci/boot-barkpark.sh (bp CLI built from that checkout, demo seed, Phoenix on :4000), then
 # every live row drives the real Electron app under Xvfb. A row can only go from red to green by a
-# test, and a green row going red fails this check. The rows' table lands in the job summary. The journey test
+# test, and a green row going red fails this check; a row reporting fewer assertions than its floor in
+# app/tests/parity-floors.json is red too. The rows' table lands in the job summary. The journey test
 # (app/tests/journey.live.mjs) runs after the rows and fails the check if any step loses work.
 on:
-  # Boots a full Barkpark: weekly and on dispatch, never per push (local authority, 2026-09-28).
+  # The rows boot a full Barkpark, so never on every push (local authority, 2026-09-28). Every pull request
+  # starts this workflow, but only the seconds-long changes and parity-gate jobs run unless the pull request
+  # touches the paths that decide what the rows see (the list in the changes job): the Barkpark pin, the
+  # vendored editor bundle and the app's package manifests, Barkdown's editor host and save path, and the
+  # rows with their runner, libraries and the journey. That was 59 of the 155 pull requests merged from
+  # 2026-09-21 to 2026-12-10; the rest wait for the weekly run. No paths filter here: a required check
+  # behind one would stay pending on every other pull request.
+  pull_request:
+    # edited covers a retargeted base: the gate is recomputed against the new base instead of a green result
+    # from the old one staying on the head commit. Every run computes; a title edit just reruns the gate.
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   schedule:
     - cron: '43 3 * * 0'
   workflow_dispatch:
@@ -18,14 +32,85 @@ on:
       rows:
         description: Comma-separated rows (default all)
         required: false
+# An edit that leaves the base alone (title, body) is a no-op: it reruns no rows and cancels nothing. Its own
+# concurrency group keeps it from cancelling the real run, changes and the rows skip, and parity-gate mirrors
+# the newest real run for the head commit. The mirror is needed because required checks read only the newest
+# run of this workflow on the head commit, and a skipped job counts as passing: a skipped parity-gate would
+# turn a red gate green, and a missing one would block the merge until the next push. The run name tells
+# the two apart by a fixed prefix the pull request cannot choose: "parity-noop: " for a no-op edit and
+# "parity: " for every other run, so a crafted title can neither hide a real run nor pose as one.
+run-name: "${{ github.event.action == 'edited' && !github.event.changes.base && format('parity-noop: PR {0} edit, parity-gate mirrors the last real run', github.event.pull_request.number) || github.event_name == 'pull_request' && format('parity: PR {0}, {1}', github.event.pull_request.number, github.event.pull_request.title) || format('parity: {0}', github.event_name) }}"
 permissions:
   contents: read
 concurrency:
-  group: parity-${{ github.ref }}
+  # A no-op edit gets a group of its own; pushes, a retargeted base, schedule and dispatch share the ref's group
+  # and cancel the older run.
+  group: parity-${{ github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-noop-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 jobs:
+  changes:
+    # Decides whether the rows run: true on schedule and dispatch, and on a pull request whose diff from its
+    # merge base with the base branch's current tip touches an editor path. Blob-free history is enough for
+    # names; a missing commit or failed fetch fails the job, and parity-gate then fails instead of passing an
+    # unchecked pull request.
+    name: changes
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      editor: ${{ steps.decide.outputs.editor }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: .github
+      - id: decide
+        name: Editor paths touched?
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "editor=true" >> "$GITHUB_OUTPUT"
+            echo "$EVENT: the rows run"
+            exit 0
+          fi
+          # The base branch as it is now, not as the event payload last saw it.
+          git fetch -q --no-tags --filter=blob:none origin "+refs/heads/$BASE_REF:refs/parity/base" "$HEAD_SHA"
+          # NUL-separated and unquoted, so a non-ASCII path is matched as written. --no-renames lists a renamed
+          # file under both names, so moving an editor file away counts.
+          changed="$RUNNER_TEMP/parity-changed"
+          git -c core.quotePath=false diff --name-only -z --no-renames "refs/parity/base...$HEAD_SHA" > "$changed"
+          editor=false
+          while IFS= read -r -d '' f; do
+            case "$f" in
+              app/BARKPARK_REF | app/renderer/vendor/* | app/main/canvas-bundle.js | app/main/barkpark.js | \
+              app/renderer/src/canvas-bundle.js | app/renderer/src/tabs/paper.js | \
+              app/renderer/paper-notion.css | app/shared/* | \
+              package-lock.json | app/package.json | app/package-lock.json | \
+              app/tests/parity.mjs | app/tests/parity-floors.json | app/tests/paper.live.mjs | \
+              app/tests/journey.live.mjs | app/tests/lib/* | app/tests/helpers/* | app/tests/ci/* | \
+              app/tests/fixtures/* | app/tests/visual-machine-text.mjs | app/tests/visual-fixtures.mjs | \
+              app/tests/bp-runner.test.mjs | \
+              .github/workflows/parity.yml)
+                editor=true ;;
+              # Matches the file name only, as a workflow paths glob would: not app/tests/editor-x/y.live.mjs.
+              app/tests/editor-*.live.mjs)
+                case "$f" in app/tests/editor-*/*) ;; *) editor=true ;; esac ;;
+            esac
+            if [ "$editor" = true ]; then echo "Editor path: $f"; break; fi
+          done < "$changed"
+          echo "editor=$editor" >> "$GITHUB_OUTPUT"
+          echo "$(tr -cd '\0' < "$changed" | wc -c | tr -d ' ') changed files from the merge base with $BASE_REF; editor=$editor"
   parity:
     name: Parity rows against a local Barkpark
+    needs: changes
+    if: (github.event.action != 'edited' || github.event.changes.base) && needs.changes.outputs.editor == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -145,3 +230,77 @@ jobs:
             app/test-results/editor-gap-assertions/
           if-no-files-found: ignore
           retention-days: 7
+  parity-gate:
+    # The check a ruleset requires. It always reports: green when no editor path changed, green when the
+    # rows ran and passed, red otherwise (rows failed, cancelled or timed out, or changes itself did not finish).
+    # On a no-op edit it runs too (see run-name above), and reports what the newest real run's gate reported.
+    name: parity-gate
+    needs: [changes, parity]
+    if: always()
+    runs-on: ubuntu-latest
+    # A mirror may wait for a real run still in its rows (changes 5 + rows 60 + gate 5 minutes, plus queueing).
+    timeout-minutes: ${{ github.event.action == 'edited' && !github.event.changes.base && 90 || 5 }}
+    permissions:
+      actions: read
+    steps:
+      - name: Decide
+        if: github.event.action != 'edited' || github.event.changes.base
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          EDITOR: ${{ needs.changes.outputs.editor }}
+          PARITY: ${{ needs.parity.result }}
+        run: |
+          if [ "$CHANGES" != success ]; then
+            echo "parity-gate: FAIL - the changes job ended '$CHANGES', so whether an editor path changed is unknown"
+            exit 1
+          fi
+          case "$EDITOR" in
+            false)
+              echo "parity-gate: PASS - no editor path changed; the parity rows were skipped and run weekly" ;;
+            true)
+              if [ "$PARITY" = success ]; then
+                echo "parity-gate: PASS - an editor path changed and the parity rows passed"
+              else
+                echo "parity-gate: FAIL - an editor path changed and the parity rows ended '$PARITY'"
+                exit 1
+              fi ;;
+            *)
+              echo "parity-gate: FAIL - the changes job gave no editor answer ('$EDITOR')"
+              exit 1 ;;
+          esac
+      - name: Mirror the newest real run for this head
+        if: github.event.action == 'edited' && !github.event.changes.base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SELF: ${{ github.run_id }}
+        run: |
+          # A real run is a pull_request run of this workflow on the head commit whose name starts "parity: "
+          # (run-name above); the newest by run id is chosen again on every poll, so a retarget that starts
+          # meanwhile takes over.
+          deadline=$(( $(date +%s) + 85 * 60 ))
+          while :; do
+            run="$(gh api "repos/$REPO/actions/workflows/parity.yml/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" \
+              --jq "[.workflow_runs[] | select(.id != $SELF and (.display_title | startswith(\"parity: \")))] | sort_by(.id) | last // empty | \"\(.id) \(.status)\"")"
+            if [ -z "$run" ]; then
+              echo "parity-gate: FAIL - no real run of this workflow for $HEAD_SHA to mirror; push or reopen to run it"
+              exit 1
+            fi
+            read -r id status <<< "$run"
+            if [ "$status" = completed ]; then
+              gate="$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '[.jobs[] | select(.name == "parity-gate")] | last | .conclusion // "missing"')"
+              if [ "$gate" = success ]; then
+                echo "parity-gate: PASS - no-op edit; run $id's parity-gate for $HEAD_SHA passed"
+                exit 0
+              fi
+              echo "parity-gate: FAIL - no-op edit; run $id's parity-gate for $HEAD_SHA ended '$gate'"
+              exit 1
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "parity-gate: FAIL - no-op edit; run $id for $HEAD_SHA was still '$status' after 85 minutes"
+              exit 1
+            fi
+            echo "Waiting for run $id ($status)"
+            sleep 30
+          done

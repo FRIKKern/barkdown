@@ -41,14 +41,16 @@ function evidenceFor(name, output) {
     const checks = report.results;
     const valid = Array.isArray(checks) && checks.length > 0 && checks.every(r => r && typeof r.name === 'string' && typeof r.ok === 'boolean');
     const passed = valid ? checks.filter(r => r.ok).length : 0;
-    return { green: Boolean(valid && passed === checks.length), summary: valid ? `${passed}/${checks.length} paper checks` : 'invalid or empty paper assertions' };
+    return { green: Boolean(valid && passed === checks.length), summary: valid ? `${passed}/${checks.length} paper checks` : 'invalid or empty paper assertions', total: valid ? checks.length : null };
   }
   if (typeof report.summary !== 'string') return { green: false, summary: 'malformed summary' };
   let counts = /^(\d+)\/(\d+) green$/.exec(report.summary);
-  if (counts && name !== 'opaque' && name !== 'paper') return { green: completeCount(counts[1], counts[2]), summary: report.summary };
+  if (counts && name !== 'opaque' && name !== 'paper') return { green: completeCount(counts[1], counts[2]), summary: report.summary, total: Number(counts[2]) };
   if (name === 'opaque') {
     counts = /^(\d+)\/(\d+) note block types mount editable; (\d+)\/(\d+) edits held by the server; (\d+)\/(\d+) slash inserts land on the server; editor bundle from the server$/.exec(report.summary);
-    if (counts) return { green: completeCount(counts[1], counts[2]) && completeCount(counts[3], counts[4]) && completeCount(counts[5], counts[6]) && report.bundle?.pass === true, summary: report.summary };
+    // The mount group follows the server's block types; the edits and slash groups are fixed lists in the
+    // row, so they alone are its floored total.
+    if (counts) return { green: completeCount(counts[1], counts[2]) && completeCount(counts[3], counts[4]) && completeCount(counts[5], counts[6]) && report.bundle?.pass === true, summary: report.summary, total: Number(counts[4]) + Number(counts[6]) };
   }
   return { green: false, summary: 'malformed or unsupported summary', reportedSummary: report.summary };
 }
@@ -77,7 +79,31 @@ const ROWS = [
   ['tablehead', 'editor-tablehead.live.mjs', '#26'],
 ];
 
-const wanted = (process.env.PARITY_ROWS ? process.env.PARITY_ROWS.split(',') : process.argv.slice(2)).map(s => s.trim()).filter(Boolean);
+// The ratchet (plan #4: a row can only go from red to green by a test). tests/parity-floors.json names every
+// row with the fewest assertions it may report. A row reporting fewer is red as weakened, so a row is never
+// greened by deleting its assertions, and the row set here must equal the floors file, so removing a row or
+// lowering a floor is a reviewed edit to that file rather than a silent drop. A null floor (no floor at all)
+// is accepted only for a row named in NULL_FLOOR_ROWS, so switching a floor off also takes an edit here; the
+// list is empty. `--check` validates the file and exits.
+const NULL_FLOOR_ROWS = new Set([]);
+const floorsFile = path.join(here, 'parity-floors.json');
+let floors;
+try { floors = JSON.parse(fs.readFileSync(floorsFile, 'utf8')).floors; } catch (e) { console.error(`parity floors unreadable (${floorsFile}): ${e.message}`); process.exit(2); }
+const floorProblems = [];
+if (!floors || typeof floors !== 'object' || Array.isArray(floors)) floorProblems.push('"floors" must be an object of row name to minimum assertions');
+else {
+  for (const [name] of ROWS) if (!Object.hasOwn(floors, name)) floorProblems.push(`row ${name} has no floor`);
+  for (const [name, floor] of Object.entries(floors)) {
+    if (!ROWS.some(([row]) => row === name)) floorProblems.push(`floor ${name} names no row (a removed row takes its floor with it, in the same reviewed change)`);
+    else if (floor === null) { if (!NULL_FLOOR_ROWS.has(name)) floorProblems.push(`floor ${name} is null, but only rows in NULL_FLOOR_ROWS may have no floor`); }
+    else if (!(Number.isSafeInteger(floor) && floor > 0)) floorProblems.push(`floor ${name} must be a positive integer`);
+  }
+}
+if (floorProblems.length) { console.error('parity floors do not match the rows:\n  ' + floorProblems.join('\n  ')); process.exit(2); }
+const args = process.argv.slice(2);
+if (args.includes('--check')) { console.log(`parity floors match ${ROWS.length} rows`); process.exit(0); }
+
+const wanted = (process.env.PARITY_ROWS ? process.env.PARITY_ROWS.split(',') : args).map(s => s.trim()).filter(Boolean);
 const rows = wanted.length ? ROWS.filter(([name]) => wanted.includes(name)) : ROWS;
 const unknown = wanted.filter(w => !ROWS.some(([name]) => name === w));
 if (unknown.length) { console.error('unknown rows: ' + unknown.join(', ') + '\nknown: ' + ROWS.map(r => r[0]).join(', ')); process.exit(2); }
@@ -94,10 +120,12 @@ for (const [name, script, proves] of rows) {
   const evidence = evidenceFor(name, out);
   const timedOut = r.error?.code === 'ETIMEDOUT';
   const failure = timedOut ? `timed out after ${Math.round(rowTimeoutMs / 1000)}s` : r.error ? `spawn error: ${r.error.code || r.error.message || 'unknown'}` : r.signal ? `signal ${r.signal}` : r.status !== 0 ? `exit ${r.status ?? 'unknown'}` : null;
-  const summary = failure ? `${failure}; ${evidence.summary}` : evidence.summary;
-  const green = failure === null && evidence.green;
+  const floor = floors[name];
+  const weakened = floor !== null && Number.isSafeInteger(evidence.total) && evidence.total < floor;
+  const summary = [failure, evidence.summary, weakened ? `weakened: ${evidence.total} assertions, floor ${floor}` : null].filter(Boolean).join('; ');
+  const green = failure === null && evidence.green && !weakened;
   const seconds = Math.round((Date.now() - started) / 1000);
-  results.push({ name, script, proves, summary, green, seconds, status: r.status, signal: r.signal || null, processFailure: failure, timedOut, evidence });
+  results.push({ name, script, proves, summary, green, seconds, status: r.status, signal: r.signal || null, processFailure: failure, timedOut, floor, weakened, evidence });
   console.log(`${green ? 'GREEN' : 'RED  '} ${name.padEnd(12)} ${summary.padEnd(28)} ${seconds}s  (${proves})`);
   if (!green) {
     // The failing rows' details, so the CI log says which behaviour broke, not just "red".
@@ -111,11 +139,11 @@ const greens = results.filter(r => r.green).length;
 const md = [
   `## Editor parity: ${greens}/${results.length} rows green`,
   '',
-  '| Row | Proves | Result | Time |',
-  '|---|---|---|---|',
-  ...results.map(r => `| ${r.green ? '🟢' : '🔴'} \`${r.name}\` | ${r.proves} | ${r.summary} | ${r.seconds}s |`),
+  '| Row | Proves | Result | Floor | Time |',
+  '|---|---|---|---|---|',
+  ...results.map(r => `| ${r.green ? '🟢' : '🔴'} \`${r.name}\` | ${r.proves} | ${r.summary} | ${r.floor ?? 'server'} | ${r.seconds}s |`),
   '',
-  `Each row drives the real Electron app against a local Barkpark and compares the canvas with the server. Scripts under \`app/tests/\`; the matrix is \`docs/EDITOR-PARITY.md\`.`,
+  `Each row drives the real Electron app against a local Barkpark and compares the canvas with the server. Floor is the fewest assertions the row may report (\`app/tests/parity-floors.json\`); fewer is red. Scripts under \`app/tests/\`; the matrix is \`docs/EDITOR-PARITY.md\`.`,
 ].join('\n');
 fs.writeFileSync(path.join(appDir, 'test-results', 'parity.md'), md + '\n');
 fs.writeFileSync(path.join(appDir, 'test-results', 'parity.json'), JSON.stringify({ at: new Date().toISOString(), greens, total: results.length, rows: results }, null, 2) + '\n');
