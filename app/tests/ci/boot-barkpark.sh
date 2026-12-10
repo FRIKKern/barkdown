@@ -54,7 +54,9 @@ echo $phx_pid > /tmp/barkpark-phx.pid
 # The runtime record app/tests/lib/bp-runner.mjs requires before any CLI call: this server, its token and
 # its process. Later steps find it through BARKDOWN_OWNED_RUNTIME; a server this script did not start has none.
 record="${RUNNER_TEMP:-/tmp}/barkdown-owned-runtime.json"
-printf '{"server":"http://localhost:%s","token":"barkpark-dev-token","dataset":"production","pid":%s,"barkpark":{"source":"%s","commit":"%s"}}\n' "$port" "$phx_pid" "$dir" "$barkpark_commit" > "$record"
+# JSON-escape the checkout path: a backslash or a quote in it would otherwise make the record unreadable.
+json_dir=$(printf '%s' "$dir" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+printf '{"server":"http://localhost:%s","token":"barkpark-dev-token","dataset":"production","pid":%s,"barkpark":{"source":"%s","commit":"%s"}}\n' "$port" "$phx_pid" "$json_dir" "$barkpark_commit" > "$record"
 if [ -n "${GITHUB_ENV:-}" ]; then echo "BARKDOWN_OWNED_RUNTIME=$record" >> "$GITHUB_ENV"; fi
 for i in $(seq 1 120); do
   if curl -fsS "http://localhost:${port}/status.json" >/dev/null 2>&1; then

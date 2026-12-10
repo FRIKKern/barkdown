@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   PARAGRAPH_SINCE, bootedBarkpark, assertParagraphBackend, canvasRuns, serverRuns, assertRichRuns,
@@ -75,7 +76,7 @@ test('the guard reads the booted checkout from the runtime record and fails loud
   const shots = { BARKDOWN_OWNED_RUNTIME: file, BARKDOWN_SHOTS_BP_COMMIT: 'b'.repeat(40), BARKDOWN_TEST_BP_SOURCE: '/elsewhere/barkpark' };
   assert.deepEqual(bootedBarkpark(shots), { source: path.resolve('/elsewhere/barkpark'), commit: 'b'.repeat(40), release: false });
   assert.deepEqual(bootedBarkpark({ ...shots, BARKDOWN_SHOTS_BP_RELEASE: '/runtime' }), { source: '/runtime', commit: 'b'.repeat(40), release: true });
-  assert.deepEqual(bootedBarkpark({ BARKDOWN_OWNED_RUNTIME: file, BARKDOWN_SHOTS_BP_COMMIT: 'b'.repeat(40) }).source, path.resolve(new URL('../../../barkpark-editor', import.meta.url).pathname));
+  assert.deepEqual(bootedBarkpark({ BARKDOWN_OWNED_RUNTIME: file, BARKDOWN_SHOTS_BP_COMMIT: 'b'.repeat(40) }).source, path.resolve(fileURLToPath(new URL('../../../barkpark-editor', import.meta.url))));
   assert.throws(() => assertParagraphBackend(bootedBarkpark({ ...shots, BARKDOWN_SHOTS_BP_RELEASE: '/runtime' })), /packaged release/);
   assert.throws(() => bootedBarkpark({}), /has no runtime record/);
   assert.throws(() => bootedBarkpark({ BARKDOWN_OWNED_RUNTIME: path.join(dir, 'missing.json') }), /cannot be read/);
