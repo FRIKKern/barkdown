@@ -1,0 +1,25 @@
+{
+  "about": "The fewest assertions each parity row may report (app/tests/parity.mjs). Fewer is red as weakened. null: the count follows the server (opaque counts the server's block types). Adding, removing or lowering a row here is the reviewed part of the change; raise a floor when a row gains assertions.",
+  "floors": {
+    "tables": 11,
+    "multiblock": 11,
+    "opaque": null,
+    "images": 6,
+    "row14": 4,
+    "ime": 4,
+    "perf": 3,
+    "gaps": 14,
+    "paper": 11,
+    "highlight": 6,
+    "find": 6,
+    "emoji": 4,
+    "mention": 4,
+    "subsup": 8,
+    "align": 6,
+    "linkpreview": 6,
+    "codehl": 4,
+    "tablespans": 7,
+    "tablewidths": 5,
+    "tablehead": 6
+  }
+}
