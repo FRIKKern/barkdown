@@ -32,10 +32,18 @@ on:
       rows:
         description: Comma-separated rows (default all)
         required: false
+# An edit that leaves the base alone (title, body) is a no-op: it reruns no rows and cancels nothing. Its own
+# concurrency group keeps it from cancelling the real run, changes and the rows skip, and parity-gate mirrors
+# the newest real run for the head commit. The mirror is needed because required checks read only the newest
+# run of this workflow on the head commit, and a skipped job counts as passing: a skipped parity-gate would
+# turn a red gate green, and a missing one would block the merge until the next push. The run name marks it.
+run-name: ${{ github.event.action == 'edited' && !github.event.changes.base && format('No-op edit of PR {0}, parity-gate mirrors the last real run', github.event.pull_request.number) || '' }}
 permissions:
   contents: read
 concurrency:
-  group: parity-${{ github.ref }}
+  # A no-op edit gets a group of its own; pushes, a retargeted base, schedule and dispatch share the ref's group
+  # and cancel the older run.
+  group: parity-${{ github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-noop-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 jobs:
   changes:
@@ -44,6 +52,7 @@ jobs:
     # names; a missing commit or failed fetch fails the job, and parity-gate then fails instead of passing an
     # unchecked pull request.
     name: changes
+    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -97,7 +106,7 @@ jobs:
   parity:
     name: Parity rows against a local Barkpark
     needs: changes
-    if: needs.changes.outputs.editor == 'true'
+    if: (github.event.action != 'edited' || github.event.changes.base) && needs.changes.outputs.editor == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -220,14 +229,18 @@ jobs:
   parity-gate:
     # The check a ruleset requires. It always reports: green when no editor path changed, green when the
     # rows ran and passed, red otherwise (rows failed, cancelled or timed out, or changes itself did not finish).
+    # On a no-op edit it runs too (see run-name above), and reports what the newest real run's gate reported.
     name: parity-gate
     needs: [changes, parity]
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
+    # A mirror may wait for a real run still in its rows (changes 5 + rows 60 + gate 5 minutes, plus queueing).
+    timeout-minutes: ${{ github.event.action == 'edited' && !github.event.changes.base && 90 || 5 }}
+    permissions:
+      actions: read
     steps:
       - name: Decide
+        if: github.event.action != 'edited' || github.event.changes.base
         env:
           CHANGES: ${{ needs.changes.result }}
           EDITOR: ${{ needs.changes.outputs.editor }}
@@ -251,3 +264,38 @@ jobs:
               echo "parity-gate: FAIL - the changes job gave no editor answer ('$EDITOR')"
               exit 1 ;;
           esac
+      - name: Mirror the newest real run for this head
+        if: github.event.action == 'edited' && !github.event.changes.base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SELF: ${{ github.run_id }}
+        run: |
+          # A real run is any pull_request run of this workflow on the head commit that is not a no-op edit; the
+          # newest one is chosen again on every poll, so a retarget that starts meanwhile takes over.
+          deadline=$(( $(date +%s) + 85 * 60 ))
+          while :; do
+            run="$(gh api "repos/$REPO/actions/workflows/parity.yml/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" \
+              --jq "[.workflow_runs[] | select(.id != $SELF and (.display_title | startswith(\"No-op edit of PR \") | not))] | sort_by(.created_at) | last // empty | \"\(.id) \(.status)\"")"
+            if [ -z "$run" ]; then
+              echo "parity-gate: FAIL - no real run of this workflow for $HEAD_SHA to mirror; push or reopen to run it"
+              exit 1
+            fi
+            read -r id status <<< "$run"
+            if [ "$status" = completed ]; then
+              gate="$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '[.jobs[] | select(.name == "parity-gate")] | last | .conclusion // "missing"')"
+              if [ "$gate" = success ]; then
+                echo "parity-gate: PASS - no-op edit; run $id's parity-gate for $HEAD_SHA passed"
+                exit 0
+              fi
+              echo "parity-gate: FAIL - no-op edit; run $id's parity-gate for $HEAD_SHA ended '$gate'"
+              exit 1
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "parity-gate: FAIL - no-op edit; run $id for $HEAD_SHA was still '$status' after 85 minutes"
+              exit 1
+            fi
+            echo "Waiting for run $id ($status)"
+            sleep 30
+          done
