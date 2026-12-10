@@ -9,6 +9,8 @@ import { CATEGORIES, DEFAULT_OUT, checkArtefacts, checkCatalog, contentHash, res
 
 const alias = (...segs) => ({ t: 'alias', segs });
 const atom = v => ({ t: 'atom', v });
+const list = (atoms, keys = [], dyn = false) => ({ t: 'list', atoms, keys, dyn });
+const v = name => ({ t: 'var', name });
 
 // One module per file. `defs` entries: { name, arity, min?, kind?, sites: [...] }.
 function source(file, module, { aliases = [], attrs = [], imports = [], defs = [] } = {}) {
@@ -50,8 +52,9 @@ function fixture() {
       defs: [
         { name: 'promote', arity: 3, sites: [remote(alias('File'), 'rename', 2)] },
         { name: 'render', arity: 2, sites: [remote(alias('System'), 'cmd', 3)] },
-        { name: 'checksum', arity: 1, sites: [remote(alias('File'), 'stream!', 2, { atoms: [] })] },
-        { name: 'journal', arity: 1, sites: [remote(alias('File'), 'open', 2, { atoms: ['append', 'binary'] })] },
+        { name: 'checksum', arity: 1, sites: [remote(alias('File'), 'stream!', 2, { rd: true, as: [{ t: 'var', name: 'p' }, { t: 'number' }] })] },
+        { name: 'journal', arity: 1, sites: [remote(alias('File'), 'open', 2, { as: [{ t: 'var', name: 'p' }, list(['append', 'binary'])] })] },
+        { name: 'peek', arity: 1, sites: [remote(alias('File'), 'stream!', 2, { as: [{ t: 'var', name: 'p' }, { t: 'number' }] })] },
         { name: 'root', arity: 0, sites: [remote(alias('Media'), 'upload_dir', 0)] },
       ],
     }),
@@ -122,10 +125,11 @@ test('defdelegate links the delegate to its target', () => {
 test('native effects are listed with media scope; mode-dependent file opens do not seed writers', () => {
   const kinds = catalog.unresolved['native-effects'].map(u => `${u.kind}:${u.form}`);
   assert.ok(kinds.includes('process:System.cmd/3'));
-  assert.ok(kinds.includes('filesystem:File.stream!/2'));
+  assert.ok(kinds.includes('filesystem:File.stream!/2'), 'unconsumed File.stream! is listed');
+  assert.ok(writer('Barkpark.Media.Renditions.peek/1'), 'unconsumed File.stream! is a writer candidate');
   assert.ok(writer('Barkpark.Media.Renditions.render/2'));
   assert.ok(writer('Barkpark.Media.Renditions.journal/1'), 'File.open with :append is a write');
-  assert.equal(writer('Barkpark.Media.Renditions.checksum/1'), undefined);
+  assert.equal(writer('Barkpark.Media.Renditions.checksum/1'), undefined, 'File.stream! consumed as a source is a read');
 });
 
 test('sinks outside media scope are listed but are not writers unless the function uses a media path helper', () => {
@@ -143,8 +147,10 @@ test('unresolved local calls are listed when their name/arity matches a writer',
 });
 
 test('sink table and media scope rule', () => {
-  assert.equal(sinkOf('Image', 'write', 3, { a1: atom('memory') }).writer, 'in-memory');
-  assert.equal(sinkOf('Image', 'write', 3, { a1: { t: 'var', name: 'dest' } }).writer, 'destination-dependent');
+  assert.equal(sinkOf('Image', 'write', 3, { as: [v('img'), atom('memory'), list([])] }).writer, 'in-memory');
+  assert.equal(sinkOf('Image', 'write', 3, { as: [v('img'), v('dest'), list([])] }).writer, 'destination-dependent');
+  assert.equal(sinkOf('Image', 'write', 3, { p: true, as: [atom('memory'), list([])] }).writer, 'in-memory', 'img |> Image.write(:memory, opts): the piped image is argument 0');
+  assert.equal(sinkOf('Image', 'write', 2, { p: true, as: [v('dest')] }).writer, 'destination-dependent');
   assert.equal(sinkOf('Vix.Vips.Image', 'write_to_file', 3).writer, 'yes');
   assert.equal(sinkOf('Vix.Vips.Image', 'write_to_buffer', 2).writer, 'in-memory');
   assert.equal(sinkOf('Req', 'request', 1).writer, 'method-dependent');
@@ -201,16 +207,29 @@ test('a hand edit that removes a writer and fixes every count is refused by the 
   }
 });
 
-test('IO writes, archive, dets and HTTP clients are sinks', () => {
-  assert.equal(sinkOf('IO', 'binwrite', 2, { a0: { t: 'var', name: 'device' } }).writer, 'device-dependent');
-  assert.equal(sinkOf('IO', 'binwrite', 2, { a0: atom('stdio') }), null);
-  assert.equal(sinkOf('File', 'open', 2, { atoms: ['binary', 'read_write'] }).writer, 'yes');
-  assert.equal(sinkOf('File', 'stream!', 1, { wt: true }).writer, 'yes');
-  assert.equal(sinkOf('File', 'stream!', 2, {}).writer, 'mode-dependent');
+test('IO writes, archive, dets and HTTP clients are sinks; only literal safe destinations are suppressed', () => {
+  assert.equal(sinkOf('IO', 'binwrite', 2, { as: [v('device'), v('data')] }).writer, 'device-dependent');
+  assert.equal(sinkOf('IO', 'binwrite', 2, { as: [atom('stdio'), v('data')] }), null);
+  assert.equal(sinkOf('IO', 'write', 2, { p: true, as: [atom('stdio')] }).writer, 'device-dependent', 'device |> IO.write(:stdio) writes "stdio" to device');
+  assert.equal(sinkOf('IO', 'write', 1, { p: true, as: [] }), null, 'IO.write/1 is standard output');
+  assert.equal(sinkOf('File', 'open', 2, { as: [v('p'), list(['binary', 'read_write'])] }).writer, 'yes');
+  assert.equal(sinkOf('File', 'open', 2, { as: [v('p'), list(['read', 'binary'])] }), null);
+  assert.equal(sinkOf('File', 'open', 2, { as: [v('p'), v('modes')] }).writer, 'mode-dependent');
+  assert.equal(sinkOf('File', 'open', 1, { as: [v('p')] }), null);
+  assert.equal(sinkOf('File', 'stream!', 1, { wt: true, as: [v('p')] }).writer, 'yes');
+  assert.equal(sinkOf('File', 'stream!', 2, { rd: true, as: [v('p'), v('size')] }).writer, 'mode-dependent', 'a runtime argument may be modes');
   assert.equal(sinkOf(':erl_tar', 'add', 4).writer, 'yes');
   assert.equal(sinkOf(':erl_tar', 'table', 1), null);
-  assert.equal(sinkOf(':zip', 'extract', 2, { atoms: ['memory'] }).writer, 'in-memory');
-  assert.equal(sinkOf(':dets', 'insert', 2).writer, 'yes');
+  assert.equal(sinkOf(':erl_tar', 'extract', 2, { as: [v('t'), list(['memory'])] }).writer, 'in-memory');
+  assert.equal(sinkOf(':erl_tar', 'extract', 2, { as: [v('t'), list(['memory'], ['cwd'])] }).writer, 'yes');
+  assert.equal(sinkOf(':zip', 'extract', 2, { as: [v('z'), list(['memory'])] }).writer, 'in-memory');
+  assert.equal(sinkOf(':zip', 'extract', 2, { as: [v('z'), { t: 'call', name: 'if', argc: 2 }] }).writer, 'destination-dependent', 'conditional options are runtime');
+  assert.equal(sinkOf(':zip', 'extract', 2, { as: [v('z'), list(['memory'], [], true)] }).writer, 'destination-dependent', 'a list with runtime elements is runtime');
+  assert.equal(sinkOf(':zip', 'extract', 1, { as: [v('z')] }).writer, 'yes');
+  assert.equal(sinkOf(':zip', 'zip_get', 1, { as: [v('h')] }).writer, 'destination-dependent');
+  for (const name of ['insert', 'update_counter', 'delete', 'delete_object', 'match_delete', 'insert_new', 'delete_all_objects', 'close']) {
+    assert.equal(sinkOf(':dets', name, 2).writer, 'yes', ':dets.' + name);
+  }
   assert.equal(sinkOf(':httpc', 'request', 4).category, 'network');
   assert.equal(sinkOf('Mint.HTTP', 'request', 5).category, 'network');
 });

@@ -344,8 +344,22 @@ defmodule MediaWriterCatalog.Extract do
 
   def walk({:quote, _, args}, ctx, acc), do: walk(args, %{ctx | quote: true}, acc)
 
+  # `for x <- File.stream!(path)` consumes the stream as a source (a read).
+  def walk({:for, _meta, args}, ctx, acc) when is_list(args) do
+    Enum.reduce(args, acc, fn
+      {:<-, _, [pattern, enum]}, acc ->
+        enum_ctx = if file_stream?(enum), do: Map.put(ctx, :read_node, enum), else: ctx
+        walk(enum, enum_ctx, walk(pattern, ctx, acc))
+
+      arg, acc ->
+        walk(arg, ctx, acc)
+    end)
+  end
+
   def walk({:|>, _meta, [lhs, rhs]}, ctx, acc) do
-    acc = walk(lhs, ctx, acc)
+    tail = case lhs do {:|>, _, [_, last]} -> last; other -> other end
+    lhs_ctx = if enum_call?(rhs) and file_stream?(tail), do: Map.put(ctx, :read_node, tail), else: ctx
+    acc = walk(lhs, lhs_ctx, acc)
     walk_call(rhs, ctx, acc, true)
   end
 
@@ -389,30 +403,34 @@ defmodule MediaWriterCatalog.Extract do
           |> Map.put(:ac, arg_calls(args))
           |> Map.put(:atoms, arg_atoms(args))
           |> then(fn f -> case args do [_, second | _] -> Map.put(f, :a1, form(second)); _ -> f end end)
+          |> Map.put(:as, Enum.map(args, &shape/1))
         _ -> fields
       end
 
     fields = maybe_apply(fields, r, name, args)
     fields = if Map.get(ctx, :write_target), do: Map.put(fields, :wt, true), else: fields
-    ctx = Map.delete(ctx, :write_target)
-    _ = meta
+    node = {{:., meta, [receiver, name]}, cmeta, args}
+    fields = if Map.get(ctx, :read_node) == node, do: Map.put(fields, :rd, true), else: fields
+    ctx = ctx |> Map.delete(:write_target) |> then(fn c -> if Map.get(c, :read_node) == node, do: Map.delete(c, :read_node), else: c end)
     acc = site(acc, ctx, cmeta, fields)
     acc = walk(receiver, ctx, acc)
 
-    # Enum.into/Stream.into(_, File.stream!(path)): the stream is a write target.
+    # Enum/Stream calls: an explicit File.stream! enumerable (first argument) is
+    # read; the collectable of Enum.into/Stream.into is a write target.
+    enum? = enum_call?(node)
     collectable = if piped, do: 0, else: 1
 
-    if r in [%{t: "alias", segs: ["Enum"]}, %{t: "alias", segs: ["Stream"]}] and name == :into do
-      args
-      |> Enum.with_index()
-      |> Enum.reduce(acc, fn
-        {{{:., _, [{:__aliases__, _, [:File]}, :stream!]}, _, _} = arg, ^collectable}, acc -> walk(arg, Map.put(ctx, :write_target, true), acc)
-        {arg, _}, acc -> walk(arg, ctx, acc)
-      end)
-    else
-      walk(args, ctx, acc)
-    end
+    args
+    |> Enum.with_index()
+    |> Enum.reduce(acc, fn {arg, index}, acc ->
+      cond do
+        enum? and name == :into and index == collectable and file_stream?(arg) -> walk(arg, Map.put(ctx, :write_target, true), acc)
+        enum? and not piped and index == 0 and file_stream?(arg) -> walk(arg, Map.put(ctx, :read_node, arg), acc)
+        true -> walk(arg, ctx, acc)
+      end
+    end)
   end
+
 
   defp walk_call({{:., _, [fun]}, cmeta, args}, ctx, acc, piped) when is_list(args) do
     acc = site(acc, ctx, cmeta, %{k: "fun-call", r: form(fun), n: nil, a: length(args), p: piped, np: false})
@@ -441,6 +459,33 @@ defmodule MediaWriterCatalog.Extract do
   end
 
   defp walk_call(other, ctx, acc, _piped), do: walk(other, ctx, acc)
+
+  defp enum_call?({{:., _, [{:__aliases__, _, [mod]}, name]}, _, args}) when mod in [:Enum, :Stream] and is_atom(name) and is_list(args), do: true
+  defp enum_call?(_), do: false
+
+  defp file_stream?({{:., _, [{:__aliases__, _, [:File]}, :stream!]}, _, args}) when is_list(args), do: true
+  defp file_stream?(_), do: false
+
+  # Literal shape of an argument: only literal lists/atoms/numbers/strings are
+  # trusted to prove a destination safe; everything else stays runtime.
+  def shape(list) when is_list(list) do
+    elements =
+      Enum.map(list, fn
+        atom when is_atom(atom) -> {:atom, Atom.to_string(atom)}
+        {key, _} when is_atom(key) -> {:key, Atom.to_string(key)}
+        {:{}, _, [key | _]} when is_atom(key) -> {:key, Atom.to_string(key)}
+        _ -> :dynamic
+      end)
+
+    %{t: "list",
+      atoms: for({:atom, a} <- elements, do: a),
+      keys: for({:key, k} <- elements, do: k),
+      dyn: Enum.member?(elements, :dynamic)}
+  end
+
+  def shape(value) when is_integer(value) or is_float(value), do: %{t: "number"}
+  def shape(value) when is_binary(value), do: %{t: "string"}
+  def shape(value), do: form(value)
 
   defp walk_special({_name, _meta, args}, ctx, acc) when is_list(args), do: walk(args, ctx, acc)
   defp walk_special({a, _meta, b}, ctx, acc), do: walk(b, ctx, walk(a, ctx, acc))

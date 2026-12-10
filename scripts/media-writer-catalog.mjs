@@ -43,36 +43,77 @@ const HTTP = new Set(['request', 'request!', 'put', 'put!', 'delete', 'delete!',
 
 const WRITE_MODES = ['write', 'append', 'exclusive', 'read_write'];
 const STD_DEVICES = ['stdio', 'standard_io', 'stderr', 'standard_error'];
-// Writer values that make a media-scoped sink a writer. `mode-dependent`,
-// `device-dependent` and `in-memory` sinks are listed but do not seed writers.
-export const WRITER_VALUES = new Set(['yes', 'native-unknown', 'method-dependent', 'destination-dependent', 'device-dependent']);
+// Writer values that make a media-scoped sink a writer. Only `in-memory` sinks
+// (a literal in-memory destination at the call site) are listed without seeding
+// writers. A sink is suppressed entirely only when the call site proves it safe:
+// a literal read mode, a stream consumed as a source, or a literal standard device.
+export const WRITER_VALUES = new Set(['yes', 'native-unknown', 'method-dependent', 'destination-dependent', 'device-dependent', 'mode-dependent']);
+
+const ZIP_WRITE = { create: 2, zip: 2, extract: 1, unzip: 1 }; // name -> options position (absent = disk)
+const TAR_WRITE = new Set(['create', 'add', 'close', 'init']);
+
+// Effective arguments: a piped value becomes argument 0 and is never a literal.
+export function effectiveArgs(site) {
+  const explicit = site.as ?? [];
+  return site.p ? [{ t: 'piped' }, ...explicit] : explicit;
+}
+const isLiteralList = shape => shape?.t === 'list' && !shape.dyn;
+const literalMemory = shape => isLiteralList(shape) && shape.atoms.includes('memory') && !shape.keys.includes('cwd');
+
+// Mode argument: absent or a literal list/atom without write modes is a read.
+function modeOf(shape) {
+  if (shape === undefined) return 'read';
+  if (isLiteralList(shape)) return WRITE_MODES.some(m => shape.atoms.includes(m)) ? 'yes' : 'read';
+  if (shape.t === 'atom') return WRITE_MODES.includes(shape.v) ? 'yes' : 'read';
+  return 'mode-dependent';
+}
 
 export function sinkOf(module, name, arity, site = {}) {
-  const atoms = site.atoms ?? [];
-  const modeWriter = WRITE_MODES.some(mode => atoms.includes(mode)) ? 'yes' : 'mode-dependent';
+  const args = effectiveArgs(site);
+  const file = writer => (writer === 'read' ? null : { category: 'filesystem', writer });
   if (module === 'File') {
-    if (FILE_WRITE.has(name)) return { category: 'filesystem', writer: 'yes' };
-    if (name === 'stream!' && site.wt) return { category: 'filesystem', writer: 'yes' };
-    if (FILE_MODE.has(name)) return { category: 'filesystem', writer: modeWriter };
+    if (FILE_WRITE.has(name)) return file('yes');
+    if (name === 'stream!') {
+      // File.stream!(path, line_or_bytes, modes) or the older (path, modes, line_or_bytes).
+      const rest = args.slice(1);
+      if (site.wt || rest.some(a => isLiteralList(a) && WRITE_MODES.some(m => a.atoms.includes(m)))) return file('yes');
+      const literalOnly = rest.every(a => isLiteralList(a) || ['number', 'atom', 'string'].includes(a.t));
+      return file(site.rd && literalOnly ? 'read' : 'mode-dependent');
+    }
+    if (FILE_MODE.has(name)) return file(modeOf(args[1]));
     return null;
   }
-  if (module === ':erl_tar' || module === ':zip') {
-    if (name === 'open') return { category: 'filesystem', writer: modeWriter };
-    if (!['create', 'add', 'close', 'extract', 'init', 'zip', 'unzip'].includes(name)) return null;
-    return { category: 'filesystem', writer: atoms.includes('memory') ? 'in-memory' : 'yes' };
+  if (module === ':zip') {
+    if (name in ZIP_WRITE) {
+      const options = args[ZIP_WRITE[name]];
+      return file(options === undefined ? 'yes' : literalMemory(options) ? 'in-memory' : isLiteralList(options) ? 'yes' : 'destination-dependent');
+    }
+    if (name === 'zip_get') return file('destination-dependent'); // disk unless the handle was opened with :memory
+    return null;
+  }
+  if (module === ':erl_tar') {
+    if (TAR_WRITE.has(name)) return file('yes');
+    if (name === 'extract') {
+      const options = args[1];
+      return file(options === undefined ? 'yes' : literalMemory(options) ? 'in-memory' : isLiteralList(options) ? 'yes' : 'destination-dependent');
+    }
+    if (name === 'open') return file(modeOf(args[1]));
+    return null;
   }
   if (module === ':dets') {
-    return ['open_file', 'insert', 'insert_new', 'delete', 'delete_object', 'delete_all_objects', 'sync'].includes(name)
-      ? { category: 'filesystem', writer: 'yes' } : null;
+    return ['open_file', 'insert', 'insert_new', 'delete', 'delete_object', 'delete_all_objects', 'match_delete', 'select_delete',
+      'update_counter', 'update_element', 'init_table', 'from_ets', 'sync', 'close'].includes(name) ? file('yes') : null;
   }
   if (module === ':file' || module === ':prim_file') {
-    if (ERL_FILE_WRITE.has(name)) return { category: 'filesystem', writer: 'yes' };
-    if (ERL_FILE_MODE.has(name)) return { category: 'filesystem', writer: modeWriter };
+    if (ERL_FILE_WRITE.has(name)) return file('yes');
+    if (ERL_FILE_MODE.has(name)) return file(modeOf(args[1]));
     return null;
   }
-  if (module === 'IO' && ['binwrite', 'write'].includes(name) && arity === 2) {
-    if (site.a0?.t === 'atom' && STD_DEVICES.includes(site.a0.v)) return null;
-    return { category: 'filesystem', writer: 'device-dependent' };
+  if (module === 'IO' && ['binwrite', 'write'].includes(name)) {
+    if (args.length < 2) return null; // IO.write/1 writes to standard output
+    const device = args[0];
+    if (device?.t === 'atom' && STD_DEVICES.includes(device.v)) return null;
+    return file('device-dependent');
   }
   if ((module === 'System' && ['cmd', 'shell'].includes(name)) || (module === 'Port' && name === 'open')
     || (module === ':os' && name === 'cmd') || (module === ':erlang' && name === 'open_port')
@@ -82,7 +123,7 @@ export function sinkOf(module, name, arity, site = {}) {
   if (module.startsWith('Vix.') || module === 'Image' || module.startsWith('Image.')) {
     if (name === 'write_to_file' || (/save$/.test(name) && !/buffer|stream/.test(name))) return { category: 'nif', writer: 'yes' };
     if ((module === 'Image' && ['write', 'write!'].includes(name))) {
-      const target = site.a1;
+      const target = effectiveArgs(site)[1];
       return { category: 'nif', writer: target?.t === 'atom' && target.v === 'memory' ? 'in-memory' : 'destination-dependent' };
     }
     return { category: 'nif', writer: 'in-memory' };
@@ -557,7 +598,12 @@ export function resolveCatalog(raw, source = {}) {
         process: 'external process: written paths and completion are decided outside the BEAM',
         nif: sink.writer === 'yes' ? 'native image library writes outside the BEAM; settlement not observable here' : 'native image library call (in-memory by name); effects not inspected',
         network: 'HTTP request: method and remote object-store effect are runtime values; settlement is remote',
-        filesystem: sink.writer === 'mode-dependent' ? 'open/stream mode is an argument; write intent not resolved' : 'IO device may be a file; device not resolved',
+        filesystem: {
+          'mode-dependent': 'open/stream mode or use is a runtime value at the call site; treated as a writer candidate',
+          'destination-dependent': 'archive destination or options are runtime values (or a zip_get handle); treated as a writer candidate',
+          'device-dependent': 'IO device is not a literal standard device; treated as a writer candidate',
+          'in-memory': 'literal :memory option and no :cwd at the call site; result stays in memory',
+        }[sink.writer],
       }[sink.category] });
   }
   for (const c of CATEGORIES) unresolved[c].sort(byPosition);
@@ -645,9 +691,11 @@ export function resolveCatalog(raw, source = {}) {
   };
 }
 
-export const SINK_TABLE = 'File writes, File.open/File.stream! with a write mode or as an Enum.into/Stream.into target, '
-  + ':file/:prim_file writes, :erl_tar/:zip archive writes, :dets writes, IO.binwrite/IO.write to a non-standard device, '
-  + 'System.cmd/System.shell/Port.open/:os.cmd/:erlang.open_port/MuonTrap/Exile/ExPTY processes, Vix/Image NIFs, '
+export const SINK_TABLE = 'File writes; File.open, :file.open and :erl_tar.open unless the mode is a literal read mode; '
+  + 'File.stream! unless consumed as a source by Enum/Stream/for with only literal options; :file/:prim_file writes; '
+  + ':zip create/zip/extract/unzip/zip_get and :erl_tar create/add/close/init/extract (in memory only with a literal :memory option and no :cwd); '
+  + ':dets writes, mutators and close; IO.binwrite/IO.write unless the device is a literal standard device; '
+  + 'System.cmd/System.shell/Port.open/:os.cmd/:erlang.open_port/MuonTrap/Exile/ExPTY processes; Vix/Image NIFs; '
   + 'and HTTP via Req (request/put/delete/post/patch/run and bang forms), :httpc.request and Mint.HTTP.request';
 
 export const LIMITS = [
@@ -756,6 +804,18 @@ export function extractorSelfTest(elixir, work) {
   expect(c.sinks.some(s => s.function === 'collect/2' && s.target === 'File.stream!/1' && s.writer === 'yes'), 'File.stream! as an into target not a write');
   expect(c.sinks.some(s => s.function === 'tarball/2' && s.target === ':erl_tar.create/3' && s.writer === 'yes'), ':erl_tar.create not a write');
   expect(c.sinks.some(s => s.function === 'wide/1' && s.writer === 'yes'), 'write mode lost from a long option list');
+  const sinkFor = fn => c.sinks.filter(s => s.function === fn);
+  const writerFor = fn => sinkFor(fn).map(s => s.writer).join(',');
+  expect(writerFor('unzip_maybe/3') === 'destination-dependent', 'conditional :memory option suppressed a :zip.extract write');
+  expect(writerFor('unzip_memory/1') === 'in-memory', 'literal [:memory] :zip.extract not in memory');
+  expect(writerFor('unzip_get/1') === 'destination-dependent', ':zip.zip_get not a writer candidate');
+  expect(writerFor('log_stdio/1') === 'device-dependent', 'piped IO.write device taken from the data argument');
+  expect(sinkFor('say/1').length === 0, 'IO.write to literal :stdio listed as a write');
+  expect(writerFor('bump/1') === 'yes' && writerFor('shut/1') === 'yes', ':dets mutator or close not a write');
+  expect(sinkFor('checksum/1').length === 0 && sinkFor('lines/1').length === 0, 'File.stream! consumed as a source listed as a write');
+  expect(writerFor('lazy/1') === 'mode-dependent', 'unconsumed File.stream! not a writer candidate');
+  expect(sinkFor('read_open/1').length === 0, 'literal read-mode File.open listed as a write');
+  expect(writerFor('var_open/2') === 'mode-dependent', 'runtime-mode File.open not a writer candidate');
   return { status: 'passed', modules: c.totals.modules, sites: c.totals.syntaxSites };
 }
 

@@ -1,12 +1,12 @@
 {
-  "contentHash": "8e00e92b1b07645ebc349fe9e41f28681540aea327aa79194a27885ea654f4da",
+  "contentHash": "b6e06ed37c6e61af5ea052574667983baae085b30448da83c0f5a0840ac045bf",
   "source": {
     "barkparkRepository": "https://github.com/FRIKKern/barkpark",
     "barkparkSha": "4b81fc97439f96f47c09880d34d35af55e0b2f38",
     "barkparkCommitDate": "2026-12-10T01:01:42+01:00",
     "elixir": "1.18.4",
     "otp": "27",
-    "tool": "8c6f76fa3eb25a2f8bf2a39e61d0f13c8f040673a0d7df8f17ca47b9054ae875",
+    "tool": "a876f3c83c9fcacd8d2820f947ee312153532949e3ba2c1c5b114df29cc0d422",
     "extractorSelfTest": "passed"
   },
   "totals": {
@@ -16,7 +16,7 @@
     "definitions": 44885,
     "aliasDeclarations": 4931,
     "syntaxSites": 232123,
-    "sinks": 365,
+    "sinks": 362,
     "mediaSinks": 24,
     "writerDefinitions": 200,
     "resolvedTierWriterDefinitions": 169,
@@ -70,7 +70,7 @@
     },
     "native-effects": {
       "method": "Process, NIF, HTTP and mode/device-dependent file APIs from the sink table are listed; plain File/:file write calls are treated as resolved local filesystem writes.",
-      "unresolved": 189
+      "unresolved": 185
     },
     "macro-injected": {
       "method": "use of project modules is followed into literal quoted imports/aliases; remote calls to project modules without a source definition and unresolved local calls are listed when their name/arity matches a writer.",
@@ -92,7 +92,7 @@
   "limits": [
     "Static syntax only: no Barkpark code was compiled, evaluated or run, so nothing here proves a call executes, in what order, or that a write settles.",
     "File set is api/lib and cloud/lib at the pinned commit. Tests, priv (migrations, seeds), config, mix tasks outside lib, scripts, Go/JS code and dependencies are not inspected.",
-    "Dependency functions are assumed not to write unless they are in the sink table: File writes, File.open/File.stream! with a write mode or as an Enum.into/Stream.into target, :file/:prim_file writes, :erl_tar/:zip archive writes, :dets writes, IO.binwrite/IO.write to a non-standard device, System.cmd/System.shell/Port.open/:os.cmd/:erlang.open_port/MuonTrap/Exile/ExPTY processes, Vix/Image NIFs, and HTTP via Req (request/put/delete/post/patch/run and bang forms), :httpc.request and Mint.HTTP.request.",
+    "Dependency functions are assumed not to write unless they are in the sink table: File writes; File.open, :file.open and :erl_tar.open unless the mode is a literal read mode; File.stream! unless consumed as a source by Enum/Stream/for with only literal options; :file/:prim_file writes; :zip create/zip/extract/unzip/zip_get and :erl_tar create/add/close/init/extract (in memory only with a literal :memory option and no :cwd); :dets writes, mutators and close; IO.binwrite/IO.write unless the device is a literal standard device; System.cmd/System.shell/Port.open/:os.cmd/:erlang.open_port/MuonTrap/Exile/ExPTY processes; Vix/Image NIFs; and HTTP via Req (request/put/delete/post/patch/run and bang forms), :httpc.request and Mint.HTTP.request.",
     "Media scope is a module-name/path rule plus direct use of a media path helper in a sink argument. A sink outside that rule is listed but not treated as a media writer, even if a runtime path points into the media tree.",
     "Alias scopes are tracked per module and per def; aliases declared inside nested blocks (if/case/fn) are treated as def-wide.",
     "Writer reachability follows resolved edges plus behaviour-candidate edges (runtime receivers whose name/arity matches a @callback; tier behaviour-candidate). Other unresolved sites marked candidate-writer or name-matches-writer can add callers that are not in writerDefinitions.",

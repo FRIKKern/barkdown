@@ -16,7 +16,7 @@ This catalog covers media **bytes** only. Fencing also needs an inventory of med
 | Modules / function definitions | 1,829 / 44,885 |
 | Alias declarations | 4,931 |
 | Syntax call sites | 232,123 |
-| Sink calls (file, archive, process, NIF, HTTP APIs) | 365 |
+| Sink calls (file, archive, process, NIF, HTTP APIs) | 362 |
 | Media-scoped sinks that write | 24 |
 | Writer definitions (direct / all) | 14 / 200 |
 | Writer call sites | 725 |
@@ -38,7 +38,7 @@ Every writer and writer call site has a tier:
 | Field-access syntax | Alias `Mod.fun` without parens is a call (none occur at this commit). 25,196 `value.name` sites are map field access; none matches a writer `name/0`. | 0 listed; the 25,196 are counted, not listed |
 | Aliases | All 4,931 declarations expand (`alias`, `as:`, multi-alias, `__MODULE__`, nested-module aliases, `Elixir.`-prefixed names), plus aliases injected by project `use`. | 0 |
 | Dynamic dispatch | 51 sites: module attributes bound to a module, literal `apply/3`, GenServer call/cast to a literal module, and Oban `Worker.new` to `perform/1` | **1,604**: 892 anonymous-function calls, 565 runtime receivers (8 with writer behaviour candidates), 123 message sends, 24 `apply` calls |
-| Native effects | Plain `File`/`:file`, `:erl_tar`/`:zip` and `:dets` writes count as local filesystem writes | **189**: 113 Vix/Image NIF calls (112 in-memory by name), 31 external processes, 25 HTTP requests (`Req`, `:httpc`, `Mint.HTTP`), 20 file opens/streams, archive calls or IO device writes whose mode, device or target is a runtime value or in memory |
+| Native effects | Plain `File`/`:file`, `:erl_tar`/`:zip` and `:dets` writes count as local filesystem writes | **185**: 113 Vix/Image NIF calls (112 in-memory by name), 31 external processes, 25 HTTP requests (`Req`, `:httpc`, `Mint.HTTP`), and 16 file, archive or IO-device calls. Those 16 have a runtime mode, device or destination, so they stay writer candidates, except 4 archive calls with a literal `[:memory]` option. |
 | Macro-injected code | 173 of 744 `use` declarations followed into project quotes. 2,615 Ecto `Repo` calls are counted as database writes, not file writes. | **35**: 14 `use Barkpark.Plugin` injections that cannot be followed, including the media plugin, and 21 local calls matching a writer name (all `delete/2` route macros in the cloud router) |
 
 Each unresolved entry has `file`, `line`, `col`, the enclosing module and function, `reason` and `possiblyWriter`:
@@ -56,16 +56,18 @@ These are also in `catalog.json` under `limits`:
 
 - **Static syntax only.** Nothing was compiled, evaluated or run. The catalog does not prove that a call executes or that a write settles: native settlement is not observable here.
 - **Fixed file set.** The set is `api/lib` and `cloud/lib`. Tests, `priv` (migrations, seeds), config, scripts, Go/JS code and dependencies are not inspected.
-- **Dependencies outside the sink table are assumed not to write.** The table covers:
-  - `File` writes, plus `File.open`/`File.stream!` with a write mode (`:write`, `:append`, `:exclusive`, `:read_write`) or as the target of `Enum.into`/`Stream.into`.
+- **Dependencies outside the sink table are assumed not to write.** A sink is dropped or marked in-memory only when the call site proves the destination safe with literals. A runtime value (a variable, an `if`, a computed list, or the piped argument) keeps it a writer candidate. Argument positions count the piped value as argument 1. The table covers:
+  - `File` writes.
+  - `File.open`, `:file.open` and `:erl_tar.open`, unless the mode is absent or a literal list without `:write`, `:append`, `:exclusive` or `:read_write`.
+  - `File.stream!`, unless it is consumed as a source by an `Enum`/`Stream` call or a `for` generator with only literal options. As the target of `Enum.into`/`Stream.into`, or with a literal write mode, it is a write.
   - `:file`/`:prim_file` writes.
-  - `:erl_tar`/`:zip` archive writes.
-  - `:dets` writes.
-  - `IO.binwrite`/`IO.write` to any device other than standard IO.
+  - `:zip` `create`/`zip`/`extract`/`unzip`/`zip_get` and `:erl_tar` `create`/`add`/`close`/`init`/`extract`. These count as in-memory only with a literal options list containing `:memory` and no `:cwd`. `zip_get` is always a candidate, because its handle may write to disk.
+  - `:dets` writes, mutators (`insert`, `insert_new`, `delete`, `delete_object`, `delete_all_objects`, `match_delete`, `select_delete`, `update_counter`, `update_element`, `init_table`, `from_ets`) and `sync`/`close`/`open_file`.
+  - `IO.binwrite`/`IO.write` with an explicit device, unless that device is literally `:stdio`, `:standard_io`, `:stderr` or `:standard_error`. `IO.write/1` writes to standard output.
   - `System.cmd`/`System.shell`/`Port.open`/`:os.cmd`/`:erlang.open_port`/MuonTrap/Exile/ExPTY processes.
   - Vix/Image NIFs.
   - HTTP through exactly these calls: `Req.request/put/delete/post/patch/run` (and their `!` forms), `:httpc.request` and `Mint.HTTP.request`. Other HTTP clients and `Req` read helpers such as `Req.get` are not sinks.
-- **Media scope is a rule, not a judgement.** A module or path is media-scoped by name or path, or because a media path helper is used in the same function. The 228 sinks outside that rule are listed but not counted as media writers, even if a runtime path points into the media tree. They include workspace bundle tar packing and extraction (`tenancy/workspace_bundle/archive.ex`), which carries media, the cloud archive store's `:httpc` requests, which delete archived bundles, site deploys and mix tasks.
+- **Media scope is a rule, not a judgement.** A module or path is media-scoped by name or path, or because a media path helper is used in the same function. The 226 sinks outside that rule are listed but not counted as media writers, even if a runtime path points into the media tree. They include workspace bundle tar packing and extraction (`tenancy/workspace_bundle/archive.ex`), which carries media, the cloud archive store's `:httpc` requests, which delete archived bundles, site deploys and mix tasks.
 - **HTTP methods are not resolved.** Method-dependent HTTP in the S3 backend counts as a writer, so S3 reads are over-approximated as writers.
 - **Alias scope is approximate.** Aliases inside nested `if`, `case` or `fn` blocks are treated as applying to the whole def.
 - **Reachability follows resolved edges plus behaviour-candidate edges** (runtime receivers whose name/arity matches a `@callback`). Other unresolved sites marked `candidate-writer` or `name-matches-writer` may add callers. Framework callbacks (Phoenix, Plug, Oban, GenServer), macro-generated functions and external `use`/`import` are not expanded.
@@ -90,14 +92,16 @@ Before cataloging, `generate` parses [selftest.ex](../../../../scripts/media-wri
 - field access
 - write modes, including a long option list
 - `Enum.into` file targets and `:erl_tar` writes
+- conditional `:memory` options, `:zip.zip_get`, piped `IO.write(:stdio)`, `:dets` mutators and `close`
+- `File.stream!` consumed as a source, and literal versus runtime `File.open` modes
 
 `generate` also refuses a checkout with local changes under `api/lib` or `cloud/lib`.
 
 Two runs at this commit produced byte-identical files:
 
-- catalog.json sha256 `0b59c04d8ac22373cf0c2f381312578ae9b5da947e3a05832993ad0265de25b7`
-- summary.json sha256 `5df7df8516343043d2816b2a66d8e6194388f3f3ebc80942f6dc9a6b9626ba6d`
-- catalog content hash `8e00e92b1b07645ebc349fe9e41f28681540aea327aa79194a27885ea654f4da`
+- catalog.json sha256 `c3da9687d19a583fed75ed78d2fd648eddb2713bbbefbfe992d1ea4324f0ec09`
+- summary.json sha256 `15c6c8a689b85901bca1fe1a6946c6cd267edb7bf3d4d5e415968d8de5402df7`
+- catalog content hash `b6e06ed37c6e61af5ea052574667983baae085b30448da83c0f5a0840ac045bf`
 
 Parsing took 8–14 s and resolution under 1 s on an Apple-silicon Mac.
 

@@ -16,6 +16,18 @@ defmodule SelfTest.Media.Store do
   def capture, do: &File.rm/1
   def collect(chunks, path), do: chunks |> Enum.into(File.stream!(path))
   def tarball(path, files), do: :erl_tar.create(path, files, [:compressed])
+  def unzip_maybe(zip, dir, dry), do: :zip.extract(zip, if(dry, do: [:memory], else: [{:cwd, dir}]))
+  def unzip_memory(zip), do: :zip.extract(zip, [:memory])
+  def unzip_get(handle), do: :zip.zip_get(handle)
+  def log_stdio(device), do: device |> IO.write(:stdio)
+  def say(text), do: IO.write(:stdio, text)
+  def bump(table), do: :dets.update_counter(table, :k, 1)
+  def shut(table), do: :dets.close(table)
+  def checksum(path), do: path |> File.stream!(2048) |> Enum.reduce(0, fn _, n -> n + 1 end)
+  def lines(path), do: for(line <- File.stream!(path), do: line)
+  def lazy(path), do: File.stream!(path)
+  def read_open(path), do: File.open(path, [:read, :binary])
+  def var_open(path, modes), do: File.open(path, modes)
   def wide(path), do: File.open(path, [:a, :b, :binary, :c, :charlist, :compressed, :d, :delayed_write, :e, :f, :g, :raw, :read_ahead, :ram, :sync, :utf8, :write])
 
   defmodule Nested do
