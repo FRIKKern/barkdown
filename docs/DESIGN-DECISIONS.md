@@ -265,3 +265,13 @@ Owner direction: merge PR75, then Windows installation (status item5), then data
 ## D-chat-pin-to-top — A chat can be pinned to the top of Recent chats (2026-11-18)
 
 Team-lead product call on the chat menu (PR140); the user may reverse it. "Pin to top" only orders Recent chats: pinned chats come first, in the order they were pinned, with a pin icon, and the pin is saved with the workspace. It adds no sidebar section and snapshots no route, so it does not undo D19a: favorites still replace the workspace-route pins of D18 and D19.
+
+## D-quote-backspace — Backspace at the start of a quote makes it a paragraph in place (2026-10-03)
+
+Owner ruling ([issue #16](https://github.com/FRIKKern/barkdown/issues/16#issuecomment-5979388547), implemented in Barkpark [#21524](https://github.com/FRIKKern/barkpark/pull/21524) at `694b4d290`). Backspace at the start of a quote turns the quote into a paragraph. The paragraph keeps the quote's `bpId` and inline content, including marks and links. It does not join the preceding block; a second Backspace does that.
+
+Editor regression runs assert this one contract. The `gaps` row types a quote with bold, italic and a link, then checks the whole document, those marks and the link target, neighbouring block identities, the quote's kept identity and the saved server blocks before and after Backspace ([`app/tests/lib/quote-backspace-contract.mjs`](../app/tests/lib/quote-backspace-contract.mjs), unit-tested without a server in [`app/tests/quote-backspace-contract.test.mjs`](../app/tests/quote-backspace-contract.test.mjs)).
+
+The backend is checked, not inferred from the result. Before the row publishes its fixture, it takes the booted Barkpark checkout and commit (from the CI runtime record, or from the isolated harness's environment) and runs `git merge-base --is-ancestor 694b4d290 <commit>` in that checkout. An older Barkpark, a packaged release without history, or a checkout whose history cannot show the answer stops the row with a message naming the commit. `app/tests/ci/boot-barkpark.sh` fetches the commit graph of a shallow CI checkout so both repositories' parity jobs can answer.
+
+Draft PR78 let a run declare `join` for Barkpark before `694b4d290` (`BARKDOWN_PARITY_QUOTE_BACKSPACE`). Issue #203 set its removal for when the pinned baseline had the paragraph behaviour. [`app/BARKPARK_REF`](../app/BARKPARK_REF) has had it since the pin moved to `1482fb67` (26 October 2026), and the [6 December scheduled parity run](https://github.com/FRIKKern/barkdown/actions/runs/47650244288) passed against that pin, so the setting, the `join` mode and the workflow input were removed with #205. A dispatch against an older `barkpark_ref` fails the `gaps` row by design.

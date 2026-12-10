@@ -12,7 +12,8 @@ on:
   workflow_dispatch:
     inputs:
       barkpark_ref:
-        description: Barkpark commit or branch to boot (default app/BARKPARK_REF)
+        # The gaps row refuses a ref that does not descend from 694b4d290 (D-quote-backspace in docs/DESIGN-DECISIONS.md).
+        description: Barkpark commit or branch to boot (default app/BARKPARK_REF; gaps needs 694b4d290 or later)
         required: false
       rows:
         description: Comma-separated rows (default all)
