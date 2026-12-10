@@ -212,6 +212,12 @@ test('IO writes, archive, dets and HTTP clients are sinks; only literal safe des
   assert.equal(sinkOf('IO', 'binwrite', 2, { as: [atom('stdio'), v('data')] }), null);
   assert.equal(sinkOf('IO', 'write', 2, { p: true, as: [atom('stdio')] }).writer, 'device-dependent', 'device |> IO.write(:stdio) writes "stdio" to device');
   assert.equal(sinkOf('IO', 'write', 1, { p: true, as: [] }), null, 'IO.write/1 is standard output');
+  assert.equal(sinkOf('IO', 'binwrite', 2, { k: 'capture', a: 2 }).writer, 'device-dependent', '&IO.binwrite/2: arguments unknown, not absent');
+  assert.equal(sinkOf('IO', 'write', 1, { k: 'capture', a: 1 }), null, '&IO.write/1 is standard output');
+  assert.equal(sinkOf('File', 'open', 2, { k: 'capture', a: 2 }).writer, 'mode-dependent');
+  assert.equal(sinkOf(':erl_tar', 'open', 2, { k: 'capture', a: 2 }).writer, 'mode-dependent');
+  assert.equal(sinkOf(':zip', 'extract', 2, { k: 'capture', a: 2 }).writer, 'destination-dependent');
+  assert.equal(sinkOf('File', 'stream!', 1, { k: 'capture', a: 1 }).writer, 'mode-dependent');
   assert.equal(sinkOf('File', 'open', 2, { as: [v('p'), list(['binary', 'read_write'])] }).writer, 'yes');
   assert.equal(sinkOf('File', 'open', 2, { as: [v('p'), list(['read', 'binary'])] }), null);
   assert.equal(sinkOf('File', 'open', 2, { as: [v('p'), v('modes')] }).writer, 'mode-dependent');

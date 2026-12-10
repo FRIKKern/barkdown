@@ -53,7 +53,9 @@ const ZIP_WRITE = { create: 2, zip: 2, extract: 1, unzip: 1 }; // name -> option
 const TAR_WRITE = new Set(['create', 'add', 'close', 'init']);
 
 // Effective arguments: a piped value becomes argument 0 and is never a literal.
+// A capture (&Mod.fun/n) has n arguments that are all unknown, never absent.
 export function effectiveArgs(site) {
+  if (site.k === 'capture') return Array.from({ length: site.a ?? 0 }, () => ({ t: 'unknown' }));
   const explicit = site.as ?? [];
   return site.p ? [{ t: 'piped' }, ...explicit] : explicit;
 }
@@ -816,6 +818,10 @@ export function extractorSelfTest(elixir, work) {
   expect(writerFor('lazy/1') === 'mode-dependent', 'unconsumed File.stream! not a writer candidate');
   expect(sinkFor('read_open/1').length === 0, 'literal read-mode File.open listed as a write');
   expect(writerFor('var_open/2') === 'mode-dependent', 'runtime-mode File.open not a writer candidate');
+  expect(writerFor('cap_binwrite/0') === 'device-dependent', '&IO.binwrite/2 capture not a device write');
+  expect(writerFor('cap_write/0') === 'device-dependent', '&IO.write/2 capture not a device write');
+  expect(writerFor('cap_open/0') === 'mode-dependent', '&File.open/2 capture read as a literal read mode');
+  expect(sinkFor('cap_stdout/0').length === 0, '&IO.write/1 capture listed as a device write');
   return { status: 'passed', modules: c.totals.modules, sites: c.totals.syntaxSites };
 }
 

@@ -28,6 +28,10 @@ defmodule SelfTest.Media.Store do
   def lazy(path), do: File.stream!(path)
   def read_open(path), do: File.open(path, [:read, :binary])
   def var_open(path, modes), do: File.open(path, modes)
+  def cap_binwrite, do: &IO.binwrite/2
+  def cap_write, do: &IO.write/2
+  def cap_open, do: &File.open/2
+  def cap_stdout, do: &IO.write/1
   def wide(path), do: File.open(path, [:a, :b, :binary, :c, :charlist, :compressed, :d, :delayed_write, :e, :f, :g, :raw, :read_ahead, :ram, :sync, :utf8, :write])
 
   defmodule Nested do

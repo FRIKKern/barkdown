@@ -1,12 +1,12 @@
 {
-  "contentHash": "b6e06ed37c6e61af5ea052574667983baae085b30448da83c0f5a0840ac045bf",
+  "contentHash": "03d99874925149f2833310ca65497182dbc5d12a3fc13559f6c3f0318100f7fb",
   "source": {
     "barkparkRepository": "https://github.com/FRIKKern/barkpark",
     "barkparkSha": "4b81fc97439f96f47c09880d34d35af55e0b2f38",
     "barkparkCommitDate": "2026-12-10T01:01:42+01:00",
     "elixir": "1.18.4",
     "otp": "27",
-    "tool": "a876f3c83c9fcacd8d2820f947ee312153532949e3ba2c1c5b114df29cc0d422",
+    "tool": "f6cbcce13865894ab396fdaf20e4d3465c0aaf4a992bf16a85717be9c92fddeb",
     "extractorSelfTest": "passed"
   },
   "totals": {

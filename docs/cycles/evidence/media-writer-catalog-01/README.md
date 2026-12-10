@@ -56,7 +56,7 @@ These are also in `catalog.json` under `limits`:
 
 - **Static syntax only.** Nothing was compiled, evaluated or run. The catalog does not prove that a call executes or that a write settles: native settlement is not observable here.
 - **Fixed file set.** The set is `api/lib` and `cloud/lib`. Tests, `priv` (migrations, seeds), config, scripts, Go/JS code and dependencies are not inspected.
-- **Dependencies outside the sink table are assumed not to write.** A sink is dropped or marked in-memory only when the call site proves the destination safe with literals. A runtime value (a variable, an `if`, a computed list, or the piped argument) keeps it a writer candidate. Argument positions count the piped value as argument 1. The table covers:
+- **Dependencies outside the sink table are assumed not to write.** A sink is dropped or marked in-memory only when the call site proves the destination safe with literals. A runtime value (a variable, an `if`, a computed list, or the piped argument) keeps it a writer candidate. Argument positions count the piped value as argument 1. A capture (`&IO.binwrite/2`, `&File.open/2`) has unknown arguments, so it stays a candidate. The table covers:
   - `File` writes.
   - `File.open`, `:file.open` and `:erl_tar.open`, unless the mode is absent or a literal list without `:write`, `:append`, `:exclusive` or `:read_write`.
   - `File.stream!`, unless it is consumed as a source by an `Enum`/`Stream` call or a `for` generator with only literal options. As the target of `Enum.into`/`Stream.into`, or with a literal write mode, it is a write.
@@ -94,14 +94,15 @@ Before cataloging, `generate` parses [selftest.ex](../../../../scripts/media-wri
 - `Enum.into` file targets and `:erl_tar` writes
 - conditional `:memory` options, `:zip.zip_get`, piped `IO.write(:stdio)`, `:dets` mutators and `close`
 - `File.stream!` consumed as a source, and literal versus runtime `File.open` modes
+- captured `&IO.binwrite/2`, `&IO.write/2` and `&File.open/2`
 
 `generate` also refuses a checkout with local changes under `api/lib` or `cloud/lib`.
 
 Two runs at this commit produced byte-identical files:
 
-- catalog.json sha256 `c3da9687d19a583fed75ed78d2fd648eddb2713bbbefbfe992d1ea4324f0ec09`
-- summary.json sha256 `15c6c8a689b85901bca1fe1a6946c6cd267edb7bf3d4d5e415968d8de5402df7`
-- catalog content hash `b6e06ed37c6e61af5ea052574667983baae085b30448da83c0f5a0840ac045bf`
+- catalog.json sha256 `7c6f16c7bd6a5653564908517fde17ba66ee5849fe0e6308a0b1a712c5c54800`
+- summary.json sha256 `cbee122bb7c70bcfc394bad013cfb406a614a9fb0ec94673c687f2171a20a1b3`
+- catalog content hash `03d99874925149f2833310ca65497182dbc5d12a3fc13559f6c3f0318100f7fb`
 
 Parsing took 8–14 s and resolution under 1 s on an Apple-silicon Mac.
 
