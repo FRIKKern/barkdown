@@ -12,11 +12,15 @@ name: Editor parity
 on:
   # The rows boot a full Barkpark, so never on every push (local authority, 2026-09-28). Every pull request
   # starts this workflow, but only the seconds-long changes and parity-gate jobs run unless the pull request
-  # touches the paths that decide what the rows see (the list in the changes job): the Barkpark pin and
-  # vendored editor bundle, Barkdown's editor host, and the rows and their runner. That was 28 of the 155
-  # pull requests merged from 2026-09-10 to 2026-12-10; the rest wait for the weekly run. No paths filter
-  # here: a required check behind one would stay pending on every other pull request.
+  # touches the paths that decide what the rows see (the list in the changes job): the Barkpark pin, the
+  # vendored editor bundle and the app's package manifests, Barkdown's editor host and save path, and the
+  # rows with their runner, libraries and the journey. That was 59 of the 155 pull requests merged from
+  # 2026-09-21 to 2026-12-10; the rest wait for the weekly run. No paths filter here: a required check
+  # behind one would stay pending on every other pull request.
   pull_request:
+    # edited covers a retargeted base: the gate is recomputed against the new base instead of a green result
+    # from the old one staying on the head commit. Every run computes; a title edit just reruns the gate.
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   schedule:
     - cron: '43 3 * * 0'
   workflow_dispatch:
@@ -35,9 +39,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   changes:
-    # Decides whether the rows run: true on schedule and dispatch, and on a pull request whose diff from the
-    # merge base touches an editor path. Blob-free history is enough for names; a missing commit fails the
-    # job, and parity-gate then fails instead of passing an unchecked pull request.
+    # Decides whether the rows run: true on schedule and dispatch, and on a pull request whose diff from its
+    # merge base with the base branch's current tip touches an editor path. Blob-free history is enough for
+    # names; a missing commit or failed fetch fails the job, and parity-gate then fails instead of passing an
+    # unchecked pull request.
     name: changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -56,7 +61,7 @@ jobs:
         name: Editor paths touched?
         env:
           EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT" != pull_request ]; then
@@ -64,15 +69,21 @@ jobs:
             echo "$EVENT: the rows run"
             exit 0
           fi
-          # --no-renames lists a renamed file under both names, so moving an editor file away counts.
-          files="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")"
+          # The base branch as it is now, not as the event payload last saw it.
+          git fetch -q --no-tags --filter=blob:none origin "+refs/heads/$BASE_REF:refs/parity/base" "$HEAD_SHA"
+          # NUL-separated and unquoted, so a non-ASCII path is matched as written. --no-renames lists a renamed
+          # file under both names, so moving an editor file away counts.
+          changed="$RUNNER_TEMP/parity-changed"
+          git -c core.quotePath=false diff --name-only -z --no-renames "refs/parity/base...$HEAD_SHA" > "$changed"
           editor=false
-          while IFS= read -r f; do
+          while IFS= read -r -d '' f; do
             case "$f" in
-              app/BARKPARK_REF | app/renderer/vendor/* | app/main/canvas-bundle.js | \
+              app/BARKPARK_REF | app/renderer/vendor/* | app/main/canvas-bundle.js | app/main/barkpark.js | \
               app/renderer/src/canvas-bundle.js | app/renderer/src/tabs/paper.js | \
-              app/renderer/paper-notion.css | app/shared/portabledoc.js | app/tests/parity.mjs | \
-              app/tests/parity-floors.json | app/tests/paper.live.mjs | app/tests/ci/* | \
+              app/renderer/paper-notion.css | app/shared/* | \
+              package-lock.json | app/package.json | app/package-lock.json | \
+              app/tests/parity.mjs | app/tests/parity-floors.json | app/tests/paper.live.mjs | \
+              app/tests/journey.live.mjs | app/tests/lib/* | app/tests/helpers/* | app/tests/ci/* | \
               .github/workflows/parity.yml)
                 editor=true ;;
               # Matches the file name only, as a workflow paths glob would: not app/tests/editor-x/y.live.mjs.
@@ -80,9 +91,9 @@ jobs:
                 case "$f" in app/tests/editor-*/*) ;; *) editor=true ;; esac ;;
             esac
             if [ "$editor" = true ]; then echo "Editor path: $f"; break; fi
-          done <<< "$files"
+          done < "$changed"
           echo "editor=$editor" >> "$GITHUB_OUTPUT"
-          echo "$(printf '%s\n' "$files" | grep -c .) changed files from the merge base; editor=$editor"
+          echo "$(tr -cd '\0' < "$changed" | wc -c | tr -d ' ') changed files from the merge base with $BASE_REF; editor=$editor"
   parity:
     name: Parity rows against a local Barkpark
     needs: changes

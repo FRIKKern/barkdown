@@ -48,7 +48,9 @@ function evidenceFor(name, output) {
   if (counts && name !== 'opaque' && name !== 'paper') return { green: completeCount(counts[1], counts[2]), summary: report.summary, total: Number(counts[2]) };
   if (name === 'opaque') {
     counts = /^(\d+)\/(\d+) note block types mount editable; (\d+)\/(\d+) edits held by the server; (\d+)\/(\d+) slash inserts land on the server; editor bundle from the server$/.exec(report.summary);
-    if (counts) return { green: completeCount(counts[1], counts[2]) && completeCount(counts[3], counts[4]) && completeCount(counts[5], counts[6]) && report.bundle?.pass === true, summary: report.summary };
+    // The mount group follows the server's block types; the edits and slash groups are fixed lists in the
+    // row, so they alone are its floored total.
+    if (counts) return { green: completeCount(counts[1], counts[2]) && completeCount(counts[3], counts[4]) && completeCount(counts[5], counts[6]) && report.bundle?.pass === true, summary: report.summary, total: Number(counts[4]) + Number(counts[6]) };
   }
   return { green: false, summary: 'malformed or unsupported summary', reportedSummary: report.summary };
 }
@@ -78,10 +80,12 @@ const ROWS = [
 ];
 
 // The ratchet (plan #4: a row can only go from red to green by a test). tests/parity-floors.json names every
-// row with the fewest assertions it may report; null where the count follows the server (opaque counts the
-// server's block types). A row reporting fewer is red as weakened, so a row is never greened by deleting
-// its assertions, and the row set here must equal the floors file, so removing a row or lowering a floor is
-// a reviewed edit to that file rather than a silent drop. `--check` validates the file and exits.
+// row with the fewest assertions it may report. A row reporting fewer is red as weakened, so a row is never
+// greened by deleting its assertions, and the row set here must equal the floors file, so removing a row or
+// lowering a floor is a reviewed edit to that file rather than a silent drop. A null floor (no floor at all)
+// is accepted only for a row named in NULL_FLOOR_ROWS, so switching a floor off also takes an edit here; the
+// list is empty. `--check` validates the file and exits.
+const NULL_FLOOR_ROWS = new Set([]);
 const floorsFile = path.join(here, 'parity-floors.json');
 let floors;
 try { floors = JSON.parse(fs.readFileSync(floorsFile, 'utf8')).floors; } catch (e) { console.error(`parity floors unreadable (${floorsFile}): ${e.message}`); process.exit(2); }
@@ -91,7 +95,8 @@ else {
   for (const [name] of ROWS) if (!Object.hasOwn(floors, name)) floorProblems.push(`row ${name} has no floor`);
   for (const [name, floor] of Object.entries(floors)) {
     if (!ROWS.some(([row]) => row === name)) floorProblems.push(`floor ${name} names no row (a removed row takes its floor with it, in the same reviewed change)`);
-    else if (floor !== null && !(Number.isSafeInteger(floor) && floor > 0)) floorProblems.push(`floor ${name} must be a positive integer or null`);
+    else if (floor === null) { if (!NULL_FLOOR_ROWS.has(name)) floorProblems.push(`floor ${name} is null, but only rows in NULL_FLOOR_ROWS may have no floor`); }
+    else if (!(Number.isSafeInteger(floor) && floor > 0)) floorProblems.push(`floor ${name} must be a positive integer`);
   }
 }
 if (floorProblems.length) { console.error('parity floors do not match the rows:\n  ' + floorProblems.join('\n  ')); process.exit(2); }

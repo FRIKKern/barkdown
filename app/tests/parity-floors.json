@@ -1,9 +1,9 @@
 {
-  "about": "The fewest assertions each parity row may report (app/tests/parity.mjs). Fewer is red as weakened. null: the count follows the server (opaque counts the server's block types). Adding, removing or lowering a row here is the reviewed part of the change; raise a floor when a row gains assertions.",
+  "about": "The fewest assertions each parity row may report (app/tests/parity.mjs). Fewer is red as weakened. opaque counts only its fixed edits and slash groups; its mount group follows the server's block types. null (no floor) is refused unless the row is in the runner's NULL_FLOOR_ROWS, which is empty. Adding, removing or lowering a row here is the reviewed part of the change; raise a floor when a row gains assertions.",
   "floors": {
     "tables": 11,
     "multiblock": 11,
-    "opaque": null,
+    "opaque": 19,
     "images": 6,
     "row14": 4,
     "ime": 4,

@@ -8,8 +8,8 @@ import test from 'node:test';
 
 const runner = fileURLToPath(new URL('./parity.mjs', import.meta.url));
 const shippedFloors = JSON.parse(fs.readFileSync(new URL('./parity-floors.json', import.meta.url), 'utf8')).floors;
-// Fixture floors: every shipped row with no floor unless a case sets one, so the cases below test the evidence rules alone.
-const noFloors = Object.fromEntries(Object.keys(shippedFloors).map(name => [name, null]));
+// Fixture floors: every shipped row at 1 unless a case sets one, so the cases below test the evidence rules alone.
+const noFloors = Object.fromEntries(Object.keys(shippedFloors).map(name => [name, 1]));
 function fixture(floors = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-parity-runner-'));
   fs.mkdirSync(path.join(root, 'tests'));
@@ -66,6 +66,9 @@ const cases = [
   ['row above its floor', { summary: '12/12 green', floors: { tables: 11 } }, true],
   ['row weakened below its floor', { summary: '10/10 green', floors: { tables: 11 } }, false],
   ['paper weakened below its floor', { row: 'paper', report: { results: [{ name: 'save', ok: true }] }, floors: { paper: 2 } }, false],
+  // opaque's floor counts its fixed edits and slash groups only; the server-sized mount group does not offset a lost one.
+  ['opaque at its floor', { row: 'opaque', report: { summary: '22/22 note block types mount editable; 10/10 edits held by the server; 9/9 slash inserts land on the server; editor bundle from the server', bundle: { pass: true } }, floors: { opaque: 19 } }, true],
+  ['opaque weakened below its floor', { row: 'opaque', report: { summary: '40/40 note block types mount editable; 10/10 edits held by the server; 8/8 slash inserts land on the server; editor bundle from the server', bundle: { pass: true } }, floors: { opaque: 19 } }, false],
 ];
 for (const [name, options, green] of cases) test(name, () => {
   const { child, result, root } = run(options);
@@ -94,7 +97,9 @@ test('the shipped floors name exactly the runner\'s rows', () => {
 for (const [name, floors, message] of [
   ['a row without a floor stops the run', { tables: undefined }, /row tables has no floor/],
   ['a floor without a row stops the run', { dropped: 3 }, /floor dropped names no row/],
-  ['a malformed floor stops the run', { tables: 0 }, /floor tables must be a positive integer or null/],
+  ['a malformed floor stops the run', { tables: 0 }, /floor tables must be a positive integer/],
+  ['a null floor outside NULL_FLOOR_ROWS stops the run', { tables: null }, /floor tables is null, but only rows in NULL_FLOOR_ROWS may have no floor/],
+  ['opaque may not drop its floor either', { opaque: null }, /floor opaque is null/],
 ]) test(name, () => {
   const root = fixture(floors);
   const child = spawnSync(process.execPath, [path.join(root, 'tests/parity.mjs'), 'tables'], { encoding: 'utf8' });
