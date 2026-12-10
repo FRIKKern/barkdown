@@ -2,9 +2,10 @@
 // hand-built raw syntax facts, so it needs neither Elixir nor a Barkpark checkout.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { CATEGORIES, DEFAULT_OUT, checkCatalog, resolveCatalog, sinkOf, isMediaModule } from './media-writer-catalog.mjs';
+import { CATEGORIES, DEFAULT_OUT, checkArtefacts, checkCatalog, contentHash, resolveCatalog, serialise, sinkOf, isMediaModule } from './media-writer-catalog.mjs';
 
 const alias = (...segs) => ({ t: 'alias', segs });
 const atom = v => ({ t: 'atom', v });
@@ -162,10 +163,54 @@ test('consistency check accepts the fixture and refuses drift', () => {
 });
 
 test('committed catalog is consistent with the current extractor and resolver', () => {
-  const committed = JSON.parse(fs.readFileSync(path.join(DEFAULT_OUT, 'catalog.json'), 'utf8'));
-  assert.ok(checkCatalog(committed));
+  const { catalog: committed, summary } = checkArtefacts(DEFAULT_OUT);
   for (const c of CATEGORIES) assert.ok(Array.isArray(committed.unresolved[c]));
-  const summary = JSON.parse(fs.readFileSync(path.join(DEFAULT_OUT, 'summary.json'), 'utf8'));
   assert.deepEqual(summary.totals, committed.totals);
   assert.deepEqual(summary.coverage, committed.coverage);
+});
+
+test('a hand edit that removes a writer and fixes every count is refused by the content hash', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-writer-catalog-tamper-'));
+  try {
+    for (const file of ['catalog.json', 'summary.json', 'README.md']) fs.copyFileSync(path.join(DEFAULT_OUT, file), path.join(dir, file));
+    const edited = JSON.parse(fs.readFileSync(path.join(dir, 'catalog.json'), 'utf8'));
+    const gone = 'Barkpark.Media.Blobstore.Local.put_file/3';
+    const removedSinks = edited.sinks.filter(s => `${s.module}.${s.function}` === gone);
+    assert.ok(removedSinks.length, 'fixture writer exists in the committed catalog');
+    edited.sinks = edited.sinks.filter(s => !removedSinks.includes(s));
+    edited.writerDefinitions = edited.writerDefinitions.filter(w => w.key !== gone);
+    edited.writerCallSites = edited.writerCallSites.filter(w => w.callee !== gone && w.caller !== gone);
+    Object.assign(edited.totals, {
+      sinks: edited.sinks.length, mediaSinks: edited.sinks.filter(x => x.mediaWriter).length,
+      writerDefinitions: edited.writerDefinitions.length, directWriterDefinitions: edited.writerDefinitions.filter(w => w.hops === 0).length,
+      resolvedTierWriterDefinitions: edited.writerDefinitions.filter(w => w.tier === 'resolved').length,
+      writerCallSites: edited.writerCallSites.length,
+      resolvedTierWriterCallSites: edited.writerCallSites.filter(w => w.edge === 'resolved' && w.calleeTier === 'resolved').length,
+    });
+    assert.ok(checkCatalog(edited), 'counts alone accept the edit');
+    fs.writeFileSync(path.join(dir, 'catalog.json'), serialise(edited) + '\n');
+    const summary = JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8'));
+    summary.totals = edited.totals;
+    fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
+    assert.throws(() => checkArtefacts(dir), /content hash/);
+    summary.contentHash = contentHash(edited);
+    fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
+    assert.throws(() => checkArtefacts(dir), /README.md does not name the catalog content hash/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('IO writes, archive, dets and HTTP clients are sinks', () => {
+  assert.equal(sinkOf('IO', 'binwrite', 2, { a0: { t: 'var', name: 'device' } }).writer, 'device-dependent');
+  assert.equal(sinkOf('IO', 'binwrite', 2, { a0: atom('stdio') }), null);
+  assert.equal(sinkOf('File', 'open', 2, { atoms: ['binary', 'read_write'] }).writer, 'yes');
+  assert.equal(sinkOf('File', 'stream!', 1, { wt: true }).writer, 'yes');
+  assert.equal(sinkOf('File', 'stream!', 2, {}).writer, 'mode-dependent');
+  assert.equal(sinkOf(':erl_tar', 'add', 4).writer, 'yes');
+  assert.equal(sinkOf(':erl_tar', 'table', 1), null);
+  assert.equal(sinkOf(':zip', 'extract', 2, { atoms: ['memory'] }).writer, 'in-memory');
+  assert.equal(sinkOf(':dets', 'insert', 2).writer, 'yes');
+  assert.equal(sinkOf(':httpc', 'request', 4).category, 'network');
+  assert.equal(sinkOf('Mint.HTTP', 'request', 5).category, 'network');
 });

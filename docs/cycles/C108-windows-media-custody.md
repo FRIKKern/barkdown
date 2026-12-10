@@ -10,7 +10,7 @@ Not carried to main:
 - The C110 plan. It depended on those merges.
 - The selected-syntax writer catalog (`writer-syntax-catalog-01`).
 
-The full [media writer catalog](evidence/media-writer-catalog-01/README.md) for Barkpark `4b81fc97` replaces that catalog (#204). Pending media cleanup stays unfenced and disabled. Media settlement continues under task-c76630810db8504a in a new cycle.
+The full [media writer catalog](evidence/media-writer-catalog-01/README.md) for Barkpark `4b81fc97` replaces that catalog (#204). Pending media cleanup stays unfenced and disabled. Media settlement continues under task-c76630810db8504a in a new cycle. task-0571ac0327eced87 (cache/rendition caller and physical-settlement coverage) stays an open Codex follow-up, as the closeout records.
 
 The merged C105 transaction retains pending cleanup; it does not settle the physical Windows file. This independent checkpoint proves one exact file can enter recoverable custody through its held native handle, without overwriting another file or claiming complete cleanup. C106 installer/PR79 and G2 remain frozen at their separate integration gates.
 

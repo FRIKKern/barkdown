@@ -14,6 +14,9 @@ defmodule SelfTest.Media.Store do
   def explicit(path), do: Elixir.SelfTest.Media.Renditions.promote(path, 1, 2)
   def journal(path), do: File.open(path, [:append])
   def capture, do: &File.rm/1
+  def collect(chunks, path), do: chunks |> Enum.into(File.stream!(path))
+  def tarball(path, files), do: :erl_tar.create(path, files, [:compressed])
+  def wide(path), do: File.open(path, [:a, :b, :binary, :c, :charlist, :compressed, :d, :delayed_write, :e, :f, :g, :raw, :read_ahead, :ram, :sync, :utf8, :write])
 
   defmodule Nested do
     def go(path), do: Renditions.promote(path, 1, 2)

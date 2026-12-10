@@ -135,7 +135,7 @@ defmodule MediaWriterCatalog.Extract do
           {node, list}
       end)
 
-    found |> Enum.reverse() |> Enum.take(12)
+    Enum.reverse(found)
   end
 
   # Literal atoms anywhere in the arguments (file open modes, :memory targets).
@@ -146,7 +146,7 @@ defmodule MediaWriterCatalog.Extract do
         node, list -> {node, list}
       end)
 
-    found |> Enum.reject(&String.starts_with?(&1, "Elixir.")) |> Enum.uniq() |> Enum.sort() |> Enum.take(16)
+    found |> Enum.reject(&String.starts_with?(&1, "Elixir.")) |> Enum.uniq() |> Enum.sort()
   end
 
   defp head({:when, _, [first | _]}), do: head(first)
@@ -393,9 +393,25 @@ defmodule MediaWriterCatalog.Extract do
       end
 
     fields = maybe_apply(fields, r, name, args)
+    fields = if Map.get(ctx, :write_target), do: Map.put(fields, :wt, true), else: fields
+    ctx = Map.delete(ctx, :write_target)
     _ = meta
     acc = site(acc, ctx, cmeta, fields)
-    walk([receiver | args], ctx, acc)
+    acc = walk(receiver, ctx, acc)
+
+    # Enum.into/Stream.into(_, File.stream!(path)): the stream is a write target.
+    collectable = if piped, do: 0, else: 1
+
+    if r in [%{t: "alias", segs: ["Enum"]}, %{t: "alias", segs: ["Stream"]}] and name == :into do
+      args
+      |> Enum.with_index()
+      |> Enum.reduce(acc, fn
+        {{{:., _, [{:__aliases__, _, [:File]}, :stream!]}, _, _} = arg, ^collectable}, acc -> walk(arg, Map.put(ctx, :write_target, true), acc)
+        {arg, _}, acc -> walk(arg, ctx, acc)
+      end)
+    else
+      walk(args, ctx, acc)
+    end
   end
 
   defp walk_call({{:., _, [fun]}, cmeta, args}, ctx, acc, piped) when is_list(args) do

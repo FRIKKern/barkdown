@@ -41,25 +41,39 @@ const ERL_FILE_WRITE = new Set(['write_file', 'write', 'rename', 'delete', 'del_
 const ERL_FILE_MODE = new Set(['open']);
 const HTTP = new Set(['request', 'request!', 'put', 'put!', 'delete', 'delete!', 'post', 'post!', 'patch', 'patch!', 'run', 'run!']);
 
-const WRITE_MODES = ['write', 'append', 'exclusive'];
+const WRITE_MODES = ['write', 'append', 'exclusive', 'read_write'];
+const STD_DEVICES = ['stdio', 'standard_io', 'stderr', 'standard_error'];
 // Writer values that make a media-scoped sink a writer. `mode-dependent`,
 // `device-dependent` and `in-memory` sinks are listed but do not seed writers.
-export const WRITER_VALUES = new Set(['yes', 'native-unknown', 'method-dependent', 'destination-dependent']);
+export const WRITER_VALUES = new Set(['yes', 'native-unknown', 'method-dependent', 'destination-dependent', 'device-dependent']);
 
 export function sinkOf(module, name, arity, site = {}) {
   const atoms = site.atoms ?? [];
   const modeWriter = WRITE_MODES.some(mode => atoms.includes(mode)) ? 'yes' : 'mode-dependent';
   if (module === 'File') {
     if (FILE_WRITE.has(name)) return { category: 'filesystem', writer: 'yes' };
+    if (name === 'stream!' && site.wt) return { category: 'filesystem', writer: 'yes' };
     if (FILE_MODE.has(name)) return { category: 'filesystem', writer: modeWriter };
     return null;
+  }
+  if (module === ':erl_tar' || module === ':zip') {
+    if (name === 'open') return { category: 'filesystem', writer: modeWriter };
+    if (!['create', 'add', 'close', 'extract', 'init', 'zip', 'unzip'].includes(name)) return null;
+    return { category: 'filesystem', writer: atoms.includes('memory') ? 'in-memory' : 'yes' };
+  }
+  if (module === ':dets') {
+    return ['open_file', 'insert', 'insert_new', 'delete', 'delete_object', 'delete_all_objects', 'sync'].includes(name)
+      ? { category: 'filesystem', writer: 'yes' } : null;
   }
   if (module === ':file' || module === ':prim_file') {
     if (ERL_FILE_WRITE.has(name)) return { category: 'filesystem', writer: 'yes' };
     if (ERL_FILE_MODE.has(name)) return { category: 'filesystem', writer: modeWriter };
     return null;
   }
-  if (module === 'IO' && ['binwrite', 'write'].includes(name) && arity === 2) return { category: 'filesystem', writer: 'device-dependent' };
+  if (module === 'IO' && ['binwrite', 'write'].includes(name) && arity === 2) {
+    if (site.a0?.t === 'atom' && STD_DEVICES.includes(site.a0.v)) return null;
+    return { category: 'filesystem', writer: 'device-dependent' };
+  }
   if ((module === 'System' && ['cmd', 'shell'].includes(name)) || (module === 'Port' && name === 'open')
     || (module === ':os' && name === 'cmd') || (module === ':erlang' && name === 'open_port')
     || module === 'MuonTrap' || module === 'Exile' || module === 'ExPTY' || module.startsWith('ExPTY.')) {
@@ -74,6 +88,7 @@ export function sinkOf(module, name, arity, site = {}) {
     return { category: 'nif', writer: 'in-memory' };
   }
   if (module === 'Req' && HTTP.has(name)) return { category: 'network', writer: 'method-dependent' };
+  if ((module === ':httpc' && name === 'request') || (/^Mint\.HTTP[12]?$/.test(module) && name === 'request')) return { category: 'network', writer: 'method-dependent' };
   return null;
 }
 
@@ -630,13 +645,18 @@ export function resolveCatalog(raw, source = {}) {
   };
 }
 
+export const SINK_TABLE = 'File writes, File.open/File.stream! with a write mode or as an Enum.into/Stream.into target, '
+  + ':file/:prim_file writes, :erl_tar/:zip archive writes, :dets writes, IO.binwrite/IO.write to a non-standard device, '
+  + 'System.cmd/System.shell/Port.open/:os.cmd/:erlang.open_port/MuonTrap/Exile/ExPTY processes, Vix/Image NIFs, '
+  + 'and HTTP via Req (request/put/delete/post/patch/run and bang forms), :httpc.request and Mint.HTTP.request';
+
 export const LIMITS = [
   'Static syntax only: no Barkpark code was compiled, evaluated or run, so nothing here proves a call executes, in what order, or that a write settles.',
   'File set is api/lib and cloud/lib at the pinned commit. Tests, priv (migrations, seeds), config, mix tasks outside lib, scripts, Go/JS code and dependencies are not inspected.',
-  'Dependency functions are assumed not to write unless they are in the sink table (File, :file, :prim_file, IO device writes, System/Port/:os processes, Vix/Image NIFs, Req HTTP).',
+  `Dependency functions are assumed not to write unless they are in the sink table: ${SINK_TABLE}.`,
   'Media scope is a module-name/path rule plus direct use of a media path helper in a sink argument. A sink outside that rule is listed but not treated as a media writer, even if a runtime path points into the media tree.',
   'Alias scopes are tracked per module and per def; aliases declared inside nested blocks (if/case/fn) are treated as def-wide.',
-  'Writer reachability follows only resolved edges. An unresolved site marked candidate-writer or name-matches-writer can add callers that are not in writerDefinitions.',
+  'Writer reachability follows resolved edges plus behaviour-candidate edges (runtime receivers whose name/arity matches a @callback; tier behaviour-candidate). Other unresolved sites marked candidate-writer or name-matches-writer can add callers that are not in writerDefinitions.',
   'Calls into Ecto.Repo modules are database row writes and are counted, not cataloged: media row state is outside this file-writer catalog.',
   'Macro-generated functions, behaviour callbacks invoked by frameworks (Phoenix, Plug, Oban, GenServer), and code injected by external use/import are not expanded.',
   'Not listed is not the same as not a writer: field-access and macro-injected sites are counted and listed only when their name/arity matches a known writer; all dynamic-dispatch, alias and native-effect gaps are listed in full.',
@@ -649,6 +669,30 @@ export function toolFingerprint() {
   const hash = createHash('sha256');
   for (const file of [EXTRACTOR, path.join(here, 'media-writer-catalog', 'selftest.ex'), fileURLToPath(import.meta.url)]) hash.update(fs.readFileSync(file).toString('utf8').replace(/\r\n/g, '\n'));
   return hash.digest('hex');
+}
+
+// Hash over every catalog entry (not only counts). Stored in summary.json and the
+// README; a partial hand edit of catalog.json no longer passes `check`.
+export function contentHash(catalog) {
+  return createHash('sha256').update(serialise(JSON.parse(JSON.stringify(catalog)))).digest('hex');
+}
+
+// Consistency of the committed artefacts. This is NOT proof the catalog is a
+// correct reading of Barkpark: only regenerating at the pinned SHA proves that.
+export function checkArtefacts(dir = DEFAULT_OUT, options = {}) {
+  const catalog = JSON.parse(fs.readFileSync(path.join(dir, 'catalog.json'), 'utf8'));
+  const summary = JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8'));
+  const readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
+  checkCatalog(catalog, options);
+  const fail = message => { throw new Error('Media writer catalog: ' + message); };
+  if (JSON.stringify(summary.totals) !== JSON.stringify(catalog.totals) || JSON.stringify(summary.coverage) !== JSON.stringify(catalog.coverage)) {
+    fail('summary.json does not match catalog.json');
+  }
+  const hash = contentHash(catalog);
+  if (summary.contentHash !== hash) fail('catalog.json entries do not match the content hash in summary.json; regenerate instead of editing');
+  if (!readme.includes(hash)) fail('README.md does not name the catalog content hash ' + hash);
+  if (!readme.includes(catalog.source.barkparkSha)) fail('README.md does not name the pinned Barkpark SHA');
+  return { catalog, summary, hash };
 }
 
 export function checkCatalog(catalog, { fingerprint = toolFingerprint() } = {}) {
@@ -709,6 +753,9 @@ export function extractorSelfTest(elixir, work) {
   expect(c.coverage['field-access'].notListedNoWriterMatch === 1, 'field access with no writer/0 match was listed');
   expect(c.sinks.some(s => s.function === 'journal/1' && s.writer === 'yes'), 'File.open :append not a write');
   expect(c.sinks.some(s => s.function === 'capture/0' && s.target === 'File.rm/1'), 'remote capture not a sink');
+  expect(c.sinks.some(s => s.function === 'collect/2' && s.target === 'File.stream!/1' && s.writer === 'yes'), 'File.stream! as an into target not a write');
+  expect(c.sinks.some(s => s.function === 'tarball/2' && s.target === ':erl_tar.create/3' && s.writer === 'yes'), ':erl_tar.create not a write');
+  expect(c.sinks.some(s => s.function === 'wide/1' && s.writer === 'yes'), 'write mode lost from a long option list');
   return { status: 'passed', modules: c.totals.modules, sites: c.totals.syntaxSites };
 }
 
@@ -753,7 +800,7 @@ export function generate({ barkpark, elixir = 'elixir', out = DEFAULT_OUT }) {
     checkCatalog(catalog);
     fs.mkdirSync(out, { recursive: true });
     fs.writeFileSync(path.join(out, 'catalog.json'), serialise(catalog) + '\n');
-    const summary = { source, totals: catalog.totals, coverage: catalog.coverage, limits: catalog.limits };
+    const summary = { contentHash: contentHash(catalog), source, totals: catalog.totals, coverage: catalog.coverage, limits: catalog.limits };
     fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
     return { catalog, extractMs };
   } finally {
@@ -775,15 +822,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const { catalog, extractMs } = generate({ barkpark: path.resolve(barkpark), elixir: argValue(args, '--elixir'), out: argValue(args, '--out') ?? DEFAULT_OUT });
       console.log(JSON.stringify({ barkparkSha: catalog.source.barkparkSha, extractMs, totals: catalog.totals }, null, 2));
     } else if (command === 'check') {
-      const dir = args[0] ?? DEFAULT_OUT;
-      const catalog = JSON.parse(fs.readFileSync(path.join(dir, 'catalog.json'), 'utf8'));
-      const summary = JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8'));
-      checkCatalog(catalog);
-      if (JSON.stringify(summary.totals) !== JSON.stringify(catalog.totals) || JSON.stringify(summary.coverage) !== JSON.stringify(catalog.coverage)) {
-        throw new Error('Media writer catalog: summary.json does not match catalog.json');
-      }
-      console.log(`Media writer catalog consistent: Barkpark ${catalog.source.barkparkSha.slice(0, 12)}, ${catalog.totals.writerCallSites} writer call sites, `
-        + CATEGORIES.map(c => `${c} ${catalog.unresolved[c].length}`).join(', ') + ' unresolved listed.');
+      const { catalog, hash } = checkArtefacts(args[0] ?? DEFAULT_OUT);
+      console.log(`Media writer catalog artefacts are internally consistent (content hash ${hash.slice(0, 12)}): Barkpark ${catalog.source.barkparkSha.slice(0, 12)}, `
+        + `${catalog.totals.writerCallSites} writer call sites, ` + CATEGORIES.map(c => `${c} ${catalog.unresolved[c].length}`).join(', ') + ' unresolved listed. '
+        + 'This is a consistency check, not proof of correctness: regenerate at the pinned SHA to prove the catalog.');
     } else {
       console.error('usage: media-writer-catalog.mjs generate --barkpark <checkout> [--elixir <bin>] [--out <dir>] | check [<dir>]');
       process.exitCode = 2;

@@ -23,7 +23,7 @@ The repair checks the APFS volume, folder and writer records before startup or a
 
 - The merged source passed 58 targeted Node tests and all three Electron recovery journeys with disposable libraries. The APFS journey simulated the old device number and exercised startup, restart, profile-switch cancellation and repair, and draft preservation.
 - The [macOS fixture review](visual/runs/2026-12-07T19-27-26-792Z/README.md) covers the help and repair actions at narrow widths. Review the hosted Desktop checks on the updated head before integration.
-- Review and retire the branch after integration and a remote-tip check. The Windows custody handoff and its migration estimate still apply.
+- Review and retire the branch after integration and a remote-tip check. The migration estimate still applies; the Windows custody cycle C108 is closed (see below).
 
 ## Approval mode and Codex path — merged in PR #177
 
@@ -31,13 +31,14 @@ The owner requested one approval mode and the local Codex executable fix on 22 N
 
 - The installed nightly saved the requested Codex path in Settings. The CLI reported `0.167.0-alpha.3.2`, and a new Barkdown chat recorded `codex` and `gpt-6.2-sol` and answered `437` to a multiplication prompt.
 - The approval and command checks passed in disposable Electron profiles. The background-run regression confirmed that switching profiles could change an active run’s approval rules, then verified the fix in both directions. The change merged to main as PR #177 (merge commit f745731e). A packaged launch remains unproved. [Validation ledger](VALIDATION.md)
-- The `codex/approval-mode-codex` lane is merged; retire it after a branch-tip check. The checkout has 7 registered worktrees and other local branch refs. Classify those against their unique commits and open PRs at the next branch inventory. The C108 acceptance route and migration estimate stay current.
+- The `codex/approval-mode-codex` lane is merged; retire it after a branch-tip check. The checkout has 7 registered worktrees and other local branch refs. Classify those against their unique commits and open PRs at the next branch inventory. C108 is closed (see Windows custody below); the migration estimate stays current.
 
 ## Windows custody — closed 10 December 2026
 
 [C108](cycles/C108-windows-media-custody.md) is closed. Its custody checkpoint merged through PR80 and PR79 on 17 October. The October closeout review and the C110 rehearsal plan exist only on closed draft PR 81 (`refs/pull/81/head`, `4b15d282`); that PR and Barkpark PR 23205 were closed unmerged.
 
 - Before media cleanup can be fenced or enabled, start from the [media writer catalog](cycles/evidence/media-writer-catalog-01/README.md) for Barkpark `4b81fc97` (#204). It lists 725 writer call sites and every dynamic-dispatch, native-effect and macro-injected gap. To reuse it, rerun it against current Barkpark. Pending cleanup stays unfenced and disabled.
+- task-0571ac0327eced87 (cache/rendition caller and physical-settlement coverage) stays an open Codex follow-up from the C108 closeout; the catalog is its current static input. It is not the next cycle.
 - The next media-settlement cycle belongs to task-c76630810db8504a. C110 is not adopted; re-plan it from current main if it is still wanted.
 - Windows clutter is still open: 48 locked retired worktrees, 15 untracked C105 evidence folders and the PowerShell cache. The [PR 81 closeout receipt](https://github.com/FRIKKern/barkdown/blob/4b15d2824f6bf271d4ebd48ab2b2b39da6a22518/docs/cycles/evidence/C108/closeout-01/repository.json) lists it. Review and clean it up at the next Windows branch inventory.
 

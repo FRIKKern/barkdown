@@ -22,7 +22,7 @@
   ],
   "checkpoint": "2026-12-10",
   "handoff": "docs/cycles/C108-windows-media-custody.md",
-  "nextAction": "C108 is closed. Its custody checkpoint merged through PR80 (346d1389) and PR79 (242eaaec) on 17 October 2026. The 22 October closeout (independent non-author review accepted, decision to close C108 and plan C110) exists only on closed draft PR 81 at 4b15d282; neither PR 81 nor Barkpark PR 23205 merged, and both were closed as stale. The writer catalog requirement moved to issue #204 and is regenerated against current Barkpark in docs/cycles/evidence/media-writer-catalog-01. Pending media cleanup stays unfenced and disabled. Media settlement is rebuilt under task-c76630810db8504a; open a new cycle for it rather than reopening C108.",
+  "nextAction": "C108 is closed. Its custody checkpoint merged through PR80 (346d1389) and PR79 (242eaaec) on 17 October 2026. The 22 October closeout (independent non-author review accepted, decision to close C108 and plan C110) exists only on closed draft PR 81 at 4b15d282; neither PR 81 nor Barkpark PR 23205 merged, and both were closed as stale. The writer catalog requirement moved to issue #204 and is regenerated against current Barkpark in docs/cycles/evidence/media-writer-catalog-01. Pending media cleanup stays unfenced and disabled. task-0571ac0327eced87 (cache/rendition caller and physical-settlement coverage) remains an open Codex follow-up from the closeout and is the only item left in delivery.remaining. Media settlement is rebuilt under task-c76630810db8504a; open a new cycle for it rather than reopening C108.",
   "evidence": [
     "docs/cycles/evidence/C108/entry-01/entry.json",
     "docs/cycles/evidence/C108/native-01/result.json",
@@ -528,8 +528,10 @@
   "truthReview": "Combined installer/custody integration verified127741ms with all prior check commands retained once and exact app tree cc67/locks/pin/capture/installer producers. Actual dark roadmap1400 inspected; two helper preflight refusals before tests retained/corrected without weakening guard or repeating a live run. Owner merge authorization applies only PR80/79; no install/deploy/adoption/acceptance. Hosted refreshed tree next. 2026-12-10 closeout: read-only, from the PR 81 closeout record at refs/pull/81/head (4b15d2824f6bf271d4ebd48ab2b2b39da6a22518) and GitHub state (PR79/PR80 merged; PR81 and Barkpark PR 23205 closed unmerged). No proof was rerun. The C108 selected-syntax catalog is superseded by the full api/lib + cloud/lib catalog for Barkpark 4b81fc97 (#204), which lists its dynamic-dispatch, native-effect and macro-injected gaps; neither catalog proves runtime writer behaviour or native settlement.",
   "screenshotReview": "Actual complete image viewed: six stage columns/six migration cards and updated held-refusal and pending-release next lines readable, no clipping/overlap. Acceptance markers unchanged. App/source/pin/dependency/capture inputs unchanged; prior Windows scope remains/Mac stale. 2026-12-10: documentation and tooling-only closeout; app, runtime pin, dependencies and capture inputs unchanged, so no new capture.",
   "delivery": {
-    "phase": "delivered",
+    "phase": "integrating",
     "owner": "Codex Windows data safety",
-    "remaining": []
+    "remaining": [
+      "task-0571ac0327eced87 (cache/rendition caller and physical-settlement coverage) stays an open follow-up owned by Codex, as the 22 October closeout records; it is not the next cycle and its current state was not re-checked here. The #204 media writer catalog is its current static input."
+    ]
   }
 }
