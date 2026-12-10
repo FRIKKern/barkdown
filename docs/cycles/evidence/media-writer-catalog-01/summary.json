@@ -1,0 +1,103 @@
+{
+  "contentHash": "03d99874925149f2833310ca65497182dbc5d12a3fc13559f6c3f0318100f7fb",
+  "source": {
+    "barkparkRepository": "https://github.com/FRIKKern/barkpark",
+    "barkparkSha": "4b81fc97439f96f47c09880d34d35af55e0b2f38",
+    "barkparkCommitDate": "2026-12-10T01:01:42+01:00",
+    "elixir": "1.18.4",
+    "otp": "27",
+    "tool": "f6cbcce13865894ab396fdaf20e4d3465c0aaf4a992bf16a85717be9c92fddeb",
+    "extractorSelfTest": "passed"
+  },
+  "totals": {
+    "files": 1729,
+    "parseErrors": 0,
+    "modules": 1829,
+    "definitions": 44885,
+    "aliasDeclarations": 4931,
+    "syntaxSites": 232123,
+    "sinks": 362,
+    "mediaSinks": 24,
+    "writerDefinitions": 200,
+    "resolvedTierWriterDefinitions": 169,
+    "behaviourCandidateEdges": 245,
+    "directWriterDefinitions": 14,
+    "writerCallSites": 725,
+    "resolvedTierWriterCallSites": 630,
+    "resolvedEdges": 101879
+  },
+  "coverage": {
+    "pipeline-arity": {
+      "method": "Effective arity is the explicit source argument count plus one when the call is the right-hand side of |>.",
+      "piped": 21686,
+      "resolved": 21686,
+      "changedDefinitionMatch": 5821,
+      "unresolved": 0
+    },
+    "field-access": {
+      "method": "No-parens dot syntax on an alias is a zero-arity remote call; on a runtime value it is treated as map field access and listed only when its name/0 matches a writer definition.",
+      "noParens": 25196,
+      "aliasZeroArityCalls": 0,
+      "runtimeValueFieldAccess": 25196,
+      "unresolved": 0,
+      "notListedNoWriterMatch": 25196
+    },
+    "aliases": {
+      "method": "Lexical alias, alias as:, multi-alias, __MODULE__, implicit nested-module aliases and aliases injected by project use/__using__ quotes are expanded per scope and line.",
+      "declarations": 4931,
+      "resolvedDeclarations": 4931,
+      "quotedDeclarations": 0,
+      "implicitNested": 61,
+      "receiverResolution": {
+        "literal": 60406,
+        "alias": 15816,
+        "__MODULE__": 32,
+        "implicit-nested": 0,
+        "use-injected-alias": 0,
+        "erlang-atom": 1096
+      },
+      "unresolved": 0
+    },
+    "dynamic-dispatch": {
+      "method": "Module attributes bound to a literal module, apply/3 with literal module/function/argument list, GenServer.call/cast to a literal module and Oban Worker.new are resolved; every other runtime receiver, apply, anonymous-function call and message send is listed with behaviour candidates where a @callback matches.",
+      "resolved": {
+        "module-attribute": 1,
+        "literal-apply": 5,
+        "message-to-literal-server": 27,
+        "oban-job": 18
+      },
+      "unresolved": 1604
+    },
+    "native-effects": {
+      "method": "Process, NIF, HTTP and mode/device-dependent file APIs from the sink table are listed; plain File/:file write calls are treated as resolved local filesystem writes.",
+      "unresolved": 185
+    },
+    "macro-injected": {
+      "method": "use of project modules is followed into literal quoted imports/aliases; remote calls to project modules without a source definition and unresolved local calls are listed when their name/arity matches a writer.",
+      "useDeclarations": 744,
+      "useInjectionFollowed": 173,
+      "useExternal": 557,
+      "projectRemoteUnmatched": 85,
+      "ectoRepoCallsExcluded": 2615,
+      "localResolved": {
+        "same-module": 85852,
+        "import": 776,
+        "use-injected-import": 0,
+        "kernel": 24460
+      },
+      "unresolved": 35,
+      "notListedNoWriterMatch": 17001
+    }
+  },
+  "limits": [
+    "Static syntax only: no Barkpark code was compiled, evaluated or run, so nothing here proves a call executes, in what order, or that a write settles.",
+    "File set is api/lib and cloud/lib at the pinned commit. Tests, priv (migrations, seeds), config, mix tasks outside lib, scripts, Go/JS code and dependencies are not inspected.",
+    "Dependency functions are assumed not to write unless they are in the sink table: File writes; File.open, :file.open and :erl_tar.open unless the mode is a literal read mode; File.stream! unless consumed as a source by Enum/Stream/for with only literal options; :file/:prim_file writes; :zip create/zip/extract/unzip/zip_get and :erl_tar create/add/close/init/extract (in memory only with a literal :memory option and no :cwd); :dets writes, mutators and close; IO.binwrite/IO.write unless the device is a literal standard device; System.cmd/System.shell/Port.open/:os.cmd/:erlang.open_port/MuonTrap/Exile/ExPTY processes; Vix/Image NIFs; and HTTP via Req (request/put/delete/post/patch/run and bang forms), :httpc.request and Mint.HTTP.request.",
+    "Media scope is a module-name/path rule plus direct use of a media path helper in a sink argument. A sink outside that rule is listed but not treated as a media writer, even if a runtime path points into the media tree.",
+    "Alias scopes are tracked per module and per def; aliases declared inside nested blocks (if/case/fn) are treated as def-wide.",
+    "Writer reachability follows resolved edges plus behaviour-candidate edges (runtime receivers whose name/arity matches a @callback; tier behaviour-candidate). Other unresolved sites marked candidate-writer or name-matches-writer can add callers that are not in writerDefinitions.",
+    "Calls into Ecto.Repo modules are database row writes and are counted, not cataloged: media row state is outside this file-writer catalog.",
+    "Macro-generated functions, behaviour callbacks invoked by frameworks (Phoenix, Plug, Oban, GenServer), and code injected by external use/import are not expanded.",
+    "Not listed is not the same as not a writer: field-access and macro-injected sites are counted and listed only when their name/arity matches a known writer; all dynamic-dispatch, alias and native-effect gaps are listed in full."
+  ]
+}
