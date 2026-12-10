@@ -36,8 +36,10 @@ on:
 # concurrency group keeps it from cancelling the real run, changes and the rows skip, and parity-gate mirrors
 # the newest real run for the head commit. The mirror is needed because required checks read only the newest
 # run of this workflow on the head commit, and a skipped job counts as passing: a skipped parity-gate would
-# turn a red gate green, and a missing one would block the merge until the next push. The run name marks it.
-run-name: ${{ github.event.action == 'edited' && !github.event.changes.base && format('No-op edit of PR {0}, parity-gate mirrors the last real run', github.event.pull_request.number) || '' }}
+# turn a red gate green, and a missing one would block the merge until the next push. The run name tells
+# the two apart by a fixed prefix the pull request cannot choose: "parity-noop: " for a no-op edit and
+# "parity: " for every other run, so a crafted title can neither hide a real run nor pose as one.
+run-name: "${{ github.event.action == 'edited' && !github.event.changes.base && format('parity-noop: PR {0} edit, parity-gate mirrors the last real run', github.event.pull_request.number) || github.event_name == 'pull_request' && format('parity: PR {0}, {1}', github.event.pull_request.number, github.event.pull_request.title) || format('parity: {0}', github.event_name) }}"
 permissions:
   contents: read
 concurrency:
@@ -93,6 +95,8 @@ jobs:
               package-lock.json | app/package.json | app/package-lock.json | \
               app/tests/parity.mjs | app/tests/parity-floors.json | app/tests/paper.live.mjs | \
               app/tests/journey.live.mjs | app/tests/lib/* | app/tests/helpers/* | app/tests/ci/* | \
+              app/tests/fixtures/* | app/tests/visual-machine-text.mjs | app/tests/visual-fixtures.mjs | \
+              app/tests/bp-runner.test.mjs | \
               .github/workflows/parity.yml)
                 editor=true ;;
               # Matches the file name only, as a workflow paths glob would: not app/tests/editor-x/y.live.mjs.
@@ -272,12 +276,13 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           SELF: ${{ github.run_id }}
         run: |
-          # A real run is any pull_request run of this workflow on the head commit that is not a no-op edit; the
-          # newest one is chosen again on every poll, so a retarget that starts meanwhile takes over.
+          # A real run is a pull_request run of this workflow on the head commit whose name starts "parity: "
+          # (run-name above); the newest by run id is chosen again on every poll, so a retarget that starts
+          # meanwhile takes over.
           deadline=$(( $(date +%s) + 85 * 60 ))
           while :; do
             run="$(gh api "repos/$REPO/actions/workflows/parity.yml/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" \
-              --jq "[.workflow_runs[] | select(.id != $SELF and (.display_title | startswith(\"No-op edit of PR \") | not))] | sort_by(.created_at) | last // empty | \"\(.id) \(.status)\"")"
+              --jq "[.workflow_runs[] | select(.id != $SELF and (.display_title | startswith(\"parity: \")))] | sort_by(.id) | last // empty | \"\(.id) \(.status)\"")"
             if [ -z "$run" ]; then
               echo "parity-gate: FAIL - no real run of this workflow for $HEAD_SHA to mirror; push or reopen to run it"
               exit 1
