@@ -5,6 +5,16 @@
 // caller cannot read (and their hidden tombstones) left out, not reported deleted.
 // A pending event holds its id but stays invisible until committed, like a write
 // whose transaction commits after a later id.
+// Writes (exact-id, Sanity-shaped mutate): `patch` and `delete` honour
+// `ifRevisionID` with a 412 `precondition_failed` ({expected, actual}); `create`
+// is a 409 when the id exists; a bare id with a draft twin is a 409; `delete` of a
+// missing id is a noop. `Idempotency-Key` replays an exact repeat's answer and
+// refuses a changed body with 422 `idempotency_key_reused`. The push sends one
+// mutation per transaction, so the fake checks a batch mutation by mutation.
+// History since a rev: revisions after the anchor, oldest first, with content;
+// a `_rev` anchors on the first revision that captured it (a delete repeats the
+// last `_rev`). Unknown or unreadable document: 404; a rev the document never
+// had: 404 with details.parameter "sinceRev".
 import http from 'node:http';
 
 export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1' } = {}) {
@@ -13,7 +23,9 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
   const hiddenDocs = new Set(); // keys the caller cannot read
   const hiddenTombstones = new Set(); // keys whose tombstone the caller cannot see
   const requests = [];
-  let nextId = 1, revSeq = 0, refuse = null;
+  const revisions = []; // { id, key, action, rev, content, timestamp }
+  const idempotency = new Map(); // key -> { body, status, data }
+  let nextId = 1, revSeq = 0, refuse = null, dropReply = false;
   const key = (type, id) => type + '\u0000' + id;
   const mintRev = () => 'r' + (++revSeq).toString(36).padStart(6, '0');
 
@@ -22,6 +34,8 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     const previous = [...events].reverse().find(e => e.type === type && e.doc_id === id);
     const event = { id: nextId++, doc_id: id, type, mutation, rev: doc?._rev ?? null, previous_rev: previous?.rev ?? null, committed: !pending, inserted_at: new Date().toISOString() };
     events.push(event);
+    const last = [...revisions].reverse().find(r => r.key === key(type, id));
+    revisions.push({ id: 'rv-' + String(revisions.length + 1).padStart(6, '0'), key: key(type, id), action: mutation, rev: doc?._rev ?? last?.rev ?? null, content: structuredClone(doc ?? last?.content ?? {}), timestamp: event.inserted_at });
     return event;
   }
   const api = {
@@ -35,7 +49,14 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     commit(event) { event.committed = true; },
     hide(type, id, { tombstone = true } = {}) { hiddenDocs.add(key(type, id)); if (tombstone) hiddenTombstones.add(key(type, id)); },
     hideTombstone(type, id) { hiddenTombstones.add(key(type, id)); },
-    refuseNext(status, code) { refuse = { status, code }; },
+    // Refuse the next request (or the next whose path matches `match`).
+    refuseNext(status, code, match = null, after = 0) { refuse = { status, code, match, after }; },
+    // Expire every Idempotency-Key, as the server does after 24 h.
+    forgetIdempotency() { idempotency.clear(); },
+    // Apply the next write, then drop the connection before answering.
+    dropNextReply() { dropReply = true; },
+    writes: 0,
+    revisionsOf: (type, id) => revisions.filter(r => r.key === key(type, id)),
     get: (type, id) => docs.get(key(type, id)) || null,
     lastCursor: () => String(nextId - 1),
   };
@@ -63,9 +84,9 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     const url = new URL(req.url, 'http://x');
     let body = '';
     for await (const chunk of req) body += chunk;
-    requests.push({ method: req.method, path: url.pathname, search: url.search });
+    requests.push({ method: req.method, path: url.pathname, search: url.search, body: body ? JSON.parse(body) : null, idempotencyKey: req.headers['idempotency-key'] ?? null });
     const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
-    if (refuse) { const r = refuse; refuse = null; return send(r.status, { error: { code: r.code, reason: r.code, message: 'refused' } }); }
+    if (refuse && (!refuse.match || refuse.match.test(url.pathname)) && refuse.after-- <= 0) { const r = refuse; refuse = null; return send(r.status, { error: { code: r.code, reason: r.code, message: 'refused' } }); }
     if (req.headers.authorization !== 'Bearer ' + token) return send(401, { error: { code: 'unauthorized' } });
     const scoped = url.pathname.match(/^\/w\/([^/]+)\/p\/([^/]+)\/(v[^/]+)\/data\/(.*)$/);
     if (!scoped) return send(404, { error: { code: 'not_found' } });
@@ -88,21 +109,71 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       if (!doc || hiddenDocs.has(k)) return send(404, { error: { code: 'not_found' } });
       return send(200, doc);
     }
+    if (req.method === 'GET' && version === 'v1' && (m = rest.match(/^history\/([^/]+)\/([^/]+)\/([^/]+)$/))) {
+      const type = decodeURIComponent(m[2]), id = decodeURIComponent(m[3]), k = key(type, id);
+      const sinceRev = url.searchParams.get('sinceRev');
+      if (sinceRev === '' || (sinceRev !== null && url.searchParams.has('offset'))) return send(400, { error: { code: 'malformed', details: { parameter: 'sinceRev' } } });
+      const own = revisions.filter(r => r.key === k);
+      if (!own.length || hiddenDocs.has(k)) return send(404, { error: { code: 'not_found', message: 'document not found' } });
+      if (sinceRev === null) return send(400, { error: { code: 'malformed', message: 'this fake serves sinceRev only' } });
+      const anchor = own.findIndex(r => r.id === sinceRev || r.rev === sinceRev);
+      if (anchor < 0) return send(404, { error: { code: 'not_found', message: 'revision not found', details: { parameter: 'sinceRev' } } });
+      const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') ?? '50')));
+      const after = own.slice(anchor + 1), page = after.slice(0, limit);
+      const out = page.map(r => ({ id: r.id, action: r.action, rev: r.rev, timestamp: r.timestamp, content: r.content }));
+      return send(200, { revisions: out, count: out.length, limit, since_rev: sinceRev, has_more: after.length > page.length, next_since_rev: page.length ? page[page.length - 1].id : null });
+    }
     if (req.method === 'POST' && version !== 'v1' && (m = rest.match(/^mutate\/([^/]+)$/))) {
+      const idemKey = req.headers['idempotency-key'];
+      if (idemKey) {
+        const seen = idempotency.get(idemKey);
+        if (seen && seen.body !== body) return send(422, { error: { code: 'idempotency_key_reused' } });
+        if (seen) return send(seen.status, seen.data);
+      }
       const { mutations } = JSON.parse(body || '{}');
+      const withDocs = url.searchParams.get('returnDocuments') === 'true';
       const results = [];
+      const twin = (type, id) => !id.startsWith('drafts.') && docs.has(key(type, 'drafts.' + id));
+      const find = id => [...docs.values()].find(d => d._id === id) || null;
+      const stale = (doc, ifRev) => {
+        if (ifRev == null || doc._rev === ifRev) return false;
+        send(412, { error: { code: 'precondition_failed', details: { expected: ifRev, actual: doc._rev } } });
+        return true;
+      };
+      const done = (id, operation) => { const doc = find(id); results.push({ id, operation, ...(withDocs && doc ? { document: doc } : {}) }); };
       for (const mutation of mutations || []) {
         if (mutation.createOrReplace) {
           const doc = mutation.createOrReplace;
-          if (!doc._id.startsWith('drafts.') && docs.has(key(doc._type, 'drafts.' + doc._id))) return send(409, { error: { code: 'conflict', message: 'draft twin exists' } });
+          if (twin(doc._type, doc._id)) return send(409, { error: { code: 'conflict', message: 'draft twin exists' } });
           api.put(doc._type, doc._id, doc);
-          results.push({ id: doc._id, operation: 'update' });
+          done(doc._id, 'update');
+        } else if (mutation.create) {
+          const doc = mutation.create;
+          if (find(doc._id) || twin(doc._type, doc._id)) return send(409, { error: { code: 'conflict', message: 'document exists' } });
+          api.put(doc._type, doc._id, doc);
+          done(doc._id, 'create');
+        } else if (mutation.patch) {
+          const { id, ifRevisionID, set = {}, unset = [] } = mutation.patch;
+          const doc = find(id);
+          if (!doc) return send(404, { error: { code: 'not_found' } });
+          if (twin(doc._type, id)) return send(409, { error: { code: 'conflict', message: 'draft twin exists' } });
+          if (stale(doc, ifRevisionID)) return;
+          const next = { ...doc, ...set };
+          for (const field of unset) delete next[field];
+          api.put(doc._type, id, next);
+          done(id, 'update');
         } else if (mutation.delete) {
-          const id = mutation.delete.id;
-          for (const [k, doc] of docs) if (doc._id === id) { docs.delete(k); record(doc._type, id, 'delete'); results.push({ id, operation: 'delete' }); }
+          const { id, ifRevisionID } = mutation.delete;
+          const doc = find(id);
+          if (doc && stale(doc, ifRevisionID)) return;
+          for (const [k, d] of docs) if (d._id === id) { docs.delete(k); record(d._type, id, 'delete'); results.push({ id, operation: 'delete' }); }
         } else return send(400, { error: { code: 'malformed' } });
+        api.writes++;
       }
-      return send(200, { transactionId: 'tx' + nextId, results });
+      const data = { transactionId: 'tx' + nextId, results };
+      if (idemKey) idempotency.set(idemKey, { body, status: 200, data });
+      if (dropReply) { dropReply = false; return req.socket.destroy(); }
+      return send(200, data);
     }
     send(404, { error: { code: 'not_found' } });
   });
