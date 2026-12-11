@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-11T16-10-12-540Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-11T16-10-12-540Z/comparison.json",
+  "manifestHash": "ac16bb9e2899101c824ac788b8b3c2722f31832118130006b7978343bf876ca8",
+  "reportHash": "34ca131938a7dd3e3357746f0b95ffa701c3fc6153b344e48fe2275760134434",
+  "reviewer": "Agent review, barkdown #212 darwin recapture",
+  "note": "Darwin recapture of PR #212 head ff238c4 on the MacBook Air (darwin 25.6.0, arm64, Electron 44.5.1), the same environment as the darwin baseline run 2026-12-11T05-08-40-383Z; environmentChanged false, source not dirty. Inspected: 45 of 47 frames have no changed pixel; 2 small differences, no geometry change: workspace quick-open (one pixel over threshold, glyph edge in the palette list) and side-chat open (two pixels at the side-chat send button corner), anti-aliasing only. GIFs are encoded from these same stills; byte differences come from sub-threshold noise in palette quantization. No UI regression. The sync conflict card and Settings sync row stay hidden in this fixture tour (sync not set up); their own pictures are in docs/images/sync-conflict, behavior in tests/sync-conflicts.test.mjs and tests/sync-conflict-card.test.mjs.",
+  "reviewedAt": "2026-12-11T16:11:46.229Z"
+}
