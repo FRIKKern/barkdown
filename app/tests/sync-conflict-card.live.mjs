@@ -4,9 +4,9 @@
 // the app, the sync IPC runs the real main/sync-conflicts.js against those fakes, and the Paper tab reads the
 // note from the fake local runtime. Checked here, with a picture of each:
 // - the card on the open note: both versions, by field and by block (card-*);
-// - keyboard: Tab from the heading reaches the first choice, which has a name and a description (focus-*);
+// - keyboard: Tab from the heading reaches the first choice, which has a name and a description (focus-*, the whole card);
 // - a refused resolve: nothing local changes (state file byte-identical, local copy unchanged), the card says
-//   so and keeps both versions, focus stays on the pressed choice (error-*);
+//   so and keeps both versions, focus stays on the pressed choice (error-*, the whole card);
 // - a choice that lands: "Keep both" (cloud copy + my version, fenced) and the card leaves the note;
 // - Settings with nothing in conflict: the one-line sync status (empty-*).
 // Teardown closes the app (and kills it if closing hangs) and both fakes, on success, failure or timeout.
@@ -95,7 +95,8 @@ async function wire(c) {
 const SIZES = [['desktop', 1280, 820], ['390', 390, 844]];
 const THEMES = ['dark', 'light'];
 const shots = [];
-const shoot = async (page, name) => { const file = path.join(out, name + '.png'); await page.screenshot({ path: file }); shots.push(file); };
+// A window picture shows where the card sits; a card picture shows all of it, its message and focus included.
+const shoot = async (target, name) => { const file = path.join(out, name + '.png'); await target.screenshot({ path: file }); shots.push(file); };
 
 try {
   app = await electron.launch({ executablePath: require('electron'), args: [appDir, '--legacy', `--user-data=${userData}`], env: { ...process.env, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '' } });
@@ -147,7 +148,7 @@ try {
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Keep my version', 'Tab reaches the first choice');
       assert.equal(await page.evaluate(() => document.activeElement?.matches(':focus-visible')), true, 'the focus ring shows');
-      await shoot(page, `focus-${tag}`);
+      await shoot(card, `focus-${tag}`);
 
       // The resolve is refused by the cloud: nothing local changes and the card says so.
       const stateBefore = fs.readFileSync(c.statePath, 'utf8'), localBefore = c.localServer.get('paper', c.id), localPosts = c.localServer.requests.filter(r => r.method === 'POST').length;
@@ -162,7 +163,7 @@ try {
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Keep my version', 'focus stays on the pressed choice');
       assert.equal(await card.getByRole('button', { name: 'Keep both' }).isEnabled(), true);
       assert.ok((await card.innerText()).includes('green tent'), 'both versions are still shown');
-      await shoot(page, `error-${tag}`);
+      await shoot(card, `error-${tag}`);
 
       // Keep both lands: the cloud version becomes a new note, mine stays in this one, and the card leaves.
       const cloudBefore = fields(c.cloudServer.get('paper', c.id));
