@@ -2,7 +2,7 @@ name: Release
 
 # Barkdown releases on GitHub's hosted macOS runners (the repository is public, so they cost nothing),
 # the shape T3 Code uses: a scheduled check cuts a nightly when main has moved and six hours have
-# passed; a stable promotes the latest nightly's commit. One job names the tag and the commit; one job
+# passed, at night only and at most once a night (see the schedule below); a stable promotes the latest nightly's commit. One job names the tag and the commit; one job
 # per architecture (Apple silicon on macos-latest, Intel on macos-15-intel) builds what the release
 # carries from source: Postgres, the Barkpark runtime at app/BARKPARK_REF (libraries it links from
 # Homebrew are carried inside it), then scripts/release.mjs --stage runs the full chain on the commit,
@@ -21,8 +21,13 @@ on:
         description: "Stable only: the nightly tag to promote (default: the newest)"
         required: false
         type: string
+  # At night only: 22:17 and 00:17-06:17 UTC every two hours (23:17-07:17 in Oslo in winter). The account has five
+  # hosted macOS slots, and a nightly holds two of them for about an hour (both architectures) plus the after-a-release
+  # jobs; cut in the day it queued behind, and ahead of, pull request CI. Several ticks, because GitHub delays and drops
+  # scheduled runs; the plan below cuts at most one nightly a night (12 h since the newest nightly was published).
+  # Stable and a nightly by hand stay on workflow_dispatch, at any hour.
   schedule:
-    - cron: "17 */2 * * *"
+    - cron: "17 0-6/2,22 * * *"
 
 concurrency:
   group: release-${{ github.event_name == 'schedule' && 'nightly' || inputs.channel }}
@@ -40,6 +45,8 @@ jobs:
     name: ${{ github.event_name == 'schedule' && 'Scheduled nightly' || inputs.channel }} — tag and commit
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
     outputs:
       due: ${{ steps.due.outputs.due }}
       tag: ${{ steps.plan.outputs.tag }}
@@ -63,8 +70,20 @@ jobs:
           fi
       - name: Is a nightly due?
         id: due
+        # A scheduled run: at most one nightly a night. release.mjs's six hours count from the nightly's commit time,
+        # so two ticks of one night could both be due; this also asks that the newest nightly was published 12 h ago.
         run: |
-          if [ "${{ github.event_name }}" = schedule ]; then node scripts/release.mjs nightly --if-due --due-only < /dev/null; else echo "due=true" >> "$GITHUB_OUTPUT"; fi
+          if [ "${{ github.event_name }}" != schedule ]; then echo "due=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          last=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,publishedAt \
+            --jq '[.[] | select(.tagName | test("^v[0-9.]+-nightly\\.[0-9]{8}\\.[0-9]+$"))] | sort_by(.publishedAt) | last | .publishedAt // ""')
+          if [ -n "$last" ]; then
+            age=$(( $(date -u +%s) - $(date -u -d "$last" +%s) ))
+            if [ "$age" -lt 43200 ]; then
+              echo "release: nightly not due: the newest nightly was published $(( age / 60 )) minutes ago; one a night"
+              echo "due=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          node scripts/release.mjs nightly --if-due --due-only < /dev/null
       - name: The tag, named once for every architecture
         id: plan
         if: steps.due.outputs.due == 'true'
