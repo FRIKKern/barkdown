@@ -53,7 +53,9 @@ function checkInput(input = {}) {
 function probeAnswer(error) {
   const status = error?.status;
   if (error?.code === 'sync_transport') return answer('offline', 'server', 'The cloud library could not be reached at that address. Check the address and your connection. Nothing was saved.');
-  if (status === 401 || status === 403) return answer('refused', 'token', 'The cloud library did not accept this token. Nothing was saved.');
+  if (status === 401) return answer('refused', 'token', 'The cloud library did not accept this token. Nothing was saved.');
+  // Barkpark answers 403 (not_a_member) when the token holds no seat in that workspace or project.
+  if (status === 403) return answer('refused', 'workspace', 'This token has no access to that workspace and project. Check the names and the token. Nothing was saved.');
   if (status === 404) return answer('not_found', 'project', 'The cloud library has no workspace, project and dataset by those names. Nothing was saved.');
   if (status) return answer('failed', null, `The cloud library answered with an error (${status}). Nothing was saved. Try again in a moment.`);
   return answer('failed', null, 'The cloud library gave an answer Barkdown could not read. Nothing was saved.');

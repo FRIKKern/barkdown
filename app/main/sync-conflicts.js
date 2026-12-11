@@ -334,6 +334,9 @@ function plainError(error) {
   const code = String(error?.code || '');
   if (code === 'sync_moved') return { code: 'moved', message: error.message };
   if (code === 'sync_not_found') return { code: 'gone', message: 'This note is no longer in conflict.' };
+  // Barkpark's publish wall refuses a paper that near-duplicates a published one (E4 dedup), so a
+  // paper's "Keep both" copy is refused when its title and tags are close to the original's.
+  if (error?.status === 409 && error?.serverCode === 'duplicate_of') return { code: 'duplicate', message: 'The cloud library won’t keep a second paper this close to an existing one, so “Keep both” can’t be saved for this paper. Nothing was changed on this computer. Choose “Keep my version” or “Keep the cloud version”.' };
   if (code === 'sync_unwritable') return { code: 'unwritable', message: 'Sync cannot yet write a paper’s description, tags or style, so this choice can’t be saved. Nothing was changed on this computer.' };
   if (code === 'sync_transport') return { code: 'offline', message: 'The cloud could not be reached. Nothing was changed on this computer. Try again when you are online.' };
   if (error?.status === 401 || error?.status === 403) return { code: 'refused', message: 'The cloud did not accept the sign-in for this library. Nothing was changed on this computer.' };
