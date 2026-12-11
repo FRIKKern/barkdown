@@ -24,11 +24,27 @@
 //   changed. Writes that did land in the cloud are reconciled by the next push.
 // - A document whose local copy changes while the push runs keeps its old base:
 //   the next push gets a 412 and rebases the new edit cleanly.
+// - A write the cloud refuses for one document (409 or 422 that the steps below
+//   do not settle: a schema, a publish wall) does not stop the push for the
+//   others. That document is held as `write_refused` with the server's code; its
+//   local copy stays as it is. It is tried again when its local copy changes,
+//   and otherwise at most once an hour, so a doomed write is not repeated on
+//   every run (slice 4, #7).
+// - Only authored fields are compared, merged and sent. Barkpark derives some
+//   fields from the others on every write (`body` with its rendered html and
+//   `preview` on every type; `body_html*` and the integer `rev` on papers). Both
+//   sides always change those when they edit different blocks, so treating them
+//   as edits would turn every concurrent edit into a conflict; the server
+//   re-derives them from what is sent.
+// - The cloud's newest state is read from the document itself. History is used
+//   to tell an edit from a deletion and to detect a lost base; its revision
+//   content leaves out fields Barkpark keeps outside the content (the title).
 const crypto = require('node:crypto');
 const { cloudSource, resumeCursor, internals } = require('./sync-pull');
-const { requestJson, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, EXACT_API } = internals;
+const { requestJson, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API } = internals;
 
 const MAX_REBASE = 3;
+const REFUSED_RETRY_MS = 60 * 60_000;
 const BLOCKS = 'blocks';
 const enc = encodeURIComponent;
 const equal = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
@@ -38,6 +54,7 @@ function canonical(value) {
   return value;
 }
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
 
 // The cloud as a write target: the pull's reads plus the history pull and
 // exact-id mutate (`v2021-06-07`, the route that writes exactly the id it names).
@@ -176,7 +193,9 @@ async function pushOne(item, ctx) {
   const synced = entry && !entry.deleted;
   const conflict = (reason, extra) => ({ kind: 'conflict', reason, ...extra });
   const write = async (mutation, ifRev) => {
-    const result = await cloud.mutate([mutation], idempotencyKey(profileId, key, ifRev, mutation));
+    let result;
+    try { result = await cloud.mutate([mutation], idempotencyKey(profileId, key, ifRev, mutation)); }
+    catch (error) { if (isRefusedWrite(error)) error.refusedWrite = true; throw error; }
     const rev = writtenRev(result, docId) ?? (mutation.delete ? null : (await cloud.getDocument(type, docId))?._rev ?? null);
     if (!mutation.delete && !rev) fail('write_unverified', 'The cloud did not return the revision it just wrote');
     return rev;
@@ -187,7 +206,10 @@ async function pushOne(item, ctx) {
       const revisions = await cloud.history(type, docId, rev);
       if (!revisions.length) fail('invalid_response', 'The cloud refused a stale rev but lists nothing after it');
       const last = revisions[revisions.length - 1];
-      return { rev: last.rev, deleted: isDeletion(last), content: contentOf(last.content) };
+      if (isDeletion(last)) return { rev: last.rev, deleted: true, content: null };
+      const current = await cloud.getDocument(type, docId);
+      if (!current) return { rev: last.rev, deleted: true, content: null };
+      return { rev: current._rev, deleted: false, content: authored(contentOf(current), type) };
     } catch (error) {
       if (error.status === 404 && error.parameter === 'sinceRev') return null; // the cloud lost this rev: resync the paper
       throw error;
@@ -207,10 +229,10 @@ async function pushOne(item, ctx) {
     const now = await since(entry.rev);
     if (now?.deleted) return { kind: 'deleted', reconciled: true };
     const current = now || await cloudCopy(cloud, type, docId);
-    return conflict(now ? 'cloud_changed_local_deleted' : 'cloud_history_missing', { local: { deleted: true, content: bases.read(key, entry.rev) }, cloud: current });
+    return conflict(now ? 'cloud_changed_local_deleted' : 'cloud_history_missing', { local: { deleted: true, content: authored(bases.read(key, entry.rev), type) }, cloud: current });
   }
 
-  const local = contentOf(localDoc);
+  const local = authored(contentOf(localDoc), type);
   if (synced && localDoc._rev === entry.localRev && !held) return { kind: 'skip' };
   if (synced && held?.cloudDeleted) return conflict('cloud_deleted', { local: { rev: localDoc._rev, content: local }, cloud: { rev: held.cloudRev ?? null, deleted: true, content: null } });
 
@@ -224,17 +246,17 @@ async function pushOne(item, ctx) {
     }
     const remote = await cloud.getDocument(type, docId);
     if (!remote) throw Object.assign(new Error('Barkpark answered 409 (conflict)'), { code: 'sync_http', status: 409, serverCode: 'conflict' });
-    if (equal(contentOf(remote), local)) return { kind: 'pushed', rev: remote._rev, content: local, localRev: localDoc._rev, reconciled: true };
-    return conflict('both_created', { local: { rev: localDoc._rev, content: local }, cloud: { rev: remote._rev ?? null, deleted: false, content: contentOf(remote) } });
+    if (equal(authored(contentOf(remote), type), local)) return { kind: 'pushed', rev: remote._rev, content: local, localRev: localDoc._rev, reconciled: true };
+    return conflict('both_created', { local: { rev: localDoc._rev, content: local }, cloud: { rev: remote._rev ?? null, deleted: false, content: authored(contentOf(remote), type) } });
   }
 
   // An edit of a synced document.
-  let base = bases.read(key, entry.rev);
+  let base = authored(bases.read(key, entry.rev), type);
   if (!base) {
     // Synced before bases were kept: the cloud's current copy is the base only if it has not moved.
     const remote = await cloud.getDocument(type, docId);
-    if (remote && remote._rev === entry.rev) base = contentOf(remote);
-    else return conflict('base_missing', { local: { rev: localDoc._rev, content: local }, cloud: remote ? { rev: remote._rev ?? null, deleted: false, content: contentOf(remote) } : await cloudCopy(cloud, type, docId) });
+    if (remote && remote._rev === entry.rev) base = authored(contentOf(remote), type);
+    else return conflict('base_missing', { local: { rev: localDoc._rev, content: local }, cloud: remote ? { rev: remote._rev ?? null, deleted: false, content: authored(contentOf(remote), type) } : await cloudCopy(cloud, type, docId) });
   }
   let target = local, ifRev = entry.rev, rebased = false;
   for (let attempt = 0; attempt <= MAX_REBASE; attempt++) {
@@ -261,7 +283,7 @@ async function pushOne(item, ctx) {
 
 async function cloudCopy(cloud, type, docId) {
   const remote = await cloud.getDocument(type, docId);
-  return remote ? { rev: remote._rev ?? null, deleted: false, content: contentOf(remote) } : { rev: null, deleted: null, content: null };
+  return remote ? { rev: remote._rev ?? null, deleted: false, content: authored(contentOf(remote), type) } : { rev: null, deleted: null, content: null };
 }
 
 // Push every local edit since the last push. Returns a tally; throws with the
@@ -275,7 +297,7 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
   state.conflicts = isObject(state.conflicts) ? state.conflicts : {};
   const push = isObject(state.push) && Array.isArray(state.push.checkpoints) ? state.push : { checkpoints: [{ cursor: '0', receivedAt: 0 }], projectId: null };
   const bases = baseStore(store, profileId, cloud.scope);
-  const tally = { pages: 0, pushed: 0, created: 0, deleted: 0, rebased: 0, reconciled: 0, unchanged: 0, skipped: 0, busy: 0, conflicts: [], from: resumeCursor(push.checkpoints, now()), cursor: null, more: false };
+  const tally = { pages: 0, pushed: 0, created: 0, deleted: 0, rebased: 0, reconciled: 0, unchanged: 0, skipped: 0, busy: 0, conflicts: [], refused: [], from: resumeCursor(push.checkpoints, now()), cursor: null, more: false };
 
   // Which documents to look at: those the local runtime changed since the last
   // push, and those the pull held.
@@ -303,7 +325,14 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     const { type, docId } = keys.get(key);
     const localDoc = await local.getDocument(type, docId);
     const item = { key, type, docId, localDoc, entry: state.documents[key], held: state.held[key] };
-    outcomes.push({ item, outcome: await pushOne(item, { cloud, profileId, bases }) });
+    // Refused before and unchanged since: wait for the hour to pass before trying the same write again.
+    if (item.held?.reason === 'write_refused' && (localDoc?._rev ?? null) === (item.held.localRev ?? null) && now() - (item.held.refusedAt ?? 0) < REFUSED_RETRY_MS) { tally.skipped++; continue; }
+    let outcome;
+    try { outcome = await pushOne(item, { cloud, profileId, bases }); } catch (error) {
+      if (!error?.refusedWrite) throw error;
+      outcome = { kind: 'refused', ...refusal(error) };
+    }
+    outcomes.push({ item, outcome });
   }
 
   // Phase 2: the local runtime and the sync state.
@@ -311,6 +340,11 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     const { key, type, docId, entry } = item;
     if (outcome.kind === 'skip') { tally.skipped++; continue; }
     if (outcome.kind === 'busy') { tally.busy++; continue; }
+    if (outcome.kind === 'refused') {
+      state.held[key] = { ...(state.held[key] || {}), type, docId, reason: 'write_refused', status: outcome.status, serverCode: outcome.serverCode, localRev: item.localDoc?._rev ?? null, refusedAt: now() };
+      tally.refused.push({ type, docId, status: outcome.status, serverCode: outcome.serverCode });
+      continue;
+    }
     if (outcome.kind === 'conflict') {
       const { kind, ...rest } = outcome;
       state.conflicts[key] = { type, docId, baseRev: entry && !entry.deleted ? entry.rev : null, ...rest, at: new Date(now()).toISOString() };
@@ -334,7 +368,7 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
       continue;
     }
     let localRev = outcome.localRev;
-    if (!equal(contentOf(current), outcome.content)) {
+    if (!equal(authored(contentOf(current), type), outcome.content)) {
       await local.write({ ...outcome.content, _id: docId, _type: type });
       const saved = await local.getDocument(type, docId);
       if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');

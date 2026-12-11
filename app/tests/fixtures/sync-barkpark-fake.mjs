@@ -11,13 +11,15 @@
 // missing id is a noop. `Idempotency-Key` replays an exact repeat's answer and
 // refuses a changed body with 422 `idempotency_key_reused`. The push sends one
 // mutation per transaction, so the fake checks a batch mutation by mutation.
+// With `derive: true`, as a real Barkpark: every write adds `body` and `preview` from the
+// blocks and title, and a revision's content leaves the title out.
 // History since a rev: revisions after the anchor, oldest first, with content;
 // a `_rev` anchors on the first revision that captured it (a delete repeats the
 // last `_rev`). Unknown or unreadable document: 404; a rev the document never
 // had: 404 with details.parameter "sinceRev".
 import http from 'node:http';
 
-export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1' } = {}) {
+export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false } = {}) {
   const docs = new Map(); // `${type}\u0000${id}` -> doc
   const events = []; // { id, doc_id, type, mutation, rev, previous_rev, committed, inserted_at }
   const hiddenDocs = new Set(); // keys the caller cannot read
@@ -25,7 +27,8 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
   const requests = [];
   const revisions = []; // { id, key, action, rev, content, timestamp }
   const idempotency = new Map(); // key -> { body, status, data }
-  let nextId = 1, revSeq = 0, refuse = null, dropReply = false;
+  const refusedWrites = new Map(); // doc id -> { status, code }: every write naming it is refused
+  let nextId = 1, revSeq = 0, refuse = null, dropReply = false, unreachable = false;
   const key = (type, id) => type + '\u0000' + id;
   const mintRev = () => 'r' + (++revSeq).toString(36).padStart(6, '0');
 
@@ -35,14 +38,18 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     const event = { id: nextId++, doc_id: id, type, mutation, rev: doc?._rev ?? null, previous_rev: previous?.rev ?? null, committed: !pending, inserted_at: new Date().toISOString() };
     events.push(event);
     const last = [...revisions].reverse().find(r => r.key === key(type, id));
-    revisions.push({ id: 'rv-' + String(revisions.length + 1).padStart(6, '0'), key: key(type, id), action: mutation, rev: doc?._rev ?? last?.rev ?? null, content: structuredClone(doc ?? last?.content ?? {}), timestamp: event.inserted_at });
+    // Barkpark keeps the title outside a revision's content, so history leaves it out.
+    const snapshot = doc && derive ? (({ title, ...rest }) => rest)(doc) : doc;
+    revisions.push({ id: 'rv-' + String(revisions.length + 1).padStart(6, '0'), key: key(type, id), action: mutation, rev: doc?._rev ?? last?.rev ?? null, content: structuredClone(snapshot ?? last?.content ?? {}), timestamp: event.inserted_at });
     return event;
   }
   const api = {
     url: null, token, workspace, project, dataset, requests,
     put(type, id, fields, opts) {
       const existing = docs.get(key(type, id));
-      docs.set(key(type, id), { ...fields, _id: id, _type: type, _rev: mintRev(), _updatedAt: new Date().toISOString() });
+      // As Barkpark does on every write: `body` and `preview` are derived from the blocks and title.
+      const derived = derive && Array.isArray(fields.blocks) ? { body: { blocks: structuredClone(fields.blocks), html: fields.blocks.map(b => `<p>${b?.text ?? ''}</p>`).join('') }, preview: { title: fields.title ?? null, type } } : {};
+      docs.set(key(type, id), { ...fields, ...derived, _id: id, _type: type, _rev: mintRev(), _updatedAt: new Date().toISOString() });
       return record(type, id, existing ? 'update' : 'create', opts);
     },
     remove(type, id, opts) { docs.delete(key(type, id)); return record(type, id, 'delete', opts); },
@@ -51,6 +58,11 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     hideTombstone(type, id) { hiddenTombstones.add(key(type, id)); },
     // Refuse the next request (or the next whose path matches `match`).
     refuseNext(status, code, match = null, after = 0) { refuse = { status, code, match, after }; },
+    // Refuse every write that names this id, as a publish wall or a schema does, until cleared.
+    refuseWrites(id, status = 422, code = 'validation_failed') { refusedWrites.set(id, { status, code }); },
+    allowWrites(id) { refusedWrites.delete(id); },
+    // Out of reach: every connection is dropped unanswered, as with no network.
+    setUnreachable(value) { unreachable = Boolean(value); if (unreachable) server.closeAllConnections?.(); },
     // Expire every Idempotency-Key, as the server does after 24 h.
     forgetIdempotency() { idempotency.clear(); },
     // Apply the next write, then drop the connection before answering.
@@ -81,6 +93,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
   }
 
   const server = http.createServer(async (req, res) => {
+    if (unreachable) return req.socket.destroy();
     const url = new URL(req.url, 'http://x');
     let body = '';
     for await (const chunk of req) body += chunk;
@@ -142,6 +155,8 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       };
       const done = (id, operation) => { const doc = find(id); results.push({ id, operation, ...(withDocs && doc ? { document: doc } : {}) }); };
       for (const mutation of mutations || []) {
+        const named = mutation.createOrReplace?._id ?? mutation.create?._id ?? mutation.patch?.id ?? mutation.delete?.id;
+        if (refusedWrites.has(named)) { const r = refusedWrites.get(named); return send(r.status, { error: { code: r.code, message: 'refused' } }); }
         if (mutation.createOrReplace) {
           const doc = mutation.createOrReplace;
           if (twin(doc._type, doc._id)) return send(409, { error: { code: 'conflict', message: 'draft twin exists' } });
