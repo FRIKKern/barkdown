@@ -114,6 +114,20 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
 
 const contentOf = doc => Object.fromEntries(Object.entries(doc || {}).filter(([k]) => !k.startsWith('_')));
 
+// The fields a person wrote, without the ones Barkpark derives from them on every
+// write: `body` (the blocks with their html) and `preview` on every type, the
+// `body_html*` renderings, and a paper's integer `rev`. Sync compares, merges and
+// sends only these (sync-push.js, and the conflict card's writes).
+function authored(content, type) {
+  if (!content) return content;
+  const out = { ...content };
+  if (isObject(out.body) && Array.isArray(out.body.blocks)) delete out.body;
+  if (isObject(out.preview)) delete out.preview;
+  if (Array.isArray(out.blocks)) for (const field of ['body_html', 'body_html_sv']) if (typeof out[field] === 'string') delete out[field];
+  if (type === 'paper' && Number.isInteger(out.rev)) delete out.rev;
+  return out;
+}
+
 function baseStore(store, profileId, scope) {
   return {
     read(key, rev) { const saved = store.readJson(baseName(profileId, scope, key), null); return isObject(saved) && saved.rev === rev && isObject(saved.content) ? saved.content : null; },
@@ -274,5 +288,5 @@ async function pullChanges({ store, profileId, cloud, local, now = Date.now, lim
 module.exports = {
   pullChanges, cloudSource, localTarget, resumeCursor, stateName, baseName, OVERLAP_MS,
   // Shared with the push slice (sync-push.js).
-  internals: { requestJson, scopeOf, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, EXACT_API },
+  internals: { requestJson, scopeOf, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API },
 };

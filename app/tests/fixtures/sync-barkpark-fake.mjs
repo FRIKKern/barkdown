@@ -11,15 +11,15 @@
 // missing id is a noop. `Idempotency-Key` replays an exact repeat's answer and
 // refuses a changed body with 422 `idempotency_key_reused`. The push sends one
 // mutation per transaction, so the fake checks a batch mutation by mutation.
-// Derived fields: every write adds `body` and `preview` from the blocks and title, as
-// the server does, and a revision's content leaves the title out, as history does.
+// With `derive: true`, as a real Barkpark: every write adds `body` and `preview` from the
+// blocks and title, and a revision's content leaves the title out.
 // History since a rev: revisions after the anchor, oldest first, with content;
 // a `_rev` anchors on the first revision that captured it (a delete repeats the
 // last `_rev`). Unknown or unreadable document: 404; a rev the document never
 // had: 404 with details.parameter "sinceRev".
 import http from 'node:http';
 
-export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1' } = {}) {
+export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false } = {}) {
   const docs = new Map(); // `${type}\u0000${id}` -> doc
   const events = []; // { id, doc_id, type, mutation, rev, previous_rev, committed, inserted_at }
   const hiddenDocs = new Set(); // keys the caller cannot read
@@ -39,7 +39,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     events.push(event);
     const last = [...revisions].reverse().find(r => r.key === key(type, id));
     // Barkpark keeps the title outside a revision's content, so history leaves it out.
-    const snapshot = doc ? (({ title, ...rest }) => rest)(doc) : null;
+    const snapshot = doc && derive ? (({ title, ...rest }) => rest)(doc) : doc;
     revisions.push({ id: 'rv-' + String(revisions.length + 1).padStart(6, '0'), key: key(type, id), action: mutation, rev: doc?._rev ?? last?.rev ?? null, content: structuredClone(snapshot ?? last?.content ?? {}), timestamp: event.inserted_at });
     return event;
   }
@@ -48,7 +48,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     put(type, id, fields, opts) {
       const existing = docs.get(key(type, id));
       // As Barkpark does on every write: `body` and `preview` are derived from the blocks and title.
-      const derived = Array.isArray(fields.blocks) ? { body: { blocks: structuredClone(fields.blocks), html: fields.blocks.map(b => `<p>${b?.text ?? ''}</p>`).join('') }, preview: { title: fields.title ?? null, type } } : {};
+      const derived = derive && Array.isArray(fields.blocks) ? { body: { blocks: structuredClone(fields.blocks), html: fields.blocks.map(b => `<p>${b?.text ?? ''}</p>`).join('') }, preview: { title: fields.title ?? null, type } } : {};
       docs.set(key(type, id), { ...fields, ...derived, _id: id, _type: type, _rev: mintRev(), _updatedAt: new Date().toISOString() });
       return record(type, id, existing ? 'update' : 'create', opts);
     },

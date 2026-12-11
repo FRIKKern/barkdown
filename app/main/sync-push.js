@@ -41,7 +41,7 @@
 //   content leaves out fields Barkpark keeps outside the content (the title).
 const crypto = require('node:crypto');
 const { cloudSource, resumeCursor, internals } = require('./sync-pull');
-const { requestJson, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, EXACT_API } = internals;
+const { requestJson, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API } = internals;
 
 const MAX_REBASE = 3;
 const REFUSED_RETRY_MS = 60 * 60_000;
@@ -55,16 +55,6 @@ function canonical(value) {
 }
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
-// The fields a person wrote, without the ones the server derives from them.
-function authored(content, type) {
-  if (!content) return content;
-  const out = { ...content };
-  if (isObject(out.body) && Array.isArray(out.body.blocks)) delete out.body;
-  if (isObject(out.preview)) delete out.preview;
-  if (Array.isArray(out.blocks)) for (const field of ['body_html', 'body_html_sv']) if (typeof out[field] === 'string') delete out[field];
-  if (type === 'paper' && Number.isInteger(out.rev)) delete out.rev;
-  return out;
-}
 
 // The cloud as a write target: the pull's reads plus the history pull and
 // exact-id mutate (`v2021-06-07`, the route that writes exactly the id it names).
