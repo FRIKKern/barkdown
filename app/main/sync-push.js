@@ -41,6 +41,7 @@
 //   content leaves out fields Barkpark keeps outside the content (the title).
 const crypto = require('node:crypto');
 const { cloudSource, resumeCursor, internals } = require('./sync-pull');
+const { paperWriter, PAPER } = require('./sync-paper');
 const { requestJson, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API } = internals;
 
 const MAX_REBASE = 3;
@@ -83,6 +84,8 @@ function cloudTarget(options, fetchImpl = globalThis.fetch) {
     mutate(mutations, idempotencyKey) {
       return requestJson(fetchImpl, scope, token, 'POST', `${base}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=true`, { mutations }, { 'idempotency-key': idempotencyKey });
     },
+    // Papers are written through Bulldocs (sync-paper.js, slice 5).
+    papers: paperWriter({ fetchImpl, scope, token, getDocument: source.getDocument }),
   };
 }
 
@@ -192,16 +195,45 @@ async function pushOne(item, ctx) {
   const { cloud, profileId, bases } = ctx;
   const synced = entry && !entry.deleted;
   const conflict = (reason, extra) => ({ kind: 'conflict', reason, ...extra });
+  // A published paper; a paper's draft twin keeps the exact-id route.
+  const isPaper = type === PAPER && !docId.startsWith('drafts.');
+  const refusedWrite = error => { if (isRefusedWrite(error)) error.refusedWrite = true; return error; };
   const write = async (mutation, ifRev) => {
+    if (isPaper && !mutation.delete) return writePaper(mutation, ifRev);
     let result;
     try { result = await cloud.mutate([mutation], idempotencyKey(profileId, key, ifRev, mutation)); }
-    catch (error) { if (isRefusedWrite(error)) error.refusedWrite = true; throw error; }
+    catch (error) { throw refusedWrite(error); }
     const rev = writtenRev(result, docId) ?? (mutation.delete ? null : (await cloud.getDocument(type, docId))?._rev ?? null);
     if (!mutation.delete && !rev) fail('write_unverified', 'The cloud did not return the revision it just wrote');
     return rev;
   };
-  // The cloud's newest state after `rev`, from its history.
+  // A paper through Bulldocs: a create, or block ops fenced on the integer rev of
+  // the cloud copy `ifRev` names. A cloud copy past `ifRev` answers as a 412 does.
+  const writePaper = async (mutation, ifRev) => {
+    try {
+      if (mutation.create) {
+        const { _id, _type, ...content } = mutation.create;
+        await cloud.papers.create(docId, content);
+      } else {
+        const current = await cloud.getDocument(type, docId);
+        if (!current || current._rev !== ifRev) fail('http', 'Barkpark answered 412 (precondition_failed)', { status: 412, serverCode: 'precondition_failed' });
+        const { set = {}, unset = [] } = mutation.patch;
+        const content = { ...authored(contentOf(current), type), ...set };
+        for (const field of unset) delete content[field];
+        await cloud.papers.edit(current, content, idempotencyKey(profileId, key, ifRev, mutation));
+      }
+    } catch (error) { throw refusedWrite(error); }
+    const rev = (await cloud.getDocument(type, docId))?._rev ?? null;
+    if (!rev) fail('write_unverified', 'The cloud did not return the paper it just wrote');
+    return rev;
+  };
+  // The cloud's newest state after `rev`, from its history. A paper's block ops
+  // add no history revision, so a paper's newest state is read from the paper.
   const since = async rev => {
+    if (isPaper) {
+      const current = await cloud.getDocument(type, docId);
+      return current ? { rev: current._rev, deleted: false, content: authored(contentOf(current), type) } : { rev: null, deleted: true, content: null };
+    }
     try {
       const revisions = await cloud.history(type, docId, rev);
       if (!revisions.length) fail('invalid_response', 'The cloud refused a stale rev but lists nothing after it');
@@ -316,6 +348,10 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     if (!page.has_more) break;
   }
   tally.cursor = since;
+  // Papers edited by block ops, which the local feed does not report.
+  if (!tally.more && typeof local.revs === 'function') {
+    for (const change of internals.unreportedPapers(state, await local.revs(PAPER), entry => entry.localRev, since)) keys.set(keyOf(change), { type: change.type, docId: change.doc_id });
+  }
   for (const [key, held] of Object.entries(state.held)) keys.set(key, { type: held.type, docId: held.docId });
 
   // Phase 1: the cloud.

@@ -28,6 +28,9 @@ const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const CURSOR = /^(0|[1-9][0-9]{0,18})$/;
 // The exact-id write route; /v1/data/mutate keeps draft-first semantics instead.
 const EXACT_API = 'v2021-06-07';
+// Types the exact-id route refuses to write (slice 5): written by sync-paper.js.
+const PAPER = 'paper', TAG = 'tag';
+const tagMutations = (...args) => require('./sync-paper').tagMutations(...args);
 
 const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
 const fail = (code, message, extra = {}) => { throw Object.assign(new Error(message), { code: 'sync_' + code, ...extra }); };
@@ -68,6 +71,22 @@ async function requestJson(fetchImpl, scope, token, method, route, body, extraHe
   return data;
 }
 
+// Every published document of one type, as id -> _rev (system fields only).
+// Papers need this: Bulldocs block ops bump a paper's _rev but add no event to
+// the changes feed, so sync also compares each paper's _rev with its ledger.
+async function listRevs(fetchImpl, scope, token, base, type) {
+  const revs = new Map();
+  for (let offset = 0, page = 0; page < 500; page++) {
+    const data = await requestJson(fetchImpl, scope, token, 'GET', `${base}/query/${enc(scope.dataset)}/${enc(type)}?limit=200&offset=${offset}&order=_createdAt:asc&perspective=published&fields=_rev`);
+    const docs = data?.result?.documents;
+    if (!Array.isArray(docs)) fail('invalid_response', 'The document listing does not match the contract');
+    for (const doc of docs) if (isObject(doc) && doc._type === type && typeof doc._id === 'string' && !doc._id.startsWith('drafts.') && typeof doc._rev === 'string') revs.set(doc._id, doc._rev);
+    if (data.result.hasMore !== true || !docs.length) return revs;
+    offset += docs.length;
+  }
+  fail('invalid_response', 'The document listing did not end');
+}
+
 // The cloud: the changes feed and exact-id document reads, scoped to one project.
 function cloudSource(options, fetchImpl = globalThis.fetch) {
   const scope = scopeOf(options, 'The cloud'), token = options.token;
@@ -75,6 +94,7 @@ function cloudSource(options, fetchImpl = globalThis.fetch) {
   return {
     scope,
     changes: (since, limit) => requestJson(fetchImpl, scope, token, 'GET', `${base}/changes/${enc(scope.dataset)}?since=${since}&limit=${limit}`),
+    revs: type => listRevs(fetchImpl, scope, token, base, type),
     async getDocument(type, id) {
       try {
         const data = await requestJson(fetchImpl, scope, token, 'GET', `${base}/doc/${enc(scope.dataset)}/${enc(type)}/${enc(id)}?perspective=raw`);
@@ -94,10 +114,13 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
   const owned = async () => { if (await assertOwned() !== true) fail('target_owner', 'The local runtime is no longer owned by this profile'); };
   const ws = `/w/${enc(scope.workspace)}/p/${enc(scope.project)}`;
   const mutate = async mutations => { await owned(); return requestJson(fetchImpl, scope, token, 'POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=false`, { mutations }); };
-  return {
+  let writer = null;
+  const papers = () => (writer ??= require('./sync-paper').paperWriter({ fetchImpl, scope, token, before: owned, getDocument: (type, id) => target.getDocument(type, id) }));
+  const target = {
     scope,
     // The runtime's own changes feed: how the push finds documents edited offline.
     async changes(since, limit) { await owned(); return requestJson(fetchImpl, scope, token, 'GET', `${ws}/v1/data/changes/${enc(scope.dataset)}?since=${since}&limit=${limit}`); },
+    async revs(type) { await owned(); return listRevs(fetchImpl, scope, token, `${ws}/v1/data`, type); },
     async getDocument(type, id) {
       await owned();
       try {
@@ -107,9 +130,19 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
       } catch (error) { if (error.status === 404) return null; throw error; }
     },
     // The local server mints its own revision; the cloud's stays in the ledger.
-    async write(doc) { const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]); },
+    // Papers and tags are refused by the exact-id route, so they take their own
+    // writers (sync-paper.js, slice 5).
+    async write(doc) {
+      if (doc._type === PAPER && !String(doc._id).startsWith('drafts.')) {
+        const current = await target.getDocument(PAPER, doc._id);
+        return current ? void await papers().edit(current, doc) : papers().create(doc._id, doc);
+      }
+      if (doc._type === TAG) { await owned(); return void await requestJson(fetchImpl, scope, token, 'POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations: tagMutations(doc) }); }
+      const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]);
+    },
     async remove(type, id) { await mutate([{ delete: { id } }]); },
   };
+  return target;
 }
 
 const contentOf = doc => Object.fromEntries(Object.entries(doc || {}).filter(([k]) => !k.startsWith('_')));
@@ -125,8 +158,17 @@ function authored(content, type) {
   if (isObject(out.preview)) delete out.preview;
   if (Array.isArray(out.blocks)) for (const field of ['body_html', 'body_html_sv']) if (typeof out[field] === 'string') delete out[field];
   if (type === 'paper' && Number.isInteger(out.rev)) delete out.rev;
+  // The publish wall stamps a paper's main tag from its weighted tags.
+  if (type === 'paper' && typeof out.main_tag === 'string') delete out.main_tag;
   return out;
 }
+
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (isObject(value)) return Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])]));
+  return value;
+}
+const sameContent = (a, b, type) => JSON.stringify(canonical(authored(contentOf(a), type))) === JSON.stringify(canonical(authored(contentOf(b), type)));
 
 function baseStore(store, profileId, scope) {
   return {
@@ -203,7 +245,8 @@ const keyOf = change => JSON.stringify([change.type, change.doc_id]);
 // A write refused for this one document, not for the caller: the server answered
 // 409 (a draft twin, an id taken) or 422 (validation, a publish wall).
 const REFUSED_WRITE = new Set([409, 422]);
-const isRefusedWrite = error => error?.code === 'sync_http' && REFUSED_WRITE.has(error.status);
+// A write sync itself cannot express for this document (`sync_unwritable`, sync-paper.js) is held the same way.
+const isRefusedWrite = error => (error?.code === 'sync_http' && REFUSED_WRITE.has(error.status)) || error?.code === 'sync_unwritable';
 const refusal = error => ({ status: error.status, serverCode: error.serverCode ?? null });
 
 async function applyChange(change, state, cloud, local, tally, bases) {
@@ -242,6 +285,14 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   if (!remote) return tally.skipped++;
   if (entry && !entry.deleted && entry.rev === remote._rev) return tally.skipped++;
   const localDoc = await local.getDocument(change.type, change.doc_id);
+  // Both sides already hold the same content (a tag each side registered for a
+  // paper, a write whose ledger entry was lost): record it as synced, write nothing.
+  if (localDoc && !entry && sameContent(localDoc, remote, change.type)) {
+    if (typeof remote._rev === 'string') bases.save(key, remote._rev, remote);
+    state.documents[key] = { type: change.type, docId: change.doc_id, rev: typeof remote._rev === 'string' ? remote._rev : change.rev ?? null, localRev: localDoc._rev, cursor: change.cursor, deleted: false };
+    delete state.held[key];
+    return tally.skipped++;
+  }
   if (localDoc && !localIsOurs(localDoc)) return hold(entry && !entry.deleted ? 'local_changed' : 'local_only', { cloudRev: remote._rev ?? null });
   if (!localDoc && entry && !entry.deleted) return hold('local_deleted', { cloudRev: remote._rev ?? null });
   try { await local.write(remote); } catch (error) {
@@ -282,11 +333,27 @@ async function pullChanges({ store, profileId, cloud, local, now = Date.now, lim
     if (!page.has_more) break;
   }
   tally.cursor = since;
+  // Papers the feed did not report: a block op moved the cloud _rev past the ledger.
+  if (!tally.more && typeof cloud.revs === 'function') {
+    for (const change of await unreportedPapers(state, await cloud.revs(PAPER), entry => entry.rev, since)) await applyChange(change, state, cloud, local, tally, bases);
+    store.writeJson(name, state);
+  }
   return tally;
+}
+
+// Synced papers whose _rev on one side is no longer the one the ledger holds for
+// it, as changes the feed would have named (`side` picks the ledger's rev).
+function unreportedPapers(state, revs, side, cursor) {
+  const out = [];
+  for (const [id, rev] of revs) {
+    const entry = state.documents[JSON.stringify([PAPER, id])];
+    if (entry && !entry.deleted && side(entry) !== rev) out.push({ type: PAPER, doc_id: id, rev, deleted: false, cursor });
+  }
+  return out;
 }
 
 module.exports = {
   pullChanges, cloudSource, localTarget, resumeCursor, stateName, baseName, OVERLAP_MS,
   // Shared with the push slice (sync-push.js).
-  internals: { requestJson, scopeOf, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API },
+  internals: { unreportedPapers, PAPER, requestJson, scopeOf, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API },
 };
