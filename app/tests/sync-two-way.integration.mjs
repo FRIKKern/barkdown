@@ -391,14 +391,15 @@ test('papers, the laptop offline: written through Bulldocs on both sides, both e
     assert.equal(answer.ok, true, `${docId} ${choice}: ${JSON.stringify(answer)}`);
     return { answer, sent: link.requests.slice(mark).filter(r => r.method === 'POST').map(r => r.path) };
   };
-  // Keep both makes a second paper with the same tags and the title plus "(cloud version)": Barkpark's
-  // publish wall (E4) refuses that as a near-duplicate. The card says so and nothing is written.
+  // A paper has no "Keep both": its copy would be a near-duplicate, which this real Barkpark's publish
+  // wall (E4) refuses. The card offers mine and theirs only, and asking for both writes nothing.
+  const gardenView = card.conflict('paper', 'garden');
+  assert.deepEqual([gardenView.choices, gardenView.noCopy], [['mine', 'theirs'], 'paper']);
   const mark = link.requests.length, stateBefore = fs.readFileSync(stateFile(), 'utf8');
   const refused = await runner.exclusive(() => card.resolve(key('paper', 'garden'), 'both'));
-  assert.deepEqual([refused.ok, refused.code], [false, 'duplicate'], JSON.stringify(refused).slice(0, 600));
-  assert.deepEqual(link.requests.slice(mark).filter(r => r.method === 'POST').map(r => r.path.replace(/garden-copy-[0-9a-f]{6}/, 'garden-copy-…')), ['/v1/plugins/bulldocs/papers/garden-copy-…/create'], 'only the refused create');
+  assert.equal(refused.ok, false);
+  assert.equal(link.requests.length, mark, 'nothing reached the cloud');
   assert.equal(fs.readFileSync(stateFile(), 'utf8'), stateBefore, 'the sync state is byte-identical');
-  assert.equal((await laptop.get('paper', 'garden')).blocks[1].content[0].value, 'Tuesday: the laptop plan');
   const mine = await choose('garden', 'mine');
   assert.deepEqual(mine.sent, ['/v1/plugins/bulldocs/papers/garden/ops'], 'keep mine: one batch of ops');
   assert.equal((await cloud.get('paper', 'garden')).blocks[1].content[0].value, 'Tuesday: the laptop plan');

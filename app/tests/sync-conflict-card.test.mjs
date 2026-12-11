@@ -13,12 +13,12 @@ const { syncConflictCard, renderSyncSection } = await import('../renderer/src/sy
 
 const block = (id, text) => ({ id, type: 'paragraph', content: [{ type: 'text', value: text }] });
 const record = (over = {}) => ({
-  type: 'paper', docId: 'trip', reason: 'overlap', baseRev: 'r1', overlaps: [{ field: 'title' }, { block: 'b2' }],
+  type: 'note', docId: 'trip', reason: 'overlap', baseRev: 'r1', overlaps: [{ field: 'title' }, { block: 'b2' }],
   local: { rev: 'l2', content: { title: 'Trip, mine', blocks: [block('b1', 'Same'), block('b2', 'Two nights'), block('b4', 'Only here')] } },
   cloud: { rev: 'r3', deleted: false, content: { title: 'Trip, theirs', blocks: [block('b1', 'Same'), block('b2', 'Three nights')] } },
   ...over,
 });
-const KEY = JSON.stringify(['paper', 'trip']);
+const KEY = JSON.stringify(['note', 'trip']);
 const view = (over) => conflictView(record(over), KEY);
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const mount = (v, options) => { const card = syncConflictCard(v, options); document.body.append(card); return card; };
@@ -101,6 +101,26 @@ test('when the note moved meanwhile the newest versions are drawn and the person
   assert.equal(document.activeElement, card.querySelector('h3'));
   assert.ok([...card.querySelectorAll('[data-choice]')].every(b => !b.disabled));
   card.remove();
+});
+
+test('a paper: only "Keep my version" and "Keep the cloud version", with one plain line saying why there is no copy; a note keeps all three', async () => {
+  const paperKey = JSON.stringify(['paper', 'trip']);
+  const paper = mount(conflictView(record({ type: 'paper' }), paperKey), { resolve: async () => ({ ok: true }) });
+  assert.deepEqual([...paper.querySelectorAll('[data-choice]')].map(b => b.textContent), ['Keep my version', 'Keep the cloud version']);
+  assert.equal(paper.querySelector('[data-choice="both"]'), null);
+  assert.equal(paper.querySelector('.bw-sync-nocopy').textContent, 'There is no “Keep both” for a paper: the cloud library won’t keep a second paper this close to the first.');
+  assert.ok(!/new note/.test(paper.textContent), 'nothing offers a copy');
+  // Focus still goes heading → first choice; the line is plain text, not a control.
+  assert.equal(paper.querySelector('.bw-sync-nocopy').tabIndex, -1);
+  paper.remove();
+  const note = mount(view(), { resolve: async () => ({ ok: true }) });
+  assert.deepEqual([...note.querySelectorAll('[data-choice]')].map(b => b.textContent), ['Keep my version', 'Keep the cloud version', 'Keep both']);
+  assert.equal(note.querySelector('.bw-sync-nocopy'), null);
+  note.remove();
+  // A paper deleted on one side has two choices anyway, and no line about a copy.
+  const gone = mount(conflictView(record({ type: 'paper', reason: 'cloud_deleted', overlaps: undefined, cloud: { rev: null, deleted: true, content: null } }), paperKey), { resolve: async () => ({ ok: true }) });
+  assert.equal(gone.querySelector('.bw-sync-nocopy'), null);
+  gone.remove();
 });
 
 test('deleted on one side: the choices say what they do, and there is no "keep both"', () => {

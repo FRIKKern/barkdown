@@ -7,7 +7,8 @@
 // - keyboard: Tab from the heading reaches the first choice, which has a name and a description (focus-*, the whole card);
 // - a refused resolve: nothing local changes (state file byte-identical, local copy unchanged), the card says
 //   so and keeps both versions, focus stays on the pressed choice (error-*, the whole card);
-// - a choice that lands: "Keep both" (cloud copy + my version, fenced) and the card leaves the note;
+// - a paper has no "Keep both" (a real Barkpark refuses the copy as a near-duplicate): two choices and one line why;
+// - a choice that lands: "Keep my version" (one batch of block ops, fenced on the shown rev) and the card leaves the note;
 // - Settings with nothing in conflict: the one-line sync status (empty-*).
 // Teardown closes the app (and kills it if closing hangs) and both fakes, on success, failure or timeout.
 import { _electron as electron } from './lib/playwright.mjs';
@@ -43,7 +44,9 @@ async function teardown() {
   await Promise.all(servers.splice(0).map(s => s.close().catch(() => {})));
 }
 
-// One note edited offline here and, meanwhile, in the cloud: same title, same block. The push keeps both.
+// One paper edited offline here and, meanwhile, in the cloud: the same block. The push keeps both. The paper
+// carries a description and a registered, weighted tag, as the publish wall wants, and only its blocks change,
+// so "Keep my version" goes up as block ops (sync-paper.js).
 async function freshConflict(n) {
   const cloudServer = await startFakeBarkpark({ workspace: 'acme', project: 'notes', token: 'cloud-token' });
   const localServer = await startFakeBarkpark({ workspace: 'default', project: 'default', token: 'local-token', projectId: 'local' });
@@ -56,12 +59,13 @@ async function freshConflict(n) {
   let clock = Date.now() - 4 * 60_000;
   const now = () => clock;
   const id = 'cabin-trip-' + n;
-  cloudServer.put('paper', id, { title: 'Cabin trip', slug: id, tags: ['travel'], blocks: [para('p1', 'We leave on Friday morning.'), para('p2', 'Book the cabin for three nights and bring the blue tent.'), para('p3', 'Ask Sam about the canoe.')] });
+  cloudServer.put('tag', 'travel', { title: 'travel' });
+  cloudServer.put('paper', id, { title: 'Cabin trip', slug: id, description: 'Plans for the weekend at the cabin.', tags: [{ tag: 'travel', strength: 80, rationale: 'the cabin weekend is a trip' }], blocks: [para('p1', 'We leave on Friday morning.'), para('p2', 'Book the cabin for three nights and bring the blue tent.'), para('p3', 'Ask Sam about the canoe.')] });
   await pullChanges({ store, profileId: PROFILE, cloud, local, now });
   clock += OVERLAP_MS + 1;
   const mine = fields(localServer.get('paper', id)), theirs = fields(cloudServer.get('paper', id));
-  localServer.put('paper', id, { ...mine, title: 'Cabin trip, two nights', blocks: [mine.blocks[0], para('p2', 'Book the cabin for two nights and bring the blue tent.'), mine.blocks[2], para('p4', 'Pack the camera and the spare batteries.')] });
-  cloudServer.put('paper', id, { ...theirs, title: 'Cabin trip (final)', blocks: [theirs.blocks[0], para('p2', 'Book the cabin for three nights and bring the green tent.'), theirs.blocks[2]] });
+  localServer.put('paper', id, { ...mine, blocks: [mine.blocks[0], para('p2', 'Book the cabin for two nights and bring the blue tent.'), mine.blocks[2], para('p4', 'Pack the camera and the spare batteries.')] });
+  cloudServer.put('paper', id, { ...theirs, blocks: [theirs.blocks[0], para('p2', 'Book the cabin for three nights and bring the green tent.'), theirs.blocks[2]] });
   const pushed = await pushChanges({ store, profileId: PROFILE, cloud, local, now });
   assert.deepEqual(pushed.conflicts.map(c => [c.docId, c.reason]), [[id, 'overlap']], 'the push leaves the note in conflict');
   return { id, storeDir, profile: PROFILE, cloudServer, localServer, cloudOptions, localOptions, statePath: store.filePath(stateName(PROFILE, cloud.scope)) };
@@ -138,19 +142,21 @@ try {
       await page.evaluate(() => document.fonts.ready);
       // Both versions are on screen, by field and by block.
       assert.equal(await card.getByRole('heading', { name: 'Two versions of this note' }).count(), 1);
-      for (const text of ['Cabin trip, two nights', 'Cabin trip (final)', 'two', 'green', 'Pack the camera and the spare batteries.']) assert.ok((await card.innerText()).includes(text), `the card shows “${text}”`);
-      assert.deepEqual(await card.locator('.bw-sync-what b').allInnerTexts(), ['Title', 'Paragraph 2', 'Paragraph 4']);
+      for (const text of ['two', 'green', 'Pack the camera and the spare batteries.']) assert.ok((await card.innerText()).includes(text), `the card shows “${text}”`);
+      assert.deepEqual(await card.locator('.bw-sync-what b').allInnerTexts(), ['Paragraph 2', 'Paragraph 4']);
       assert.equal(await card.getAttribute('aria-labelledby'), await card.locator('h3').getAttribute('id'));
       await shoot(page, `card-${tag}`);
 
       // Keyboard: from the heading, Tab reaches the first choice; every choice has a name and a description.
-      const choices = [['Keep my version', /Sends your version to the cloud/], ['Keep the cloud version', /Your changes here are not kept/], ['Keep both', /saves the cloud version as a new note, “Cabin trip \(final\) \(cloud version\)”/]];
+      const choices = [['Keep my version', /Sends your version to the cloud/], ['Keep the cloud version', /Your changes here are not kept/]];
       for (const [name, description] of choices) {
         const button = card.getByRole('button', { name, exact: true });
         assert.equal(await button.count(), 1, `${name} is a named button`);
         const described = await button.evaluate(b => document.getElementById(b.getAttribute('aria-describedby'))?.textContent || '');
         assert.match(described, description);
       }
+      assert.equal(await card.getByRole('button', { name: 'Keep both' }).count(), 0, 'a paper has no "Keep both"');
+      assert.equal(await card.locator('.bw-sync-nocopy').innerText(), 'There is no “Keep both” for a paper: the cloud library won’t keep a second paper this close to the first.');
       await card.locator('h3').focus();
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Keep my version', 'Tab reaches the first choice');
@@ -159,7 +165,7 @@ try {
 
       // The resolve is refused by the cloud: nothing local changes and the card says so.
       const stateBefore = fs.readFileSync(c.statePath, 'utf8'), localBefore = c.localServer.get('paper', c.id), localPosts = c.localServer.requests.filter(r => r.method === 'POST').length;
-      c.cloudServer.refuseNext(500, 'internal', /\/data\/mutate\//);
+      c.cloudServer.refuseNext(500, 'internal', /\/bulldocs\/papers\/[^/]+\/ops$/);
       await page.keyboard.press('Enter');
       const status = card.locator('.bw-sync-status[data-kind="error"]');
       await status.waitFor({ timeout: 15_000 });
@@ -168,20 +174,17 @@ try {
       assert.deepEqual(c.localServer.get('paper', c.id), localBefore, 'the local copy is unchanged');
       assert.equal(c.localServer.requests.filter(r => r.method === 'POST').length, localPosts, 'no local write');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Keep my version', 'focus stays on the pressed choice');
-      assert.equal(await card.getByRole('button', { name: 'Keep both' }).isEnabled(), true);
+      assert.equal(await card.getByRole('button', { name: 'Keep my version' }).isEnabled(), true);
       assert.ok((await card.innerText()).includes('green tent'), 'both versions are still shown');
       await shootCard(page, card, `error-${tag}`, [width, height]);
 
-      // Keep both lands: the cloud version becomes a new note, mine stays in this one, and the card leaves.
-      const cloudBefore = fields(c.cloudServer.get('paper', c.id));
-      await card.getByRole('button', { name: 'Keep both' }).click();
+      // Keep my version lands: one batch of block ops fenced on the shown paper's rev, and the card leaves.
+      const mineBlocks = fields(c.localServer.get('paper', c.id)).blocks, opsBefore = c.cloudServer.requests.filter(r => r.method === 'POST' && /\/ops$/.test(r.path)).length;
+      await card.getByRole('button', { name: 'Keep my version' }).click();
       await page.locator('.bw-paper-pane:visible .bw-sync-card').waitFor({ state: 'detached', timeout: 15_000 });
-      const copies = [...c.cloudServer.requests].filter(r => r.body?.mutations?.[0]?.create).map(r => r.body.mutations[0].create);
-      assert.equal(copies.length, 1);
-      assert.deepEqual(copies[0].blocks, cloudBefore.blocks, 'the cloud version is kept whole in the copy');
-      assert.equal(copies[0].title, 'Cabin trip (final) (cloud version)');
-      assert.equal(c.cloudServer.get('paper', c.id).title, 'Cabin trip, two nights');
-      assert.equal(c.localServer.get('paper', copies[0]._id).title, 'Cabin trip (final) (cloud version)');
+      assert.equal(c.cloudServer.requests.filter(r => r.method === 'POST' && /\/ops$/.test(r.path)).length - opsBefore, 1, 'one batch of ops');
+      assert.ok(!c.cloudServer.requests.some(r => r.method === 'POST' && r.path.includes('/v2021-06-07/')), 'no exact-id write of the paper');
+      assert.deepEqual(c.cloudServer.get('paper', c.id).blocks, mineBlocks, 'my version is in the cloud');
       assert.deepEqual(JSON.parse(fs.readFileSync(c.statePath, 'utf8')).conflicts, {});
 
       // Settings with nothing in conflict: the one-line sync status.

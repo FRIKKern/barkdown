@@ -67,6 +67,7 @@ export function syncConflictCard(view, { resolve, done = () => {}, named = false
       <p class="bw-sync-explain">${esc(current.explain)} Nothing is lost: both versions are kept until you choose.</p>
       <div class="bw-sync-diff">${diffHtml(current)}</div>
       <div class="bw-sync-choices" role="group" aria-label="Choose which version to keep">${choices}</div>
+      ${current.noCopy === 'paper' ? '<p class="bw-sync-nocopy">There is no “Keep both” for a paper: the cloud library won’t keep a second paper this close to the first.</p>' : ''}
       <p class="bw-sync-status" role="status" aria-live="polite"${notice ? ` data-kind="${notice.kind}"` : ''}>${notice ? esc(notice.text) : ''}</p>`;
     for (const button of card.querySelectorAll('[data-choice]')) button.onclick = () => choose(current, button.dataset.choice);
   };
