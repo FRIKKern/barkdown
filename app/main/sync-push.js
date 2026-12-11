@@ -399,4 +399,4 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
   return tally;
 }
 
-module.exports = { pushChanges, cloudTarget, rebase, mergeBlocks, patchBody, authored, REFUSED_RETRY_MS };
+module.exports = { pushChanges, cloudTarget, rebase, mergeBlocks, patchBody };

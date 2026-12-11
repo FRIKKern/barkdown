@@ -12,7 +12,8 @@ import { createRequire } from 'node:module';
 import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const require = createRequire(import.meta.url);
 const { stateName, OVERLAP_MS, localTarget } = require('../main/sync-pull');
-const { cloudTarget, REFUSED_RETRY_MS } = require('../main/sync-push');
+const { cloudTarget } = require('../main/sync-push');
+const REFUSED_RETRY_MS = 60 * 60_000; // sync-push.js retries an unchanged refused write at most once an hour
 const { syncOnce, createSyncRunner, classify } = require('../main/sync-run');
 const { createStore } = require('../main/store');
 
