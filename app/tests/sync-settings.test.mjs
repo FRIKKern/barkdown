@@ -1,13 +1,23 @@
 // P4 slice 6 (#7): Settings › Barkpark › Cloud sync (renderer/src/sync-settings.js) in jsdom:
 // hidden, the empty (not connected) form, connect errors with focus on the field to fix, the
-// connected view with the runner's state in plain words, Sync now and Disconnect.
+// connected view with the runner's state in plain words, Sync now and Disconnect; the layout rule that
+// keeps the scope fields tight at 390 px; and, with the real sync-service.js against port-0 fakes, the
+// summary agreeing with the status line after connect and the first sync.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 import { JSDOM } from 'jsdom';
+import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost', pretendToBeVisual: true });
 for (const name of ['window', 'document', 'HTMLElement', 'customElements', 'CustomEvent', 'Node', 'NodeFilter', 'Event']) globalThis[name] = dom.window[name];
 window.barkdown = {};
 const { renderSyncSettings, describeSync } = await import('../renderer/src/sync-settings.js');
+const require = createRequire(import.meta.url);
+const { createSyncService } = require('../main/sync-service');
+const { createStore } = require('../main/store');
 
 const tick = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
 const TOKEN = 'secret-cloud-token-123';
@@ -176,4 +186,155 @@ test('the words for each state', () => {
   assert.equal(words({ state: 'synced' }, { unlocked: false }), 'This computer can’t unlock the saved token. Disconnect, then connect again with the token.');
   // A status from #212's handlers (configured, no `connected`) reads as connected.
   assert.equal(describeSync({ configured: true }).text, 'Connected. The first sync starts in a moment.');
+});
+
+// The app's stylesheet, asked one question at a time: which value of `prop` wins for `el` in a window
+// `width` px wide. jsdom does no layout, so this walks the cascade itself: rules in source order, width
+// media queries evaluated (any other media feature counts as not matching), specificity counted.
+// `!important` is not weighed; none of the rules asked about here uses it.
+const SHEET = (() => {
+  const page = new JSDOM('<!doctype html><head></head>');
+  const style = page.window.document.createElement('style');
+  style.textContent = fs.readFileSync(new URL('../renderer/styles.css', import.meta.url), 'utf8');
+  page.window.document.head.append(style);
+  return style.sheet;
+})();
+const mediaFits = (text, width) => text.split(',').some(query => {
+  const features = [...query.matchAll(/\(([^)]*)\)/g)].map(m => m[1].replace(/\s+/g, ''));
+  return features.length > 0 && features.every(feature => {
+    const m = /^(max|min)-width:(\d+(?:\.\d+)?)px$/.exec(feature);
+    return m ? (m[1] === 'max' ? width <= Number(m[2]) : width >= Number(m[2])) : false;
+  });
+});
+const selectorList = text => {
+  const out = []; let depth = 0, start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '(') depth++; else if (text[i] === ')') depth--;
+    else if (text[i] === ',' && !depth) { out.push(text.slice(start, i).trim()); start = i + 1; }
+  }
+  return [...out, text.slice(start).trim()];
+};
+const specificity = sel => [/#[\w-]+/g, /\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g, /(^|[\s>+~(])[a-z][\w-]*/gi].map(re => (sel.match(re) || []).length);
+const heavier = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return true; };
+function cascaded(el, prop, width) {
+  let best = null;
+  const visit = (rules, fits) => {
+    for (const rule of rules) {
+      if (rule.media) { visit(rule.cssRules, fits && mediaFits(rule.media.mediaText, width)); continue; }
+      const value = fits && rule.selectorText ? rule.style.getPropertyValue(prop) : '';
+      if (!value) continue;
+      for (const sel of selectorList(rule.selectorText)) {
+        let hit = false;
+        try { hit = el.matches(sel); } catch { hit = false; }
+        const weight = specificity(sel);
+        if (hit && (!best || heavier(weight, best.weight))) best = { weight, value: value.trim() };
+      }
+    }
+  };
+  visit(SHEET.cssRules, true);
+  return best?.value ?? '';
+}
+// jsdom keeps `flex` as written; its basis is the third part (`none` and `auto` mean auto).
+const basisOf = flex => (flex === 'none' || flex === 'auto' ? 'auto' : flex.split(/\s+/)[2] ?? '');
+
+test('390 px: Workspace, Project and Dataset stack as tall as their label and input, with no gap; side by side when wide', async () => {
+  const { box } = await mount({ status: async () => notConnected });
+  const scope = box.querySelector('.bw-sync-scope');
+  const fields = [...scope.querySelectorAll('.bw-sync-field')];
+  assert.deepEqual(fields.map(f => f.querySelector('input').name), ['workspace', 'project', 'dataset']);
+  // Narrow: Settings turns every .bw-set into a column, so a fixed flex-basis would be a fixed height.
+  assert.equal(cascaded(scope, 'display', 390), 'flex');
+  assert.equal(cascaded(scope, 'flex-direction', 390), 'column', 'the scope row stacks at 390 px');
+  for (const f of fields) assert.equal(basisOf(cascaded(f, 'flex', 390)), 'auto', `${f.querySelector('input').name} is as tall as its content at 390 px, not 120 px`);
+  // The same holds up to the 760 px switch.
+  for (const f of fields) assert.equal(basisOf(cascaded(f, 'flex', 760)), 'auto');
+  // Wide: a row that wraps, each field at least 120 px wide.
+  for (const width of [761, 1280]) {
+    assert.notEqual(cascaded(scope, 'flex-direction', width), 'column', `a row at ${width} px`);
+    assert.equal(cascaded(scope, 'flex-wrap', width), 'wrap');
+    for (const f of fields) assert.equal(basisOf(cascaded(f, 'flex', width)), '120px');
+  }
+  box.remove();
+});
+
+test('connect, then the first sync: the summary agrees with the status line (real sync-service.js, port-0 fakes)', async t => {
+  const SECRET = 'cloud-token';
+  const encrypt = value => 'enc:' + Buffer.from(value).toString('base64');
+  const decrypt = value => (value?.startsWith('enc:') ? Buffer.from(value.slice(4), 'base64').toString('utf8') : '');
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-settings-'));
+  const cloudServer = await startFakeBarkpark({ workspace: 'acme', project: 'notes', token: SECRET, derive: true });
+  const localServer = await startFakeBarkpark({ workspace: 'default', project: 'default', token: 'local-token', projectId: 'local', derive: true });
+  const store = createStore(path.join(root, 'profile'));
+  const localOptions = { server: localServer.url, token: localServer.token, workspace: 'default', project: 'default', dataset: 'production', assertOwned: async () => true };
+  let clock = Date.parse('2026-12-11T13:00:00Z');
+  const listeners = new Set();
+  const service = createSyncService({
+    store: () => store, profileId: () => '77777777-7777-4777-8777-777777777777', local: () => localOptions,
+    encrypt, decrypt, now: () => clock,
+    onStatus: status => { for (const listener of listeners) listener(status); },
+    // No real timers: the first run is the one connect starts, and later runs happen when asked.
+    runnerOptions: { setTimer: () => ({}), clearTimer: () => {} },
+  });
+  // preload.js's bridge: every answer crosses IPC, so the page gets a copy.
+  const copy = value => structuredClone(value);
+  const sync = {
+    status: async () => copy(service.status()), conflicts: async () => copy(await service.conflicts()),
+    connect: async input => copy(await service.connect(input)), runNow: async () => copy(await service.runNow()),
+    disconnect: async () => copy(await service.disconnect()),
+    onChanged: handler => { const listener = status => handler(copy(status)); listeners.add(listener); return () => listeners.delete(listener); },
+  };
+  const { box, state, stop } = await mount(sync);
+  t.after(async () => { stop(); box.remove(); service.stop(); await cloudServer.close(); await localServer.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const summary = () => box.querySelector('.bw-sync-summary')?.textContent ?? '';
+  const settle = async () => {
+    for (let i = 0; i < 400 && service.status().runner?.state !== 'synced'; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    await tick(10);
+  };
+
+  // An empty library on both sides: the first sync has nothing to move, which is when the two disagreed.
+  box.querySelector('[name="server"]').value = cloudServer.url;
+  for (const [name, value] of Object.entries({ workspace: 'acme', project: 'notes', token: SECRET })) box.querySelector(`[name="${name}"]`).value = value;
+  submit(box.querySelector('form'));
+  await settle();
+  assert.equal(service.status().runner.state, 'synced', 'the first sync ran after connect');
+  assert.equal(state().textContent, 'Up to date with the cloud library.');
+  assert.doesNotMatch(summary(), /Not synced yet/, 'no "Not synced yet." under "Up to date"');
+  const at = new Date(clock).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  assert.equal(summary(), `Last synced ${at}. Nothing is waiting to be sent. No conflicts.`);
+  const status = service.status();
+  assert.equal(status.lastSynced, status.runner.lastSyncedAt, 'the summary’s time is the run the status line reports');
+
+  // A later sync with nothing new moves "Last synced" on with it, from Sync now and from the runner's event alike.
+  clock += 3 * 60 * 60 * 1000;
+  box.querySelector('[data-act="sync-now"]').click();
+  await settle();
+  assert.equal(state().textContent, 'Up to date with the cloud library.');
+  assert.equal(summary(), `Last synced ${new Date(clock).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. Nothing is waiting to be sent. No conflicts.`);
+  clock += 60 * 60 * 1000;
+  await service.runNow();
+  await tick(2);
+  assert.equal(summary(), `Last synced ${new Date(clock).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. Nothing is waiting to be sent. No conflicts.`, 'a run Settings did not start updates the summary through sync:changed');
+});
+
+test('the summary follows each status the status line shows, even while a conflict card holds focus and is not redrawn', async () => {
+  let listener = null;
+  const view = { key: '["note","alpha"]', type: 'note', docId: 'alpha', title: 'Alpha', reason: 'overlap', explain: 'The same part changed on both sides.', local: { rev: 'l1', deleted: false }, cloud: { rev: 'c1', deleted: false }, fields: [], blocks: [], sameBlocks: 0, choices: ['mine', 'theirs'], copyTitle: null, noCopy: null };
+  const pending = { conflicts: [{ key: view.key, type: 'note', docId: 'alpha', title: 'Alpha', reason: 'overlap', at: null }] };
+  const sync = {
+    status: async () => connected(undefined, pending), conflicts: async () => [view],
+    onChanged: handler => { listener = handler; return () => { listener = null; }; },
+  };
+  const { box, state, stop } = await mount(sync);
+  await tick(6);
+  const choice = box.querySelector('[data-choice="mine"]');
+  choice.focus();
+  assert.equal(document.activeElement, choice);
+  const later = '2026-12-11T16:00:00Z';
+  listener(connected({ state: 'running', lastSyncedAt: '2026-12-11T13:00:00Z' }, pending));
+  listener(connected({ state: 'synced', lastSyncedAt: later }, { ...pending, lastSynced: later }));
+  await tick();
+  assert.equal(state().textContent, 'Up to date with the cloud library.');
+  assert.equal(box.querySelector('.bw-sync-summary').textContent, `Last synced ${new Date(later).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. Nothing is waiting to be sent. 1 note needs your choice.`);
+  assert.equal(document.activeElement, choice, 'the card the person is in was not redrawn under them');
+  stop(); box.remove();
 });

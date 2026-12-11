@@ -99,6 +99,14 @@ export function syncConflictCard(view, { resolve, done = () => {}, named = false
   return card;
 }
 
+// The summary line, from the same status the Cloud sync status line reads (main/sync-service.js status()).
+export function syncSummary(value) {
+  const when = value.lastSynced ? `Last synced ${new Date(value.lastSynced).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.` : 'Not synced yet.';
+  const waiting = value.waiting ? `${value.waiting} ${value.waiting === 1 ? 'note is' : 'notes are'} waiting to be sent.` : 'Nothing is waiting to be sent.';
+  const count = Array.isArray(value.conflicts) ? value.conflicts.length : 0;
+  return `${when} ${waiting} ${count ? `${count} ${count === 1 ? 'note needs' : 'notes need'} your choice.` : 'No conflicts.'}`;
+}
+
 // Settings: one line of sync status and a card for each note waiting for a choice. Hidden until sync is set up.
 export async function renderSyncSection(box, sync) {
   let status;
@@ -106,12 +114,7 @@ export async function renderSyncSection(box, sync) {
   if (!status?.configured) { box.hidden = true; box.innerHTML = ''; return; }
   box.hidden = false;
   box.innerHTML = '<div class="bw-set"><div class="bw-set-text"><b>Sync</b><small class="bw-sync-summary" role="status"></small></div></div><div class="bw-sync-list"></div>';
-  const summary = value => {
-    const when = value.lastSynced ? `Last synced ${new Date(value.lastSynced).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.` : 'Not synced yet.';
-    const waiting = value.waiting ? `${value.waiting} ${value.waiting === 1 ? 'note is' : 'notes are'} waiting to be sent.` : 'Nothing is waiting to be sent.';
-    const count = value.conflicts.length;
-    box.querySelector('.bw-sync-summary').textContent = `${when} ${waiting} ${count ? `${count} ${count === 1 ? 'note needs' : 'notes need'} your choice.` : 'No conflicts.'}`;
-  };
+  const summary = value => { box.querySelector('.bw-sync-summary').textContent = syncSummary(value); };
   summary(status);
   if (!status.conflicts.length) return;
   let views = [];

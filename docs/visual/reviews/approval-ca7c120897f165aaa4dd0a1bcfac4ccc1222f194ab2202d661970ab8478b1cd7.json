@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-11T19-39-43-244Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-11T19-39-43-244Z/comparison.json",
+  "manifestHash": "31643200662fda5a7e1e8d9e71eb5e7e774df1fccf557c770bd554daf852e30e",
+  "reportHash": "9bcf9a1f66c35573c9b199c5d7d0124a5d44798c4888fe220dde993ea5ed8434",
+  "reviewer": "Agent review, barkdown #220 darwin recapture",
+  "note": "Darwin recapture of PR #220 at aa9aa439 (shots commit 797a5736b) on the MacBook Air (darwin 25.6.0, arm64), the darwin baseline machine; environmentChanged false, source not dirty. Compared with run 2026-12-11T18-27-15-282Z (#219): 46 of 47 frames have no changed pixel; workspace narrow has a few pixels at the send button corner, anti-aliasing only, no geometry change. Inspected that diff and the final frames of workspace, chat, side-chat, documents, retained, settings (barkpark, shortcuts, approvals-narrow), goals, profiles and adoption. No UI regression. The fixture tour keeps Settings › Cloud sync hidden (no library of its own); #220's change there (no gap under the scope fields at 760 px and below; summary reads Last synced after connect) is shown in docs/images/sync-settings, retaken in the shots commit from the real sync-service.js against two port-0 contract fakes, and tested in tests/sync-settings.test.mjs.",
+  "reviewedAt": "2026-12-11T19:41:07.859Z"
+}

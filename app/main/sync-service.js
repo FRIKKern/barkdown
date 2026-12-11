@@ -30,6 +30,11 @@ const DEFAULTS = { workspace: 'default', project: 'default', dataset: 'productio
 
 const origin = value => String(value || '').trim().replace(/\/+$/, '');
 const answer = (code, field, message) => ({ ok: false, code, field, message });
+// The later of two ISO times, or null when neither is a time.
+const latest = (...values) => {
+  const times = values.map(value => Date.parse(value)).filter(Number.isFinite);
+  return times.length ? new Date(Math.max(...times)).toISOString() : null;
+};
 
 // What the person typed, checked field by field, before anything is contacted.
 function checkInput(input = {}) {
@@ -91,6 +96,10 @@ function createSyncService({
       const runnerStatus = theRunner().status();
       let summary = null;
       try { summary = conflicts.status(); } catch { summary = null; }
+      // "Last synced" in the summary and "Up to date" in the status line read the same runs. The sync state
+      // dates a checkpoint only when a feed's cursor moves on, so a first sync with nothing to move left the
+      // summary at "Not synced yet." under "Up to date". The runner's last finished sync counts as well.
+      if (summary?.configured) summary = { ...summary, lastSynced: latest(summary.lastSynced, runnerStatus.lastSyncedAt) };
       return {
         ...(summary?.configured ? summary : { configured: false }),
         connected: true, available: Boolean(local()), unlocked: Boolean(cloud()),
