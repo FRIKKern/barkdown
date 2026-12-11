@@ -33,6 +33,7 @@ const LOADS = Object.freeze({
   '../visual-machine-text.mjs': 'the page check',
   './screenshot-count.mjs': "the chain's record of the count",
   './launch-fixtures.mjs': "the launch fixtures, handed Electron's launcher and nothing else (the last row)",
+  './no-browser.mjs': 'refuses every launch on a machine marked no-browser, before Playwright starts anything (owner rule 2026-12-11)',
   'node:fs': 'watches the writes Playwright makes',
   'node:module': "loads Playwright as the app's tests do",
   playwright: 'the library it hooks',
