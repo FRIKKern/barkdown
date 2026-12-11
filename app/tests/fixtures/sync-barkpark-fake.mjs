@@ -1,10 +1,15 @@
 // A Barkpark that follows barkpark docs/contracts/offline-sync.md and the
 // exact-id write route closely enough to test sync, served on port 0.
-// Changes feed: events with id > since, scanning at most `limit`; each document's
+// Changes feed: events after `since`, scanning at most `limit`; each document's
 // LAST event in the page; `deleted` read from the row as it is now; documents the
 // caller cannot read (and their hidden tombstones) left out, not reported deleted.
-// A pending event holds its id but stays invisible until committed, like a write
-// whose transaction commits after a later id.
+// The cursor is opaque, as on Barkpark main (barkpark#36447): `c1.` and URL-safe
+// base64 of the position and an HMAC over the feed's scope, `0` for the start. A
+// bare event id (the old cursor) still reads. Anything else, or a cursor signed
+// under another key (`rotateCursorKey()`), is a 400 `malformed` on `since`.
+// A pending event holds its id but stays invisible until committed, and holds back
+// every newer event until then, as a still-running write transaction does: the
+// feed never lets a late commit land behind a cursor it already handed out.
 // Writes (exact-id, Sanity-shaped mutate): `patch` and `delete` honour
 // `ifRevisionID` with a 412 `precondition_failed` ({expected, actual}); `create`
 // is a 409 when the id exists; a bare id with a draft twin is a 409; `delete` of a
@@ -26,6 +31,7 @@
 // last `_rev`). Unknown or unreadable document: 404; a rev the document never
 // had: 404 with details.parameter "sinceRev".
 import http from 'node:http';
+import crypto from 'node:crypto';
 
 export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false } = {}) {
   const docs = new Map(); // `${type}\u0000${id}` -> doc
@@ -37,6 +43,23 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
   const idempotency = new Map(); // key -> { body, status, data }
   const refusedWrites = new Map(); // doc id -> { status, code }: every write naming it is refused
   let nextId = 1, revSeq = 0, refuse = null, dropReply = false, unreachable = false;
+  let cursorKey = crypto.randomBytes(32);
+  // The cursor's wire form, signed for this feed's scope; position 0 is the start.
+  const mac = position => crypto.createHmac('sha256', cursorKey).update(`${workspace}\u0000${project}\u0000${dataset}\u0000${position}`).digest().subarray(0, 12);
+  const encodeCursor = position => {
+    if (position === 0) return '0';
+    const body = Buffer.alloc(8); body.writeBigUInt64BE(BigInt(position));
+    return 'c1.' + Buffer.concat([body, mac(position)]).toString('base64url');
+  };
+  const decodeCursor = value => {
+    if (value === '0') return 0;
+    if (/^[1-9][0-9]{0,15}$/.test(value)) return Number(value); // a bare event id
+    if (!value.startsWith('c1.')) return null;
+    const raw = Buffer.from(value.slice(3), 'base64url');
+    if (raw.length !== 20 || raw.toString('base64url') !== value.slice(3)) return null;
+    const position = Number(raw.readBigUInt64BE(0));
+    return crypto.timingSafeEqual(raw.subarray(8), mac(position)) ? position : null;
+  };
   const key = (type, id) => type + '\u0000' + id;
   const mintRev = () => 'r' + (++revSeq).toString(36).padStart(6, '0');
 
@@ -81,14 +104,20 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     writes: 0,
     revisionsOf: (type, id) => revisions.filter(r => r.key === key(type, id)),
     get: (type, id) => docs.get(key(type, id)) || null,
-    lastCursor: () => String(nextId - 1),
+    lastCursor: () => encodeCursor(nextId - 1),
+    // A cursor this fake minted for an event id (tests compare cursors the server sent).
+    cursorAt: id => encodeCursor(id),
+    // As a server whose secret_key_base changed: every cursor it handed out is now refused.
+    rotateCursorKey() { cursorKey = crypto.randomBytes(32); },
   };
 
   function changes(since, limit) {
-    const visibleEvents = events.filter(e => e.id > since);
-    // A pending event blocks nothing in this fake; Postgres shows later ids first.
-    const scanned = visibleEvents.filter(e => e.committed).slice(0, limit);
-    const remaining = visibleEvents.filter(e => e.committed).length - scanned.length;
+    const after = events.filter(e => e.id > since);
+    // A pending event holds back itself and every newer event until it commits.
+    const pending = after.findIndex(e => !e.committed);
+    const settled = pending < 0 ? after : after.slice(0, pending);
+    const scanned = settled.slice(0, limit);
+    const remaining = settled.length - scanned.length;
     const last = new Map();
     for (const e of scanned) { last.delete(key(e.type, e.doc_id)); last.set(key(e.type, e.doc_id), e); }
     const out = [];
@@ -96,11 +125,13 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       const present = docs.has(k);
       if (hiddenDocs.has(k) && present) continue;
       if (!present && hiddenTombstones.has(k)) continue;
-      out.push({ doc_id: e.doc_id, type: e.type, project_id: projectId, mutation: e.mutation, rev: e.rev, previous_rev: e.previous_rev, deleted: !present, cursor: String(e.id), timestamp: e.inserted_at });
+      out.push({ doc_id: e.doc_id, type: e.type, project_id: projectId, mutation: e.mutation, rev: e.rev, previous_rev: e.previous_rev, deleted: !present, cursor: encodeCursor(e.id), event_id: String(e.id), timestamp: e.inserted_at, position: e.id });
     }
-    out.sort((a, b) => Number(a.cursor) - Number(b.cursor));
+    // Feed order; the position is this fake's own and stays off the wire.
+    out.sort((a, b) => a.position - b.position);
+    for (const change of out) delete change.position;
     const cursor = scanned.length ? scanned[scanned.length - 1].id : since;
-    return { changes: out, count: out.length, limit, since: String(since), cursor: String(cursor), has_more: remaining > 0 };
+    return { changes: out, count: out.length, limit, since: encodeCursor(since), cursor: encodeCursor(cursor), has_more: remaining > 0 };
   }
 
   const server = http.createServer(async (req, res) => {
@@ -121,9 +152,10 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     if (req.method === 'GET' && version === 'v1' && (m = rest.match(/^changes\/([^/]+)$/))) {
       if (decodeURIComponent(m[1]) !== dataset) return send(403, { error: { code: 'forbidden', reason: 'dataset_not_bound' } });
       const since = url.searchParams.get('since') ?? '0', limit = url.searchParams.get('limit') ?? '100';
-      if (!/^\d+$/.test(since)) return send(400, { error: { code: 'malformed', details: { parameter: 'since' } } });
+      const position = decodeCursor(since);
+      if (position === null) return send(400, { error: { code: 'malformed', details: { parameter: 'since', expected: 'cursor' } } });
       if (!/^\d+$/.test(limit)) return send(400, { error: { code: 'malformed', details: { parameter: 'limit' } } });
-      return send(200, changes(Number(since), Math.max(1, Math.min(200, Number(limit)))));
+      return send(200, changes(position, Math.max(1, Math.min(200, Number(limit)))));
     }
     if (req.method === 'GET' && version === 'v1' && (m = rest.match(/^doc\/([^/]+)\/([^/]+)\/([^/]+)$/))) {
       const type = decodeURIComponent(m[2]), id = decodeURIComponent(m[3]);

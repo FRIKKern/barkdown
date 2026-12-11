@@ -15,9 +15,8 @@
 // (barkpark#36454), built with `cd api && mix deps.get && mix compile`; Elixir, Erlang and
 // PostgreSQL on PATH, as for a source runtime. Without the variable the test is skipped.
 // CI (the sync-two-way job in .github/workflows/parity.yml) runs it against the Barkpark commit in
-// sync-two-way.barkpark-ref beside this file. That commit carries both and still serves the
-// changed-since cursor as a decimal event id; later Barkpark main serves an opaque signed cursor
-// (barkpark#36447), which main/sync-pull.js does not accept yet.
+// sync-two-way.barkpark-ref beside this file: Barkpark main with both, and with the opaque signed
+// changed-since cursor (barkpark#36447), which main/sync-pull.js stores and sends back unread.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,7 +28,9 @@ import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { SourceDriver } = require('../main/local-barkpark-source');
-const { stateName, OVERLAP_MS } = require('../main/sync-pull');
+const { stateName } = require('../main/sync-pull');
+// Time between two runs. Sync keeps no re-read window, so any step will do.
+const TICK_MS = 60_001;
 const { cloudTarget } = require('../main/sync-push');
 const { createSyncRunner } = require('../main/sync-run');
 const { createSyncConflicts } = require('../main/sync-conflicts');
@@ -165,7 +166,7 @@ test('two devices, the laptop offline: both edits land or the conflict is record
   });
   const stateFile = () => store.filePath(stateName(PROFILE, cloudTarget(cloudOptions).scope));
   const state = () => JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
-  const run = async () => { clock += OVERLAP_MS + 1; return runner.run(); };
+  const run = async () => { clock += TICK_MS; return runner.run(); };
 
   // 1. The cloud holds the notes; the laptop syncs them while online.
   const notes = {
@@ -211,7 +212,7 @@ test('two devices, the laptop offline: both edits land or the conflict is record
 
   // 4. Reconnect: the system's "online" hint runs the sync at once.
   link.restore();
-  clock += OVERLAP_MS + 1;
+  clock += TICK_MS;
   const back = await runner.online();
   assert.equal(back.status, 'synced', JSON.stringify(back.error));
   assert.equal(back.reconnected, true);
@@ -278,7 +279,7 @@ test('papers, the laptop offline: written through Bulldocs on both sides, both e
     setTimer: (fn, ms) => ({ fn, ms }), clearTimer: () => {} });
   const stateFile = () => store.filePath(stateName(PROFILE, cloudTarget(cloudOptions).scope));
   const state = () => JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
-  const run = async () => { clock += OVERLAP_MS + 1; return runner.run(); };
+  const run = async () => { clock += TICK_MS; return runner.run(); };
   const para = (id, value) => ({ id, type: 'paragraph', content: [{ type: 'text', value }] });
   const ptexts = doc => doc.blocks.map(b => `${b.id}:${b.content?.[0]?.value ?? b.text}`);
   // Barkdown edits a paper with block ops under its integer rev.
@@ -333,7 +334,7 @@ test('papers, the laptop offline: written through Bulldocs on both sides, both e
 
   // 4. Reconnect.
   link.restore();
-  clock += OVERLAP_MS + 1;
+  clock += TICK_MS;
   const back = await runner.online();
   assert.equal(back.status, 'synced', JSON.stringify(back.error));
   const tally = JSON.stringify({ pull: back.pull, push: back.push, held: state().held, conflicts: state().conflicts }).slice(0, 4000);
@@ -457,7 +458,7 @@ test('two real Barkpark runtimes: the sync service connects, refuses a bad token
   await cloud.create('note', 'shopping', { title: 'Shopping', blocks: [block('s1', 'Milk')] });
   const connected = await service.connect(input);
   assert.equal(connected.ok, true, JSON.stringify(connected));
-  clock += OVERLAP_MS + 1;
+  clock += TICK_MS;
   const first = await service.runNow();
   assert.equal(first.runner.state, 'synced', JSON.stringify(first.runner.error));
   assert.deepEqual(texts(await laptop.get('note', 'shopping')), ['s1:Milk']);
@@ -465,14 +466,14 @@ test('two real Barkpark runtimes: the sync service connects, refuses a bad token
 
   link.cut();
   await laptop.edit('note', 'shopping', d => ({ ...d, blocks: [block('s1', 'Milk, oat'), block('s2', 'Bread, offline')] }));
-  clock += OVERLAP_MS + 1;
+  clock += TICK_MS;
   const writes = link.writes();
   const offline = await service.runNow();
   assert.equal(offline.runner.state, 'offline');
   assert.equal(link.writes(), writes, 'nothing reached the cloud');
 
   link.restore();
-  clock += OVERLAP_MS + 1;
+  clock += TICK_MS;
   const back = await service.online();
   assert.deepEqual([back.status, back.reconnected], ['synced', true], JSON.stringify(back.error));
   assert.deepEqual(texts(await cloud.get('note', 'shopping')), ['s1:Milk, oat', 's2:Bread, offline']);

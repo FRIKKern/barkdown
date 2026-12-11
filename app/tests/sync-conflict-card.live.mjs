@@ -18,7 +18,9 @@ import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
 import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const require = createRequire(import.meta.url);
-const { pullChanges, localTarget, stateName, OVERLAP_MS } = require('../main/sync-pull');
+const { pullChanges, localTarget, stateName } = require('../main/sync-pull');
+// Time between two runs. Sync keeps no re-read window, so any step will do.
+const TICK_MS = 60_001;
 const { pushChanges, cloudTarget } = require('../main/sync-push');
 const { createStore } = require('../main/store');
 
@@ -62,7 +64,7 @@ async function freshConflict(n) {
   cloudServer.put('tag', 'travel', { title: 'travel' });
   cloudServer.put('paper', id, { title: 'Cabin trip', slug: id, description: 'Plans for the weekend at the cabin.', tags: [{ tag: 'travel', strength: 80, rationale: 'the cabin weekend is a trip' }], blocks: [para('p1', 'We leave on Friday morning.'), para('p2', 'Book the cabin for three nights and bring the blue tent.'), para('p3', 'Ask Sam about the canoe.')] });
   await pullChanges({ store, profileId: PROFILE, cloud, local, now });
-  clock += OVERLAP_MS + 1;
+  clock += TICK_MS;
   const mine = fields(localServer.get('paper', id)), theirs = fields(cloudServer.get('paper', id));
   localServer.put('paper', id, { ...mine, blocks: [mine.blocks[0], para('p2', 'Book the cabin for two nights and bring the blue tent.'), mine.blocks[2], para('p4', 'Pack the camera and the spare batteries.')] });
   cloudServer.put('paper', id, { ...theirs, blocks: [theirs.blocks[0], para('p2', 'Book the cabin for three nights and bring the green tent.'), theirs.blocks[2]] });

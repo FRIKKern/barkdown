@@ -10,7 +10,9 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const require = createRequire(import.meta.url);
-const { stateName, OVERLAP_MS } = require('../main/sync-pull');
+const { stateName } = require('../main/sync-pull');
+// Time between two runs. Sync keeps no re-read window, so any step will do.
+const TICK_MS = 60_001;
 const { cloudTarget } = require('../main/sync-push');
 const { createSyncService, checkInput, FILE } = require('../main/sync-service');
 const { createStore } = require('../main/store');
@@ -42,7 +44,7 @@ async function setup(t, { fetchImpl } = {}) {
   const input = { server: cloudServer.url, workspace: 'acme', project: 'notes', dataset: 'production', token: SECRET };
   return {
     store, service, cloudServer, localServer, input, statuses, localOptions,
-    tick(ms = OVERLAP_MS + 1) { clock += ms; },
+    tick(ms = TICK_MS) { clock += ms; },
     setReady(value) { ready = value; },
     saved: () => store.readJson(FILE, null),
     stateFile: () => store.filePath(stateName(PROFILE, cloudTarget({ ...input }).scope)),
