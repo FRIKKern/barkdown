@@ -5,10 +5,20 @@
 // - The cursor is per profile and per cloud scope (server, workspace, project,
 //   dataset), stored in the profile's own store. A page's cursor is recorded only
 //   after every change in it is applied, so an interrupted pull re-reads it.
-// - Resume from the newest cursor received at least 60 s ago, not the latest:
-//   ids are assigned inside each write's transaction, so a late commit can land
-//   below a cursor already read. Re-reading that overlap is harmless because a
-//   change names the document's current state and each apply is idempotent.
+// - The cursor is opaque (barkpark#36447): `c1.` and a signed position, `0` for
+//   the start, or a bare event id an older server minted. Sync stores it as the
+//   string the server sent, sends it back as `since`, and never parses, orders or
+//   compares it. Order is the server's: pages in the order they are read,
+//   changes in feed order.
+// - Resume from the latest cursor. The feed is gap-free (it only returns settled
+//   transactions, in commit order), so no re-read window is needed.
+// - A `since` the server refuses (400 `malformed` on `since`: its key rotated, its
+//   database was rebuilt) starts the feed over from `0`. The ledger is kept, so
+//   documents already in sync are skipped and a local edit is held, never
+//   overwritten (below).
+// - A profile saved with a decimal cursor (state version 1) resumes from the
+//   oldest cursor it kept, which skips nothing; the server still reads a bare
+//   event id.
 // - Missing access is not deletion. Only `deleted: true` removes a local row; a
 //   document the cloud no longer returns is left alone.
 // - Pull never overwrites or deletes a local row that changed since sync last
@@ -21,11 +31,13 @@
 //   so it stays visible, and the rest of the page goes on (slice 4, #7).
 const crypto = require('node:crypto');
 
-const VERSION = 1;
-const OVERLAP_MS = 60_000;
-const MAX_CHECKPOINTS = 500;
+// Version 2: one opaque cursor per feed. Version 1 kept decimal checkpoints (read below).
+const VERSION = 2;
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
-const CURSOR = /^(0|[1-9][0-9]{0,18})$/;
+// A cursor as a string the server minted: shape only, never its value.
+const CURSOR = /^[A-Za-z0-9._~-]{1,512}$/;
+// The decimal cursor a version 1 state saved.
+const LEGACY_CURSOR = /^(0|[1-9][0-9]{0,18})$/;
 // The exact-id write route; /v1/data/mutate keeps draft-first semantics instead.
 const EXACT_API = 'v2021-06-07';
 // Types the exact-id route refuses to write (slice 5): written by sync-paper.js.
@@ -35,7 +47,6 @@ const tagMutations = (...args) => require('./sync-paper').tagMutations(...args);
 const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
 const fail = (code, message, extra = {}) => { throw Object.assign(new Error(message), { code: 'sync_' + code, ...extra }); };
 const enc = encodeURIComponent;
-const later = (a, b) => BigInt(a) > BigInt(b);
 
 function scopeOf(options, label) {
   const server = String(options?.server || '').replace(/\/+$/, '');
@@ -93,7 +104,7 @@ function cloudSource(options, fetchImpl = globalThis.fetch) {
   const base = `/w/${enc(scope.workspace)}/p/${enc(scope.project)}/v1/data`;
   return {
     scope,
-    changes: (since, limit) => requestJson(fetchImpl, scope, token, 'GET', `${base}/changes/${enc(scope.dataset)}?since=${since}&limit=${limit}`),
+    changes: (since, limit) => requestJson(fetchImpl, scope, token, 'GET', `${base}/changes/${enc(scope.dataset)}?since=${enc(since)}&limit=${limit}`),
     revs: type => listRevs(fetchImpl, scope, token, base, type),
     async getDocument(type, id) {
       try {
@@ -119,7 +130,7 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
   const target = {
     scope,
     // The runtime's own changes feed: how the push finds documents edited offline.
-    async changes(since, limit) { await owned(); return requestJson(fetchImpl, scope, token, 'GET', `${ws}/v1/data/changes/${enc(scope.dataset)}?since=${since}&limit=${limit}`); },
+    async changes(since, limit) { await owned(); return requestJson(fetchImpl, scope, token, 'GET', `${ws}/v1/data/changes/${enc(scope.dataset)}?since=${enc(since)}&limit=${limit}`); },
     async revs(type) { await owned(); return listRevs(fetchImpl, scope, token, `${ws}/v1/data`, type); },
     async getDocument(type, id) {
       await owned();
@@ -191,48 +202,68 @@ function baseName(profileId, scope, key) {
 }
 
 function freshState(profileId, scope) {
-  return { version: VERSION, profileId, scope, projectId: null, checkpoints: [{ cursor: '0', receivedAt: 0 }], documents: {}, held: {} };
+  // `syncedAt`: when the cursor was received, for the status line; never used to order cursors.
+  return { version: VERSION, profileId, scope, projectId: null, cursor: '0', syncedAt: 0, documents: {}, held: {} };
+}
+
+const isCursor = value => typeof value === 'string' && CURSOR.test(value);
+
+// Version 1 kept decimal checkpoints, sorted oldest first, the first being the
+// floor it would resume from at the earliest. Resuming there skips nothing; what
+// it re-reads is skipped against the ledger. No cursor is compared here.
+function legacyCursor(checkpoints) {
+  if (!Array.isArray(checkpoints) || !checkpoints.length || checkpoints.some(c => !isObject(c) || typeof c.cursor !== 'string' || !LEGACY_CURSOR.test(c.cursor) || !Number.isFinite(c.receivedAt))) return null;
+  return checkpoints[0].cursor;
+}
+
+const lastReceipt = checkpoints => Math.max(0, ...checkpoints.map(c => c.receivedAt));
+
+function migrateV1(saved) {
+  const cursor = legacyCursor(saved.checkpoints);
+  if (cursor === null) return null;
+  const { checkpoints, push, ...rest } = saved;
+  const state = { ...rest, version: VERSION, cursor, syncedAt: lastReceipt(checkpoints) };
+  // A push cursor version 1 could not read either is dropped, as it was then: the push re-reads the local feed from `0`.
+  const pushCursor = isObject(push) ? legacyCursor(push.checkpoints) : null;
+  if (pushCursor !== null) { const { checkpoints: pushCheckpoints, ...pushRest } = push; state.push = { ...pushRest, cursor: pushCursor, syncedAt: lastReceipt(pushCheckpoints) }; }
+  return state;
 }
 
 function loadState(store, profileId, scope) {
   const name = stateName(profileId, scope);
   const saved = store.readJson(name, null);
   if (saved === null) return { name, state: freshState(profileId, scope) };
-  if (!isObject(saved) || saved.version !== VERSION || saved.profileId !== profileId || JSON.stringify(saved.scope) !== JSON.stringify(scope) ||
-      !Array.isArray(saved.checkpoints) || !saved.checkpoints.length || !isObject(saved.documents) || !isObject(saved.held) ||
-      saved.checkpoints.some(c => !isObject(c) || !CURSOR.test(c.cursor) || !Number.isFinite(c.receivedAt))) {
-    fail('state', 'The saved sync cursor is unreadable or belongs to another profile or scope');
+  const unreadable = () => fail('state', 'The saved sync cursor is unreadable or belongs to another profile or scope');
+  if (!isObject(saved) || saved.profileId !== profileId || JSON.stringify(saved.scope) !== JSON.stringify(scope) || !isObject(saved.documents) || !isObject(saved.held)) unreadable();
+  const state = saved.version === 1 ? migrateV1(saved) : saved.version === VERSION ? saved : null;
+  if (!state || !isCursor(state.cursor)) unreadable();
+  return { name, state };
+}
+
+// A `since` the server did not issue, or no longer accepts, for this feed.
+const isStaleCursor = error => error?.code === 'sync_http' && error.status === 400 && error.parameter === 'since';
+
+// Read one page, starting over from `0` once when the server refuses the saved cursor.
+async function readPage(feed, since, limit, tally) {
+  try { return { since, page: await feed.changes(since, limit) }; } catch (error) {
+    if (!isStaleCursor(error) || since === '0' || tally.pages > 0 || tally.resynced) throw error;
   }
-  return { name, state: saved };
-}
-
-// The newest cursor received at least OVERLAP_MS ago. The oldest checkpoint is
-// kept as a floor, so a second pull inside the window re-reads only the overlap.
-function resumeCursor(checkpoints, now) {
-  let pick = checkpoints[0];
-  for (const c of checkpoints) if (c.receivedAt <= now - OVERLAP_MS && !later(pick.cursor, c.cursor)) pick = c;
-  return pick.cursor;
-}
-
-function recordCheckpoint(state, cursor, receivedAt, now) {
-  // The earliest receipt of a cursor is the one that dates it.
-  if (!state.checkpoints.some(c => c.cursor === cursor)) state.checkpoints.push({ cursor, receivedAt });
-  state.checkpoints.sort((a, b) => (later(a.cursor, b.cursor) ? 1 : later(b.cursor, a.cursor) ? -1 : 0));
-  const floor = resumeCursor(state.checkpoints, now);
-  state.checkpoints = state.checkpoints.filter(c => !later(floor, c.cursor)).slice(-MAX_CHECKPOINTS);
+  tally.resynced = true;
+  tally.from = '0';
+  return { since: '0', page: await feed.changes('0', limit) };
 }
 
 function validatePage(page, since, scopeProjectId) {
-  if (!isObject(page) || !Array.isArray(page.changes) || typeof page.has_more !== 'boolean' || typeof page.cursor !== 'string' || !CURSOR.test(page.cursor)) fail('invalid_response', 'The changes page does not match the contract');
-  if (later(since, page.cursor)) fail('invalid_response', 'The changes cursor moved backwards');
+  if (!isObject(page) || !Array.isArray(page.changes) || typeof page.has_more !== 'boolean' || !isCursor(page.cursor)) fail('invalid_response', 'The changes page does not match the contract');
+  // Another page waits after this one, so this one must have moved on.
+  if (page.has_more && page.cursor === since) fail('invalid_response', 'The changes cursor did not move');
   let projectId = scopeProjectId;
   for (const change of page.changes) {
     if (!isObject(change) || typeof change.doc_id !== 'string' || !change.doc_id || typeof change.type !== 'string' || !change.type ||
-        typeof change.deleted !== 'boolean' || typeof change.cursor !== 'string' || !CURSOR.test(change.cursor) ||
+        typeof change.deleted !== 'boolean' || !isCursor(change.cursor) ||
         (change.rev != null && typeof change.rev !== 'string') || (change.project_id != null && typeof change.project_id !== 'string')) {
       fail('invalid_response', 'A change does not match the contract');
     }
-    if (later(change.cursor, page.cursor) || !later(change.cursor, since)) fail('invalid_response', 'A change lies outside its page');
     // A project-scoped feed names one project. Identity is (doc_id, type) within it.
     projectId ??= change.project_id ?? null;
     if ((change.project_id ?? null) !== projectId) fail('invalid_response', 'The changes page spans more than one project');
@@ -256,9 +287,11 @@ async function applyChange(change, state, cloud, local, tally, bases) {
     tally.held.push({ type: change.type, docId: change.doc_id, reason });
   };
   const localIsOurs = localDoc => Boolean(entry && !entry.deleted && localDoc && localDoc._rev === entry.localRev);
+  // No cursor is compared here. The feed sends a document's changes in order,
+  // and `deleted` is the row as it is now, so applying a change brings the row
+  // to its current state even when a feed started over re-reads it. The
+  // change's cursor is kept in the ledger as the server sent it, unread.
   if (change.deleted) {
-    // A newer state was already applied from a later event: this tombstone is old news.
-    if (entry && !entry.deleted && later(entry.cursor, change.cursor)) return tally.skipped++;
     if (entry?.deleted) return tally.skipped++;
     const localDoc = await local.getDocument(change.type, change.doc_id);
     if (!localDoc) {
@@ -277,11 +310,10 @@ async function applyChange(change, state, cloud, local, tally, bases) {
     delete state.held[key];
     return tally.deleted++;
   }
-  if (entry?.deleted && later(entry.cursor, change.cursor)) return tally.skipped++;
   if (entry && !entry.deleted && change.rev != null && entry.rev === change.rev) return tally.skipped++;
   const remote = await cloud.getDocument(change.type, change.doc_id);
   // Gone since the page was read, or no longer readable: neither is a delete.
-  // A real delete arrives as its own tombstone with a later cursor.
+  // A real delete arrives as its own tombstone in a later change.
   if (!remote) return tally.skipped++;
   if (entry && !entry.deleted && entry.rev === remote._rev) return tally.skipped++;
   const localDoc = await local.getDocument(change.type, change.doc_id);
@@ -307,26 +339,31 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   return tally.written++;
 }
 
-// Pull every page waiting after the resume cursor. Returns a tally; throws with
-// the profile unchanged when the first page is refused.
+// Pull every page waiting after the saved cursor. Returns a tally; throws with
+// the profile unchanged when the first page is refused (other than a stale
+// cursor, which starts over from `0`).
 async function pullChanges({ store, profileId, cloud, local, now = Date.now, limit = 100, maxPages = 100 }) {
   if (!store || typeof store.readJson !== 'function' || typeof store.writeJson !== 'function' || typeof store.remove !== 'function') fail('scope', 'A profile store is required');
   if (typeof profileId !== 'string' || !profileId) fail('scope', 'A profile id is required');
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) fail('scope', 'The page limit must be between 1 and 200');
   const { name, state } = loadState(store, profileId, cloud.scope);
   const bases = baseStore(store, profileId, cloud.scope);
-  const tally = { pages: 0, written: 0, deleted: 0, skipped: 0, held: [], from: resumeCursor(state.checkpoints, now()), cursor: null, more: false };
+  const tally = { pages: 0, written: 0, deleted: 0, skipped: 0, held: [], from: state.cursor, resynced: false, cursor: null, more: false };
   let since = tally.from;
   for (;;) {
     if (tally.pages >= maxPages) { tally.more = true; break; }
-    const page = await cloud.changes(since, limit);
-    const receivedAt = now();
+    const read = await readPage(cloud, since, limit, tally);
+    const page = read.page, receivedAt = now();
+    since = read.since;
     state.projectId = validatePage(page, since, state.projectId);
-    // Deletes first: a publish folds drafts.x away and writes x in one page,
-    // and the local runtime refuses to write x while drafts.x still exists.
+    // Deletes first, each group in feed order: a publish folds drafts.x away and
+    // writes x in one page, and the local runtime refuses to write x while
+    // drafts.x still exists. A page names each document once, so no document's
+    // own changes are reordered.
     const ordered = [...page.changes.filter(c => c.deleted), ...page.changes.filter(c => !c.deleted)];
     for (const change of ordered) await applyChange(change, state, cloud, local, tally, bases);
-    recordCheckpoint(state, page.cursor, receivedAt, now());
+    state.cursor = page.cursor;
+    state.syncedAt = receivedAt;
     store.writeJson(name, state);
     tally.pages++;
     since = page.cursor;
@@ -353,7 +390,7 @@ function unreportedPapers(state, revs, side, cursor) {
 }
 
 module.exports = {
-  pullChanges, cloudSource, localTarget, resumeCursor, stateName, baseName, OVERLAP_MS,
+  pullChanges, cloudSource, localTarget, stateName, baseName,
   // Shared with the push slice (sync-push.js).
-  internals: { unreportedPapers, PAPER, requestJson, scopeOf, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API },
+  internals: { unreportedPapers, PAPER, requestJson, scopeOf, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API },
 };

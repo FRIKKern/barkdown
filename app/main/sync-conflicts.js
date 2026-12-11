@@ -192,7 +192,8 @@ function readState({ store, profileId, scope }) {
 // A small summary: when sync last heard from either side, what waits, what is in conflict.
 function syncStatus({ store, profileId, scope }) {
   const { state } = readState({ store, profileId, scope });
-  const times = [...state.checkpoints, ...(Array.isArray(state.push?.checkpoints) ? state.push.checkpoints : [])].map(c => c.receivedAt).filter(t => Number.isFinite(t) && t > 0);
+  // When each feed's cursor was last received (sync-pull.js keeps it beside the cursor).
+  const times = [state.syncedAt, state.push?.syncedAt].filter(t => Number.isFinite(t) && t > 0);
   const conflicts = Object.entries(state.conflicts).map(([key, record]) => ({ key, type: record.type, docId: record.docId, title: titleOf(record), reason: record.reason || 'overlap', at: record.at || null }))
     .sort((a, b) => String(a.title).localeCompare(String(b.title)));
   return {

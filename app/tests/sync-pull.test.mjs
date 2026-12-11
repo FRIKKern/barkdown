@@ -9,10 +9,12 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const require = createRequire(import.meta.url);
-const { pullChanges, cloudSource, localTarget, resumeCursor, stateName, OVERLAP_MS } = require('../main/sync-pull');
+const { pullChanges, cloudSource, localTarget, stateName } = require('../main/sync-pull');
 const { createStore } = require('../main/store');
 
 const PROFILE = '22222222-2222-4222-8222-222222222222';
+// Time between two runs. Sync keeps no re-read window, so any step will do.
+const TICK_MS = 60_001;
 
 async function setup(t) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-pull-'));
@@ -25,10 +27,12 @@ async function setup(t) {
   let clock = 1_000_000;
   const env = {
     store, cloud, local, cloudServer, localServer,
-    tick(ms) { clock += ms; },
+    tick(ms = TICK_MS) { clock += ms; },
     pull: (extra = {}) => pullChanges({ store, profileId: PROFILE, cloud, local, now: () => clock, ...extra }),
     localWrites: () => localServer.requests.filter(r => r.method === 'POST').length,
     statePath: () => store.filePath(stateName(PROFILE, cloud.scope)),
+    state: () => JSON.parse(fs.readFileSync(store.filePath(stateName(PROFILE, cloud.scope)), 'utf8')),
+    sentSince: () => cloudServer.requests.filter(r => r.path.endsWith('/changes/production')).map(r => new URLSearchParams(r.search).get('since')),
   };
   return env;
 }
@@ -40,7 +44,8 @@ test('first pull copies every visible cloud document and records the cursor', as
   env.cloudServer.put('note', 'drafts.gamma', { title: 'Gamma draft' });
   const result = await env.pull();
   assert.deepEqual({ written: result.written, deleted: result.deleted, held: result.held, from: result.from, cursor: result.cursor },
-    { written: 3, deleted: 0, held: [], from: '0', cursor: '3' });
+    { written: 3, deleted: 0, held: [], from: '0', cursor: env.cloudServer.cursorAt(3) });
+  assert.match(result.cursor, /^c1\.[A-Za-z0-9_-]+$/, 'the cursor is the opaque string the server sent');
   assert.equal(env.localServer.get('note', 'alpha').title, 'Alpha');
   assert.equal(env.localServer.get('note', 'beta').title, 'Beta');
   assert.equal(env.localServer.get('note', 'drafts.gamma').title, 'Gamma draft');
@@ -48,38 +53,41 @@ test('first pull copies every visible cloud document and records the cursor', as
   const saved = JSON.parse(fs.readFileSync(env.statePath(), 'utf8'));
   assert.equal(saved.profileId, PROFILE);
   assert.deepEqual(saved.scope, { server: env.cloudServer.url, workspace: 'acme', project: 'notes', dataset: 'production' });
-  assert.deepEqual(saved.checkpoints.map(c => c.cursor), ['0', '3']);
+  assert.deepEqual([saved.version, saved.cursor, saved.checkpoints], [2, env.cloudServer.cursorAt(3), undefined]);
   assert.ok(env.cloudServer.requests.every(r => !r.path.startsWith('/v1/')), 'the pull uses project-scoped routes only');
 });
 
-test('incremental pull resumes from a cursor at least 60 s old and reads only what changed', async t => {
+test('incremental pull resumes from the latest cursor, sent back as it came, and reads only what changed', async t => {
   const env = await setup(t);
   env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
   env.cloudServer.put('note', 'beta', { title: 'Beta' });
-  await env.pull();
+  const first = await env.pull();
   const writesAfterFirst = env.localWrites();
-  env.tick(OVERLAP_MS + 1);
+  // No wait: the feed is gap-free, so the latest cursor is safe at once.
   env.cloudServer.put('note', 'alpha', { title: 'Alpha, edited in the cloud' });
   env.cloudServer.put('note', 'delta', { title: 'Delta' });
   const second = await env.pull();
-  assert.equal(second.from, '2', 'resumes from the first pull\'s cursor once it is old enough');
-  assert.deepEqual([second.written, second.skipped, second.cursor], [2, 0, '4']);
+  assert.equal(second.from, first.cursor, 'resumes from the first pull\'s cursor');
+  assert.deepEqual([second.written, second.skipped, second.cursor], [2, 0, env.cloudServer.cursorAt(4)]);
   assert.equal(env.localWrites() - writesAfterFirst, 2);
   assert.equal(env.localServer.get('note', 'alpha').title, 'Alpha, edited in the cloud');
   assert.equal(env.localServer.get('note', 'delta').title, 'Delta');
-  assert.ok(env.cloudServer.requests.some(r => r.path.endsWith('/changes/production') && r.search.includes('since=2')));
+  assert.deepEqual(env.sentSince(), ['0', first.cursor], 'the cursor goes back byte for byte');
+  const third = await env.pull();
+  assert.deepEqual([third.from, third.written, third.skipped, third.cursor], [second.cursor, 0, 0, second.cursor], 'nothing is re-read');
 });
 
 test('pages through has_more and records each page', async t => {
   const env = await setup(t);
   for (let i = 0; i < 5; i++) env.cloudServer.put('note', 'p' + i, { title: 'P' + i });
   const result = await env.pull({ limit: 2 });
-  assert.deepEqual([result.pages, result.written, result.cursor, result.more], [3, 5, '5', false]);
+  assert.deepEqual([result.pages, result.written, result.cursor, result.more], [3, 5, env.cloudServer.cursorAt(5), false]);
+  assert.deepEqual(env.sentSince(), ['0', env.cloudServer.cursorAt(2), env.cloudServer.cursorAt(4)], 'each page resumes from the one before');
   env.cloudServer.put('note', 'p5', { title: 'P5' });
   env.cloudServer.put('note', 'p6', { title: 'P6' });
-  env.tick(OVERLAP_MS + 1);
+  env.tick();
   const capped = await env.pull({ limit: 1, maxPages: 1 });
-  assert.deepEqual([capped.pages, capped.written, capped.cursor, capped.more], [1, 1, '6', true]);
+  assert.deepEqual([capped.pages, capped.written, capped.cursor, capped.more], [1, 1, env.cloudServer.cursorAt(6), true]);
   for (let i = 0; i < 5; i++) assert.equal(env.localServer.get('note', 'p' + i).title, 'P' + i);
 });
 
@@ -88,7 +96,7 @@ test('a cloud delete removes the local copy sync wrote', async t => {
   env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
   env.cloudServer.put('note', 'beta', { title: 'Beta' });
   await env.pull();
-  env.tick(OVERLAP_MS + 1);
+  env.tick();
   env.cloudServer.remove('note', 'beta');
   const result = await env.pull();
   assert.deepEqual([result.deleted, result.written], [1, 0]);
@@ -100,7 +108,7 @@ test('a publish that folds a draft into its published twin lands locally', async
   const env = await setup(t);
   env.cloudServer.put('note', 'drafts.memo', { title: 'Memo draft' });
   await env.pull();
-  env.tick(OVERLAP_MS + 1);
+  env.tick();
   env.cloudServer.put('note', 'memo', { title: 'Memo' });
   env.cloudServer.remove('note', 'drafts.memo');
   const result = await env.pull();
@@ -109,46 +117,82 @@ test('a publish that folds a draft into its published twin lands locally', async
   assert.equal(env.localServer.get('note', 'memo').title, 'Memo');
 });
 
-test('re-reading the overlap window neither duplicates writes nor resurrects a delete', async t => {
+test('a cursor the server no longer accepts starts over from 0, without duplicating writes or resurrecting a delete', async t => {
   const env = await setup(t);
   env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
   env.cloudServer.put('note', 'beta', { title: 'Beta' });
   await env.pull();
   env.cloudServer.remove('note', 'beta');
-  env.tick(5_000);
   const second = await env.pull();
-  assert.equal(second.from, '0', 'inside 60 s the overlap reaches back to the floor');
   assert.equal(second.deleted, 1);
   const writes = env.localWrites();
-  // limit 1 splits beta's create (cursor 2) and its delete (cursor 3) into
+  // limit 1 splits beta's create (event 2) and its delete (event 3) into
   // separate pages: the create's page still reports the row gone, as it is now.
   for (const limit of [1, 2, 100]) {
-    env.tick(5_000);
+    // As a server whose key rotated: every cursor it handed out is refused.
+    env.cloudServer.rotateCursorKey();
+    const stale = env.state().cursor;
+    const sent = env.sentSince().length;
     const again = await env.pull({ limit });
-    assert.equal(again.from, '0');
-    assert.deepEqual([again.written, again.deleted, again.held], [0, 0, []]);
+    assert.deepEqual([again.resynced, again.from], [true, '0'], 'a refused cursor starts the feed over');
+    assert.deepEqual(env.sentSince().slice(sent, sent + 2), [stale, '0']);
+    assert.deepEqual([again.written, again.deleted, again.held, again.cursor], [0, 0, [], env.cloudServer.cursorAt(3)]);
+    assert.equal(env.state().cursor, env.cloudServer.cursorAt(3), 'the fresh cursor replaces the refused one');
+    const next = await env.pull();
+    assert.deepEqual([next.resynced, next.from, next.pages], [false, again.cursor, 1]);
   }
   assert.equal(env.localWrites(), writes, 'no local write while re-reading');
   assert.equal(env.localServer.get('note', 'beta'), null, 'the delete stays a delete');
   assert.equal(env.localServer.get('note', 'alpha').title, 'Alpha');
 });
 
-test('a write that commits below an already-read cursor is caught by the overlap', async t => {
+test('starting over after a refused cursor never loses a local edit', async t => {
   const env = await setup(t);
   env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
-  await env.pull(); // cursor 1 at t0
-  env.tick(OVERLAP_MS + 1);
-  const late = env.cloudServer.put('note', 'slow', { title: 'Slow commit' }, { pending: true }); // id 2, not yet visible
-  env.cloudServer.put('note', 'fast', { title: 'Fast commit' }); // id 3
+  env.cloudServer.put('note', 'beta', { title: 'Beta' });
+  await env.pull();
+  env.localServer.put('note', 'alpha', { title: 'Alpha, edited offline' });
+  env.localServer.put('note', 'beta', { title: 'Beta, edited offline' });
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha, edited in the cloud' });
+  env.cloudServer.remove('note', 'beta');
+  env.cloudServer.rotateCursorKey();
+  const result = await env.pull();
+  assert.equal(result.resynced, true);
+  assert.deepEqual(result.held.map(h => [h.docId, h.reason]).sort(), [['alpha', 'local_changed'], ['beta', 'local_changed']]);
+  assert.equal(env.localServer.get('note', 'alpha').title, 'Alpha, edited offline');
+  assert.equal(env.localServer.get('note', 'beta').title, 'Beta, edited offline');
+});
+
+test('a cursor refused again from 0, or a 400 on another parameter, is an error with the profile unchanged', async t => {
+  const env = await setup(t);
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
+  await env.pull();
+  const before = fs.readFileSync(env.statePath(), 'utf8');
+  let calls = 0;
+  const refusing = { ...env.cloud, changes: async () => { calls++; throw Object.assign(new Error('Barkpark answered 400 (malformed)'), { code: 'sync_http', status: 400, serverCode: 'malformed', parameter: 'since' }); } };
+  await assert.rejects(pullChanges({ store: env.store, profileId: PROFILE, cloud: refusing, local: env.local }), { code: 'sync_http', status: 400, parameter: 'since' });
+  assert.equal(calls, 2, 'the saved cursor, then 0, and no more');
+  assert.equal(fs.readFileSync(env.statePath(), 'utf8'), before);
+  env.cloudServer.put('note', 'beta', { title: 'Beta' });
+  env.cloudServer.refuseNext(400, 'malformed');
+  await assert.rejects(env.pull(), { code: 'sync_http', status: 400 });
+  assert.equal(fs.readFileSync(env.statePath(), 'utf8'), before);
+});
+
+test('a write that commits late is held back by the feed, then arrives: nothing is skipped', async t => {
+  const env = await setup(t);
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
+  const first = await env.pull(); // event 1
+  const late = env.cloudServer.put('note', 'slow', { title: 'Slow commit' }, { pending: true }); // event 2, still running
+  env.cloudServer.put('note', 'fast', { title: 'Fast commit' }); // event 3, held back behind 2
   const second = await env.pull();
-  assert.deepEqual([second.from, second.cursor, second.written], ['1', '3', 1]);
+  assert.deepEqual([second.from, second.cursor, second.written], [first.cursor, first.cursor, 0]);
   assert.equal(env.localServer.get('note', 'slow'), null);
   env.cloudServer.commit(late);
-  env.tick(10_000);
   const third = await env.pull();
-  assert.equal(third.from, '1', 'cursor 3 is younger than 60 s, so resume below it');
-  assert.equal(third.written, 1);
+  assert.deepEqual([third.from, third.cursor, third.written], [first.cursor, env.cloudServer.cursorAt(3), 2]);
   assert.equal(env.localServer.get('note', 'slow').title, 'Slow commit');
+  assert.equal(env.localServer.get('note', 'fast').title, 'Fast commit');
 });
 
 test('missing access is not deletion: a document the caller can no longer read stays local', async t => {
@@ -156,7 +200,7 @@ test('missing access is not deletion: a document the caller can no longer read s
   env.cloudServer.put('note', 'shared', { title: 'Shared' });
   env.cloudServer.put('note', 'theirs', { title: 'Owner scoped' });
   await env.pull();
-  env.tick(OVERLAP_MS + 1);
+  env.tick();
   // Owner-scoped: the row is deleted by its owner, and its tombstone reaches only the owner.
   env.cloudServer.hideTombstone('note', 'theirs');
   env.cloudServer.remove('note', 'theirs');
@@ -177,7 +221,7 @@ for (const [status, code] of [[404, 'not_found'], [403, 'not_a_member'], [403, '
     const stateBefore = fs.readFileSync(env.statePath(), 'utf8');
     const localBefore = env.localServer.get('note', 'alpha');
     const writes = env.localWrites();
-    env.tick(OVERLAP_MS + 1);
+    env.tick();
     env.cloudServer.put('note', 'alpha', { title: 'Alpha v2' });
     env.cloudServer.refuseNext(status, code);
     await assert.rejects(env.pull(), error => error.code === 'sync_http' && error.status === status && error.serverCode === code && !error.message.includes('token'));
@@ -211,11 +255,17 @@ test('a malformed page is refused before any local write', async t => {
   const env = await setup(t);
   const bad = { ...env.cloud, changes: async () => ({ changes: [{ doc_id: 'x', type: 'note', deleted: 'no', cursor: '1' }], cursor: '1', has_more: false }) };
   await assert.rejects(pullChanges({ store: env.store, profileId: PROFILE, cloud: bad, local: env.local }), { code: 'sync_invalid_response' });
-  const backwards = { ...env.cloud, changes: async () => ({ changes: [], cursor: '0', has_more: false }) };
   env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
   await env.pull();
-  env.tick(OVERLAP_MS + 1);
-  await assert.rejects(pullChanges({ store: env.store, profileId: PROFILE, cloud: backwards, local: env.local, now: () => 10_000_000 }), { code: 'sync_invalid_response' });
+  const before = fs.readFileSync(env.statePath(), 'utf8');
+  const since = env.state().cursor;
+  // A cursor that is not a cursor string, and a page that says more waits but does not move on.
+  for (const page of [{ changes: [], cursor: 'c1.a b', has_more: false }, { changes: [], cursor: 3, has_more: false }, { changes: [], cursor: since, has_more: true },
+    { changes: [{ doc_id: 'x', type: 'note', deleted: false, cursor: '' }], cursor: since + 'x', has_more: false }]) {
+    const bad = { ...env.cloud, changes: async () => page };
+    await assert.rejects(pullChanges({ store: env.store, profileId: PROFILE, cloud: bad, local: env.local }), { code: 'sync_invalid_response' });
+  }
+  assert.equal(fs.readFileSync(env.statePath(), 'utf8'), before);
 });
 
 test('pull holds a document edited locally instead of overwriting or deleting it', async t => {
@@ -229,7 +279,7 @@ test('pull holds a document edited locally instead of overwriting or deleting it
   assert.equal(env.localServer.get('note', 'mine').title, 'Local only');
   env.localServer.put('note', 'alpha', { title: 'Alpha, edited offline' });
   env.localServer.put('note', 'beta', { title: 'Beta, edited offline' });
-  env.tick(OVERLAP_MS + 1);
+  env.tick();
   env.cloudServer.put('note', 'alpha', { title: 'Alpha, edited in the cloud' });
   env.cloudServer.remove('note', 'beta');
   const second = await env.pull();
@@ -259,9 +309,76 @@ test('the local target refuses a non-loopback server or a lost ownership', async
   assert.equal(env.localWrites(), 0);
 });
 
-test('resumeCursor picks the newest cursor at least 60 s old', () => {
-  const checkpoints = [{ cursor: '0', receivedAt: 0 }, { cursor: '10', receivedAt: 1000 }, { cursor: '20', receivedAt: 50_000 }, { cursor: '30', receivedAt: 100_000 }];
-  assert.equal(resumeCursor(checkpoints, 1000 + OVERLAP_MS), '10');
-  assert.equal(resumeCursor(checkpoints, 1000 + OVERLAP_MS - 1), '0');
-  assert.equal(resumeCursor(checkpoints, 200_000), '30');
+// The state a profile saved before cursors were opaque (version 1): decimal checkpoints, oldest first.
+function asVersion1(saved, checkpoints, pushCheckpoints) {
+  const { cursor, push, ...rest } = saved;
+  const documents = Object.fromEntries(Object.entries(saved.documents).map(([k, e], i) => [k, { ...e, cursor: String(i + 1) }]));
+  return { ...rest, version: 1, checkpoints, documents, ...(pushCheckpoints ? { push: { projectId: null, checkpoints: pushCheckpoints } } : {}) };
+}
+
+test('a profile saved with a decimal cursor resumes from its oldest checkpoint and is saved with the opaque one', async t => {
+  const env = await setup(t);
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
+  env.cloudServer.put('note', 'beta', { title: 'Beta' });
+  env.cloudServer.put('note', 'gamma', { title: 'Gamma' });
+  await env.pull();
+  fs.writeFileSync(env.statePath(), JSON.stringify(asVersion1(env.state(), [{ cursor: '2', receivedAt: 1_000_000 }, { cursor: '3', receivedAt: 1_000_000 }],
+    [{ cursor: '0', receivedAt: 0 }, { cursor: '7', receivedAt: 1_000_000 }])));
+  const writes = env.localWrites();
+  env.cloudServer.put('note', 'delta', { title: 'Delta' });
+  const result = await env.pull();
+  assert.equal(result.from, '2', 'the floor version 1 kept: it skips nothing');
+  assert.equal(env.sentSince().at(-1), '2', 'the server still reads a bare event id');
+  assert.deepEqual([result.written, result.skipped, result.held, result.resynced], [1, 1, [], false], 'gamma is re-read and skipped against the ledger');
+  assert.equal(env.localWrites() - writes, 1);
+  assert.equal(env.localServer.get('note', 'delta').title, 'Delta');
+  const saved = env.state();
+  assert.deepEqual([saved.version, saved.cursor, saved.checkpoints], [2, env.cloudServer.cursorAt(4), undefined]);
+  assert.deepEqual(saved.push, { projectId: null, cursor: '0', syncedAt: 1_000_000 }, 'the push cursor is migrated the same way');
+  // The ledger's decimal cursors stay as they were: sync never reads them.
+  assert.equal(saved.documents[JSON.stringify(['note', 'alpha'])].cursor, '1');
+});
+
+test('a version 1 state whose push cursor is unreadable keeps the pull cursor and drops the push one', async t => {
+  const env = await setup(t);
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
+  await env.pull();
+  fs.writeFileSync(env.statePath(), JSON.stringify({ ...asVersion1(env.state(), [{ cursor: '1', receivedAt: 0 }]), push: { checkpoints: 'gone' } }));
+  const result = await env.pull();
+  assert.deepEqual([result.from, result.written, result.skipped], ['1', 0, 0]);
+  assert.equal(env.state().push, undefined);
+});
+
+for (const [label, change] of [
+  ['an opaque cursor in a version 1 state', ({ cursor, ...saved }) => ({ ...saved, version: 1, checkpoints: [{ cursor: 'c1.AAAA', receivedAt: 0 }] })],
+  ['a version 1 state with no checkpoints', ({ cursor, ...saved }) => ({ ...saved, version: 1, checkpoints: [] })],
+  ['a version 2 state with no cursor', ({ cursor, ...saved }) => saved],
+  ['a state version this build does not know', saved => ({ ...saved, version: 3 })],
+]) {
+  test(`${label} is refused, and nothing is written`, async t => {
+    const env = await setup(t);
+    env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
+    await env.pull();
+    fs.writeFileSync(env.statePath(), JSON.stringify(change(env.state())));
+    env.cloudServer.put('note', 'beta', { title: 'Beta' });
+    const writes = env.localWrites();
+    await assert.rejects(env.pull(), { code: 'sync_state' });
+    assert.equal(env.localWrites(), writes);
+  });
+}
+
+test('a saved cursor this server never issued (garbage, another project) starts over from 0', async t => {
+  const env = await setup(t);
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
+  await env.pull();
+  const other = await startFakeBarkpark({ workspace: 'acme', project: 'other', token: 'x' });
+  t.after(() => other.close());
+  other.put('note', 'x', { title: 'X' });
+  for (const foreign of ['c1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', other.lastCursor()]) {
+    fs.writeFileSync(env.statePath(), JSON.stringify({ ...env.state(), cursor: foreign }));
+    const sent = env.sentSince().length;
+    const result = await env.pull();
+    assert.deepEqual([result.resynced, result.from, result.written, result.skipped, result.cursor], [true, '0', 0, 1, env.cloudServer.cursorAt(1)]);
+    assert.deepEqual(env.sentSince().slice(sent), [foreign, '0']);
+  }
 });

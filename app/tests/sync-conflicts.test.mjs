@@ -11,7 +11,9 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const require = createRequire(import.meta.url);
-const { pullChanges, localTarget, stateName, OVERLAP_MS } = require('../main/sync-pull');
+const { pullChanges, localTarget, stateName } = require('../main/sync-pull');
+// Time between two runs. Sync keeps no re-read window, so any step will do.
+const TICK_MS = 60_001;
 const { pushChanges, cloudTarget } = require('../main/sync-push');
 const { resolveConflict, findConflict, syncStatus, createSyncConflicts, wordDiff } = require('../main/sync-conflicts');
 const { createStore } = require('../main/store');
@@ -35,7 +37,7 @@ async function setup(t) {
   const env = {
     store, cloud, local, cloudServer, localServer, cloudOptions, localOptions,
     now: () => clock,
-    tick(ms = OVERLAP_MS + 1) { clock += ms; },
+    tick(ms = TICK_MS) { clock += ms; },
     pull: () => pullChanges({ store, profileId: PROFILE, cloud, local, now: () => clock }),
     push: () => pushChanges({ store, profileId: PROFILE, cloud, local, now: () => clock }),
     resolve: (id, choice) => resolveConflict({ store, profileId: PROFILE, cloud, local, key: KEY(id), choice, now: () => clock }),
@@ -113,7 +115,7 @@ test('the card compares the two versions by field and by block, word by word', a
   const status = syncStatus({ store: env.store, profileId: PROFILE, scope: env.cloud.scope });
   assert.deepEqual(status.conflicts.map(c => [c.docId, c.title]), [['alpha', 'Alpha, mine']]);
   assert.equal(status.waiting, 0);
-  assert.equal(status.lastSynced, new Date(1_000_000 + OVERLAP_MS + 1).toISOString());
+  assert.equal(status.lastSynced, new Date(1_000_000 + TICK_MS).toISOString());
 });
 
 test('word diff marks only the words the other side lacks', () => {

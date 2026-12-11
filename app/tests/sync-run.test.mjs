@@ -11,7 +11,9 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const require = createRequire(import.meta.url);
-const { stateName, OVERLAP_MS, localTarget } = require('../main/sync-pull');
+const { stateName, localTarget } = require('../main/sync-pull');
+// Time between two runs. Sync keeps no re-read window, so any step will do.
+const TICK_MS = 60_001;
 const { cloudTarget } = require('../main/sync-push');
 const REFUSED_RETRY_MS = 60 * 60_000; // sync-push.js retries an unchanged refused write at most once an hour
 const { syncOnce, createSyncRunner, classify } = require('../main/sync-run');
@@ -33,7 +35,7 @@ async function setup(t) {
   const env = {
     store, cloudServer, localServer, cloudOptions, localOptions,
     now: () => clock,
-    tick(ms = OVERLAP_MS + 1) { clock += ms; },
+    tick(ms = TICK_MS) { clock += ms; },
     sync: () => syncOnce({ store, profileId: PROFILE, cloud: cloudTarget(cloudOptions), local: localTarget(localOptions), now: () => clock }),
     stateFile: () => store.filePath(stateName(PROFILE, cloudTarget(cloudOptions).scope)),
     state: () => JSON.parse(fs.readFileSync(env.stateFile(), 'utf8')),

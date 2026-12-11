@@ -9,7 +9,9 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const require = createRequire(import.meta.url);
-const { pullChanges, localTarget, stateName, OVERLAP_MS } = require('../main/sync-pull');
+const { pullChanges, localTarget, stateName } = require('../main/sync-pull');
+// Time between two runs. Sync keeps no re-read window, so any step will do.
+const TICK_MS = 60_001;
 const { pushChanges, cloudTarget, rebase, mergeBlocks } = require('../main/sync-push');
 const { createStore } = require('../main/store');
 
@@ -28,7 +30,7 @@ async function setup(t) {
   let clock = 1_000_000;
   return {
     store, cloud, local, cloudServer, localServer,
-    tick(ms = OVERLAP_MS + 1) { clock += ms; },
+    tick(ms = TICK_MS) { clock += ms; },
     pull: (extra = {}) => pullChanges({ store, profileId: PROFILE, cloud, local, now: () => clock, ...extra }),
     push: (extra = {}) => pushChanges({ store, profileId: PROFILE, cloud, local, now: () => clock, ...extra }),
     mutates: () => cloudServer.requests.filter(r => r.method === 'POST' && r.path.includes('/data/mutate/')),
@@ -81,6 +83,40 @@ test('a clean push sends the local blocks under ifRev, records the new cloud rev
   const pulled = await env.pull();
   assert.deepEqual([pulled.written, pulled.held], [0, []]);
   assert.equal(env.localWrites(), writes);
+});
+
+test('the push keeps the local runtime\'s opaque cursor apart and resumes from it', async t => {
+  const env = await setup(t);
+  await synced(env, 'alpha');
+  await synced(env, 'beta');
+  const first = await env.push();
+  assert.equal(first.from, '0');
+  assert.match(first.cursor, /^c1\./);
+  assert.deepEqual([env.state().push.cursor, env.state().cursor], [first.cursor, env.cloudServer.lastCursor()], 'one cursor per feed, each as its server sent it');
+  editLocal(env, 'beta', d => ({ ...d, title: 'Beta, edited offline' }));
+  const second = await env.push();
+  assert.deepEqual([second.from, second.pushed, second.skipped, second.resynced], [first.cursor, 1, 0, false], 'only the document edited since is looked at');
+  const sent = env.localServer.requests.filter(r => r.path.endsWith('/changes/production')).map(r => new URLSearchParams(r.search).get('since'));
+  assert.deepEqual(sent, ['0', first.cursor]);
+});
+
+test('a local cursor the runtime no longer accepts starts its feed over: documents in sync are skipped, edits still go up', async t => {
+  const env = await setup(t);
+  await synced(env, 'alpha');
+  await synced(env, 'beta');
+  await env.push();
+  const mutates = env.mutates().length;
+  editLocal(env, 'beta', d => ({ ...d, title: 'Beta, edited offline' }));
+  // As a runtime whose secret_key_base changed.
+  env.localServer.rotateCursorKey();
+  const result = await env.push();
+  assert.deepEqual([result.resynced, result.from, result.pushed, result.skipped, result.conflicts], [true, '0', 1, 1, []]);
+  assert.equal(env.mutates().length - mutates, 1, 'one write: the edited document');
+  assert.equal(env.cloudServer.get('note', 'beta').title, 'Beta, edited offline');
+  assert.equal(env.cloudServer.get('note', 'alpha').title, 'Alpha');
+  assert.equal(env.state().push.cursor, result.cursor);
+  const again = await env.push();
+  assert.deepEqual([again.resynced, again.pushed, again.skipped], [false, 0, 0]);
 });
 
 test('a 412 rebases local edits that do not overlap onto the cloud history and pushes the merge', async t => {

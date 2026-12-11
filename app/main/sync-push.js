@@ -40,9 +40,9 @@
 //   to tell an edit from a deletion and to detect a lost base; its revision
 //   content leaves out fields Barkpark keeps outside the content (the title).
 const crypto = require('node:crypto');
-const { cloudSource, resumeCursor, internals } = require('./sync-pull');
+const { cloudSource, internals } = require('./sync-pull');
 const { paperWriter, PAPER } = require('./sync-paper');
-const { requestJson, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API } = internals;
+const { requestJson, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API } = internals;
 
 const MAX_REBASE = 3;
 const REFUSED_RETRY_MS = 60 * 60_000;
@@ -327,22 +327,25 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) fail('scope', 'The page limit must be between 1 and 200');
   const { name, state } = loadState(store, profileId, cloud.scope);
   state.conflicts = isObject(state.conflicts) ? state.conflicts : {};
-  const push = isObject(state.push) && Array.isArray(state.push.checkpoints) ? state.push : { checkpoints: [{ cursor: '0', receivedAt: 0 }], projectId: null };
+  // The local runtime's feed has its own opaque cursor (sync-pull.js), kept apart from the cloud's.
+  const push = isObject(state.push) && isCursor(state.push.cursor) ? state.push : { cursor: '0', syncedAt: 0, projectId: null };
   const bases = baseStore(store, profileId, cloud.scope);
-  const tally = { pages: 0, pushed: 0, created: 0, deleted: 0, rebased: 0, reconciled: 0, unchanged: 0, skipped: 0, busy: 0, conflicts: [], refused: [], from: resumeCursor(push.checkpoints, now()), cursor: null, more: false };
+  const tally = { pages: 0, pushed: 0, created: 0, deleted: 0, rebased: 0, reconciled: 0, unchanged: 0, skipped: 0, busy: 0, conflicts: [], refused: [], from: push.cursor, resynced: false, cursor: null, more: false };
 
   // Which documents to look at: those the local runtime changed since the last
   // push, and those the pull held.
+  // A cursor the local runtime refuses starts its feed over from `0`: every
+  // local document is looked at again, and those in sync are skipped.
   const keys = new Map();
-  const checkpoints = [];
-  let since = tally.from;
+  let since = tally.from, receivedAt = push.syncedAt;
   for (;;) {
     if (tally.pages >= maxPages) { tally.more = true; break; }
-    const page = await local.changes(since, limit);
-    const receivedAt = now();
+    const read = await readPage(local, since, limit, tally);
+    const page = read.page;
+    receivedAt = now();
+    since = read.since;
     push.projectId = validatePage(page, since, push.projectId);
     for (const change of page.changes) keys.set(keyOf(change), { type: change.type, docId: change.doc_id });
-    checkpoints.push({ cursor: page.cursor, receivedAt });
     tally.pages++;
     since = page.cursor;
     if (!page.has_more) break;
@@ -419,7 +422,8 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     else tally.pushed++;
     if (outcome.rebased) tally.rebased++;
   }
-  for (const c of checkpoints) recordCheckpoint(push, c.cursor, c.receivedAt, now());
+  push.cursor = since;
+  push.syncedAt = receivedAt;
   state.push = push;
   store.writeJson(name, state);
   return tally;
