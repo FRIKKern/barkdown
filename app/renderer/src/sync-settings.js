@@ -3,7 +3,7 @@
 // sync-conflict.js. The work happens in main/sync-service.js; the token goes in once, on Connect, and is never
 // shown again. Hidden when this profile has no library of its own on this computer to sync.
 import { esc } from './ui.js';
-import { renderSyncSection } from './sync-conflict.js';
+import { renderSyncSection, syncSummary } from './sync-conflict.js';
 
 let serial = 0;
 const host = server => { try { return new URL(server).host; } catch { return String(server || ''); } };
@@ -117,6 +117,9 @@ export async function renderSyncSettings(box, sync) {
     if (disposed || !connectedOf(next) || !box.querySelector('[data-act="sync-now"]')) return;
     const w = describeSync({ ...next, connected: true });
     say(w.text, w.kind);
+    // The summary below reads the same status, so it never says "Not synced yet." under "Up to date".
+    const line = box.querySelector('.bw-sync-summary');
+    if (line && next.configured) line.textContent = syncSummary(next);
     // A run that ends may bring new conflicts: redraw them, unless the person is in the middle of one.
     const state = next.runner?.state ?? null, list = box.querySelector('.bw-sync-conflicts');
     if (state !== lastState && state !== 'running' && list && !list.contains(document.activeElement) && !list.querySelector('[aria-busy="true"]')) conflicts();
