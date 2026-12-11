@@ -28,6 +28,7 @@ const { SourceDriver } = require('../main/local-barkpark-source');
 const { stateName, OVERLAP_MS } = require('../main/sync-pull');
 const { cloudTarget } = require('../main/sync-push');
 const { createSyncRunner } = require('../main/sync-run');
+const { createSyncConflicts } = require('../main/sync-conflicts');
 const { createStore } = require('../main/store');
 
 const SOURCE = process.env.BARKDOWN_SYNC_BARKPARK || '';
@@ -377,4 +378,104 @@ test('papers, the laptop offline: written through Bulldocs on both sides, both e
   assert.equal(quiet.status, 'synced');
   assert.equal(link.writes(), writesSettled, `no cloud write after everything settled: ${JSON.stringify(link.requests.slice(-6))}`);
   for (const [slug, rev] of Object.entries(settled)) assert.equal((await laptop.get('paper', slug))._rev, rev, `${slug} unchanged on the laptop`);
+
+  // 6. The person settles the three paper conflicts on the card (slice 6), each inside the runner's
+  //    exclusive(). A real Barkpark refuses a paper on the exact-id route, so the card writes papers
+  //    through Bulldocs: a create for a copy or a restore, one batch of ops for an edit. A delete keeps
+  //    the fenced exact-id route.
+  const card = createSyncConflicts({ store: () => store, profileId: () => PROFILE, now: () => clock, cloud: () => cloudOptions,
+    local: () => ({ server: laptopRuntime.server, token: laptopRuntime.token, ...SCOPE, assertOwned: async () => true }) });
+  const choose = async (docId, choice) => {
+    const mark = link.requests.length;
+    const answer = await runner.exclusive(() => card.resolve(key('paper', docId), choice));
+    assert.equal(answer.ok, true, `${docId} ${choice}: ${JSON.stringify(answer)}`);
+    return { answer, sent: link.requests.slice(mark).filter(r => r.method === 'POST').map(r => r.path) };
+  };
+  // Keep both makes a second paper with the same tags and the title plus "(cloud version)": Barkpark's
+  // publish wall (E4) refuses that as a near-duplicate. The card says so and nothing is written.
+  const mark = link.requests.length, stateBefore = fs.readFileSync(stateFile(), 'utf8');
+  const refused = await runner.exclusive(() => card.resolve(key('paper', 'garden'), 'both'));
+  assert.deepEqual([refused.ok, refused.code], [false, 'duplicate'], JSON.stringify(refused).slice(0, 600));
+  assert.deepEqual(link.requests.slice(mark).filter(r => r.method === 'POST').map(r => r.path.replace(/garden-copy-[0-9a-f]{6}/, 'garden-copy-…')), ['/v1/plugins/bulldocs/papers/garden-copy-…/create'], 'only the refused create');
+  assert.equal(fs.readFileSync(stateFile(), 'utf8'), stateBefore, 'the sync state is byte-identical');
+  assert.equal((await laptop.get('paper', 'garden')).blocks[1].content[0].value, 'Tuesday: the laptop plan');
+  const mine = await choose('garden', 'mine');
+  assert.deepEqual(mine.sent, ['/v1/plugins/bulldocs/papers/garden/ops'], 'keep mine: one batch of ops');
+  assert.equal((await cloud.get('paper', 'garden')).blocks[1].content[0].value, 'Tuesday: the laptop plan');
+  const restore = await choose('budget', 'mine');
+  assert.deepEqual(restore.sent, ['/v1/plugins/bulldocs/papers/budget/create'], 'keep mine after a cloud delete: a Bulldocs create');
+  assert.equal((await cloud.get('paper', 'budget')).blocks[0].content[0].value, 'Kept on the laptop');
+  const gone = await choose('holiday', 'mine');
+  assert.deepEqual(gone.sent, [`/w/${SCOPE.workspace}/p/${SCOPE.project}/v2021-06-07/data/mutate/${SCOPE.dataset}`], 'keep it deleted: the fenced exact-id delete');
+  assert.equal(await cloud.get('paper', 'holiday'), null);
+  assert.deepEqual(state().conflicts, {}, 'no conflict left');
+  const writesChosen = link.writes();
+  const calm = await run();
+  assert.equal(calm.status, 'synced', JSON.stringify(calm.error));
+  assert.equal(link.writes(), writesChosen, `the next run sends nothing: ${JSON.stringify(link.requests.slice(-6))}`);
+  assert.deepEqual(calm.refused ?? [], []);
+});
+
+// Slice 6: the app's own sync service (main/sync-service.js) on the same two real runtimes. Connecting
+// checks the cloud with one feed read and saves nothing on a refusal; once connected, the runner syncs,
+// an offline run changes nothing, and the online/resume hint brings the edit made offline up at once.
+test('two real Barkpark runtimes: the sync service connects, refuses a bad token or project, syncs, and catches up on the online hint',
+  { skip: SOURCE ? false : 'set BARKDOWN_SYNC_BARKPARK to a built Barkpark checkout to run this end to end', timeout: 15 * 60_000 }, async () => {
+  const { createSyncService, FILE } = require('../main/sync-service');
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-service-'));
+  cleanups.unshift(async () => fs.rmSync(root, { recursive: true, force: true }));
+  const [cloudRuntime, laptopRuntime] = await Promise.all([bootRuntime(root, 'cloud'), bootRuntime(root, 'laptop')]);
+  const link = await startLink(cloudRuntime.server, await freePort());
+  const cloud = device(cloudRuntime), laptop = device(laptopRuntime);
+  const store = createStore(path.join(root, 'profile'));
+  let clock = Date.now();
+  const encrypt = value => 'enc:' + Buffer.from(value).toString('base64');
+  const decrypt = value => (value?.startsWith('enc:') ? Buffer.from(value.slice(4), 'base64').toString('utf8') : '');
+  const service = createSyncService({
+    store: () => store, profileId: () => PROFILE, now: () => clock, encrypt, decrypt,
+    local: () => ({ server: laptopRuntime.server, token: laptopRuntime.token, ...SCOPE, assertOwned: async () => true }),
+    runnerOptions: { setTimer: (fn, ms) => ({ fn, ms }), clearTimer: () => {} },
+  });
+  cleanups.unshift(async () => service.stop());
+  const input = { server: link.url, ...SCOPE, token: cloudRuntime.token };
+
+  const wrongToken = await service.connect({ ...input, token: 'not-the-token' });
+  assert.deepEqual([wrongToken.ok, wrongToken.code, wrongToken.field], [false, 'refused', 'token'], JSON.stringify(wrongToken));
+  const wrongProject = await service.connect({ ...input, project: 'no-such-project' });
+  assert.equal(wrongProject.ok, false, JSON.stringify(wrongProject));
+  // A real Barkpark answers 404 for an unknown scope, or 403 not_a_member for one the token has no seat in.
+  assert.ok((wrongProject.code === 'not_found' && wrongProject.field === 'project') || (wrongProject.code === 'refused' && wrongProject.field === 'workspace'), JSON.stringify(wrongProject));
+  assert.doesNotMatch(wrongProject.message, /did not accept this token/);
+  assert.equal(store.readJson(FILE, null), null, 'a refused connect saves nothing');
+  assert.equal(link.writes(), 0, 'and writes nothing to the cloud');
+
+  await cloud.create('note', 'shopping', { title: 'Shopping', blocks: [block('s1', 'Milk')] });
+  const connected = await service.connect(input);
+  assert.equal(connected.ok, true, JSON.stringify(connected));
+  clock += OVERLAP_MS + 1;
+  const first = await service.runNow();
+  assert.equal(first.runner.state, 'synced', JSON.stringify(first.runner.error));
+  assert.deepEqual(texts(await laptop.get('note', 'shopping')), ['s1:Milk']);
+  assert.ok(!JSON.stringify(first).includes(cloudRuntime.token), 'the status never carries the token');
+
+  link.cut();
+  await laptop.edit('note', 'shopping', d => ({ ...d, blocks: [block('s1', 'Milk, oat'), block('s2', 'Bread, offline')] }));
+  clock += OVERLAP_MS + 1;
+  const writes = link.writes();
+  const offline = await service.runNow();
+  assert.equal(offline.runner.state, 'offline');
+  assert.equal(link.writes(), writes, 'nothing reached the cloud');
+
+  link.restore();
+  clock += OVERLAP_MS + 1;
+  const back = await service.online();
+  assert.deepEqual([back.status, back.reconnected], ['synced', true], JSON.stringify(back.error));
+  assert.deepEqual(texts(await cloud.get('note', 'shopping')), ['s1:Milk, oat', 's2:Bread, offline']);
+  assert.equal(service.status().runner.state, 'synced');
+
+  const disconnected = await service.disconnect();
+  assert.deepEqual([disconnected.ok, disconnected.status.connected], [true, false]);
+  const after = link.requests.length;
+  await service.runNow();
+  assert.equal(link.requests.length, after, 'nothing reaches the cloud after disconnecting');
 });

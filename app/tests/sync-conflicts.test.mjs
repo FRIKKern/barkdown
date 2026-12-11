@@ -462,3 +462,22 @@ test('paper, keep mine with a changed description: refused for this paper in pla
   assert.equal(cloudPosts(env).length, before, 'no cloud write');
   assert.equal(env.stateText(), stateBefore, 'the sync state is byte-identical');
 });
+
+test('paper, keep both refused by the publish wall as a near-duplicate (409 duplicate_of): said plainly, nothing written anywhere', async t => {
+  const env = await setup(t);
+  await paperInConflict(env);
+  const stateBefore = env.stateText(), before = cloudPosts(env).length, localBefore = env.localServer.requests.filter(r => r.method === 'POST').length;
+  env.cloudServer.refuseNext(409, 'duplicate_of', /\/bulldocs\/papers\/[^/]+\/create$/);
+  const service = createSyncConflicts({ store: () => env.store, profileId: () => PROFILE, cloud: () => env.cloudOptions, local: () => env.localOptions, now: env.now });
+  const answer = await service.resolve(PAPER_KEY, 'both');
+  assert.deepEqual([answer.ok, answer.code], [false, 'duplicate']);
+  assert.match(answer.message, /won’t keep a second paper this close to an existing one/);
+  assert.match(answer.message, /Nothing was changed on this computer/);
+  assert.equal(answer.view.key, PAPER_KEY, 'the card keeps both versions');
+  assert.deepEqual(cloudPosts(env).slice(before).map(r => r.path.split('/').pop()), ['create'], 'only the refused create reached the cloud');
+  assert.equal(env.localServer.requests.filter(r => r.method === 'POST').length, localBefore, 'no local write');
+  assert.equal(env.stateText(), stateBefore, 'the sync state is byte-identical');
+  // Keep mine still settles it.
+  assert.equal((await service.resolve(PAPER_KEY, 'mine')).ok, true);
+  assert.deepEqual(paperText(env.cloudServer, 'trip'), ['Pack', 'Drive, laptop', 'Arrive']);
+});

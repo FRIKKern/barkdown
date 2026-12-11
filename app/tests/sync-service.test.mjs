@@ -84,6 +84,10 @@ test('connecting refuses a bad answer in plain words, names the field, and saves
     assert.match(answer.message, words);
     noToken(answer, 'the answer');
   }
+  env.cloudServer.refuseNext(403, 'not_a_member');
+  const seatless = await env.service.connect(env.input);
+  assert.deepEqual([seatless.code, seatless.field], ['refused', 'workspace'], 'a 403 is a seat, not the token');
+  assert.match(seatless.message, /no access to that workspace and project/);
   env.cloudServer.setUnreachable(true);
   const offline = await env.service.connect(env.input);
   assert.deepEqual([offline.code, offline.field], ['offline', 'server']);
