@@ -46,10 +46,15 @@ const titleOf = (record) => {
 const copyIdOf = record => `${record.docId}-copy-${crypto.createHash('sha256').update(JSON.stringify([record.type, record.docId, record.cloud?.rev ?? null])).digest('hex').slice(0, 6)}`;
 const copyTitleOf = record => `${(typeof record.cloud?.content?.title === 'string' && record.cloud.content.title.trim()) || titleOf(record)} (cloud version)`;
 
+// A published paper has no "Keep both": its copy would be a second paper with the same tags and
+// nearly the same title, which a real Barkpark's publish wall (E4 dedup) always refuses as a
+// near-duplicate (409 duplicate_of). Notes and other kinds keep it.
+const noCopy = record => record.type === 'paper' && !String(record.docId).startsWith('drafts.');
 function choicesFor(record) {
   const localGone = sideMissing(record.local), cloudGone = sideMissing(record.cloud);
   if (localGone && cloudGone) return ['theirs'];
-  return localGone || cloudGone ? ['mine', 'theirs'] : [...CHOICES];
+  if (localGone || cloudGone || noCopy(record)) return ['mine', 'theirs'];
+  return [...CHOICES];
 }
 
 const EXPLAIN = {
@@ -173,6 +178,8 @@ function conflictView(record, key) {
     cloud: { rev: record.cloud?.rev ?? null, deleted: sideMissing(record.cloud) },
     fields, blocks, sameBlocks: same, choices,
     copyTitle: choices.includes('both') ? copyTitleOf(record) : null,
+    // Why there is no "Keep both" (the card says so), when both versions exist.
+    noCopy: noCopy(record) && !sideMissing(record.local) && !sideMissing(record.cloud) ? 'paper' : null,
   };
 }
 
