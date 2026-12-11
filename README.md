@@ -31,12 +31,13 @@
 ## News
 
 <!-- news:start -->
+**Thursday 10 December.** Five pull requests merged in Barkdown, all in tests, checks and records; none changed the app. Editor parity checks now run on pull requests that touch the editor, and each check row has a floor it cannot drop below. A new catalog lists 725 places in Barkpark’s code that can write media files, a step before media cleanup can be switched on. [The full day](docs/news/2026-12-10.md)
+- **Editor checks:** Run the parity rows on editor pull requests, keep each row above its floor, and assert the paragraph Backspace makes at a quote’s start. ([#207](https://github.com/FRIKKern/barkdown/pull/207), [#205](https://github.com/FRIKKern/barkdown/pull/205))
+- **Media cleanup groundwork:** Find every Barkpark call site that can write media files in one catalog, and close the Windows media custody cycle. ([#206](https://github.com/FRIKKern/barkdown/pull/206))
+- **Guides and news:** Follow the agent guide to the plan instead of a stale status line, and read Wednesday’s recap. ([#208](https://github.com/FRIKKern/barkdown/pull/208), [#209](https://github.com/FRIKKern/barkdown/pull/209))
+
 **Wednesday 9 December.** Barkdown merged two news updates, for Tuesday 8 December and Monday 30 November. The README and dated pages give readers a route back to the original Papers, Markdown and packaging work. [The full day](docs/news/2026-12-09.md)
 - **Documentation:** Find Tuesday’s recap and the archived Monday edition. ([#202](https://github.com/FRIKKern/barkdown/pull/202), [#184](https://github.com/FRIKKern/barkdown/pull/184))
-
-**Tuesday 8 December.** 12 pull requests merged in Barkdown. Open Papers can recover after a connection change, and Markdown imports keep nested lists when text starts on a new line. The green Mac nightly includes these fixes. [The full day](docs/news/2026-12-08.md)
-- **Papers and Markdown:** Paper tabs without unsaved work can reload from a matching library. Markdown imports keep nested list text, and agent-created notes drop a matching opening H1. ([#192](https://github.com/FRIKKern/barkdown/pull/192), [#188](https://github.com/FRIKKern/barkdown/pull/188), [#190](https://github.com/FRIKKern/barkdown/pull/190))
-- **Downloads and validation:** Find the Mac download in the README and get stricter checks for release inputs, package contents and diagnostic redaction. ([#193](https://github.com/FRIKKern/barkdown/pull/193), [#196](https://github.com/FRIKKern/barkdown/pull/196), [#199](https://github.com/FRIKKern/barkdown/pull/199))
 <!-- news:end -->
 
 ## Where we are
