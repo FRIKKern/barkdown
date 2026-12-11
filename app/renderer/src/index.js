@@ -933,6 +933,8 @@ function wire() {
   });
   api.onMenu(command => { if (root.inert || document.querySelector('.bw-retained-drafts[open]')) return; if (command === 'new-chat') createChat(); if (command === 'new-document') createDocument(); if (command === 'palette') openPalette(); if (command === 'settings') openSettings(applySettings); if (command === 'close-tab') { const chat = workspaceChat(); if (chat?.active) { closeTab(chat, chat.active); render(); } } });
   window.addEventListener('beforeunload', () => { savePositions(); save.flush(); });
+  // The network is back: an offline cloud sync tries at once instead of waiting for its next retry (P4, #7).
+  window.addEventListener('online', () => { api.sync?.online().catch(() => {}); });
   installQuitSettlement({ api, root, state, controllers, savePositions, save });
   wireSplitter();
 }

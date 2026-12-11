@@ -11,7 +11,7 @@ import { state } from './state.js';
 import { modelsFor, defaultModelLabel } from './models.js';
 import { openDialog, askConfirm } from './dialogs.js';
 import { ensureCanvasBundle, describeCanvasBundle, refreshCanvasBundleAfterSettings } from './canvas-bundle.js';
-import { renderSyncSection } from './sync-conflict.js';
+import { renderSyncSettings } from './sync-settings.js';
 
 const api = window.barkdown;
 
@@ -228,7 +228,8 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
     q('[data-act="local-retry"]').disabled = ['starting', 'recovering', 'stopping'].includes(value.phase) || !s.barkpark.local?.enabled;
   };
   api.barkpark.localStatus().then(showLocal).catch(() => {});
-  if (api.sync) renderSyncSection(q('#bp-sync'), api.sync);
+  let stopSync = () => {};
+  if (api.sync) renderSyncSettings(q('#bp-sync'), api.sync).then(stop => { stopSync = stop; }).catch(() => {});
   const unsubscribeLocal = api.barkpark.onLocalStatus(showLocal);
   q('[data-act="local-source"]').onclick = async () => { const folder = await api.app.pickFolder(); if (folder) { q('#bp-source').value = folder; markDirty(); } };
   q('[data-act="local-logs"]').onclick = () => api.app.openPath(localDataDir || s.userData);
@@ -402,7 +403,7 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
   const dismiss = openDialog(dialog, { onDismiss: () => cancel() });
   // Opened for one thing (the first-run toast's "Set up an assistant"): that section is at the top, not below the fold.
   if (section) q(`#settings-${section}`)?.scrollIntoView({ block: 'start' });
-  const close = () => { loginDisposers.forEach(dispose => dispose()); stopUpdates(); unsubscribeLocal(); dismiss(); };
+  const close = () => { loginDisposers.forEach(dispose => dispose()); stopUpdates(); unsubscribeLocal(); stopSync(); dismiss(); };
   const cancel = () => { if (saving) return; onChange({ theme: original.theme, chatWidth: original.chatWidth }, true); close(); };
   q('[data-act="cancel"]').onclick = cancel;
   // The Browser pane: sources to import from, the last import, remembered site permissions.
