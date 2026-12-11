@@ -1,0 +1,358 @@
+// P4 slice 2 (#7): push a profile's local edits to the cloud Barkpark.
+// Contracts: barkpark docs/contracts/offline-sync.md (history since a rev),
+// docs/contracts/sanity-mutate.md (exact-id writes), docs/api-v1.md §6
+// (ifRevisionID → 412, Idempotency-Key replays).
+//
+// Invariants:
+// - Every write is fenced on the cloud rev the local edit was based on
+//   (`ifRevisionID`). A create is fenced by `create` itself (409 if the id exists).
+// - On a 412 the push reads the document's history after the base rev and
+//   rebases the local edit on the newest cloud state: by top-level field, and
+//   inside `blocks` by block id. Client-minted block ids go to the server as they
+//   are, so nothing is remapped. Where both sides changed the same field or block
+//   differently, the document is left in conflict with both versions kept: the
+//   local one stays in the local runtime and both are copied into the sync state
+//   for the conflict card (slice 3). Neither side is written.
+// - A replayed push writes nothing twice. Each write carries an Idempotency-Key
+//   derived from (profile, document, ifRev, body), so the server answers an exact
+//   repeat from its receipt. Past the server's replay window, the repeat gets a
+//   412 and the history shows the cloud already holds the local content, which is
+//   recorded without a write.
+// - Two phases. Every cloud write and read happens first. Only when all of them
+//   succeeded does the push touch the local runtime and the sync state. So a
+//   401, 403 or 404 (or any other failure) stops the push with nothing local
+//   changed. Writes that did land in the cloud are reconciled by the next push.
+// - A document whose local copy changes while the push runs keeps its old base:
+//   the next push gets a 412 and rebases the new edit cleanly.
+const crypto = require('node:crypto');
+const { cloudSource, resumeCursor, internals } = require('./sync-pull');
+const { requestJson, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, EXACT_API } = internals;
+
+const MAX_REBASE = 3;
+const BLOCKS = 'blocks';
+const enc = encodeURIComponent;
+const equal = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (isObject(value)) return Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])]));
+  return value;
+}
+const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
+// The cloud as a write target: the pull's reads plus the history pull and
+// exact-id mutate (`v2021-06-07`, the route that writes exactly the id it names).
+function cloudTarget(options, fetchImpl = globalThis.fetch) {
+  const source = cloudSource(options, fetchImpl), scope = source.scope, token = options.token;
+  const base = `/w/${enc(scope.workspace)}/p/${enc(scope.project)}`;
+  return {
+    ...source,
+    // Every revision after `sinceRev`, oldest first, following next_since_rev.
+    async history(type, id, sinceRev, limit = 200) {
+      const revisions = [];
+      let since = sinceRev;
+      for (let page = 0; page < 100; page++) {
+        const data = await requestJson(fetchImpl, scope, token, 'GET', `${base}/v1/data/history/${enc(scope.dataset)}/${enc(type)}/${enc(id)}?sinceRev=${enc(since)}&limit=${limit}`);
+        if (!isObject(data) || !Array.isArray(data.revisions) || typeof data.has_more !== 'boolean' ||
+            data.revisions.some(r => !isObject(r) || typeof r.id !== 'string' || typeof r.action !== 'string' || (r.rev != null && typeof r.rev !== 'string') || !isObject(r.content))) {
+          fail('invalid_response', 'The history page does not match the contract');
+        }
+        revisions.push(...data.revisions);
+        if (!data.has_more) return revisions;
+        if (typeof data.next_since_rev !== 'string' || !data.next_since_rev || data.next_since_rev === since) fail('invalid_response', 'The history page did not advance');
+        since = data.next_since_rev;
+      }
+      fail('invalid_response', 'The history did not end');
+    },
+    mutate(mutations, idempotencyKey) {
+      return requestJson(fetchImpl, scope, token, 'POST', `${base}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=true`, { mutations }, { 'idempotency-key': idempotencyKey });
+    },
+  };
+}
+
+// ---- Rebase -------------------------------------------------------------------
+
+const blockId = block => (isObject(block) ? (typeof block.id === 'string' && block.id ? block.id : typeof block._key === 'string' && block._key ? block._key : null) : null);
+function blockIds(blocks) {
+  if (blocks === undefined) return [];
+  if (!Array.isArray(blocks)) return null;
+  const ids = blocks.map(blockId);
+  return ids.every(Boolean) && new Set(ids).size === ids.length ? ids : null;
+}
+
+// Ids of `after` that left their order relative to `before`: those outside a
+// longest common subsequence of the ids both lists hold.
+function movedIds(before, after, common) {
+  const a = before.filter(id => common.has(id)), b = after.filter(id => common.has(id));
+  const table = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+  const kept = new Set();
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    if (a[i] === b[j]) { kept.add(a[i]); i++; j++; } else if (table[i + 1][j] >= table[i][j + 1]) i++; else j++;
+  }
+  return new Set(a.filter(id => !kept.has(id)));
+}
+
+// Three-way merge of a block list by id. Returns { blocks } or { overlaps }.
+function mergeBlocks(base, local, remote) {
+  const ids = [blockIds(base), blockIds(local), blockIds(remote)];
+  if (ids.some(list => list === null)) return { overlaps: [{ field: BLOCKS, reason: 'blocks_without_ids' }] };
+  const [bIds, lIds, rIds] = ids;
+  const map = list => new Map((list || []).map(b => [blockId(b), b]));
+  const B = map(base), L = map(local), R = map(remote);
+  const overlaps = [];
+  const stateOf = (side, id) => (!side.has(id) ? 'removed' : equal(side.get(id), B.get(id)) ? 'same' : 'changed');
+  for (const id of bIds) {
+    const l = stateOf(L, id), r = stateOf(R, id);
+    if (l === 'same' || r === 'same') continue;
+    if (l === 'removed' && r === 'removed') continue;
+    if (l === 'changed' && r === 'changed' && equal(L.get(id), R.get(id))) continue;
+    overlaps.push({ block: id, local: l, cloud: r });
+  }
+  for (const id of lIds) if (!B.has(id) && R.has(id) && !equal(L.get(id), R.get(id))) overlaps.push({ block: id, local: 'added', cloud: 'added' });
+  const common = new Set(bIds.filter(id => L.has(id) && R.has(id)));
+  const lMoved = movedIds(bIds, lIds, common), rMoved = movedIds(bIds, rIds, common);
+  for (const id of lMoved) if (rMoved.has(id)) overlaps.push({ block: id, local: 'moved', cloud: 'moved' });
+  if (overlaps.length) return { overlaps };
+  // Start from the cloud's list, then lay the local edits on top.
+  const merged = rIds.filter(id => !(B.has(id) && !L.has(id))).map(id => (L.has(id) && B.has(id) && !equal(L.get(id), B.get(id)) ? L.get(id) : R.get(id)));
+  const order = merged.map(blockId);
+  for (let i = 0; i < lIds.length; i++) {
+    const id = lIds[i];
+    const placed = B.has(id) ? lMoved.has(id) : !R.has(id);
+    if (!placed) continue;
+    const at = order.indexOf(id);
+    if (at >= 0) { order.splice(at, 1); merged.splice(at, 1); }
+    let anchor = -1;
+    for (let j = i - 1; j >= 0 && anchor < 0; j--) anchor = order.indexOf(lIds[j]);
+    order.splice(anchor + 1, 0, id);
+    merged.splice(anchor + 1, 0, L.get(id));
+  }
+  return { blocks: merged };
+}
+
+// Rebase `local` (edited from `base`) onto `remote` (the cloud, also from `base`).
+// Contents only: no system fields. Returns { content } or { overlaps }.
+function rebase(base, local, remote) {
+  const overlaps = [], content = {};
+  const fields = new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)]);
+  for (const field of [...fields].sort()) {
+    const lChanged = !equal(base[field], local[field]), rChanged = !equal(base[field], remote[field]);
+    let value;
+    if (!lChanged) value = remote[field];
+    else if (!rChanged || equal(local[field], remote[field])) value = local[field];
+    else if (field === BLOCKS) {
+      const merged = mergeBlocks(base[field], local[field], remote[field]);
+      if (merged.overlaps) { overlaps.push(...merged.overlaps); continue; }
+      value = merged.blocks;
+    } else { overlaps.push({ field }); continue; }
+    if (value !== undefined) content[field] = value;
+  }
+  return overlaps.length ? { overlaps } : { content };
+}
+
+// The patch that turns `from` into `to`, field by field.
+function patchBody(from, to) {
+  const set = {}, unset = [];
+  for (const [k, v] of Object.entries(to)) if (!equal(from[k], v)) set[k] = v;
+  for (const k of Object.keys(from)) if (!has(to, k)) unset.push(k);
+  return { set, unset: unset.sort() };
+}
+
+// ---- Push ---------------------------------------------------------------------
+
+const isDeletion = revision => /^(delete|discard)/.test(revision.action);
+const idempotencyKey = (profileId, key, ifRev, mutation) => crypto.createHash('sha256').update(JSON.stringify(['barkdown-sync-push', profileId, key, ifRev, mutation])).digest('hex');
+
+function writtenRev(result, id) {
+  const row = Array.isArray(result?.results) ? result.results.find(r => isObject(r) && r.id === id) : null;
+  return typeof row?.document?._rev === 'string' && row.document._rev ? row.document._rev : null;
+}
+
+// Phase 1 for one document: cloud reads and writes only. Returns an outcome
+// that phase 2 applies locally.
+async function pushOne(item, ctx) {
+  const { key, type, docId, localDoc, entry, held } = item;
+  const { cloud, profileId, bases } = ctx;
+  const synced = entry && !entry.deleted;
+  const conflict = (reason, extra) => ({ kind: 'conflict', reason, ...extra });
+  const write = async (mutation, ifRev) => {
+    const result = await cloud.mutate([mutation], idempotencyKey(profileId, key, ifRev, mutation));
+    const rev = writtenRev(result, docId) ?? (mutation.delete ? null : (await cloud.getDocument(type, docId))?._rev ?? null);
+    if (!mutation.delete && !rev) fail('write_unverified', 'The cloud did not return the revision it just wrote');
+    return rev;
+  };
+  // The cloud's newest state after `rev`, from its history.
+  const since = async rev => {
+    try {
+      const revisions = await cloud.history(type, docId, rev);
+      if (!revisions.length) fail('invalid_response', 'The cloud refused a stale rev but lists nothing after it');
+      const last = revisions[revisions.length - 1];
+      return { rev: last.rev, deleted: isDeletion(last), content: contentOf(last.content) };
+    } catch (error) {
+      if (error.status === 404 && error.parameter === 'sinceRev') return null; // the cloud lost this rev: resync the paper
+      throw error;
+    }
+  };
+
+  // A local delete.
+  if (!localDoc) {
+    if (!synced) return { kind: 'skip' };
+    if (held?.cloudDeleted) return { kind: 'deleted', reconciled: true };
+    try {
+      await write({ delete: { id: docId, ifRevisionID: entry.rev } }, entry.rev);
+      return { kind: 'deleted' };
+    } catch (error) {
+      if (error.status !== 412) throw error;
+    }
+    const now = await since(entry.rev);
+    if (now?.deleted) return { kind: 'deleted', reconciled: true };
+    const current = now || await cloudCopy(cloud, type, docId);
+    return conflict(now ? 'cloud_changed_local_deleted' : 'cloud_history_missing', { local: { deleted: true, content: bases.read(key, entry.rev) }, cloud: current });
+  }
+
+  const local = contentOf(localDoc);
+  if (synced && localDoc._rev === entry.localRev && !held) return { kind: 'skip' };
+  if (synced && held?.cloudDeleted) return conflict('cloud_deleted', { local: { rev: localDoc._rev, content: local }, cloud: { rev: held.cloudRev ?? null, deleted: true, content: null } });
+
+  // A document the cloud has never had from this profile.
+  if (!synced) {
+    try {
+      const rev = await write({ create: { ...local, _id: docId, _type: type } }, null);
+      return { kind: 'pushed', rev, content: local, localRev: localDoc._rev, created: true };
+    } catch (error) {
+      if (error.status !== 409) throw error;
+    }
+    const remote = await cloud.getDocument(type, docId);
+    if (!remote) throw Object.assign(new Error('Barkpark answered 409 (conflict)'), { code: 'sync_http', status: 409, serverCode: 'conflict' });
+    if (equal(contentOf(remote), local)) return { kind: 'pushed', rev: remote._rev, content: local, localRev: localDoc._rev, reconciled: true };
+    return conflict('both_created', { local: { rev: localDoc._rev, content: local }, cloud: { rev: remote._rev ?? null, deleted: false, content: contentOf(remote) } });
+  }
+
+  // An edit of a synced document.
+  let base = bases.read(key, entry.rev);
+  if (!base) {
+    // Synced before bases were kept: the cloud's current copy is the base only if it has not moved.
+    const remote = await cloud.getDocument(type, docId);
+    if (remote && remote._rev === entry.rev) base = contentOf(remote);
+    else return conflict('base_missing', { local: { rev: localDoc._rev, content: local }, cloud: remote ? { rev: remote._rev ?? null, deleted: false, content: contentOf(remote) } : await cloudCopy(cloud, type, docId) });
+  }
+  let target = local, ifRev = entry.rev, rebased = false;
+  for (let attempt = 0; attempt <= MAX_REBASE; attempt++) {
+    const { set, unset } = patchBody(base, target);
+    if (!Object.keys(set).length && !unset.length) return { kind: 'pushed', rev: ifRev, content: target, localRev: localDoc._rev, rebased, unchanged: true };
+    const patch = { id: docId, ifRevisionID: ifRev, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) };
+    try {
+      const rev = await write({ patch }, ifRev);
+      return { kind: 'pushed', rev, content: target, localRev: localDoc._rev, rebased };
+    } catch (error) {
+      if (error.status !== 412) throw error;
+    }
+    const now = await since(ifRev);
+    if (!now) return conflict('cloud_history_missing', { local: { rev: localDoc._rev, content: local }, cloud: await cloudCopy(cloud, type, docId) });
+    if (now.deleted) return conflict('cloud_deleted', { local: { rev: localDoc._rev, content: local }, cloud: { rev: now.rev, deleted: true, content: null } });
+    // The cloud already holds this content: a replay whose first reply was lost.
+    if (equal(now.content, target)) return { kind: 'pushed', rev: now.rev, content: target, localRev: localDoc._rev, rebased, reconciled: true };
+    const result = rebase(base, target, now.content);
+    if (result.overlaps) return conflict('overlap', { overlaps: result.overlaps, local: { rev: localDoc._rev, content: local }, cloud: { rev: now.rev, deleted: false, content: now.content }, baseRev: entry.rev });
+    base = now.content; target = result.content; ifRev = now.rev; rebased = true;
+  }
+  return { kind: 'busy' };
+}
+
+async function cloudCopy(cloud, type, docId) {
+  const remote = await cloud.getDocument(type, docId);
+  return remote ? { rev: remote._rev ?? null, deleted: false, content: contentOf(remote) } : { rev: null, deleted: null, content: null };
+}
+
+// Push every local edit since the last push. Returns a tally; throws with the
+// local runtime and sync state unchanged when any cloud call is refused.
+async function pushChanges({ store, profileId, cloud, local, now = Date.now, limit = 100, maxPages = 100 }) {
+  if (!store || typeof store.readJson !== 'function' || typeof store.writeJson !== 'function' || typeof store.remove !== 'function') fail('scope', 'A profile store is required');
+  if (typeof profileId !== 'string' || !profileId) fail('scope', 'A profile id is required');
+  if (typeof cloud?.mutate !== 'function' || typeof cloud?.history !== 'function') fail('scope', 'The push needs a cloud write target');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) fail('scope', 'The page limit must be between 1 and 200');
+  const { name, state } = loadState(store, profileId, cloud.scope);
+  state.conflicts = isObject(state.conflicts) ? state.conflicts : {};
+  const push = isObject(state.push) && Array.isArray(state.push.checkpoints) ? state.push : { checkpoints: [{ cursor: '0', receivedAt: 0 }], projectId: null };
+  const bases = baseStore(store, profileId, cloud.scope);
+  const tally = { pages: 0, pushed: 0, created: 0, deleted: 0, rebased: 0, reconciled: 0, unchanged: 0, skipped: 0, busy: 0, conflicts: [], from: resumeCursor(push.checkpoints, now()), cursor: null, more: false };
+
+  // Which documents to look at: those the local runtime changed since the last
+  // push, and those the pull held.
+  const keys = new Map();
+  const checkpoints = [];
+  let since = tally.from;
+  for (;;) {
+    if (tally.pages >= maxPages) { tally.more = true; break; }
+    const page = await local.changes(since, limit);
+    const receivedAt = now();
+    push.projectId = validatePage(page, since, push.projectId);
+    for (const change of page.changes) keys.set(keyOf(change), { type: change.type, docId: change.doc_id });
+    checkpoints.push({ cursor: page.cursor, receivedAt });
+    tally.pages++;
+    since = page.cursor;
+    if (!page.has_more) break;
+  }
+  tally.cursor = since;
+  for (const [key, held] of Object.entries(state.held)) keys.set(key, { type: held.type, docId: held.docId });
+
+  // Phase 1: the cloud.
+  const outcomes = [];
+  for (const key of [...keys.keys()].sort()) {
+    if (state.conflicts[key]) { tally.skipped++; continue; }
+    const { type, docId } = keys.get(key);
+    const localDoc = await local.getDocument(type, docId);
+    const item = { key, type, docId, localDoc, entry: state.documents[key], held: state.held[key] };
+    outcomes.push({ item, outcome: await pushOne(item, { cloud, profileId, bases }) });
+  }
+
+  // Phase 2: the local runtime and the sync state.
+  for (const { item, outcome } of outcomes) {
+    const { key, type, docId, entry } = item;
+    if (outcome.kind === 'skip') { tally.skipped++; continue; }
+    if (outcome.kind === 'busy') { tally.busy++; continue; }
+    if (outcome.kind === 'conflict') {
+      const { kind, ...rest } = outcome;
+      state.conflicts[key] = { type, docId, baseRev: entry && !entry.deleted ? entry.rev : null, ...rest, at: new Date(now()).toISOString() };
+      state.held[key] = { ...(state.held[key] || {}), type, docId, reason: 'conflict', conflict: outcome.reason };
+      tally.conflicts.push({ type, docId, reason: outcome.reason, ...(outcome.overlaps ? { overlaps: outcome.overlaps } : {}) });
+      continue;
+    }
+    if (outcome.kind === 'deleted') {
+      bases.drop(key);
+      state.documents[key] = { type, docId, rev: null, localRev: null, cursor: entry?.cursor ?? null, deleted: true };
+      delete state.held[key];
+      outcome.reconciled ? tally.reconciled++ : tally.deleted++;
+      continue;
+    }
+    // Pushed: bring the local copy to what the cloud now holds.
+    const current = await local.getDocument(type, docId);
+    if (!current || current._rev !== outcome.localRev) {
+      // Edited again while the push ran. Keep the old base: the next push rebases.
+      state.held[key] = { ...(state.held[key] || {}), type, docId, reason: 'local_changed' };
+      tally.busy++;
+      continue;
+    }
+    let localRev = outcome.localRev;
+    if (!equal(contentOf(current), outcome.content)) {
+      await local.write({ ...outcome.content, _id: docId, _type: type });
+      const saved = await local.getDocument(type, docId);
+      if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
+      localRev = saved._rev;
+    }
+    bases.save(key, outcome.rev, outcome.content);
+    state.documents[key] = { type, docId, rev: outcome.rev, localRev, cursor: entry?.cursor ?? null, deleted: false };
+    delete state.held[key];
+    if (outcome.unchanged) tally.unchanged++;
+    else if (outcome.reconciled) tally.reconciled++;
+    else if (outcome.created) tally.created++;
+    else tally.pushed++;
+    if (outcome.rebased) tally.rebased++;
+  }
+  for (const c of checkpoints) recordCheckpoint(push, c.cursor, c.receivedAt, now());
+  state.push = push;
+  store.writeJson(name, state);
+  return tally;
+}
+
+module.exports = { pushChanges, cloudTarget, rebase, mergeBlocks, patchBody };

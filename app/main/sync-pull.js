@@ -40,12 +40,12 @@ function scopeOf(options, label) {
 
 // One JSON request. Errors carry status and server code only: never the token
 // or a response body that might echo request data.
-async function requestJson(fetchImpl, scope, token, method, route, body) {
+async function requestJson(fetchImpl, scope, token, method, route, body, extraHeaders = {}) {
   let response;
   try {
     response = await fetchImpl(scope.server + route, {
       method, redirect: 'error', signal: AbortSignal.timeout(30000),
-      headers: { accept: 'application/json', authorization: 'Bearer ' + token, 'cache-control': 'no-cache', ...(body ? { 'content-type': 'application/json' } : {}) },
+      headers: { accept: 'application/json', authorization: 'Bearer ' + token, 'cache-control': 'no-cache', ...(body ? { 'content-type': 'application/json' } : {}), ...extraHeaders },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   } catch (error) { fail('transport', 'Barkpark could not be reached', { cause: error.name }); }
@@ -56,7 +56,9 @@ async function requestJson(fetchImpl, scope, token, method, route, body) {
     const reason = isObject(data?.error) && typeof data.error.reason === 'string' && /^[a-z_]+$/.test(data.error.reason) ? data.error.reason : null;
     // Barkpark names tenancy refusals in `reason` (not_a_member, dataset_not_bound) and others in `code`.
     const named = reason || code;
-    fail('http', `Barkpark answered ${response.status}${named ? ' (' + named + ')' : ''}`, { status: response.status, serverCode: named });
+    // A 404 naming the parameter it could not resolve (history's `sinceRev`) is not a missing scope.
+    const parameter = isObject(data?.error?.details) && typeof data.error.details.parameter === 'string' && /^[A-Za-z_]+$/.test(data.error.details.parameter) ? data.error.details.parameter : null;
+    fail('http', `Barkpark answered ${response.status}${named ? ' (' + named + ')' : ''}`, { status: response.status, serverCode: named, ...(parameter ? { parameter } : {}) });
   }
   if (data === null) fail('invalid_response', 'Barkpark returned no JSON');
   return data;
@@ -90,6 +92,8 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
   const mutate = async mutations => { await owned(); return requestJson(fetchImpl, scope, token, 'POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=false`, { mutations }); };
   return {
     scope,
+    // The runtime's own changes feed: how the push finds documents edited offline.
+    async changes(since, limit) { await owned(); return requestJson(fetchImpl, scope, token, 'GET', `${ws}/v1/data/changes/${enc(scope.dataset)}?since=${since}&limit=${limit}`); },
     async getDocument(type, id) {
       await owned();
       try {
@@ -104,9 +108,26 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
   };
 }
 
+const contentOf = doc => Object.fromEntries(Object.entries(doc || {}).filter(([k]) => !k.startsWith('_')));
+
+function baseStore(store, profileId, scope) {
+  return {
+    read(key, rev) { const saved = store.readJson(baseName(profileId, scope, key), null); return isObject(saved) && saved.rev === rev && isObject(saved.content) ? saved.content : null; },
+    save(key, rev, doc) { store.writeJson(baseName(profileId, scope, key), { rev, content: contentOf(doc) }); },
+    drop(key) { store.remove(baseName(profileId, scope, key)); },
+  };
+}
+
 function stateName(profileId, scope) {
   const key = crypto.createHash('sha256').update(JSON.stringify([scope.server, scope.workspace, scope.project, scope.dataset])).digest('hex').slice(0, 32);
   return `sync/pull/${key}.json`;
+}
+
+// The cloud content a local document was last synced from, by cloud rev: the
+// base the push diffs local edits against and rebases from on a 412.
+function baseName(profileId, scope, key) {
+  const dir = stateName(profileId, scope).replace(/^sync\/pull\//, '').replace(/\.json$/, '');
+  return `sync/base/${dir}/${crypto.createHash('sha256').update(key).digest('hex').slice(0, 32)}.json`;
 }
 
 function freshState(profileId, scope) {
@@ -161,7 +182,7 @@ function validatePage(page, since, scopeProjectId) {
 
 const keyOf = change => JSON.stringify([change.type, change.doc_id]);
 
-async function applyChange(change, state, cloud, local, tally) {
+async function applyChange(change, state, cloud, local, tally, bases) {
   const key = keyOf(change), entry = state.documents[key];
   const hold = (reason, extra = {}) => {
     state.held[key] = { type: change.type, docId: change.doc_id, reason, cursor: change.cursor, cloudDeleted: change.deleted, ...extra };
@@ -174,12 +195,14 @@ async function applyChange(change, state, cloud, local, tally) {
     if (entry?.deleted) return tally.skipped++;
     const localDoc = await local.getDocument(change.type, change.doc_id);
     if (!localDoc) {
+      bases.drop(key);
       state.documents[key] = { type: change.type, docId: change.doc_id, rev: change.rev ?? null, localRev: null, cursor: change.cursor, deleted: true };
       delete state.held[key];
       return tally.skipped++;
     }
     if (!localIsOurs(localDoc)) return hold(entry ? 'local_changed' : 'local_only');
     await local.remove(change.type, change.doc_id);
+    bases.drop(key);
     state.documents[key] = { type: change.type, docId: change.doc_id, rev: change.rev ?? null, localRev: null, cursor: change.cursor, deleted: true };
     delete state.held[key];
     return tally.deleted++;
@@ -197,6 +220,7 @@ async function applyChange(change, state, cloud, local, tally) {
   await local.write(remote);
   const saved = await local.getDocument(change.type, change.doc_id);
   if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
+  if (typeof remote._rev === 'string') bases.save(key, remote._rev, remote);
   state.documents[key] = { type: change.type, docId: change.doc_id, rev: typeof remote._rev === 'string' ? remote._rev : change.rev ?? null, localRev: saved._rev, cursor: change.cursor, deleted: false };
   delete state.held[key];
   return tally.written++;
@@ -205,10 +229,11 @@ async function applyChange(change, state, cloud, local, tally) {
 // Pull every page waiting after the resume cursor. Returns a tally; throws with
 // the profile unchanged when the first page is refused.
 async function pullChanges({ store, profileId, cloud, local, now = Date.now, limit = 100, maxPages = 100 }) {
-  if (!store || typeof store.readJson !== 'function' || typeof store.writeJson !== 'function') fail('scope', 'A profile store is required');
+  if (!store || typeof store.readJson !== 'function' || typeof store.writeJson !== 'function' || typeof store.remove !== 'function') fail('scope', 'A profile store is required');
   if (typeof profileId !== 'string' || !profileId) fail('scope', 'A profile id is required');
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) fail('scope', 'The page limit must be between 1 and 200');
   const { name, state } = loadState(store, profileId, cloud.scope);
+  const bases = baseStore(store, profileId, cloud.scope);
   const tally = { pages: 0, written: 0, deleted: 0, skipped: 0, held: [], from: resumeCursor(state.checkpoints, now()), cursor: null, more: false };
   let since = tally.from;
   for (;;) {
@@ -219,7 +244,7 @@ async function pullChanges({ store, profileId, cloud, local, now = Date.now, lim
     // Deletes first: a publish folds drafts.x away and writes x in one page,
     // and the local runtime refuses to write x while drafts.x still exists.
     const ordered = [...page.changes.filter(c => c.deleted), ...page.changes.filter(c => !c.deleted)];
-    for (const change of ordered) await applyChange(change, state, cloud, local, tally);
+    for (const change of ordered) await applyChange(change, state, cloud, local, tally, bases);
     recordCheckpoint(state, page.cursor, receivedAt, now());
     store.writeJson(name, state);
     tally.pages++;
@@ -230,4 +255,8 @@ async function pullChanges({ store, profileId, cloud, local, now = Date.now, lim
   return tally;
 }
 
-module.exports = { pullChanges, cloudSource, localTarget, resumeCursor, stateName, OVERLAP_MS };
+module.exports = {
+  pullChanges, cloudSource, localTarget, resumeCursor, stateName, baseName, OVERLAP_MS,
+  // Shared with the push slice (sync-push.js).
+  internals: { requestJson, scopeOf, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, EXACT_API },
+};
