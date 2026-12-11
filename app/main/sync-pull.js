@@ -1,0 +1,233 @@
+// P4 slice 1 (#7): pull cloud changes into a profile's local Barkpark runtime.
+// Contract: barkpark docs/contracts/offline-sync.md (GET /v1/data/changes/:dataset).
+//
+// Invariants:
+// - The cursor is per profile and per cloud scope (server, workspace, project,
+//   dataset), stored in the profile's own store. A page's cursor is recorded only
+//   after every change in it is applied, so an interrupted pull re-reads it.
+// - Resume from the newest cursor received at least 60 s ago, not the latest:
+//   ids are assigned inside each write's transaction, so a late commit can land
+//   below a cursor already read. Re-reading that overlap is harmless because a
+//   change names the document's current state and each apply is idempotent.
+// - Missing access is not deletion. Only `deleted: true` removes a local row; a
+//   document the cloud no longer returns is left alone.
+// - Pull never overwrites or deletes a local row that changed since sync last
+//   wrote it, or that sync never wrote. It holds that document for the push and
+//   conflict slices instead, so nothing local is silently lost.
+// - A refused or malformed feed page changes nothing: no local write, no cursor.
+const crypto = require('node:crypto');
+
+const VERSION = 1;
+const OVERLAP_MS = 60_000;
+const MAX_CHECKPOINTS = 500;
+const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const CURSOR = /^(0|[1-9][0-9]{0,18})$/;
+// The exact-id write route; /v1/data/mutate keeps draft-first semantics instead.
+const EXACT_API = 'v2021-06-07';
+
+const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
+const fail = (code, message, extra = {}) => { throw Object.assign(new Error(message), { code: 'sync_' + code, ...extra }); };
+const enc = encodeURIComponent;
+const later = (a, b) => BigInt(a) > BigInt(b);
+
+function scopeOf(options, label) {
+  const server = String(options?.server || '').replace(/\/+$/, '');
+  if (!/^https?:\/\/[^\s/?#]+$/.test(server)) fail('scope', `${label} needs an http(s) server origin`);
+  for (const key of ['workspace', 'project', 'dataset']) if (!SLUG.test(options?.[key] || '')) fail('scope', `${label} needs a ${key} slug`);
+  if (typeof options.token !== 'string' || !options.token) fail('scope', `${label} needs a token`);
+  return { server, workspace: options.workspace, project: options.project, dataset: options.dataset };
+}
+
+// One JSON request. Errors carry status and server code only: never the token
+// or a response body that might echo request data.
+async function requestJson(fetchImpl, scope, token, method, route, body) {
+  let response;
+  try {
+    response = await fetchImpl(scope.server + route, {
+      method, redirect: 'error', signal: AbortSignal.timeout(30000),
+      headers: { accept: 'application/json', authorization: 'Bearer ' + token, 'cache-control': 'no-cache', ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch (error) { fail('transport', 'Barkpark could not be reached', { cause: error.name }); }
+  let data = null;
+  try { const text = await response.text(); data = text ? JSON.parse(text) : null; } catch { data = null; }
+  if (!response.ok) {
+    const code = isObject(data?.error) && typeof data.error.code === 'string' && /^[a-z_]+$/.test(data.error.code) ? data.error.code : null;
+    const reason = isObject(data?.error) && typeof data.error.reason === 'string' && /^[a-z_]+$/.test(data.error.reason) ? data.error.reason : null;
+    // Barkpark names tenancy refusals in `reason` (not_a_member, dataset_not_bound) and others in `code`.
+    const named = reason || code;
+    fail('http', `Barkpark answered ${response.status}${named ? ' (' + named + ')' : ''}`, { status: response.status, serverCode: named });
+  }
+  if (data === null) fail('invalid_response', 'Barkpark returned no JSON');
+  return data;
+}
+
+// The cloud: the changes feed and exact-id document reads, scoped to one project.
+function cloudSource(options, fetchImpl = globalThis.fetch) {
+  const scope = scopeOf(options, 'The cloud'), token = options.token;
+  const base = `/w/${enc(scope.workspace)}/p/${enc(scope.project)}/v1/data`;
+  return {
+    scope,
+    changes: (since, limit) => requestJson(fetchImpl, scope, token, 'GET', `${base}/changes/${enc(scope.dataset)}?since=${since}&limit=${limit}`),
+    async getDocument(type, id) {
+      try {
+        const data = await requestJson(fetchImpl, scope, token, 'GET', `${base}/doc/${enc(scope.dataset)}/${enc(type)}/${enc(id)}?perspective=raw`);
+        const doc = isObject(data?.result) ? data.result : data;
+        // raw falls back to the draft twin of a missing published id: that is not this document.
+        return isObject(doc) && doc._id === id && doc._type === type ? doc : null;
+      } catch (error) { if (error.status === 404) return null; throw error; }
+    },
+  };
+}
+
+// The profile's own runtime: an owned loopback Barkpark, written by exact id.
+function localTarget(options, fetchImpl = globalThis.fetch) {
+  const scope = scopeOf(options, 'The local runtime'), token = options.token, assertOwned = options.assertOwned;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(scope.server)) fail('scope', 'The local runtime must be an owned loopback server');
+  if (typeof assertOwned !== 'function') fail('scope', 'The local runtime needs an ownership assertion');
+  const owned = async () => { if (await assertOwned() !== true) fail('target_owner', 'The local runtime is no longer owned by this profile'); };
+  const ws = `/w/${enc(scope.workspace)}/p/${enc(scope.project)}`;
+  const mutate = async mutations => { await owned(); return requestJson(fetchImpl, scope, token, 'POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=false`, { mutations }); };
+  return {
+    scope,
+    async getDocument(type, id) {
+      await owned();
+      try {
+        const data = await requestJson(fetchImpl, scope, token, 'GET', `${ws}/v1/data/doc/${enc(scope.dataset)}/${enc(type)}/${enc(id)}?perspective=raw`);
+        const doc = isObject(data?.result) ? data.result : data;
+        return isObject(doc) && doc._id === id && doc._type === type ? doc : null;
+      } catch (error) { if (error.status === 404) return null; throw error; }
+    },
+    // The local server mints its own revision; the cloud's stays in the ledger.
+    async write(doc) { const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]); },
+    async remove(type, id) { await mutate([{ delete: { id } }]); },
+  };
+}
+
+function stateName(profileId, scope) {
+  const key = crypto.createHash('sha256').update(JSON.stringify([scope.server, scope.workspace, scope.project, scope.dataset])).digest('hex').slice(0, 32);
+  return `sync/pull/${key}.json`;
+}
+
+function freshState(profileId, scope) {
+  return { version: VERSION, profileId, scope, projectId: null, checkpoints: [{ cursor: '0', receivedAt: 0 }], documents: {}, held: {} };
+}
+
+function loadState(store, profileId, scope) {
+  const name = stateName(profileId, scope);
+  const saved = store.readJson(name, null);
+  if (saved === null) return { name, state: freshState(profileId, scope) };
+  if (!isObject(saved) || saved.version !== VERSION || saved.profileId !== profileId || JSON.stringify(saved.scope) !== JSON.stringify(scope) ||
+      !Array.isArray(saved.checkpoints) || !saved.checkpoints.length || !isObject(saved.documents) || !isObject(saved.held) ||
+      saved.checkpoints.some(c => !isObject(c) || !CURSOR.test(c.cursor) || !Number.isFinite(c.receivedAt))) {
+    fail('state', 'The saved sync cursor is unreadable or belongs to another profile or scope');
+  }
+  return { name, state: saved };
+}
+
+// The newest cursor received at least OVERLAP_MS ago. The oldest checkpoint is
+// kept as a floor, so a second pull inside the window re-reads only the overlap.
+function resumeCursor(checkpoints, now) {
+  let pick = checkpoints[0];
+  for (const c of checkpoints) if (c.receivedAt <= now - OVERLAP_MS && !later(pick.cursor, c.cursor)) pick = c;
+  return pick.cursor;
+}
+
+function recordCheckpoint(state, cursor, receivedAt, now) {
+  // The earliest receipt of a cursor is the one that dates it.
+  if (!state.checkpoints.some(c => c.cursor === cursor)) state.checkpoints.push({ cursor, receivedAt });
+  state.checkpoints.sort((a, b) => (later(a.cursor, b.cursor) ? 1 : later(b.cursor, a.cursor) ? -1 : 0));
+  const floor = resumeCursor(state.checkpoints, now);
+  state.checkpoints = state.checkpoints.filter(c => !later(floor, c.cursor)).slice(-MAX_CHECKPOINTS);
+}
+
+function validatePage(page, since, scopeProjectId) {
+  if (!isObject(page) || !Array.isArray(page.changes) || typeof page.has_more !== 'boolean' || typeof page.cursor !== 'string' || !CURSOR.test(page.cursor)) fail('invalid_response', 'The changes page does not match the contract');
+  if (later(since, page.cursor)) fail('invalid_response', 'The changes cursor moved backwards');
+  let projectId = scopeProjectId;
+  for (const change of page.changes) {
+    if (!isObject(change) || typeof change.doc_id !== 'string' || !change.doc_id || typeof change.type !== 'string' || !change.type ||
+        typeof change.deleted !== 'boolean' || typeof change.cursor !== 'string' || !CURSOR.test(change.cursor) ||
+        (change.rev != null && typeof change.rev !== 'string') || (change.project_id != null && typeof change.project_id !== 'string')) {
+      fail('invalid_response', 'A change does not match the contract');
+    }
+    if (later(change.cursor, page.cursor) || !later(change.cursor, since)) fail('invalid_response', 'A change lies outside its page');
+    // A project-scoped feed names one project. Identity is (doc_id, type) within it.
+    projectId ??= change.project_id ?? null;
+    if ((change.project_id ?? null) !== projectId) fail('invalid_response', 'The changes page spans more than one project');
+  }
+  return projectId;
+}
+
+const keyOf = change => JSON.stringify([change.type, change.doc_id]);
+
+async function applyChange(change, state, cloud, local, tally) {
+  const key = keyOf(change), entry = state.documents[key];
+  const hold = (reason, extra = {}) => {
+    state.held[key] = { type: change.type, docId: change.doc_id, reason, cursor: change.cursor, cloudDeleted: change.deleted, ...extra };
+    tally.held.push({ type: change.type, docId: change.doc_id, reason });
+  };
+  const localIsOurs = localDoc => Boolean(entry && !entry.deleted && localDoc && localDoc._rev === entry.localRev);
+  if (change.deleted) {
+    // A newer state was already applied from a later event: this tombstone is old news.
+    if (entry && !entry.deleted && later(entry.cursor, change.cursor)) return tally.skipped++;
+    if (entry?.deleted) return tally.skipped++;
+    const localDoc = await local.getDocument(change.type, change.doc_id);
+    if (!localDoc) {
+      state.documents[key] = { type: change.type, docId: change.doc_id, rev: change.rev ?? null, localRev: null, cursor: change.cursor, deleted: true };
+      delete state.held[key];
+      return tally.skipped++;
+    }
+    if (!localIsOurs(localDoc)) return hold(entry ? 'local_changed' : 'local_only');
+    await local.remove(change.type, change.doc_id);
+    state.documents[key] = { type: change.type, docId: change.doc_id, rev: change.rev ?? null, localRev: null, cursor: change.cursor, deleted: true };
+    delete state.held[key];
+    return tally.deleted++;
+  }
+  if (entry?.deleted && later(entry.cursor, change.cursor)) return tally.skipped++;
+  if (entry && !entry.deleted && change.rev != null && entry.rev === change.rev) return tally.skipped++;
+  const remote = await cloud.getDocument(change.type, change.doc_id);
+  // Gone since the page was read, or no longer readable: neither is a delete.
+  // A real delete arrives as its own tombstone with a later cursor.
+  if (!remote) return tally.skipped++;
+  if (entry && !entry.deleted && entry.rev === remote._rev) return tally.skipped++;
+  const localDoc = await local.getDocument(change.type, change.doc_id);
+  if (localDoc && !localIsOurs(localDoc)) return hold(entry && !entry.deleted ? 'local_changed' : 'local_only', { cloudRev: remote._rev ?? null });
+  if (!localDoc && entry && !entry.deleted) return hold('local_deleted', { cloudRev: remote._rev ?? null });
+  await local.write(remote);
+  const saved = await local.getDocument(change.type, change.doc_id);
+  if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
+  state.documents[key] = { type: change.type, docId: change.doc_id, rev: typeof remote._rev === 'string' ? remote._rev : change.rev ?? null, localRev: saved._rev, cursor: change.cursor, deleted: false };
+  delete state.held[key];
+  return tally.written++;
+}
+
+// Pull every page waiting after the resume cursor. Returns a tally; throws with
+// the profile unchanged when the first page is refused.
+async function pullChanges({ store, profileId, cloud, local, now = Date.now, limit = 100, maxPages = 100 }) {
+  if (!store || typeof store.readJson !== 'function' || typeof store.writeJson !== 'function') fail('scope', 'A profile store is required');
+  if (typeof profileId !== 'string' || !profileId) fail('scope', 'A profile id is required');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) fail('scope', 'The page limit must be between 1 and 200');
+  const { name, state } = loadState(store, profileId, cloud.scope);
+  const tally = { pages: 0, written: 0, deleted: 0, skipped: 0, held: [], from: resumeCursor(state.checkpoints, now()), cursor: null, more: false };
+  let since = tally.from;
+  for (;;) {
+    if (tally.pages >= maxPages) { tally.more = true; break; }
+    const page = await cloud.changes(since, limit);
+    const receivedAt = now();
+    state.projectId = validatePage(page, since, state.projectId);
+    // Deletes first: a publish folds drafts.x away and writes x in one page,
+    // and the local runtime refuses to write x while drafts.x still exists.
+    const ordered = [...page.changes.filter(c => c.deleted), ...page.changes.filter(c => !c.deleted)];
+    for (const change of ordered) await applyChange(change, state, cloud, local, tally);
+    recordCheckpoint(state, page.cursor, receivedAt, now());
+    store.writeJson(name, state);
+    tally.pages++;
+    since = page.cursor;
+    if (!page.has_more) break;
+  }
+  tally.cursor = since;
+  return tally;
+}
+
+module.exports = { pullChanges, cloudSource, localTarget, resumeCursor, stateName, OVERLAP_MS };
