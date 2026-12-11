@@ -97,6 +97,13 @@ const THEMES = ['dark', 'light'];
 const shots = [];
 // A window picture shows where the card sits; a card picture shows all of it, its message and focus included.
 const shoot = async (target, name) => { const file = path.join(out, name + '.png'); await target.screenshot({ path: file }); shots.push(file); };
+// The window only paints what it shows, so it is made tall enough for the whole card, then put back.
+async function shootCard(page, card, name, [width, height]) {
+  await page.setViewportSize({ width, height: 1800 });
+  await card.scrollIntoViewIfNeeded();
+  await shoot(card, name);
+  await page.setViewportSize({ width, height });
+}
 
 try {
   app = await electron.launch({ executablePath: require('electron'), args: [appDir, '--legacy', `--user-data=${userData}`], env: { ...process.env, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '' } });
@@ -148,7 +155,7 @@ try {
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Keep my version', 'Tab reaches the first choice');
       assert.equal(await page.evaluate(() => document.activeElement?.matches(':focus-visible')), true, 'the focus ring shows');
-      await shoot(card, `focus-${tag}`);
+      await shootCard(page, card, `focus-${tag}`, [width, height]);
 
       // The resolve is refused by the cloud: nothing local changes and the card says so.
       const stateBefore = fs.readFileSync(c.statePath, 'utf8'), localBefore = c.localServer.get('paper', c.id), localPosts = c.localServer.requests.filter(r => r.method === 'POST').length;
@@ -163,7 +170,7 @@ try {
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Keep my version', 'focus stays on the pressed choice');
       assert.equal(await card.getByRole('button', { name: 'Keep both' }).isEnabled(), true);
       assert.ok((await card.innerText()).includes('green tent'), 'both versions are still shown');
-      await shoot(card, `error-${tag}`);
+      await shootCard(page, card, `error-${tag}`, [width, height]);
 
       // Keep both lands: the cloud version becomes a new note, mine stays in this one, and the card leaves.
       const cloudBefore = fields(c.cloudServer.get('paper', c.id));
