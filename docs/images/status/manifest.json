@@ -1,47 +1,43 @@
 {
-  "capturedAt": "2026-12-08T01:39:56.635Z",
-  "barkdownCommit": "ae774bc8ba51f1bc7def9e497d5bdc1973686670",
+  "capturedAt": "2026-12-11T05:06:15.378Z",
+  "barkdownCommit": "f446c6d54a59ce8e4f444e900b78b6517d01af14",
   "barkdownTreeDirty": false,
-  "uiExemptions": [{"commit": "245ffa2772f1c66861185cdad9767689a54f2b07", "reason": "app/main/sync-pull.js is a new main-process module with no caller in the UI yet (P4 slice 1, #7); README changelog line only. No pixel can move.", "date": "2026-12-11"}, {"commit": "1c78ab80c810b253ae73ec3ec8bf0a8963e77bcc", "reason": "The squash-merge of #210 onto main (same content as 245ffa27): app/main/sync-pull.js with no caller in the UI (P4 slice 1, #7). No pixel can move.", "date": "2026-12-11"}, {"commit": "b6c3d38e7105a005e1e1a78c966ce7779b9bb18c", "reason": "app/main/sync-push.js is a new main-process module with no caller in the UI yet, plus a base snapshot in sync-pull.js (P4 slice 2, #7); README changelog line only. No pixel can move.", "date": "2026-12-11"}],
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
   "server": {
-    "url": "http://127.0.0.1:50692",
+    "url": "http://127.0.0.1:62129",
     "version": "0.2.27.806"
   },
   "chat": {
-    "real": false,
-    "seeded": true,
-    "provider": "claude",
-    "providersAttempted": false,
-    "reason": "The previous isolated capture encountered a provider rate limit and timeout. This refresh uses the labeled sample transcript."
+    "real": true,
+    "provider": "claude"
   },
   "split": "36fr",
   "rows": {},
   "shots": [
     {
-      "file": "paper-dark.fe94c8a8.png",
-      "caption": "Dark-mode Paper edited live beside a labeled sample transcript (providers unavailable): quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark."
+      "file": "paper-dark.a9dcfa7a.png",
+      "caption": "Dark-mode Paper edited live beside a real Claude Code turn on it: quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark."
     },
     {
-      "file": "paper-light.38daefbf.png",
+      "file": "paper-light.b84b29b3.png",
       "caption": "Light-theme contrast comparison of the same live Paper and conversation; other capture frames use dark mode."
     },
     {
-      "file": "slash-menu.0caba82b.png",
+      "file": "slash-menu.85a68b85.png",
       "caption": "Dark-mode slash menu showing paragraph and heading choices; more block choices continue below the visible menu."
     },
     {
-      "file": "quick-open.6ee2a35a.png",
+      "file": "quick-open.79a911c9.png",
       "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
     },
     {
-      "file": "settings-barkpark.d27aba41.png",
+      "file": "settings-barkpark.2fe0d684.png",
       "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
     },
     {
-      "file": "editing.539f2920.gif",
+      "file": "editing.1c39542e.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
     }
   ]

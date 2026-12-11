@@ -1,0 +1,44 @@
+{
+  "capturedAt": "2026-12-11T05:06:15.378Z",
+  "barkdownCommit": "f446c6d54a59ce8e4f444e900b78b6517d01af14",
+  "barkdownTreeDirty": false,
+  "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
+  "barkparkTreeDirty": false,
+  "isolatedRuntime": true,
+  "server": {
+    "url": "http://127.0.0.1:62129",
+    "version": "0.2.27.806"
+  },
+  "chat": {
+    "real": true,
+    "provider": "claude"
+  },
+  "split": "36fr",
+  "rows": {},
+  "shots": [
+    {
+      "file": "paper-dark.a9dcfa7a.png",
+      "caption": "Dark-mode Paper edited live beside a real Claude Code turn on it: quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark."
+    },
+    {
+      "file": "paper-light.b84b29b3.png",
+      "caption": "Light-theme contrast comparison of the same live Paper and conversation; other capture frames use dark mode."
+    },
+    {
+      "file": "slash-menu.85a68b85.png",
+      "caption": "Dark-mode slash menu showing paragraph and heading choices; more block choices continue below the visible menu."
+    },
+    {
+      "file": "quick-open.79a911c9.png",
+      "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
+    },
+    {
+      "file": "settings-barkpark.2fe0d684.png",
+      "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
+    },
+    {
+      "file": "editing.1c39542e.gif",
+      "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
+    }
+  ]
+}
