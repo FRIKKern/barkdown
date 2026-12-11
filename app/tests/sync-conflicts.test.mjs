@@ -1,6 +1,8 @@
 // P4 slice 3 (#7): the conflict card's comparison and its three ways out.
 // Both ends are the contract fakes from slices 1 and 2 on port 0
 // (tests/fixtures/sync-barkpark-fake.mjs); no real or production Barkpark is contacted.
+// The fakes run with `derive: true`, as a real Barkpark: every write adds `body` and
+// `preview`, so a choice that sent or compared those derived fields fails here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,8 +23,8 @@ const changedWords = runs => runs.filter(([, changed]) => changed).map(([text]) 
 
 async function setup(t) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-conflicts-'));
-  const cloudServer = await startFakeBarkpark({ workspace: 'acme', project: 'notes', token: 'cloud-token' });
-  const localServer = await startFakeBarkpark({ workspace: 'default', project: 'default', token: 'local-token', projectId: 'local' });
+  const cloudServer = await startFakeBarkpark({ workspace: 'acme', project: 'notes', token: 'cloud-token', derive: true });
+  const localServer = await startFakeBarkpark({ workspace: 'default', project: 'default', token: 'local-token', projectId: 'local', derive: true });
   t.after(async () => { await cloudServer.close(); await localServer.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const store = createStore(path.join(root, 'profile'));
   const cloudOptions = { server: cloudServer.url, token: cloudServer.token, workspace: 'acme', project: 'notes', dataset: 'production' };
@@ -47,8 +49,20 @@ async function setup(t) {
 }
 
 const fields = doc => { const { _id, _type, _rev, _updatedAt, ...rest } = doc; return rest; };
-function editLocal(env, id, change) { env.localServer.put('note', id, change(structuredClone(fields(env.localServer.get('note', id))))); }
-function editCloud(env, id, change) { env.cloudServer.put('note', id, change(structuredClone(fields(env.cloudServer.get('note', id))))); }
+// The fields a person writes: what sync may compare and send. The server derives the rest.
+const DERIVED = ['body', 'preview', 'body_html', 'body_html_sv'];
+const authoredOf = doc => { const out = fields(doc); for (const f of DERIVED) delete out[f]; return out; };
+// No write that reached the server may carry a derived field: it is the server's to set.
+function assertNoDerived(requests) {
+  for (const r of requests) for (const m of r.body?.mutations || []) {
+    const sent = m.create || m.createOrReplace || m.patch?.set || {};
+    assert.deepEqual(DERIVED.filter(f => f in sent), [], 'a derived field was sent: ' + JSON.stringify(Object.keys(sent)));
+    assert.deepEqual(DERIVED.filter(f => (m.patch?.unset || []).includes(f)), [], 'a derived field was unset');
+  }
+}
+const localPosts = env => env.localServer.requests.filter(r => r.method === 'POST');
+function editLocal(env, id, change) { env.localServer.put('note', id, change(structuredClone(authoredOf(env.localServer.get('note', id))))); }
+function editCloud(env, id, change) { env.cloudServer.put('note', id, change(structuredClone(authoredOf(env.cloudServer.get('note', id))))); }
 
 // One note edited in the same block and in its title on both sides, then pushed: a conflict.
 async function inConflict(env, id = 'alpha') {
@@ -121,9 +135,13 @@ test('keep mine sends the local version under the shown cloud rev and clears the
   const sent = env.mutates().at(-1);
   assert.equal(sent.body.mutations[0].patch.ifRevisionID, cloud._rev, 'fenced on the cloud rev the card showed');
   assert.match(sent.idempotencyKey, /^[0-9a-f]{64}$/);
-  assert.deepEqual(Object.keys(sent.body.mutations[0].patch.set).sort(), ['blocks', 'title'], 'only what differs is sent');
+  assert.deepEqual(Object.keys(sent.body.mutations[0].patch.set).sort(), ['blocks', 'title'], 'only what differs is sent, and no derived body or preview');
+  assert.equal(sent.body.mutations[0].patch.unset, undefined, 'nothing is unset');
+  assertNoDerived(env.mutates());
   const now = env.cloudServer.get('note', 'alpha');
   assert.deepEqual([now.title, now.blocks.map(b => b.text)], ['Alpha, mine', ['One', 'The quick red fox', 'Three', 'Written offline']]);
+  assert.deepEqual(now.body.blocks, now.blocks, 'the cloud derived its own body from the blocks it got');
+  assert.equal(now.preview.title, 'Alpha, mine');
   assert.equal(env.localWrites(), localWrites, 'the local copy is already the chosen one');
   assert.equal(env.localServer.get('note', 'alpha')._rev, local._rev);
   const entry = env.state().documents[KEY('alpha')];
@@ -134,12 +152,15 @@ test('keep mine sends the local version under the shown cloud rev and clears the
 test('keep theirs puts the cloud version in the local copy and writes nothing to the cloud', async t => {
   const env = await setup(t);
   const { cloud } = await inConflict(env);
-  const mutates = env.mutates().length;
+  const mutates = env.mutates().length, localBefore = localPosts(env).length;
   await env.resolve('alpha', 'theirs');
   assert.equal(env.mutates().length, mutates, 'no cloud write');
   assert.deepEqual(env.cloudServer.get('note', 'alpha'), cloud);
   const localNow = env.localServer.get('note', 'alpha');
   assert.deepEqual([localNow.title, localNow.blocks], [cloud.title, cloud.blocks]);
+  assert.deepEqual(authoredOf(localNow), authoredOf(cloud), 'the local copy holds the cloud version');
+  assert.deepEqual(localNow.body, cloud.body, 'and derives the same body from it');
+  assertNoDerived(localPosts(env).slice(localBefore));
   const entry = env.state().documents[KEY('alpha')];
   assert.deepEqual([entry.rev, entry.localRev], [cloud._rev, localNow._rev]);
   await quiet(env);
@@ -148,16 +169,22 @@ test('keep theirs puts the cloud version in the local copy and writes nothing to
 test('keep both keeps mine in the note and saves the cloud version as a new note on both sides', async t => {
   const env = await setup(t);
   const { local, cloud } = await inConflict(env);
+  const localBefore = localPosts(env).length;
   const result = await env.resolve('alpha', 'both');
   assert.match(result.copy.docId, /^alpha-copy-[0-9a-f]{6}$/);
   assert.equal(result.copy.title, 'Alpha, theirs (cloud version)');
   const [create, patch] = env.mutates().slice(-2).map(r => r.body.mutations[0]);
   assert.ok(create.create, 'the copy is a create: an existing id is refused, never overwritten');
+  assert.deepEqual(Object.keys(create.create).sort(), ['_id', '_type', 'blocks', 'tags', 'title'], 'the copy is sent with authored fields only');
+  assert.deepEqual(Object.keys(patch.patch.set).sort(), ['blocks', 'title']);
+  assertNoDerived(env.mutates());
+  assertNoDerived(localPosts(env).slice(localBefore));
   assert.equal(patch.patch.ifRevisionID, cloud._rev);
   const copyCloud = env.cloudServer.get('note', result.copy.docId), copyLocal = env.localServer.get('note', result.copy.docId);
   assert.deepEqual(copyCloud.blocks, cloud.blocks, 'the cloud version is kept whole in the copy');
   assert.deepEqual([copyCloud.title, copyCloud.tags], ['Alpha, theirs (cloud version)', ['work']]);
-  assert.deepEqual(fields(copyLocal), fields(copyCloud));
+  assert.deepEqual(fields(copyLocal), fields(copyCloud), 'both sides derive the same copy');
+  assert.equal(copyCloud.preview.title, 'Alpha, theirs (cloud version)');
   assert.deepEqual(fields(env.cloudServer.get('note', 'alpha')), fields(local), 'the note holds my version');
   assert.equal(env.localServer.get('note', 'alpha')._rev, local._rev);
   const docs = env.state().documents;
@@ -175,11 +202,46 @@ test('keep both after a lost reply makes one copy, not two', async t => {
   assert.equal(env.stateText(), before);
   assert.equal(env.localWrites(), localWrites);
   env.cloudServer.forgetIdempotency(); // past the replay window: the create meets its own copy
+  const copyMutates = () => env.mutates().filter(r => r.body?.mutations?.[0]?.create);
   const result = await env.resolve('alpha', 'both');
-  const copies = [...new Set(env.cloudServer.requests.filter(r => r.body?.mutations?.[0]?.create).map(r => r.body.mutations[0].create._id))];
+  const copies = [...new Set(copyMutates().map(r => r.body.mutations[0].create._id))];
+  assert.deepEqual(copies, [result.copy.docId]);
+  assert.equal(copyMutates().length, 2, 'the retry sent the same create again');
+  assert.equal(env.cloudServer.revisionsOf('note', result.copy.docId).length, 1, 'the copy was written once');
+  // The 409 was taken as success: the copy on the server carries derived fields, and its authored content matched.
+  const copyCloud = env.cloudServer.get('note', result.copy.docId);
+  assert.ok(copyCloud.body && copyCloud.preview, 'the copy the retry met has derived fields');
+  assert.deepEqual(env.state().documents[KEY(result.copy.docId)].rev, copyCloud._rev);
+  assertNoDerived(env.mutates());
+  await quiet(env);
+});
+
+test('keep both retried within the replay window reuses the first reply', async t => {
+  const env = await setup(t);
+  await inConflict(env);
+  env.cloudServer.dropNextReply();
+  await assert.rejects(env.resolve('alpha', 'both'), e => e.code === 'sync_transport');
+  const result = await env.resolve('alpha', 'both');
+  const copies = [...new Set(env.mutates().filter(r => r.body?.mutations?.[0]?.create).map(r => r.body.mutations[0].create._id))];
   assert.deepEqual(copies, [result.copy.docId]);
   assert.equal(env.cloudServer.revisionsOf('note', result.copy.docId).length, 1, 'the copy was written once');
+  assertNoDerived(env.mutates());
   await quiet(env);
+});
+
+test('keep both refuses to reuse a copy whose content differs', async t => {
+  const env = await setup(t);
+  await inConflict(env);
+  env.cloudServer.dropNextReply();
+  await assert.rejects(env.resolve('alpha', 'both'), e => e.code === 'sync_transport');
+  env.cloudServer.forgetIdempotency();
+  const copyId = env.cloudServer.requests.filter(r => r.body?.mutations?.[0]?.create).at(-1).body.mutations[0].create._id;
+  editCloud(env, copyId, d => ({ ...d, title: 'Someone renamed the copy' }));
+  const before = env.stateText(), localWrites = env.localWrites();
+  await assert.rejects(env.resolve('alpha', 'both'), e => e.status === 409);
+  assert.equal(env.stateText(), before, 'the sync state is byte-identical');
+  assert.equal(env.localWrites(), localWrites, 'no local write');
+  assert.equal(env.cloudServer.get('note', copyId).title, 'Someone renamed the copy', 'the other copy is never overwritten');
 });
 
 for (const [label, status, code] of [['a refused sign-in', 401, 'unauthorized'], ['a server error', 500, 'internal']]) {

@@ -22,10 +22,14 @@
 //   runtime and the sync state change only after all of them succeeded. A refused,
 //   failed or unreachable cloud leaves the local runtime untouched and the state
 //   file byte-identical, and the card stays.
+// - Only authored fields are compared and written (`authored()` in sync-pull.js).
+//   Barkpark derives `body`, `preview` (and on papers `body_html*` and `rev`) on
+//   every write, so sending them would overwrite the server's own derivation, and
+//   comparing them would tell two copies of the same content apart.
 const crypto = require('node:crypto');
 const { internals: pull } = require('./sync-pull');
 const { patchBody, internals: push } = require('./sync-push');
-const { loadState, baseStore, contentOf, fail, isObject } = pull;
+const { loadState, baseStore, contentOf, fail, isObject, authored } = pull;
 const { idempotencyKey, writtenRev, equal } = push;
 
 const CHOICES = ['mine', 'theirs', 'both'];
@@ -120,8 +124,9 @@ function wordDiff(a, b) {
 
 // The comparison the card shows. Plain data, so the renderer only draws it.
 function conflictView(record, key) {
-  const local = sideMissing(record.local) ? {} : record.local?.content || {};
-  const cloud = sideMissing(record.cloud) ? {} : record.cloud?.content || {};
+  // Authored fields only: a record written before slice 4 may still carry derived ones.
+  const local = sideMissing(record.local) ? {} : authored(record.local?.content || {}, record.type);
+  const cloud = sideMissing(record.cloud) ? {} : authored(record.cloud?.content || {}, record.type);
   const overlapFields = new Set((record.overlaps || []).filter(o => o.field && !o.block).map(o => o.field));
   const overlapBlocks = new Set((record.overlaps || []).filter(o => o.block).map(o => o.block));
   const fields = [];
@@ -202,7 +207,7 @@ function listConflicts({ store, profileId, scope }) {
 
 // ---- Settling -----------------------------------------------------------------
 
-const sideNow = doc => (doc ? { rev: doc._rev ?? null, deleted: false, content: contentOf(doc) } : { rev: null, deleted: true, content: null });
+const sideNow = (doc, type) => (doc ? { rev: doc._rev ?? null, deleted: false, content: authored(contentOf(doc), type) } : { rev: null, deleted: true, content: null });
 const moved = (shown, doc) => (sideMissing(shown) ? Boolean(doc) : !doc || doc._rev !== shown.rev);
 
 async function resolveConflict({ store, profileId, cloud, local, key, choice, now = Date.now }) {
@@ -225,7 +230,7 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
     fail('moved', 'The note changed again while you were choosing. The comparison now shows the newest versions.');
   };
   const localMoved = moved(record.local, localDoc), cloudMoved = moved(record.cloud, remote);
-  if (localMoved || cloudMoved) refresh(localMoved ? sideNow(localDoc) : null, cloudMoved ? sideNow(remote) : null);
+  if (localMoved || cloudMoved) refresh(localMoved ? sideNow(localDoc, type) : null, cloudMoved ? sideNow(remote, type) : null);
 
   const write = async (mutation, ifRev, id = docId) => {
     const result = await cloud.mutate([mutation], idempotencyKey(profileId, key, ifRev, mutation));
@@ -237,20 +242,20 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
     try { return await run(); } catch (error) {
       if (error.status !== 412) throw error;
       // The cloud moved between the read above and the write: refresh, write nothing locally.
-      refresh(null, sideNow(await cloud.getDocument(type, docId)));
+      refresh(null, sideNow(await cloud.getDocument(type, docId), type));
     }
   };
   // Send the local version up, fenced on the cloud rev that was shown.
   const sendMine = async () => {
     if (sideMissing(record.local)) return { deleted: true, rev: await fenced(() => write({ delete: { id: docId, ifRevisionID: record.cloud.rev } }, record.cloud.rev)) };
-    const mine = contentOf(localDoc);
+    const mine = authored(contentOf(localDoc), type);
     if (sideMissing(record.cloud)) {
       try { return { rev: await write({ create: { ...mine, _id: docId, _type: type } }, null) }; } catch (error) {
-        if (error.status === 409) refresh(null, sideNow(await cloud.getDocument(type, docId)));
+        if (error.status === 409) refresh(null, sideNow(await cloud.getDocument(type, docId), type));
         throw error;
       }
     }
-    const { set, unset } = patchBody(contentOf(remote), mine);
+    const { set, unset } = patchBody(authored(contentOf(remote), type), mine);
     if (!Object.keys(set).length && !unset.length) return { rev: remote._rev };
     const patch = { id: docId, ifRevisionID: remote._rev, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) };
     return { rev: await fenced(() => write({ patch }, remote._rev)) };
@@ -259,14 +264,15 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   let copy = null, sent = null;
   if (choice === 'both') {
     // The cloud version as a new note first, so it exists before the original is replaced.
-    const copyId = copyIdOf(record), cloudContent = contentOf(remote);
+    const copyId = copyIdOf(record), cloudContent = authored(contentOf(remote), type);
     const content = { ...cloudContent, title: copyTitleOf(record), ...(typeof cloudContent.slug === 'string' && cloudContent.slug ? { slug: `${cloudContent.slug}-copy-${copyId.slice(-6)}` } : {}) };
     let rev;
     try { rev = await write({ create: { ...content, _id: copyId, _type: type } }, null, copyId); } catch (error) {
       if (error.status !== 409) throw error;
-      // Made by an earlier attempt whose reply was lost: the same content is the same copy.
+      // Made by an earlier attempt whose reply was lost: the same authored content is
+      // the same copy (the server added its derived fields to it), so this is success.
       const existing = await cloud.getDocument(type, copyId);
-      if (!existing || !equal(contentOf(existing), content)) throw error;
+      if (!existing || !equal(authored(contentOf(existing), type), content)) throw error;
       rev = existing._rev;
     }
     copy = { docId: copyId, rev, content, title: content.title };
@@ -286,10 +292,10 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   };
   if (choice === 'theirs') {
     if (!remote) { if (localDoc) await local.remove(type, docId); settle(key, docId, null, null, null); }
-    else settle(key, docId, remote._rev, await writeLocal(docId, contentOf(remote)), contentOf(remote));
+    else { const theirs = authored(contentOf(remote), type); settle(key, docId, remote._rev, await writeLocal(docId, theirs), theirs); }
   } else {
     if (sent.deleted) settle(key, docId, null, null, null);
-    else settle(key, docId, sent.rev, localDoc._rev, contentOf(localDoc));
+    else settle(key, docId, sent.rev, localDoc._rev, authored(contentOf(localDoc), type));
     if (copy) settle(JSON.stringify([type, copy.docId]), copy.docId, copy.rev, await writeLocal(copy.docId, copy.content), copy.content);
   }
   delete state.conflicts[key];
