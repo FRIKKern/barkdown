@@ -41,7 +41,7 @@
 //   content leaves out fields Barkpark keeps outside the content (the title).
 const crypto = require('node:crypto');
 const { cloudSource, internals } = require('./sync-pull');
-const { paperWriter, PAPER } = require('./sync-paper');
+const { paperWriter, PAPER, TAG } = require('./sync-paper');
 const { requestJson, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API } = internals;
 
 const MAX_REBASE = 3;
@@ -84,7 +84,8 @@ function cloudTarget(options, fetchImpl = globalThis.fetch) {
     mutate(mutations, idempotencyKey) {
       return requestJson(fetchImpl, scope, token, 'POST', `${base}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=true`, { mutations }, { 'idempotency-key': idempotencyKey });
     },
-    // Papers are written through Bulldocs (sync-paper.js, slice 5).
+    // Papers are written through Bulldocs, their other fields by one fenced patch,
+    // and a new tag is registered (sync-paper.js).
     papers: paperWriter({ fetchImpl, scope, token, getDocument: source.getDocument }),
   };
 }
@@ -192,14 +193,17 @@ function writtenRev(result, id) {
 // that phase 2 applies locally.
 async function pushOne(item, ctx) {
   const { key, type, docId, localDoc, entry, held } = item;
-  const { cloud, profileId, bases } = ctx;
+  const { cloud, profileId, bases, local: localRuntime } = ctx;
   const synced = entry && !entry.deleted;
   const conflict = (reason, extra) => ({ kind: 'conflict', reason, ...extra });
   // A published paper; a paper's draft twin keeps the exact-id route.
   const isPaper = type === PAPER && !docId.startsWith('drafts.');
+  // A tag the paper names that the cloud lacks is registered from the local runtime's own copy.
+  const tagSource = localRuntime ? id => localRuntime.getDocument(TAG, id) : null;
   const refusedWrite = error => { if (isRefusedWrite(error)) error.refusedWrite = true; return error; };
   const write = async (mutation, ifRev) => {
     if (isPaper && !mutation.delete) return writePaper(mutation, ifRev);
+    if (type === TAG && !docId.startsWith('drafts.') && mutation.create) return createTag(mutation.create);
     let result;
     try { result = await cloud.mutate([mutation], idempotencyKey(profileId, key, ifRev, mutation)); }
     catch (error) { throw refusedWrite(error); }
@@ -207,20 +211,31 @@ async function pushOne(item, ctx) {
     if (!mutation.delete && !rev) fail('write_unverified', 'The cloud did not return the revision it just wrote');
     return rev;
   };
-  // A paper through Bulldocs: a create, or block ops fenced on the integer rev of
-  // the cloud copy `ifRev` names. A cloud copy past `ifRev` answers as a 412 does.
+  // A tag made by hand in the local runtime: the exact-id route refuses to create
+  // a tag (422), so it is registered as Barkpark registers one, a draft and a
+  // publish. A tag the cloud already has answers as a create's 409 does.
+  const createTag = async doc => {
+    if (await cloud.getDocument(TAG, docId)) fail('http', 'Barkpark answered 409 (conflict)', { status: 409, serverCode: 'conflict' });
+    try { await cloud.papers.registerTag(doc); } catch (error) { throw refusedWrite(error); }
+    const rev = (await cloud.getDocument(TAG, docId))?._rev ?? null;
+    if (!rev) fail('write_unverified', 'The cloud did not return the tag it just registered');
+    return rev;
+  };
+  // A paper: a Bulldocs create, or an edit (block ops, or one patch when a field
+  // other than the blocks changed) fenced on the cloud copy `ifRev` names. A
+  // cloud copy past `ifRev` answers as a 412 does.
   const writePaper = async (mutation, ifRev) => {
     try {
       if (mutation.create) {
         const { _id, _type, ...content } = mutation.create;
-        await cloud.papers.create(docId, content);
+        await cloud.papers.create(docId, content, { tagSource });
       } else {
         const current = await cloud.getDocument(type, docId);
         if (!current || current._rev !== ifRev) fail('http', 'Barkpark answered 412 (precondition_failed)', { status: 412, serverCode: 'precondition_failed' });
         const { set = {}, unset = [] } = mutation.patch;
         const content = { ...authored(contentOf(current), type), ...set };
         for (const field of unset) delete content[field];
-        await cloud.papers.edit(current, content, idempotencyKey(profileId, key, ifRev, mutation));
+        await cloud.papers.edit(current, content, idempotencyKey(profileId, key, ifRev, mutation), { tagSource });
       }
     } catch (error) { throw refusedWrite(error); }
     const rev = (await cloud.getDocument(type, docId))?._rev ?? null;
@@ -367,7 +382,7 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     // Refused before and unchanged since: wait for the hour to pass before trying the same write again.
     if (item.held?.reason === 'write_refused' && (localDoc?._rev ?? null) === (item.held.localRev ?? null) && now() - (item.held.refusedAt ?? 0) < REFUSED_RETRY_MS) { tally.skipped++; continue; }
     let outcome;
-    try { outcome = await pushOne(item, { cloud, profileId, bases }); } catch (error) {
+    try { outcome = await pushOne(item, { cloud, profileId, bases, local }); } catch (error) {
       if (!error?.refusedWrite) throw error;
       outcome = { kind: 'refused', ...refusal(error) };
     }

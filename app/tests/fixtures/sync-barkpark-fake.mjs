@@ -25,6 +25,11 @@
 // `…/papers/:slug/ops` (block ops, atomic, fenced on the integer `rev`; 412 on a
 // stale one). Every paper write derives the integer `rev`; block ops add no history
 // revision and no changes-feed event, as on a real server today. Tags are registered through `/v1/…/mutate`: a draft, then a publish.
+// An exact-id `patch` of a paper (its description, tags, style, title, and blocks with
+// them) is fenced on `_rev` and runs the publish wall, as on the e2e pin: 422
+// `label_spine` without a description of 20+ characters or a tag, 422 `unknown_tag`
+// for a tag not registered. It bumps the integer `rev` and records a feed event and a
+// revision. Stricter than the server: a derived field in it is a 422 `derived_field`.
 // A `query` listing returns published rows with system fields (sync reads papers' _revs).
 // History since a rev: revisions after the anchor, oldest first, with content;
 // a `_rev` anchors on the first revision that captured it (a delete repeats the
@@ -32,6 +37,9 @@
 // had: 404 with details.parameter "sinceRev".
 import http from 'node:http';
 import crypto from 'node:crypto';
+
+// What Barkpark derives on a paper write; a client never sends these.
+const PAPER_DERIVED = ['body', 'body_html', 'body_html_sv', 'preview', 'main_tag', 'rev'];
 
 export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false } = {}) {
   const docs = new Map(); // `${type}\u0000${id}` -> doc
@@ -243,6 +251,15 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
           if (stale(doc, ifRevisionID)) return;
           const next = { ...doc, ...set };
           for (const field of unset) delete next[field];
+          if (doc._type === 'paper' && !id.startsWith('drafts.')) {
+            // As on the e2e pin, a paper patch runs the publish wall; this fake also refuses a derived field.
+            const derivedSent = PAPER_DERIVED.filter(field => field in set || unset.includes(field));
+            if (derivedSent.length) return send(422, { error: { code: 'derived_field', details: { fields: derivedSent } } });
+            if (typeof next.description !== 'string' || next.description.trim().length < 20 || !Array.isArray(next.tags) || !next.tags.length) return send(422, { error: { code: 'label_spine' } });
+            const unknown = next.tags.map(t => t?.tag).filter(tag => !docs.has(key('tag', tag)));
+            if (unknown.length) return send(422, { error: { code: 'unknown_tag', details: { unknown } } });
+            for (const field of PAPER_DERIVED) delete next[field];
+          }
           api.put(doc._type, id, next);
           done(id, 'update');
         } else if (mutation.delete) {

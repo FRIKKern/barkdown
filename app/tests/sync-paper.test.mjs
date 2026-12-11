@@ -14,7 +14,7 @@ const { pullChanges, localTarget, stateName } = require('../main/sync-pull');
 // Time between two runs. Sync keeps no re-read window, so any step will do.
 const TICK_MS = 60_001;
 const { pushChanges, cloudTarget } = require('../main/sync-push');
-const { blockOps, unwritableFields } = require('../main/sync-paper');
+const { blockOps, fieldChanges } = require('../main/sync-paper');
 const { createStore } = require('../main/store');
 
 const PROFILE = '66666666-6666-4666-8666-666666666666';
@@ -46,6 +46,14 @@ async function ops(server, slug, list) {
   const response = await fetch(server.url + `/v1/plugins/bulldocs/papers/${slug}/ops`, { method: 'POST', headers: { authorization: 'Bearer ' + server.token, 'content-type': 'application/json' }, body: JSON.stringify({ ifRev: server.get('paper', slug).rev, ops: list }) });
   assert.equal(response.status, 200);
 }
+// A field edit on one side, as the editor or another device makes one: a write with a feed event.
+function editFields(server, slug, change) {
+  const { _id, _type, _rev, _updatedAt, body, preview, main_tag, rev, ...fields } = server.get('paper', slug);
+  server.put('paper', slug, change(structuredClone(fields)));
+}
+const TRAVEL = { tag: 'travel', strength: 90, rationale: 'the paper plans a long road trip north' };
+const patches = (server, from = 0) => server.requests.slice(from).filter(r => r.method === 'POST' && r.path.includes('/v2021-06-07/') && r.body?.mutations?.some(m => m.patch?.id === 'trip'));
+const paperOps = (server, from = 0) => server.requests.slice(from).filter(r => r.method === 'POST' && r.path === '/v1/plugins/bulldocs/papers/trip/ops');
 // A paper on the cloud, its tag registered, synced into the local runtime.
 async function synced(env) {
   env.cloudServer.put('tag', 'planning', { title: 'planning' });
@@ -72,10 +80,12 @@ test('blockOps turns one block list into another by id: removals, replacements, 
   assert.deepEqual(list.filter(o => o.op === 'remove-block').map(o => o.id).sort(), ['b', 'd']);
   assert.deepEqual(blockOps(from, from), [], 'no change, no op');
   assert.equal(blockOps([{ type: 'paragraph' }], to), null, 'a block without an id cannot be matched');
-  assert.deepEqual(unwritableFields({ ...SPINE, blocks: from }, { ...SPINE, blocks: to }), []);
-  assert.deepEqual(unwritableFields({ ...SPINE, blocks: from }, { ...SPINE, description: 'Another plan for the trip north.', blocks: from }), ['description']);
+  assert.deepEqual(fieldChanges({ ...SPINE, blocks: from }, { ...SPINE, blocks: to }), []);
+  assert.deepEqual(fieldChanges({ ...SPINE, blocks: from }, { ...SPINE, description: 'Another plan for the trip north.', blocks: from }), ['description']);
+  const { style, ...unstyled } = SPINE;
+  assert.deepEqual(fieldChanges({ ...SPINE, blocks: from }, { ...unstyled, tags: [], blocks: from }), ['style', 'tags'], 'a removed field is a change too');
   const titled = [{ id: 't', type: 'heading', role: 'title', text: 'New title' }];
-  assert.deepEqual(unwritableFields({ ...SPINE, blocks: from }, { ...SPINE, title: 'New title', blocks: titled }), [], 'a title the title block carries goes with the blocks');
+  assert.deepEqual(fieldChanges({ ...SPINE, blocks: from }, { ...SPINE, title: 'New title', blocks: titled }), [], 'a title the title block carries goes with the blocks');
 });
 
 test('pull: a cloud paper is created locally through Bulldocs with its tag registered first; never by exact id, never with derived fields', async t => {
@@ -145,18 +155,153 @@ test('push: the same block edited on both sides is a conflict with both versions
   for (const field of DERIVED) assert.ok(!(field in record.local.content) && !(field in record.cloud.content), field);
 });
 
-test('push: a field block ops cannot write is held as write_refused, the cloud untouched and the local copy kept', async t => {
+test('push: a description, tags and style change goes up as ONE exact-id patch fenced on the cloud _rev; a tag made here is registered there first', async t => {
   const env = await setup(t);
   await synced(env);
-  const { _id, _type, _rev, _updatedAt, body, preview, ...fields } = env.localServer.get('paper', 'trip');
-  env.localServer.put('paper', 'trip', { ...fields, description: 'A changed plan for the family trip.' });
+  // A tag made by hand on this computer, named by the paper; the cloud does not have it.
+  env.localServer.put('tag', 'travel', { title: 'Travel and trips' });
+  editFields(env.localServer, 'trip', f => ({ ...f, description: 'A changed plan for the family trip.', style: 'memo', tags: [TRAVEL, ...f.tags] }));
+  env.tick();
+  const cloudRev = env.cloudServer.get('paper', 'trip')._rev, mark = env.cloudServer.requests.length;
+  const pushed = await env.push();
+  assert.deepEqual([pushed.pushed, pushed.refused, pushed.conflicts], [1, [], []], JSON.stringify(pushed));
+  const cloud = env.cloudServer.get('paper', 'trip');
+  assert.equal(cloud.description, 'A changed plan for the family trip.');
+  assert.equal(cloud.style, 'memo');
+  assert.deepEqual(cloud.tags.map(t => t.tag), ['travel', 'planning']);
+  assert.deepEqual(texts(cloud), ['p1:Pack', 'p2:Drive', 'p3:Arrive'], 'the blocks are kept');
+  assert.equal(env.cloudServer.get('tag', 'travel').title, 'Travel and trips', 'the tag reached the cloud as it was made');
+  const sent = patches(env.cloudServer, mark);
+  assert.equal(sent.length, 1, 'one patch for the paper');
+  const { patch } = sent[0].body.mutations[0];
+  assert.equal(sent[0].body.mutations.length, 1);
+  assert.equal(patch.ifRevisionID, cloudRev, 'fenced on the cloud rev the edit was based on');
+  assert.deepEqual(Object.keys(patch.set).sort(), ['description', 'style', 'tags'], 'only the changed fields, no blocks, nothing derived');
+  assert.ok(sent[0].idempotencyKey, 'the patch carries an idempotency key');
+  assert.deepEqual(paperOps(env.cloudServer, mark), [], 'no block ops');
+  const posts = env.cloudServer.requests.slice(mark).filter(r => r.method === 'POST');
+  assert.ok(posts.findIndex(r => r.path.endsWith('/v1/data/mutate/production')) < posts.indexOf(sent[0]), 'the tag is registered before the patch');
+  assert.equal(env.state().documents['["paper","trip"]'].rev, cloud._rev);
+  assert.deepEqual(env.state().held, {});
+  env.tick();
+  const writes = env.cloudServer.writes;
+  await env.pull();
+  const quiet = await env.push();
+  assert.equal(env.cloudServer.writes, writes, `a further run writes nothing: ${JSON.stringify(quiet)}`);
+});
+
+test('pull: a cloud description, tags and style change lands locally as ONE patch under the local _rev, its new tag registered here', async t => {
+  const env = await setup(t);
+  await synced(env);
+  // No feed event for the tag: only the paper names it, so it is registered here from the cloud's copy.
+  env.cloudServer.put('tag', 'travel', { title: 'Travel and trips' }, { silent: true });
+  editFields(env.cloudServer, 'trip', f => ({ ...f, description: 'The cloud plan for the family trip.', style: 'memo', tags: [TRAVEL, ...f.tags] }));
+  env.tick();
+  const localRev = env.localServer.get('paper', 'trip')._rev, mark = env.localServer.requests.length;
+  const pulled = await env.pull();
+  assert.deepEqual(pulled.held, [], JSON.stringify(pulled));
+  const local = env.localServer.get('paper', 'trip');
+  assert.equal(local.description, 'The cloud plan for the family trip.');
+  assert.equal(local.style, 'memo');
+  assert.deepEqual(local.tags.map(t => t.tag), ['travel', 'planning']);
+  assert.equal(env.localServer.get('tag', 'travel').title, 'Travel and trips');
+  const sent = patches(env.localServer, mark);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].body.mutations[0].patch.ifRevisionID, localRev);
+  assert.deepEqual(paperOps(env.localServer, mark), []);
+  assert.equal(env.state().documents['["paper","trip"]'].rev, env.cloudServer.get('paper', 'trip')._rev);
+  env.tick();
+  const again = await env.pull();
+  const pushed = await env.push();
+  assert.deepEqual([again.written, pushed.pushed, pushed.created], [0, 0, 0], 'settled: nothing is written again either way');
+});
+
+test('both sides change the description: a conflict with both kept; different fields on each side both land on both sides', async t => {
+  const env = await setup(t);
+  await synced(env);
+  editFields(env.localServer, 'trip', f => ({ ...f, description: 'The laptop plan for the trip north.' }));
+  editFields(env.cloudServer, 'trip', f => ({ ...f, description: 'The cloud plan for the trip north.' }));
+  env.tick();
+  const pulled = await env.pull();
+  // The feed and the rev scan may both name it; the hold itself is one entry.
+  assert.deepEqual([...new Set(pulled.held.map(h => h.reason))], ['local_changed'], 'the pull does not overwrite the local edit');
+  assert.deepEqual(Object.values(env.state().held).map(h => h.reason), ['local_changed']);
+  const pushed = await env.push();
+  assert.deepEqual(pushed.conflicts, [{ type: 'paper', docId: 'trip', reason: 'overlap', overlaps: [{ field: 'description' }] }]);
+  assert.equal(env.cloudServer.get('paper', 'trip').description, 'The cloud plan for the trip north.');
+  assert.equal(env.localServer.get('paper', 'trip').description, 'The laptop plan for the trip north.');
+  const record = env.state().conflicts['["paper","trip"]'];
+  assert.deepEqual([record.local.content.description, record.cloud.content.description], ['The laptop plan for the trip north.', 'The cloud plan for the trip north.']);
+
+  const other = await setup(t);
+  await synced(other);
+  other.cloudServer.put('tag', 'travel', { title: 'travel' });
+  editFields(other.localServer, 'trip', f => ({ ...f, style: 'memo' }));
+  editFields(other.cloudServer, 'trip', f => ({ ...f, description: 'The cloud plan for the trip north.', tags: [TRAVEL, ...f.tags] }));
+  other.tick();
+  await other.pull();
+  const merged = await other.push();
+  assert.deepEqual([merged.pushed, merged.rebased, merged.conflicts.length], [1, 1, 0], JSON.stringify(merged));
+  for (const server of [other.cloudServer, other.localServer]) {
+    const doc = server.get('paper', 'trip');
+    assert.deepEqual([doc.style, doc.description, doc.tags.map(t => t.tag)], ['memo', 'The cloud plan for the trip north.', ['travel', 'planning']]);
+  }
+  assert.ok(other.localServer.get('tag', 'travel'), 'the cloud tag the merge names is registered here');
+});
+
+test('blocks and a description changed together go as ONE patch fenced on _rev, not ops and a patch; a stale rev rebases', async t => {
+  const env = await setup(t);
+  await synced(env);
+  await ops(env.localServer, 'trip', [{ op: 'replace-block', id: 'p1', block: para('p1', 'Pack light') }]);
+  editFields(env.localServer, 'trip', f => ({ ...f, description: 'A lighter plan for the family trip.' }));
+  await ops(env.cloudServer, 'trip', [{ op: 'replace-block', id: 'p3', block: para('p3', 'Arrive at noon') }]);
+  env.tick();
+  const mark = env.cloudServer.requests.length;
+  const pushed = await env.push();
+  assert.deepEqual([pushed.pushed, pushed.rebased, pushed.conflicts.length], [1, 1, 0], JSON.stringify(pushed));
+  const want = ['p1:Pack light', 'p2:Drive', 'p3:Arrive at noon'];
+  assert.deepEqual(texts(env.cloudServer.get('paper', 'trip')), want);
+  assert.deepEqual(texts(env.localServer.get('paper', 'trip')), want);
+  assert.equal(env.cloudServer.get('paper', 'trip').description, 'A lighter plan for the family trip.');
+  const sent = patches(env.cloudServer, mark);
+  assert.equal(sent.length, 1, 'one write for the paper');
+  assert.deepEqual(Object.keys(sent[0].body.mutations[0].patch.set).sort(), ['blocks', 'description']);
+  assert.deepEqual(paperOps(env.cloudServer, mark), []);
+});
+
+test('a tag made by hand here is registered in the cloud (a draft and a publish), not refused; one the cloud already holds reconciles', async t => {
+  const env = await setup(t);
+  await synced(env);
+  env.localServer.put('tag', 'garden', { title: 'Garden work' });
+  env.cloudServer.put('tag', 'kitchen', { title: 'kitchen' });
+  env.localServer.put('tag', 'kitchen', { title: 'kitchen' });
+  env.tick();
+  const mark = env.cloudServer.requests.length;
+  const pushed = await env.push();
+  assert.deepEqual([pushed.created, pushed.reconciled, pushed.refused], [1, 1, []], JSON.stringify(pushed));
+  assert.equal(env.cloudServer.get('tag', 'garden').title, 'Garden work');
+  const sent = env.cloudServer.requests.slice(mark).filter(r => r.method === 'POST');
+  assert.deepEqual(sent.map(r => r.path), ['/w/acme/p/notes/v1/data/mutate/production'], 'one draft-first registration, no exact-id create');
+  assert.deepEqual(sent[0].body.mutations.map(m => Object.keys(m)[0]), ['createOrReplace', 'publish']);
+  assert.equal(env.state().documents['["tag","garden"]'].rev, env.cloudServer.get('tag', 'garden')._rev);
+  env.tick();
+  await env.pull();
+  const quiet = await env.push();
+  assert.equal(quiet.created + quiet.pushed, 0);
+  assert.deepEqual(env.state().held, {});
+});
+
+test('a field change the cloud publish wall refuses (no description) is held as write_refused; both copies kept', async t => {
+  const env = await setup(t);
+  await synced(env);
+  editFields(env.localServer, 'trip', f => ({ ...f, description: 'Short.' }));
   env.tick();
   const cloudBefore = env.cloudServer.get('paper', 'trip')._rev;
   const pushed = await env.push();
-  assert.deepEqual(pushed.refused, [{ type: 'paper', docId: 'trip', status: null, serverCode: 'paper_fields' }]);
+  assert.deepEqual(pushed.refused, [{ type: 'paper', docId: 'trip', status: 422, serverCode: 'label_spine' }]);
   assert.equal(env.state().held['["paper","trip"]'].reason, 'write_refused');
-  assert.equal(env.cloudServer.get('paper', 'trip')._rev, cloudBefore);
-  assert.equal(env.localServer.get('paper', 'trip').description, 'A changed plan for the family trip.');
+  assert.equal(env.cloudServer.get('paper', 'trip')._rev, cloudBefore, 'the cloud is untouched');
+  assert.equal(env.localServer.get('paper', 'trip').description, 'Short.', 'the local copy is kept');
 });
 
 test('push: a new local paper is created in the cloud through Bulldocs, its tag registered there first; a lost reply reconciles on 409 paper_exists', async t => {
@@ -168,7 +313,8 @@ test('push: a new local paper is created in the cloud through Bulldocs, its tag 
   assert.ok(env.cloudServer.get('paper', 'fresh'), 'the create landed before the reply was lost');
   env.tick();
   const pushed = await env.push();
-  assert.equal(pushed.reconciled, 1, JSON.stringify(pushed));
+  // The paper on its 409, and its tag, made here and registered with it, on the cloud's copy.
+  assert.deepEqual([pushed.reconciled, pushed.refused], [2, []], JSON.stringify(pushed));
   assert.ok(env.cloudServer.get('tag', 'planning'), 'the tag was registered in the cloud');
   const creates = env.posts(env.cloudServer).filter(r => r.path === '/v1/plugins/bulldocs/papers/fresh/create');
   assert.equal(creates.length, 2);
