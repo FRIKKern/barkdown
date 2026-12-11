@@ -14,6 +14,10 @@
 // The checkout needs the changed-since feed (barkpark#36452) and the history since a rev
 // (barkpark#36454), built with `cd api && mix deps.get && mix compile`; Elixir, Erlang and
 // PostgreSQL on PATH, as for a source runtime. Without the variable the test is skipped.
+// CI (the sync-two-way job in .github/workflows/parity.yml) runs it against the Barkpark commit in
+// sync-two-way.barkpark-ref beside this file. That commit carries both and still serves the
+// changed-since cursor as a decimal event id; later Barkpark main serves an opaque signed cursor
+// (barkpark#36447), which main/sync-pull.js does not accept yet.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
