@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-08T01-40-14-446Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-08T01-40-14-446Z/comparison.json",
-  "manifestHash": "c0ed1fff200f369a3f574dfd898df2f23d3c5c6fa76c1c45b3feddf280125f74",
-  "reportHash": "2504847b9457d63dbe0d55a43a851d79012c90e49a88211ae4f9ba47e3bc1c14",
-  "reviewer": "Codex",
-  "note": "On MacBook Air, inspected 47 fixture frames and differences, including narrow and intermediate states. The capture environment and control geometry matched the prior macOS baseline. Two pixels exceeded the comparison threshold in the side-chat draft frame. The focused Electron test passed port rebind, banner navigation and restored-tab reuse. The fixture tour used disposable profiles with providers blocked.",
-  "reviewedAt": "2026-12-08T01:41:25.279Z",
-  "reviewPath": "docs/visual/reviews/approval-dc1a014b2b75ad45f17d4da8806c73d31b5b91eb22a2a2182df26bbdd3aaf206.json",
-  "reviewHash": "dc1a014b2b75ad45f17d4da8806c73d31b5b91eb22a2a2182df26bbdd3aaf206"
+  "manifest": "docs/visual/runs/2026-12-11T05-08-40-383Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-11T05-08-40-383Z/comparison.json",
+  "manifestHash": "36649596df31534b8fce7f9d8a13efc079af43e9085e98e64e75d43b68e9557d",
+  "reportHash": "4ac0c0a90c883b91de41ebfd8816dc846ff0caa2be29a22d6607e9473c2f4dc2",
+  "reviewer": "Agent review, sync slice 3 (#7)",
+  "note": "Captured on the MacBook Air (darwin 25.6.0), the environment of the previous darwin approval; a capture on the Mac mini (darwin 24.5.0) was discarded because its text rendering differs everywhere. Inspected: 42 frames identical; 5 small differences (side-chat open/draft 0.0002%, goals new-goal/narrow/restore up to 0.005%) are anti-aliasing at the send button corner and the textarea resize grip, no geometry change. The sync conflict card and Settings sync row stay hidden in this fixture tour (sync is not set up); their own pictures, light and dark at 390 px and desktop, are in docs/images/sync-conflict from tests/sync-conflict-card.live.mjs, with behavior in tests/sync-conflicts.test.mjs and tests/sync-conflict-card.test.mjs.",
+  "reviewedAt": "2026-12-11T05:09:48.630Z",
+  "reviewPath": "docs/visual/reviews/approval-8d42a26998af92f1c1222905c3fd2758d38b10d9cf5384ae5402ad9bbfd8944c.json",
+  "reviewHash": "8d42a26998af92f1c1222905c3fd2758d38b10d9cf5384ae5402ad9bbfd8944c"
 }
