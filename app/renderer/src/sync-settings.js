@@ -1,0 +1,126 @@
+// Settings › Barkpark › Cloud sync (P4 slice 6, #7). Connect this profile's library to a cloud library, see in
+// plain words what sync is doing, sync now, or disconnect. Below it, the summary and conflict cards from
+// sync-conflict.js. The work happens in main/sync-service.js; the token goes in once, on Connect, and is never
+// shown again. Hidden when this profile has no library of its own on this computer to sync.
+import { esc } from './ui.js';
+import { renderSyncSection } from './sync-conflict.js';
+
+let serial = 0;
+const host = server => { try { return new URL(server).host; } catch { return String(server || ''); } };
+const at = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+// What sync is doing, in one or two plain sentences, and whether it needs the person (kind 'error').
+export function describeSync(status, { time = at } = {}) {
+  if (!(status?.connected ?? status?.configured)) return { text: 'Not connected. Your notes stay in the library on this computer.', kind: '' };
+  if (status.unlocked === false) return { text: 'This computer can’t unlock the saved token. Disconnect, then connect again with the token.', kind: 'error' };
+  const runner = status.runner || {};
+  if (status.available === false || runner.state === 'off') return { text: 'Paused until the library on this computer has started. Nothing is lost meanwhile.', kind: '' };
+  switch (runner.state) {
+    case 'running': return { text: 'Syncing…', kind: '' };
+    case 'synced': return { text: 'Up to date with the cloud library.', kind: 'ok' };
+    case 'offline': return { text: `Offline: the cloud library can’t be reached. Your edits are kept on this computer and sent when it can be reached${runner.nextAttemptAt ? ` (next try at ${time(runner.nextAttemptAt)})` : ''}.`, kind: '' };
+    case 'refused': return { text: 'The cloud library no longer accepts the token. Nothing was lost. Disconnect, then connect again with a new token.', kind: 'error' };
+    case 'failed': return runner.error?.side === 'local'
+      ? { text: 'Sync stopped: the library on this computer did not answer. Nothing was lost. Press Sync now to try again.', kind: 'error' }
+      : { text: `Sync stopped: the cloud library answered with an error${runner.error?.status ? ` (${runner.error.status})` : ''}. Nothing was lost. Press Sync now to try again.`, kind: 'error' };
+    default: return { text: 'Connected. The first sync starts in a moment.', kind: '' };
+  }
+}
+
+const field = (id, name, label, attrs = '', type = 'text') => `<label class="bw-sync-field" for="${id}-${name}"><span>${esc(label)}</span><input id="${id}-${name}" name="${name}" type="${type}" autocomplete="off" spellcheck="false" ${attrs}></label>`;
+
+// Draws the section into `box` and keeps it current. Returns a function that stops listening.
+export async function renderSyncSettings(box, sync) {
+  const id = 'bw-sync-cloud-' + (++serial);
+  let status, disposed = false;
+  try { status = await sync.status(); } catch { status = null; }
+  // #212's handlers answer `configured` only: a configured library is a connected one.
+  const connectedOf = value => Boolean(value?.connected ?? value?.configured);
+  if (!status || (!status.available && !connectedOf(status))) { box.hidden = true; box.innerHTML = ''; return () => {}; }
+  box.hidden = false;
+
+  const say = (text, kind = '') => { const line = box.querySelector('.bw-sync-state'); if (!line) return; line.textContent = text; line.classList.toggle('ok', kind === 'ok'); line.classList.toggle('err', kind === 'error'); };
+  const conflicts = () => { const list = box.querySelector('.bw-sync-conflicts'); if (list) renderSyncSection(list, sync); };
+
+  function drawConnected(value, notice = null) {
+    const cloud = value.cloud || {};
+    const where = cloud.server ? `${host(cloud.server)} · ${[cloud.workspace, cloud.project, cloud.dataset].filter(Boolean).join(' / ')}` : '';
+    box.innerHTML = `<h3 id="${id}-title">Cloud sync</h3>
+      <div class="bw-set" role="group" aria-labelledby="${id}-title"><div class="bw-set-text"><b>Cloud library</b>${where ? `<small>${esc(where)}</small>` : ''}<span class="bw-status bw-sync-state" role="status" aria-live="polite" tabindex="-1"></span></div>
+      <div class="bw-set-ctl"><button type="button" class="bw-btn" data-act="sync-now">Sync now</button><button type="button" class="bw-btn" data-act="sync-disconnect" aria-describedby="${id}-disconnect">Disconnect</button></div></div>
+      <p class="bw-sheet-hint" id="${id}-disconnect">Disconnect stops sync and forgets the token. Your notes on this computer stay as they are.</p>
+      <div class="bw-sync-conflicts" hidden></div>`;
+    const words = describeSync({ ...value, connected: true });
+    say(notice?.text || words.text, notice?.kind ?? words.kind);
+    const now = box.querySelector('[data-act="sync-now"]'), off = box.querySelector('[data-act="sync-disconnect"]');
+    now.onclick = async () => {
+      now.disabled = true; say('Syncing…');
+      let next = null;
+      try { next = await sync.runNow(); } catch { next = null; }
+      if (disposed) return;
+      now.disabled = false;
+      if (next && connectedOf(next)) { const w = describeSync({ ...next, connected: true }); say(w.text, w.kind); conflicts(); }
+      else say('Sync could not be started. Nothing was changed. Try again in a moment.', 'error');
+    };
+    off.onclick = async () => {
+      off.disabled = now.disabled = true;
+      let answer = null;
+      try { answer = await sync.disconnect(); } catch { answer = null; }
+      if (disposed) return;
+      if (!answer?.ok) { off.disabled = now.disabled = false; say('Sync could not be turned off. Try again in a moment.', 'error'); off.focus(); return; }
+      status = answer.status || { connected: false, available: true };
+      drawForm({ text: 'Disconnected. Your notes stay on this computer.', kind: '' });
+      box.querySelector(`#${id}-server`)?.focus();
+    };
+    conflicts();
+  }
+
+  function drawForm(notice = null) {
+    box.innerHTML = `<h3 id="${id}-title">Cloud sync</h3>
+      <form class="bw-sync-connect" aria-labelledby="${id}-title" novalidate>
+        <p class="bw-sheet-note">Connect a cloud library to keep this library and the cloud in step. Edits made offline are sent when the cloud can be reached again.</p>
+        <div class="bw-set bw-set-stack">${field(id, 'server', 'Cloud address', `placeholder="https://your-library.barkpark.cloud" inputmode="url" aria-describedby="${id}-status"`)}</div>
+        <div class="bw-set bw-sync-scope">${field(id, 'workspace', 'Workspace', `value="default" aria-describedby="${id}-status"`)}${field(id, 'project', 'Project', `value="default" aria-describedby="${id}-status"`)}${field(id, 'dataset', 'Dataset', `value="production" aria-describedby="${id}-status"`)}</div>
+        <div class="bw-set bw-set-stack">${field(id, 'token', 'Token', `placeholder="token" aria-describedby="${id}-token-help ${id}-status"`, 'password')}<small id="${id}-token-help">Kept encrypted on this computer and never shown again.</small></div>
+        <div class="bw-set"><div class="bw-set-text"><span class="bw-status bw-sync-state" id="${id}-status" role="status" aria-live="polite" tabindex="-1"></span></div><div class="bw-set-ctl"><button type="submit" class="bw-btn">Connect</button></div></div>
+      </form>`;
+    const form = box.querySelector('form');
+    const words = describeSync({ connected: false });
+    say(notice?.text || words.text, notice?.kind ?? words.kind);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const button = form.querySelector('[type="submit"]'), inputs = [...form.querySelectorAll('input')];
+      for (const input of inputs) input.removeAttribute('aria-invalid');
+      const value = Object.fromEntries(inputs.map(input => [input.name, input.value]));
+      button.disabled = true; form.setAttribute('aria-busy', 'true');
+      say('Checking the cloud library…');
+      let answer;
+      try { answer = await sync.connect(value); } catch { answer = { ok: false, code: 'failed', field: null, message: 'Barkdown could not connect. Nothing was saved. Try again in a moment.' }; }
+      if (disposed) return;
+      form.removeAttribute('aria-busy'); button.disabled = false;
+      if (answer?.ok) {
+        status = answer.status;
+        drawConnected(status, { text: 'Connected. The first sync has started.', kind: 'ok' });
+        box.querySelector('.bw-sync-state').focus();
+        return;
+      }
+      // Nothing was saved. Say why, mark the field to fix, and put focus there; the token is never kept in the page.
+      say(answer?.message || 'Barkdown could not connect. Nothing was saved.', 'error');
+      const wrong = answer?.field ? form.querySelector(`[name="${answer.field}"]`) : null;
+      if (wrong) { wrong.setAttribute('aria-invalid', 'true'); wrong.focus(); } else button.focus();
+    };
+  }
+
+  if (connectedOf(status)) drawConnected(status); else drawForm();
+  let lastState = status?.runner?.state ?? null;
+  const unsubscribe = typeof sync.onChanged === 'function' ? sync.onChanged(next => {
+    if (disposed || !connectedOf(next) || !box.querySelector('[data-act="sync-now"]')) return;
+    const w = describeSync({ ...next, connected: true });
+    say(w.text, w.kind);
+    // A run that ends may bring new conflicts: redraw them, unless the person is in the middle of one.
+    const state = next.runner?.state ?? null, list = box.querySelector('.bw-sync-conflicts');
+    if (state !== lastState && state !== 'running' && list && !list.contains(document.activeElement) && !list.querySelector('[aria-busy="true"]')) conflicts();
+    lastState = state;
+  }) : () => {};
+  return () => { disposed = true; unsubscribe?.(); };
+}

@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-11T18-27-15-282Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-11T18-27-15-282Z/comparison.json",
+  "manifestHash": "582d6490a80e081a3107156f838fd7dfc37f77fd8f187a255193202f4533ec22",
+  "reportHash": "0949479331c245d3ae4f1940e0a74e534386955acf3f99569d93d52a0ceed9cc",
+  "reviewer": "Agent review, barkdown #219 darwin recapture",
+  "note": "Darwin recapture of PR #219 at 40b8aaec (shots commit 6b7a609fb) on the MacBook Air (darwin 25.6.0, arm64), the darwin baseline machine; environmentChanged false, source not dirty. Compared with run 2026-12-11T16-10-12-540Z: 45 of 47 frames have no changed pixel; 2 small differences with no geometry change: workspace quick-open (one pixel at a glyph edge in the palette list) and workspace narrow (two pixels at the send button corner), anti-aliasing only. Inspected the two diffs and frames from settings, profiles, documents and goals. No UI regression. The fixture tour keeps Settings › Cloud sync hidden (no library of its own); its pictures are in docs/images/sync-settings and the conflict card's in docs/images/sync-conflict, behavior in tests/sync-settings.test.mjs, tests/sync-conflict-card.test.mjs and tests/sync-conflict-card.live.mjs (passed on this machine).",
+  "reviewedAt": "2026-12-11T18:30:16.577Z"
+}

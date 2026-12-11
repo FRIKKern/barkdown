@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu, session, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu, session, clipboard, powerMonitor } = require('electron');
 // First: decides once whether the CLI is fenced and drops the dev opt-in from this process's command line.
 const { relaunchArgs } = require('./cli-spawn');
 const path = require('path');
@@ -244,6 +244,8 @@ function reconcileLocal() {
       if (runtimeReadyHook && result.connection?.server) await runtimeReadyHook(profileId, result.connection).catch(error => console.error(`[recovery] launch check failed: ${error.message}`));
       if (s.barkpark.local?.enabled && s.barkpark.local.source) rememberRuntime(s.barkpark.local.source);
       profileConnection = result.connection; profileConnectionOwner = result.profileId; localStartupError = null; syncBarkparkEnv(); emitLocalStatus(localStatus());
+      // Sync (P4 slice 6, #7): the profile's own runtime is ready, so its cloud sync can run.
+      if (result.connection?.server) syncService(result.profileId)?.resume();
     }).catch(error => { localStartupError = error.message; try { syncBarkparkEnv(); } catch {} emitLocalStatus(localStatus()); throw error; });
     return localTransition;
   }
@@ -264,6 +266,35 @@ function reconcileLocal() {
   }).catch(error => { localStartupError = error.message; try { syncBarkparkEnv(); } catch {} emitLocalStatus(localStatus()); throw error; });
   return localTransition;
 }
+
+// ---------- cloud sync (P4, #7) ----------
+// One sync service per profile (main/sync-service.js): its cloud connection, its runner and the
+// conflict card's choices. A runner runs only while its profile is in front and that profile's
+// own runtime is ready; otherwise `local()` is null and the run reports `off`.
+const syncServices = new Map();
+function syncLocal(profileId) {
+  if (!profileService || profileService.view().profileId !== profileId || profileConnectionOwner !== profileId || !profileConnection?.server) return null;
+  if (!readSettings().barkpark.local?.enabled) return null;
+  const connection = profileConnection;
+  return {
+    server: connection.server, token: connection.token, workspace: 'default', project: 'default', dataset: connection.dataset || 'production',
+    assertOwned: async () => { authorityOwnership?.assertOwned(); return profileConnection === connection && profileService.view().profileId === profileId; },
+  };
+}
+function syncService(profileId = profileService?.view().profileId) {
+  if (!profileService || !profileRegistry || !profileId) return null;
+  if (!syncServices.has(profileId)) {
+    syncServices.set(profileId, require('./sync-service').createSyncService({
+      store: () => store.createStore(profileRegistry.storeFor(profileId).storeDir, { create: false }),
+      profileId: () => profileId, local: () => syncLocal(profileId),
+      encrypt, decrypt, prepareSecrets: () => credentialDurability.prepare(),
+      onStatus: status => { if (profileService?.view().profileId === profileId && win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('sync:changed', status); },
+    }));
+  }
+  return syncServices.get(profileId);
+}
+// The system's hint that the network or the machine is back: a runner that is offline tries at once.
+function syncOnline() { for (const service of syncServices.values()) service.online(); }
 
 // ---------- window ----------
 let shellFallbackNoticeShown = false;
@@ -615,18 +646,17 @@ function registerIpc() {
   handle('paperDrafts:clearUnsaved', input => unsavedWords().clear(input));
   handle('paperDrafts:unsaved', input => unsavedWords().find(input));
   handle('paperDrafts:read', key => paperDrafts().read(key));
-  // Sync conflicts (P4 slice 3, #7): the conflict card reads and settles what the push kept in conflict
-  // (main/sync-conflicts.js). Connecting a profile to a cloud library is the next slice; until it does, both
-  // ends are null, nothing is in conflict and the card never shows.
-  const syncConflicts = () => {
-    if (!profileService) return null;
-    const profileId = profileService.view().profileId;
-    return require('./sync-conflicts').createSyncConflicts({ store: () => store.createStore(profileRegistry.storeFor(profileId).storeDir, { create: false }), profileId: () => profileId, cloud: () => null, local: () => null });
-  };
-  handle('sync:status', () => syncConflicts()?.status() ?? { configured: false });
-  handle('sync:conflict', ({ type, id }) => syncConflicts()?.conflict(type, id) ?? null);
-  handle('sync:conflicts', () => syncConflicts()?.conflicts() ?? []);
-  handle('sync:resolve', ({ key, choice }) => syncConflicts()?.resolve(key, choice) ?? { ok: false, code: 'gone', message: 'Sync is not set up for this library.' });
+  // Cloud sync (P4 slices 3 and 6, #7): connect the profile to a cloud library, its runner's status, and the
+  // conflict card, which reads and settles what the push kept in conflict (main/sync-service.js). A choice runs
+  // inside the runner's `exclusive()`, so it never interleaves with a run.
+  handle('sync:status', () => syncService()?.status() ?? { configured: false });
+  handle('sync:conflict', ({ type, id }) => syncService()?.conflict(type, id) ?? null);
+  handle('sync:conflicts', () => syncService()?.conflicts() ?? []);
+  handle('sync:resolve', ({ key, choice }) => syncService()?.resolve(key, choice) ?? { ok: false, code: 'gone', message: 'Sync is not set up for this library.' });
+  handle('sync:connect', input => syncService()?.connect(input) ?? { ok: false, code: 'unavailable', field: null, message: 'Cloud sync needs this profile’s own library on this computer.' });
+  handle('sync:disconnect', () => syncService()?.disconnect() ?? { ok: true, status: { configured: false } });
+  handle('sync:runNow', () => syncService()?.runNow() ?? { configured: false });
+  handle('sync:online', () => { syncOnline(); return true; });
   handle('paperDrafts:copy', async ({ key, format }) => {
     if (!['text', 'record'].includes(format)) throw new Error('Unknown retained-draft copy format.');
     const record = paperDrafts().read(key), snapshot = record.content.draft.snapshot;
@@ -1063,6 +1093,8 @@ app.on('child-process-gone', (_e, details) => console.error(`[process] ${details
 app.whenReady().then(async () => {
   installUpdates();
   if (!ownsInstance) return;
+  // Waking from sleep: an offline sync runner tries at once (the window's `online` event does the same).
+  powerMonitor.on('resume', syncOnline);
   bootBusy = true;
   const { acquireAuthorityLease, createLegacyAdoption } = require('./legacy-authority-adoption');
   authorityOwnership = await acquireAuthorityLease(app.getPath('userData'));
@@ -1172,5 +1204,5 @@ app.on('before-quit', event => {
     return;
   }
 });
-app.on('will-quit', () => { adoptionView?.close(); authorityOwnership?.release(); browserBridgeInstance?.close(); require('./doc-channel').closeAll(); control?.close(); });
+app.on('will-quit', () => { for (const service of syncServices.values()) service.stop(); adoptionView?.close(); authorityOwnership?.release(); browserBridgeInstance?.close(); require('./doc-channel').closeAll(); control?.close(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

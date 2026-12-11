@@ -173,3 +173,39 @@ test('push: a new local paper is created in the cloud through Bulldocs, its tag 
   for (const field of DERIVED) assert.ok(!(field in creates[0].body), field);
   assert.equal(env.state().documents['["paper","fresh"]'].rev, env.cloudServer.get('paper', 'fresh')._rev);
 });
+
+// Barkpark #36582 makes every Bulldocs `/ops` request write a feed event, a revision and
+// webhooks (site autodeploy among them). So a run sends one batched `/ops` request per
+// changed paper on each side, never one per block op.
+test('one run sends ONE batched /ops request per changed paper on each side, however many blocks changed', async t => {
+  const env = await setup(t);
+  env.cloudServer.put('tag', 'planning', { title: 'planning' });
+  for (const id of ['alpha', 'beta', 'gamma']) env.cloudServer.put('paper', id, { ...SPINE, main_tag: 'planning', blocks: [para('p1', 'One'), para('p2', 'Two'), para('p3', 'Three'), para('p4', 'Four')] });
+  await env.pull();
+  env.tick();
+  // alpha changes here in four ways; beta in the cloud in four ways; gamma in different blocks on both sides.
+  await ops(env.localServer, 'alpha', [{ op: 'replace-block', id: 'p1', block: para('p1', 'One, laptop') }, { op: 'remove-block', id: 'p2' }, { op: 'append-block', block: para('n1', 'New, laptop') }, { op: 'move-block', id: 'p4', after: null }]);
+  await ops(env.cloudServer, 'beta', [{ op: 'replace-block', id: 'p2', block: para('p2', 'Two, cloud') }, { op: 'remove-block', id: 'p3' }, { op: 'append-block', block: para('n2', 'New, cloud') }, { op: 'move-block', id: 'p1', after: 'p4' }]);
+  await ops(env.localServer, 'gamma', [{ op: 'replace-block', id: 'p1', block: para('p1', 'One, laptop') }, { op: 'append-block', block: para('n3', 'New, laptop') }]);
+  await ops(env.cloudServer, 'gamma', [{ op: 'replace-block', id: 'p4', block: para('p4', 'Four, cloud') }, { op: 'remove-block', id: 'p3' }]);
+  env.tick();
+  const mark = { cloud: env.cloudServer.requests.length, local: env.localServer.requests.length };
+  await env.pull();
+  const pushed = await env.push();
+  assert.deepEqual(pushed.conflicts, []);
+  const opsPerPaper = (server, from) => {
+    const counts = {};
+    for (const r of server.requests.slice(from)) { const m = r.method === 'POST' && r.path.match(/^\/v1\/plugins\/bulldocs\/papers\/([^/]+)\/ops$/); if (m) counts[m[1]] = (counts[m[1]] || 0) + 1; }
+    return counts;
+  };
+  assert.deepEqual(opsPerPaper(env.cloudServer, mark.cloud), { alpha: 1, gamma: 1 }, 'one batch per changed paper to the cloud');
+  assert.deepEqual(opsPerPaper(env.localServer, mark.local), { beta: 1, gamma: 1 }, 'one batch per changed paper to this computer');
+  assert.deepEqual(texts(env.cloudServer.get('paper', 'alpha')), texts(env.localServer.get('paper', 'alpha')));
+  assert.deepEqual(texts(env.localServer.get('paper', 'beta')), texts(env.cloudServer.get('paper', 'beta')));
+  assert.deepEqual(texts(env.cloudServer.get('paper', 'gamma')), ['p1:One, laptop', 'p2:Two', 'p4:Four, cloud', 'n3:New, laptop']);
+  assert.deepEqual(texts(env.localServer.get('paper', 'gamma')), texts(env.cloudServer.get('paper', 'gamma')));
+  env.tick();
+  const quiet = { cloud: env.cloudServer.requests.length, local: env.localServer.requests.length };
+  await env.pull(); await env.push();
+  assert.deepEqual([opsPerPaper(env.cloudServer, quiet.cloud), opsPerPaper(env.localServer, quiet.local)], [{}, {}], 'a further run sends no ops');
+});
