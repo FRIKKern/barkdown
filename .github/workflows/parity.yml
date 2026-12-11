@@ -52,7 +52,7 @@ jobs:
     # Decides whether the rows run: true on schedule and dispatch, and on a pull request whose diff from its
     # merge base with the base branch's current tip touches an editor path. Blob-free history is enough for
     # names; a missing commit or failed fetch fails the job, and parity-gate then fails instead of passing an
-    # unchecked pull request.
+    # unchecked pull request. The same diff decides whether the two-way sync job runs (sync paths below).
     name: changes
     if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-latest
@@ -61,6 +61,7 @@ jobs:
       contents: read
     outputs:
       editor: ${{ steps.decide.outputs.editor }}
+      sync: ${{ steps.decide.outputs.sync }}
     steps:
       - uses: actions/checkout@v4
         if: github.event_name == 'pull_request'
@@ -77,7 +78,8 @@ jobs:
         run: |
           if [ "$EVENT" != pull_request ]; then
             echo "editor=true" >> "$GITHUB_OUTPUT"
-            echo "$EVENT: the rows run"
+            echo "sync=true" >> "$GITHUB_OUTPUT"
+            echo "$EVENT: the rows and the two-way sync run"
             exit 0
           fi
           # The base branch as it is now, not as the event payload last saw it.
@@ -87,6 +89,7 @@ jobs:
           changed="$RUNNER_TEMP/parity-changed"
           git -c core.quotePath=false diff --name-only -z --no-renames "refs/parity/base...$HEAD_SHA" > "$changed"
           editor=false
+          sync=false
           while IFS= read -r -d '' f; do
             case "$f" in
               app/BARKPARK_REF | app/renderer/vendor/* | app/main/canvas-bundle.js | app/main/barkpark.js | \
@@ -103,10 +106,22 @@ jobs:
               app/tests/editor-*.live.mjs)
                 case "$f" in app/tests/editor-*/*) ;; *) editor=true ;; esac ;;
             esac
-            if [ "$editor" = true ]; then echo "Editor path: $f"; break; fi
+            if [ "$editor" = true ] && [ -z "${editor_path:-}" ]; then editor_path="$f"; echo "Editor path: $f"; fi
+            # What the two-way sync job runs: the sync code, the runtime launcher it boots both servers with,
+            # the test and its Barkpark pin.
+            case "$f" in
+              app/main/sync-* | app/main/store.js | app/main/local-barkpark-* | app/main/runtime-build.js | \
+              app/main/runtime-orphan.js | app/main/file-lease.js | app/main/external-resource.js | \
+              app/tests/sync-two-way.* | \
+              .github/workflows/parity.yml)
+                if [ "$sync" = false ]; then echo "Sync path: $f"; fi
+                sync=true ;;
+            esac
+            if [ "$editor" = true ] && [ "$sync" = true ]; then break; fi
           done < "$changed"
           echo "editor=$editor" >> "$GITHUB_OUTPUT"
-          echo "$(tr -cd '\0' < "$changed" | wc -c | tr -d ' ') changed files from the merge base with $BASE_REF; editor=$editor"
+          echo "sync=$sync" >> "$GITHUB_OUTPUT"
+          echo "$(tr -cd '\0' < "$changed" | wc -c | tr -d ' ') changed files from the merge base with $BASE_REF; editor=$editor sync=$sync"
   parity:
     name: Parity rows against a local Barkpark
     needs: changes
@@ -230,6 +245,88 @@ jobs:
             app/test-results/editor-gap-assertions/
           if-no-files-found: ignore
           retention-days: 7
+  sync-two-way:
+    # The two-way sync acceptance of #7 (app/tests/sync-two-way.integration.mjs): two real Barkpark runtimes on
+    # this runner, a "cloud" and a "laptop", each booted the way Barkdown boots a profile's own runtime
+    # (main/local-barkpark-source.js: a private Postgres cluster and the dev build of a checkout, on loopback
+    # ports above 18000), with the laptop cut off, edited on both sides and reconnected. Plain Node: no
+    # Electron, no Xvfb, no Postgres service (each runtime runs its own cluster). Barkpark at its own pin,
+    # app/tests/sync-two-way.barkpark-ref, not app/BARKPARK_REF: the sync needs the changed-since feed and the
+    # history since a rev, which the parity pin predates, and moving that pin is an editor upgrade.
+    # A normal check for now: parity-gate does not wait for it and no ruleset requires it.
+    name: Two-way sync against two local Barkparks
+    needs: changes
+    if: (github.event.action != 'edited' || github.event.changes.base) && needs.changes.outputs.sync == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The test loads only app/main and app/shared; the rest of the tree is not needed.
+          sparse-checkout: |
+            app/main
+            app/shared
+            app/tests
+      - id: ref
+        name: Resolve the Barkpark ref
+        run: |
+          ref="$(tr -d '[:space:]' < app/tests/sync-two-way.barkpark-ref)"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "Barkpark @ $ref"
+      - uses: actions/checkout@v4
+        with:
+          repository: FRIKKern/barkpark
+          ref: ${{ steps.ref.outputs.ref }}
+          path: barkpark
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: barkpark/.tool-versions
+          version-type: strict
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Cache Barkpark deps and build
+        uses: actions/cache@v4
+        with:
+          path: |
+            barkpark/api/deps
+            barkpark/api/_build
+          key: barkpark-dev-${{ runner.os }}-${{ hashFiles('barkpark/api/mix.lock') }}-${{ steps.ref.outputs.ref }}
+          restore-keys: |
+            barkpark-dev-${{ runner.os }}-${{ hashFiles('barkpark/api/mix.lock') }}-
+            barkpark-dev-${{ runner.os }}-
+      - name: Postgres server tools (each runtime runs initdb and pg_ctl itself; no default cluster is created)
+        run: |
+          server() { ls /usr/lib/postgresql/*/bin/pg_ctl 2>/dev/null | sort -V | tail -n 1 | xargs -r dirname || true; }
+          bin="$(server)"
+          if [ -z "$bin" ]; then
+            sudo mkdir -p /etc/postgresql-common/createcluster.d
+            echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.d/no-main-cluster.conf
+            sudo apt-get update -q
+            sudo apt-get install -y -q postgresql
+            bin="$(server)"
+          fi
+          test -x "$bin/initdb" && test -x "$bin/pg_ctl"
+          echo "$bin" >> "$GITHUB_PATH"
+          echo "Postgres server tools: $bin"
+      - name: Build Barkpark (the dev build each runtime copies; the test never compiles)
+        working-directory: barkpark/api
+        env:
+          MIX_ENV: dev
+        run: |
+          mix local.hex --force >/dev/null
+          mix local.rebar --force >/dev/null
+          mix deps.get
+          mix compile
+      - name: Two-way sync, end to end
+        working-directory: app
+        env:
+          BARKDOWN_SYNC_BARKPARK: ${{ github.workspace }}/barkpark
+        # --test-reporter=spec prints each case; a skip would mean the variable did not arrive, so it fails.
+        run: |
+          node --test --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/sync.tap" tests/sync-two-way.integration.mjs
+          if grep -q '# SKIP' "$RUNNER_TEMP/sync.tap"; then echo '::error::a two-way sync test was skipped'; exit 1; fi
   parity-gate:
     # The check a ruleset requires. It always reports: green when no editor path changed, green when the
     # rows ran and passed, red otherwise (rows failed, cancelled or timed out, or changes itself did not finish).
