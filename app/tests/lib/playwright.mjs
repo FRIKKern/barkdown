@@ -7,12 +7,15 @@
 //   tried to write one it did not look at fails and names it;
 // - at the end of the run it prints one line, "screenshots checked: N", N being the pictures the check looked at,
 //   and adds the same N to the chain's record (lib/screenshot-count.mjs), read by the chain's last row.
+// - on a machine marked with ~/.config/fleet/no-browser (lib/no-browser.mjs) every launch, of a browser or of
+//   Electron, is refused before Playwright starts anything.
 // Call sites stay as they are: page.screenshot() and friends are checked wherever they are written.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { refuseMachineText } from '../visual-machine-text.mjs';
 import { addToRecord } from './screenshot-count.mjs';
 import { fixLaunch } from './launch-fixtures.mjs';
+import { assertBrowserAllowed } from './no-browser.mjs';
 
 const playwright = createRequire(import.meta.url)('playwright');
 export const { chromium, firefox, webkit, _electron, devices, selectors, errors, request } = playwright;
@@ -22,6 +25,8 @@ export { REAL_TOOLS, profileProblem, LAUNCH } from './launch-fixtures.mjs';
 const HOOKED = Symbol.for('barkdown.capture-hook');
 const RAW_CDP = new Set(['Page.captureScreenshot', 'Page.startScreencast']);
 const RAW_MAIN = /\b(?:capturePage|desktopCapturer)\b/;
+// BrowserType.launch and launchPersistentContext, Electron.launch: every protocol call that starts a process.
+const LAUNCHES = /^launch/;
 
 // The run's one count, shared by every copy of this module in the process: pictures the check looked at, and
 // pictures Playwright wrote to a file (each one the check looked at). The hook's tests read it.
@@ -36,6 +41,7 @@ if (typeof connection.sendMessageToServer !== 'function') {
 if (!connection.sendMessageToServer[HOOKED]) {
   const send = connection.sendMessageToServer;
   const hooked = async function (object, method, params, options) {
+    if (LAUNCHES.test(method)) assertBrowserAllowed();
     if (method === 'screenshot' && (object._type === 'Page' || object._type === 'ElementHandle')) {
       const page = object._type === 'Page' ? object : (await object.ownerFrame())?.page();
       if (!page) throw new Error('Refusing to capture: this element is in no page whose text can be checked.');

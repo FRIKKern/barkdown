@@ -17,9 +17,10 @@ on:
         type: string
 permissions:
   contents: read
+# A newer push to a pull request cancels its older run; the weekly and hand-started runs are never cancelled.
 concurrency:
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: true
+  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   desktop:
     name: Desktop suite (${{ matrix.os }})
