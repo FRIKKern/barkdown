@@ -2,6 +2,7 @@
   "capturedAt": "2026-12-11T18:26:45.635Z",
   "barkdownCommit": "40b8aaecc16638b0ff85b0b716e71ec135a7b3ae",
   "barkdownTreeDirty": false,
+  "uiExemptions": [{"commit": "aae96ae0cb448799197a6281e6ac87c024bc38c5", "reason": "sync-pull.js and sync-push.js keep the changes cursor as the opaque string Barkpark main sends (barkpark#36447), resume from the latest one, start a refused one over from 0, and read a version 1 decimal cursor; sync-conflicts.js reads the last-synced time from the new state (same value); tests, the e2e pin and a README changelog line (#7). Main process only; no renderer change. No pixel can move.", "date": "2026-12-11"}],
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
