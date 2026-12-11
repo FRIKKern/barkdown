@@ -11,6 +11,7 @@ import { state } from './state.js';
 import { modelsFor, defaultModelLabel } from './models.js';
 import { openDialog, askConfirm } from './dialogs.js';
 import { ensureCanvasBundle, describeCanvasBundle, refreshCanvasBundleAfterSettings } from './canvas-bundle.js';
+import { renderSyncSection } from './sync-conflict.js';
 
 const api = window.barkdown;
 
@@ -124,6 +125,7 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
         ${setting('Dataset', '', `<input id="bp-dataset" type="text" aria-label="Dataset" style="width:180px">`)}
         <div class="bw-set"><div class="bw-set-text"><span class="bw-status" id="bp-bundle">${esc(describeCanvasBundle())}</span></div></div>
         <div class="bw-set"><div class="bw-set-text"><span class="bw-status" id="bp-status" aria-live="polite"></span></div><div class="bw-set-ctl"><button type="button" class="bw-btn" data-act="test">${iconHtml('plug-zap', 13)}Test connection</button></div></div>
+        <div id="bp-sync" hidden></div>
         <h3>Writing</h3>
         ${switchHtml('bp-writes', 'Allow fenced writes to Barkpark', 'Off by default. When on, you and the assistant can edit papers directly, with revision checks and Undo for assistant edits.')}
         ${`<h3>Library switch</h3>
@@ -226,6 +228,7 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
     q('[data-act="local-retry"]').disabled = ['starting', 'recovering', 'stopping'].includes(value.phase) || !s.barkpark.local?.enabled;
   };
   api.barkpark.localStatus().then(showLocal).catch(() => {});
+  if (api.sync) renderSyncSection(q('#bp-sync'), api.sync);
   const unsubscribeLocal = api.barkpark.onLocalStatus(showLocal);
   q('[data-act="local-source"]').onclick = async () => { const folder = await api.app.pickFolder(); if (folder) { q('#bp-source').value = folder; markDirty(); } };
   q('[data-act="local-logs"]').onclick = () => api.app.openPath(localDataDir || s.userData);

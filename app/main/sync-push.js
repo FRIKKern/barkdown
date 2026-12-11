@@ -355,4 +355,8 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
   return tally;
 }
 
-module.exports = { pushChanges, cloudTarget, rebase, mergeBlocks, patchBody };
+module.exports = {
+  pushChanges, cloudTarget, rebase, mergeBlocks, patchBody,
+  // Shared with the conflict card (sync-conflicts.js): its writes go up the same fenced, idempotent path.
+  internals: { idempotencyKey, writtenRev, equal, isDeletion },
+};

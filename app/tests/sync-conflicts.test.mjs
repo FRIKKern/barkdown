@@ -1,0 +1,296 @@
+// P4 slice 3 (#7): the conflict card's comparison and its three ways out.
+// Both ends are the contract fakes from slices 1 and 2 on port 0
+// (tests/fixtures/sync-barkpark-fake.mjs); no real or production Barkpark is contacted.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
+const require = createRequire(import.meta.url);
+const { pullChanges, localTarget, stateName, OVERLAP_MS } = require('../main/sync-pull');
+const { pushChanges, cloudTarget } = require('../main/sync-push');
+const { resolveConflict, findConflict, syncStatus, createSyncConflicts, wordDiff } = require('../main/sync-conflicts');
+const { createStore } = require('../main/store');
+
+const PROFILE = '33333333-3333-4333-8333-333333333333';
+const block = (id, text) => ({ id, _type: 'block', style: 'normal', text });
+const KEY = id => JSON.stringify(['note', id]);
+const changedWords = runs => runs.filter(([, changed]) => changed).map(([text]) => text.trim());
+
+async function setup(t) {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-conflicts-'));
+  const cloudServer = await startFakeBarkpark({ workspace: 'acme', project: 'notes', token: 'cloud-token' });
+  const localServer = await startFakeBarkpark({ workspace: 'default', project: 'default', token: 'local-token', projectId: 'local' });
+  t.after(async () => { await cloudServer.close(); await localServer.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const store = createStore(path.join(root, 'profile'));
+  const cloudOptions = { server: cloudServer.url, token: cloudServer.token, workspace: 'acme', project: 'notes', dataset: 'production' };
+  const localOptions = { server: localServer.url, token: localServer.token, workspace: 'default', project: 'default', dataset: 'production', assertOwned: async () => true };
+  const cloud = cloudTarget(cloudOptions), local = localTarget(localOptions);
+  let clock = 1_000_000;
+  const file = () => store.filePath(stateName(PROFILE, cloud.scope));
+  const env = {
+    store, cloud, local, cloudServer, localServer, cloudOptions, localOptions,
+    now: () => clock,
+    tick(ms = OVERLAP_MS + 1) { clock += ms; },
+    pull: () => pullChanges({ store, profileId: PROFILE, cloud, local, now: () => clock }),
+    push: () => pushChanges({ store, profileId: PROFILE, cloud, local, now: () => clock }),
+    resolve: (id, choice) => resolveConflict({ store, profileId: PROFILE, cloud, local, key: KEY(id), choice, now: () => clock }),
+    view: id => findConflict({ store, profileId: PROFILE, scope: cloud.scope }, 'note', id),
+    mutates: () => cloudServer.requests.filter(r => r.method === 'POST' && r.path.includes('/data/mutate/')),
+    localWrites: () => localServer.requests.filter(r => r.method === 'POST').length,
+    state: () => JSON.parse(fs.readFileSync(file(), 'utf8')),
+    stateText: () => fs.readFileSync(file(), 'utf8'),
+  };
+  return env;
+}
+
+const fields = doc => { const { _id, _type, _rev, _updatedAt, ...rest } = doc; return rest; };
+function editLocal(env, id, change) { env.localServer.put('note', id, change(structuredClone(fields(env.localServer.get('note', id))))); }
+function editCloud(env, id, change) { env.cloudServer.put('note', id, change(structuredClone(fields(env.cloudServer.get('note', id))))); }
+
+// One note edited in the same block and in its title on both sides, then pushed: a conflict.
+async function inConflict(env, id = 'alpha') {
+  env.cloudServer.put('note', id, { title: 'Alpha', tags: ['work'], blocks: [block('a1', 'One'), block('a2', 'The quick brown fox'), block('a3', 'Three')] });
+  await env.pull();
+  env.tick();
+  editLocal(env, id, d => ({ ...d, title: 'Alpha, mine', blocks: [d.blocks[0], block('a2', 'The quick red fox'), d.blocks[2], block('n-local', 'Written offline')] }));
+  editCloud(env, id, d => ({ ...d, title: 'Alpha, theirs', blocks: [d.blocks[0], block('a2', 'The slow brown fox'), d.blocks[2]] }));
+  const pushed = await env.push();
+  assert.deepEqual(pushed.conflicts.map(c => [c.docId, c.reason]), [[id, 'overlap']]);
+  env.tick();
+  return { local: env.localServer.get('note', id), cloud: env.cloudServer.get('note', id) };
+}
+
+// After a settled conflict, the next push and pull agree and send or write nothing.
+async function quiet(env) {
+  const mutates = env.mutates().length, localWrites = env.localWrites();
+  env.tick();
+  const pushed = await env.push();
+  assert.deepEqual([pushed.pushed, pushed.created, pushed.conflicts], [0, 0, []], 'the next push sends nothing');
+  env.tick();
+  const pulled = await env.pull();
+  assert.deepEqual([pulled.written, pulled.held], [0, []], 'the next pull writes nothing');
+  assert.equal(env.mutates().length, mutates);
+  assert.equal(env.localWrites(), localWrites);
+  assert.deepEqual(env.state().conflicts, {});
+  assert.deepEqual(env.state().held, {});
+}
+
+test('the card compares the two versions by field and by block, word by word', async t => {
+  const env = await setup(t);
+  await inConflict(env);
+  const view = env.view('alpha');
+  assert.equal(view.title, 'Alpha, mine');
+  assert.equal(view.reason, 'overlap');
+  assert.deepEqual(view.choices, ['mine', 'theirs', 'both']);
+  assert.equal(view.copyTitle, 'Alpha, theirs (cloud version)');
+  assert.deepEqual(view.fields.map(f => [f.field, f.label, f.overlap]), [['title', 'Title', true]], 'unchanged fields such as tags are left out');
+  assert.deepEqual(changedWords(view.fields[0].local), ['mine']);
+  assert.deepEqual(changedWords(view.fields[0].cloud), ['theirs']);
+  assert.deepEqual(view.blocks.map(b => [b.id, b.change, b.overlap]), [['a2', 'changed', true], ['n-local', 'local_only', false]]);
+  assert.deepEqual(changedWords(view.blocks[0].local.text), ['quick', 'red']);
+  assert.deepEqual(changedWords(view.blocks[0].cloud.text), ['slow', 'brown']);
+  assert.equal(view.blocks[0].local.at, 2);
+  assert.equal(view.blocks[1].cloud, null);
+  assert.equal(view.sameBlocks, 2);
+  assert.equal(findConflict({ store: env.store, profileId: PROFILE, scope: env.cloud.scope }, 'note', 'nothing'), null);
+  const status = syncStatus({ store: env.store, profileId: PROFILE, scope: env.cloud.scope });
+  assert.deepEqual(status.conflicts.map(c => [c.docId, c.title]), [['alpha', 'Alpha, mine']]);
+  assert.equal(status.waiting, 0);
+  assert.equal(status.lastSynced, new Date(1_000_000 + OVERLAP_MS + 1).toISOString());
+});
+
+test('word diff marks only the words the other side lacks', () => {
+  const [a, b] = wordDiff('keep the old line', 'keep the new line here');
+  assert.deepEqual(changedWords(a), ['old']);
+  assert.deepEqual(changedWords(b), ['new', 'here']);
+  assert.equal(a.map(([text]) => text).join(''), 'keep the old line');
+  const [c, d] = wordDiff('Cabin trip, two nights', 'Cabin trip (final)');
+  assert.deepEqual(changedWords(c), [',', 'two', 'nights'], 'punctuation does not hide a shared word');
+  assert.deepEqual(changedWords(d), ['(final)']);
+});
+
+test('keep mine sends the local version under the shown cloud rev and clears the conflict', async t => {
+  const env = await setup(t);
+  const { local, cloud } = await inConflict(env);
+  const localWrites = env.localWrites();
+  const result = await env.resolve('alpha', 'mine');
+  assert.deepEqual([result.choice, result.docId, result.copy], ['mine', 'alpha', undefined]);
+  const sent = env.mutates().at(-1);
+  assert.equal(sent.body.mutations[0].patch.ifRevisionID, cloud._rev, 'fenced on the cloud rev the card showed');
+  assert.match(sent.idempotencyKey, /^[0-9a-f]{64}$/);
+  assert.deepEqual(Object.keys(sent.body.mutations[0].patch.set).sort(), ['blocks', 'title'], 'only what differs is sent');
+  const now = env.cloudServer.get('note', 'alpha');
+  assert.deepEqual([now.title, now.blocks.map(b => b.text)], ['Alpha, mine', ['One', 'The quick red fox', 'Three', 'Written offline']]);
+  assert.equal(env.localWrites(), localWrites, 'the local copy is already the chosen one');
+  assert.equal(env.localServer.get('note', 'alpha')._rev, local._rev);
+  const entry = env.state().documents[KEY('alpha')];
+  assert.deepEqual([entry.rev, entry.localRev], [now._rev, local._rev]);
+  await quiet(env);
+});
+
+test('keep theirs puts the cloud version in the local copy and writes nothing to the cloud', async t => {
+  const env = await setup(t);
+  const { cloud } = await inConflict(env);
+  const mutates = env.mutates().length;
+  await env.resolve('alpha', 'theirs');
+  assert.equal(env.mutates().length, mutates, 'no cloud write');
+  assert.deepEqual(env.cloudServer.get('note', 'alpha'), cloud);
+  const localNow = env.localServer.get('note', 'alpha');
+  assert.deepEqual([localNow.title, localNow.blocks], [cloud.title, cloud.blocks]);
+  const entry = env.state().documents[KEY('alpha')];
+  assert.deepEqual([entry.rev, entry.localRev], [cloud._rev, localNow._rev]);
+  await quiet(env);
+});
+
+test('keep both keeps mine in the note and saves the cloud version as a new note on both sides', async t => {
+  const env = await setup(t);
+  const { local, cloud } = await inConflict(env);
+  const result = await env.resolve('alpha', 'both');
+  assert.match(result.copy.docId, /^alpha-copy-[0-9a-f]{6}$/);
+  assert.equal(result.copy.title, 'Alpha, theirs (cloud version)');
+  const [create, patch] = env.mutates().slice(-2).map(r => r.body.mutations[0]);
+  assert.ok(create.create, 'the copy is a create: an existing id is refused, never overwritten');
+  assert.equal(patch.patch.ifRevisionID, cloud._rev);
+  const copyCloud = env.cloudServer.get('note', result.copy.docId), copyLocal = env.localServer.get('note', result.copy.docId);
+  assert.deepEqual(copyCloud.blocks, cloud.blocks, 'the cloud version is kept whole in the copy');
+  assert.deepEqual([copyCloud.title, copyCloud.tags], ['Alpha, theirs (cloud version)', ['work']]);
+  assert.deepEqual(fields(copyLocal), fields(copyCloud));
+  assert.deepEqual(fields(env.cloudServer.get('note', 'alpha')), fields(local), 'the note holds my version');
+  assert.equal(env.localServer.get('note', 'alpha')._rev, local._rev);
+  const docs = env.state().documents;
+  assert.equal(docs[KEY(result.copy.docId)].rev, copyCloud._rev);
+  assert.equal(docs[KEY(result.copy.docId)].localRev, copyLocal._rev);
+  await quiet(env);
+});
+
+test('keep both after a lost reply makes one copy, not two', async t => {
+  const env = await setup(t);
+  await inConflict(env);
+  env.cloudServer.dropNextReply();
+  const before = env.stateText(), localWrites = env.localWrites();
+  await assert.rejects(env.resolve('alpha', 'both'), e => e.code === 'sync_transport');
+  assert.equal(env.stateText(), before);
+  assert.equal(env.localWrites(), localWrites);
+  env.cloudServer.forgetIdempotency(); // past the replay window: the create meets its own copy
+  const result = await env.resolve('alpha', 'both');
+  const copies = [...new Set(env.cloudServer.requests.filter(r => r.body?.mutations?.[0]?.create).map(r => r.body.mutations[0].create._id))];
+  assert.deepEqual(copies, [result.copy.docId]);
+  assert.equal(env.cloudServer.revisionsOf('note', result.copy.docId).length, 1, 'the copy was written once');
+  await quiet(env);
+});
+
+for (const [label, status, code] of [['a refused sign-in', 401, 'unauthorized'], ['a server error', 500, 'internal']]) {
+  test(`a failed resolve (${label}) changes nothing local and the card says so`, async t => {
+    const env = await setup(t);
+    const { local, cloud } = await inConflict(env);
+    for (const choice of ['mine', 'both']) {
+      const before = env.stateText(), localWrites = env.localWrites();
+      env.cloudServer.refuseNext(status, code, /\/data\/mutate\//);
+      const service = createSyncConflicts({ store: () => env.store, profileId: () => PROFILE, cloud: () => env.cloudOptions, local: () => env.localOptions, now: env.now });
+      const answer = await service.resolve(KEY('alpha'), choice);
+      assert.equal(answer.ok, false);
+      assert.equal(answer.code, status === 401 ? 'refused' : 'failed');
+      assert.match(answer.message, /Nothing was changed on this computer/);
+      assert.doesNotMatch(answer.message, /cloud-token/);
+      assert.equal(answer.view.docId, 'alpha', 'the card stays, with both versions');
+      assert.equal(env.stateText(), before, 'the sync state is byte-identical');
+      assert.equal(env.localWrites(), localWrites, 'no local write');
+      assert.deepEqual(env.localServer.get('note', 'alpha'), local);
+    }
+    assert.deepEqual(fields(env.cloudServer.get('note', 'alpha')), fields(cloud));
+    // Once the cloud answers again, the same choice goes through.
+    await env.resolve('alpha', 'mine');
+    await quiet(env);
+  });
+}
+
+test('an unreachable cloud changes nothing and says so in plain words', async t => {
+  const env = await setup(t);
+  await inConflict(env);
+  const before = env.stateText();
+  const localWrites = env.localWrites();
+  // The same cloud, gone off the network: every request to it fails before an answer.
+  const offline = (url, init) => (String(url).startsWith(env.cloudServer.url) ? Promise.reject(new TypeError('fetch failed')) : fetch(url, init));
+  const service = createSyncConflicts({ store: () => env.store, profileId: () => PROFILE, cloud: () => env.cloudOptions, local: () => env.localOptions, fetchImpl: offline, now: env.now });
+  const answer = await service.resolve(KEY('alpha'), 'theirs');
+  assert.deepEqual([answer.ok, answer.code], [false, 'offline']);
+  assert.match(answer.message, /could not be reached\. Nothing was changed on this computer/);
+  assert.equal(answer.view.docId, 'alpha');
+  assert.equal(env.stateText(), before);
+  assert.equal(env.localWrites(), localWrites);
+});
+
+test('a cloud edit made while the card was open is shown first, never overwritten', async t => {
+  const env = await setup(t);
+  await inConflict(env);
+  editCloud(env, 'alpha', d => ({ ...d, blocks: [...d.blocks, block('late', 'Added while you were choosing')] }));
+  const newer = env.cloudServer.get('note', 'alpha'), mutates = env.mutates().length, localWrites = env.localWrites();
+  await assert.rejects(env.resolve('alpha', 'mine'), e => e.code === 'sync_moved');
+  assert.equal(env.mutates().length, mutates, 'nothing was written');
+  assert.equal(env.localWrites(), localWrites);
+  assert.deepEqual(env.cloudServer.get('note', 'alpha'), newer);
+  const view = env.view('alpha');
+  assert.equal(view.cloud.rev, newer._rev, 'the comparison now shows the newest cloud version');
+  assert.ok(view.blocks.some(b => b.id === 'late' && b.change === 'cloud_only'));
+  await env.resolve('alpha', 'mine');
+  assert.equal(env.mutates().at(-1).body.mutations[0].patch.ifRevisionID, newer._rev);
+  await quiet(env);
+});
+
+test('a note deleted in the cloud: keep mine restores it, keep theirs deletes it here too', async t => {
+  for (const choice of ['mine', 'theirs']) {
+    await t.test(choice, async t => {
+      const env = await setup(t);
+      env.cloudServer.put('note', 'gone', { title: 'Gone', blocks: [block('g1', 'Still here')] });
+      await env.pull();
+      env.tick();
+      editLocal(env, 'gone', d => ({ ...d, blocks: [block('g1', 'Still here, edited')] }));
+      env.cloudServer.remove('note', 'gone');
+      await env.pull();
+      env.tick();
+      const pushed = await env.push();
+      assert.deepEqual(pushed.conflicts.map(c => c.reason), ['cloud_deleted']);
+      const view = env.view('gone');
+      assert.deepEqual([view.choices, view.cloud.deleted, view.copyTitle], [['mine', 'theirs'], true, null]);
+      assert.deepEqual(view.blocks.map(b => b.change), ['local_only']);
+      await env.resolve('gone', choice);
+      if (choice === 'mine') assert.equal(env.cloudServer.get('note', 'gone').blocks[0].text, 'Still here, edited');
+      else { assert.equal(env.localServer.get('note', 'gone'), null); assert.equal(env.cloudServer.get('note', 'gone'), null); }
+      await quiet(env);
+    });
+  }
+});
+
+test('a note deleted here but changed in the cloud: keep mine deletes it under the shown rev', async t => {
+  const env = await setup(t);
+  env.cloudServer.put('note', 'beta', { title: 'Beta', blocks: [block('b1', 'Body')] });
+  await env.pull();
+  env.tick();
+  env.localServer.remove('note', 'beta');
+  editCloud(env, 'beta', d => ({ ...d, blocks: [block('b1', 'Body, changed in the cloud')] }));
+  const pushed = await env.push();
+  assert.deepEqual(pushed.conflicts.map(c => c.reason), ['cloud_changed_local_deleted']);
+  const cloud = env.cloudServer.get('note', 'beta');
+  const view = env.view('beta');
+  assert.deepEqual([view.local.deleted, view.choices], [true, ['mine', 'theirs']]);
+  assert.deepEqual(view.blocks.map(b => b.change), ['cloud_only']);
+  await env.resolve('beta', 'mine');
+  assert.deepEqual(env.mutates().at(-1).body.mutations[0], { delete: { id: 'beta', ifRevisionID: cloud._rev } });
+  assert.equal(env.cloudServer.get('note', 'beta'), null);
+  await quiet(env);
+});
+
+test('a choice that does not apply, or a settled note, is refused without writing', async t => {
+  const env = await setup(t);
+  await inConflict(env);
+  const before = env.stateText();
+  await assert.rejects(env.resolve('alpha', 'everything'), e => e.code === 'sync_choice');
+  await assert.rejects(env.resolve('nothing', 'mine'), e => e.code === 'sync_not_found');
+  assert.equal(env.stateText(), before);
+  const service = createSyncConflicts({ store: () => env.store, profileId: () => PROFILE, cloud: () => null, local: () => env.localOptions });
+  assert.deepEqual(service.status(), { configured: false });
+  assert.equal(service.conflict('note', 'alpha'), null, 'nothing shows until sync is set up');
+});

@@ -12,11 +12,12 @@ import { ensureCanvasBundle } from '../canvas-bundle.js';
 import { focusPaperCanvas } from '../canvas-focus.js';
 import { exportButton } from '../note-export-menu.js';
 import { noteOutline } from '../note-outline.js';
+import { syncConflictCard } from '../sync-conflict.js';
 
 const api = window.barkdown;
 
 export function mountPaper(tab, host, ctx) {
-  const pane = el(`<div class="bw-pane bw-doc-pane bw-paper-pane"><div class="bw-path" id="path"></div><div class="bw-current-pane" id="current"><div class="bw-document bw-paper-document"><div class="bw-kicker"><span id="kicker">Barkpark / Paper</span><span class="bw-doc-meta" id="meta"></span><span class="bw-save-state" id="save-state"></span></div><textarea class="bw-doc-title" id="title" rows="1" aria-label="Paper title" placeholder="Untitled"></textarea><div id="banner"></div><div id="agent-edit"></div><div id="proposals"></div><div id="conflict"></div><div class="bw-find" id="find" hidden><input id="find-q" type="text" placeholder="Find" aria-label="Find in paper"><span class="bw-find-count" id="find-count"></span><button type="button" class="bw-btn" id="find-prev" title="Previous (Shift+Enter)" aria-label="Previous match">↑</button><button type="button" class="bw-btn" id="find-next" title="Next (Enter)" aria-label="Next match">↓</button><input id="find-r" type="text" placeholder="Replace with" aria-label="Replace with"><button type="button" class="bw-btn" id="find-replace">Replace</button><button type="button" class="bw-btn" id="find-replace-all">All</button><button type="button" class="bw-btn" id="find-close" title="Close (Esc)" aria-label="Close find">×</button></div><div class="bp-paper-host" id="canvas-host"></div><div class="bw-doc-links" id="links"></div><div class="bw-doc-state" id="state"></div></div></div></div>`);
+  const pane = el(`<div class="bw-pane bw-doc-pane bw-paper-pane"><div class="bw-path" id="path"></div><div class="bw-current-pane" id="current"><div class="bw-document bw-paper-document"><div class="bw-kicker"><span id="kicker">Barkpark / Paper</span><span class="bw-doc-meta" id="meta"></span><span class="bw-save-state" id="save-state"></span></div><textarea class="bw-doc-title" id="title" rows="1" aria-label="Paper title" placeholder="Untitled"></textarea><div id="banner"></div><div id="agent-edit"></div><div id="proposals"></div><div id="sync-conflict"></div><div id="conflict"></div><div class="bw-find" id="find" hidden><input id="find-q" type="text" placeholder="Find" aria-label="Find in paper"><span class="bw-find-count" id="find-count"></span><button type="button" class="bw-btn" id="find-prev" title="Previous (Shift+Enter)" aria-label="Previous match">↑</button><button type="button" class="bw-btn" id="find-next" title="Next (Enter)" aria-label="Next match">↓</button><input id="find-r" type="text" placeholder="Replace with" aria-label="Replace with"><button type="button" class="bw-btn" id="find-replace">Replace</button><button type="button" class="bw-btn" id="find-replace-all">All</button><button type="button" class="bw-btn" id="find-close" title="Close (Esc)" aria-label="Close find">×</button></div><div class="bp-paper-host" id="canvas-host"></div><div class="bw-doc-links" id="links"></div><div class="bw-doc-state" id="state"></div></div></div></div>`);
   host.appendChild(pane);
   const q = s => pane.querySelector(s);
   // The receipt shares the existing metadata line; its arrival must not move
@@ -523,6 +524,7 @@ export function mountPaper(tab, host, ctx) {
     presence.stop();
     navigationMismatch = false;
     q('#conflict').innerHTML = '';
+    q('#sync-conflict').innerHTML = '';
     setSaveState('');
     q('.bw-paper-document').classList.remove('bw-paper-unavailable');
     paper = fetched; mountedPath = path; mountedSource = source;
@@ -583,6 +585,12 @@ export function mountPaper(tab, host, ctx) {
       node.querySelector('[data-act="drafts"]').onclick = () => ctx.openRetainedDrafts?.();
       node.querySelector('[data-act="dismiss"]').onclick = () => { node.remove(); unsavedMarked = false; api.paperDrafts.clearUnsaved?.({ id, paperOwner: tab.paperOwner || null }).catch(() => {}); };
       q('#conflict').appendChild(node);
+    }).catch(() => {});
+    // Sync kept two versions of this note (P4 slice 3, #7): the card shows both until the person chooses. It has its
+    // own slot, so a save that clears the save-conflict notices in #conflict leaves it in place.
+    api.sync?.conflict('paper', id).then(view => {
+      if (!view || !current() || q('#sync-conflict [data-sync-conflict]')) return;
+      q('#sync-conflict').append(syncConflictCard(view, { resolve: (key, choice) => api.sync.resolve(key, choice), done: (_result, message) => { if (!current()) return; toast(message); load({ quiet: true }); } }));
     }).catch(() => {});
     deleted = false;
     rev = paper.rev;

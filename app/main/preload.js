@@ -51,6 +51,8 @@ const api = {
   control: { onInvoke: handler => { const listener = (_e, request) => handler(request); ipcRenderer.on('control:invoke', listener); return () => ipcRenderer.removeListener('control:invoke', listener); }, result: answer => rawCall('control:result', answer) },
   originalHistory: { list: () => call('originalHistory:list'), choose: () => call('originalHistory:choose'), read: input => call('originalHistory:read', input) },
   paperDrafts: { retain: (token, draft) => call('paperDrafts:retain', { token, draft }), list: () => call('paperDrafts:list'), markUnsaved: input => call('paperDrafts:markUnsaved', input), clearUnsaved: input => call('paperDrafts:clearUnsaved', input), unsaved: input => call('paperDrafts:unsaved', input), read: key => call('paperDrafts:read', key), copy: (key, format) => call('paperDrafts:copy', { key, format }) },
+  // Sync conflicts (P4 slice 3, #7): main/sync-conflicts.js.
+  sync: { status: () => call('sync:status'), conflict: (type, id) => call('sync:conflict', { type, id }), conflicts: () => call('sync:conflicts'), resolve: (key, choice) => call('sync:resolve', { key, choice }) },
   attachments: { save: input => call('attachments:save', input), fromFile: file => call('attachments:fromFile', file) },
   browser: { sources: () => call('browser:sources'), import: source => call('browser:import', source), places: () => call('browser:places'), suggest: query => call('browser:suggest', query),
     permissions: () => call('browser:permissions'), forgetPermission: origin => call('browser:forgetPermission', origin), answerPermission: (id, decision) => rawCall('browser:permission-answer', { id, decision }),
