@@ -356,3 +356,109 @@ test('a choice that does not apply, or a settled note, is refused without writin
   assert.deepEqual(service.status(), { configured: false });
   assert.equal(service.conflict('note', 'alpha'), null, 'nothing shows until sync is set up');
 });
+
+// ---- Papers (slice 6): the card writes a paper through Bulldocs, as the push does ----
+// A real Barkpark refuses a paper on the exact-id route (slice 5, #218); the fakes do too.
+// So "Keep mine" sends block ops fenced on the shown paper's integer rev, and "Keep both"
+// creates the copy through Bulldocs `create`. A fenced delete keeps the exact-id route.
+const PAPER_KEY = JSON.stringify(['paper', 'trip']);
+const para = (id, value) => ({ id, type: 'paragraph', content: [{ type: 'text', value }] });
+const SPINE = { title: 'Road trip', description: 'A plan for the family trip north.', style: 'article', tags: [{ tag: 'planning', strength: 80, rationale: 'the trip is part of household planning' }] };
+const PAPER_DERIVED = ['body', 'body_html', 'body_html_sv', 'preview', 'main_tag', 'rev'];
+async function paperOps(server, slug, list) {
+  const response = await fetch(server.url + `/v1/plugins/bulldocs/papers/${slug}/ops`, { method: 'POST', headers: { authorization: 'Bearer ' + server.token, 'content-type': 'application/json' }, body: JSON.stringify({ ifRev: server.get('paper', slug).rev, ops: list }) });
+  assert.equal(response.status, 200);
+}
+// The same block of a synced paper edited on both sides: the push records an overlap.
+async function paperInConflict(env) {
+  env.cloudServer.put('tag', 'planning', { title: 'planning' });
+  env.cloudServer.put('paper', 'trip', { ...SPINE, main_tag: 'planning', blocks: [para('p1', 'Pack'), para('p2', 'Drive'), para('p3', 'Arrive')] });
+  await env.pull();
+  env.tick();
+  await paperOps(env.localServer, 'trip', [{ op: 'replace-block', id: 'p2', block: para('p2', 'Drive, laptop') }]);
+  await paperOps(env.cloudServer, 'trip', [{ op: 'replace-block', id: 'p2', block: para('p2', 'Drive, cloud') }]);
+  env.tick();
+  const pushed = await env.push();
+  assert.deepEqual(pushed.conflicts.map(c => c.reason), ['overlap']);
+  return findConflict({ store: env.store, profileId: PROFILE, scope: env.cloud.scope }, 'paper', 'trip');
+}
+const paperResolve = (env, choice) => resolveConflict({ store: env.store, profileId: PROFILE, cloud: env.cloud, local: env.local, key: PAPER_KEY, choice, now: env.now });
+const cloudPosts = env => env.cloudServer.requests.filter(r => r.method === 'POST');
+const exactIdPaperWrites = env => cloudPosts(env).filter(r => r.path.includes('/v2021-06-07/') && r.body.mutations.some(m => (m.create || m.createOrReplace || m.patch)?._type === 'paper' || m.patch));
+const paperText = (server, id) => server.get('paper', id).blocks.map(b => b.content[0].value);
+
+test('paper, keep mine: block ops through Bulldocs, fenced on the shown paper rev; never an exact-id write', async t => {
+  const env = await setup(t);
+  const view = await paperInConflict(env);
+  assert.deepEqual(view.choices, ['mine', 'theirs', 'both']);
+  const shownRev = env.cloudServer.get('paper', 'trip').rev;
+  const before = cloudPosts(env).length;
+  await paperResolve(env, 'mine');
+  const sent = cloudPosts(env).slice(before);
+  assert.deepEqual(sent.map(r => r.path), ['/v1/plugins/bulldocs/papers/trip/ops']);
+  assert.equal(sent[0].body.ifRev, shownRev, 'fenced on the integer rev of the paper the card showed');
+  assert.deepEqual(sent[0].body.ops, [{ op: 'replace-block', id: 'p2', block: para('p2', 'Drive, laptop') }]);
+  assert.ok(sent[0].idempotencyKey, 'the ops carry an Idempotency-Key');
+  assert.deepEqual(exactIdPaperWrites(env), []);
+  assert.deepEqual(paperText(env.cloudServer, 'trip'), ['Pack', 'Drive, laptop', 'Arrive']);
+  assert.equal(env.state().conflicts[PAPER_KEY], undefined);
+  await quiet(env);
+});
+
+test('paper, keep both: the copy is created through Bulldocs with its tags, then mine goes up as ops; a retry makes no second copy', async t => {
+  const env = await setup(t);
+  await paperInConflict(env);
+  env.cloudServer.dropNextReply(); // the copy's create lands, its reply is lost
+  await assert.rejects(paperResolve(env, 'both'), e => e.code === 'sync_transport');
+  const result = await paperResolve(env, 'both');
+  const copyId = result.copy.docId;
+  assert.match(copyId, /^trip-copy-[0-9a-f]{6}$/);
+  const creates = cloudPosts(env).filter(r => r.path.endsWith('/create'));
+  assert.deepEqual(creates.map(r => r.path), [`/v1/plugins/bulldocs/papers/${copyId}/create`, `/v1/plugins/bulldocs/papers/${copyId}/create`], 'the retry meets its own copy (409 paper_exists) and reuses it');
+  for (const field of PAPER_DERIVED) assert.ok(!(field in creates[0].body), `the copy carries no derived ${field}`);
+  assert.equal(creates[0].body.title, 'Road trip (cloud version)');
+  assert.deepEqual(exactIdPaperWrites(env), []);
+  assert.deepEqual(paperText(env.cloudServer, copyId), ['Pack', 'Drive, cloud', 'Arrive']);
+  assert.deepEqual(paperText(env.cloudServer, 'trip'), ['Pack', 'Drive, laptop', 'Arrive']);
+  assert.deepEqual(paperText(env.localServer, copyId), ['Pack', 'Drive, cloud', 'Arrive'], 'the copy is on this computer too');
+  await quiet(env);
+});
+
+test('paper, keep theirs: nothing is written to the cloud; the local paper takes the cloud blocks', async t => {
+  const env = await setup(t);
+  await paperInConflict(env);
+  const before = cloudPosts(env).length;
+  await paperResolve(env, 'theirs');
+  assert.equal(cloudPosts(env).length, before);
+  assert.deepEqual(paperText(env.localServer, 'trip'), ['Pack', 'Drive, cloud', 'Arrive']);
+  await quiet(env);
+});
+
+test('paper, keep mine: a cloud edit landing between the read and the ops is a 412; nothing local changes and the card is redrawn', async t => {
+  const env = await setup(t);
+  await paperInConflict(env);
+  env.cloudServer.refuseNext(412, 'precondition_failed', /\/bulldocs\/papers\/trip\/ops$/);
+  const localBefore = env.localServer.get('paper', 'trip')._rev;
+  await assert.rejects(paperResolve(env, 'mine'), e => e.code === 'sync_moved');
+  assert.equal(env.localServer.get('paper', 'trip')._rev, localBefore);
+  assert.ok(env.state().conflicts[PAPER_KEY], 'still in conflict');
+  assert.deepEqual(paperText(env.cloudServer, 'trip'), ['Pack', 'Drive, cloud', 'Arrive']);
+});
+
+test('paper, keep mine with a changed description: refused for this paper in plain words, nothing written anywhere', async t => {
+  const env = await setup(t);
+  await paperInConflict(env);
+  const { _id, _type, _rev, _updatedAt, body, preview, ...fields } = env.localServer.get('paper', 'trip');
+  env.localServer.put('paper', 'trip', { ...fields, description: 'A changed plan.' }, { silent: true });
+  // The card was drawn from the record; the local side moved, so first the card is redrawn.
+  await assert.rejects(paperResolve(env, 'mine'), e => e.code === 'sync_moved');
+  const stateBefore = env.stateText();
+  const before = cloudPosts(env).length;
+  const service = createSyncConflicts({ store: () => env.store, profileId: () => PROFILE, cloud: () => env.cloudOptions, local: () => env.localOptions, now: env.now });
+  const answer = await service.resolve(PAPER_KEY, 'mine');
+  assert.deepEqual([answer.ok, answer.code], [false, 'unwritable']);
+  assert.match(answer.message, /description, tags or style/);
+  assert.match(answer.message, /Nothing was changed on this computer/);
+  assert.equal(cloudPosts(env).length, before, 'no cloud write');
+  assert.equal(env.stateText(), stateBefore, 'the sync state is byte-identical');
+});

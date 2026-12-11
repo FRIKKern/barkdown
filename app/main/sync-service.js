@@ -1,0 +1,157 @@
+// P4 slice 6 (#7): connect a profile to a cloud library, keep its sync runner
+// going, and settle conflict choices in turn with the runs.
+//
+// Invariants:
+// - One cloud per profile, saved in the profile's own store (`sync-cloud.json`).
+//   The token is kept encrypted the way Settings keeps the Barkpark token, and it
+//   never leaves this module: statuses name the server, workspace, project and
+//   dataset only.
+// - Connecting proves the cloud first. One read of the changes feed must answer;
+//   a server that can't be reached, refuses the token or has no such project is
+//   not saved, and the answer says which field to fix.
+// - The cloud is never this computer's own library. Syncing a runtime with
+//   itself would only rewrite each document in place.
+// - One runner per profile (sync-run.js). It runs only while the profile's own
+//   runtime is ready (`local()` is null otherwise and the run reports `off`).
+//   `online()` is the system's hint that the network or the machine is back.
+// - The conflict card's choices (sync-conflicts.js) write the same sync state as
+//   a run, so each one goes through `runner.exclusive()` and waits its turn.
+// - Disconnecting stops the runner and forgets the cloud and its token. The sync
+//   state stays in the profile, keyed by the cloud's scope, so connecting the
+//   same library again picks up where it left off; nothing local is removed.
+const { cloudSource, internals } = require('./sync-pull');
+const { createSyncRunner } = require('./sync-run');
+const { createSyncConflicts } = require('./sync-conflicts');
+
+const FILE = 'sync-cloud.json';
+const VERSION = 1;
+const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const DEFAULTS = { workspace: 'default', project: 'default', dataset: 'production' };
+
+const origin = value => String(value || '').trim().replace(/\/+$/, '');
+const answer = (code, field, message) => ({ ok: false, code, field, message });
+
+// What the person typed, checked field by field, before anything is contacted.
+function checkInput(input = {}) {
+  const value = {
+    server: origin(input.server),
+    workspace: String(input.workspace || '').trim() || DEFAULTS.workspace,
+    project: String(input.project || '').trim() || DEFAULTS.project,
+    dataset: String(input.dataset || '').trim() || DEFAULTS.dataset,
+    token: String(input.token || '').trim(),
+  };
+  if (!value.server) return { problem: answer('invalid', 'server', 'Enter the address of the cloud library, for example https://your-library.barkpark.cloud.') };
+  let url = null;
+  try { url = new URL(value.server); } catch {}
+  if (!url || !/^https?:$/.test(url.protocol) || url.pathname !== '/' || url.search || url.hash || url.username || url.password) return { problem: answer('invalid', 'server', 'The address must be a plain web address such as https://your-library.barkpark.cloud, with nothing after the name.') };
+  for (const key of ['workspace', 'project', 'dataset']) if (!SLUG.test(value[key])) return { problem: answer('invalid', key, `The ${key} name can only hold letters, digits, - and _.`) };
+  if (!value.token) return { problem: answer('invalid', 'token', 'Enter the token the cloud library gave you.') };
+  return { value };
+}
+
+// Why the first read failed, in words, and the field to look at.
+function probeAnswer(error) {
+  const status = error?.status;
+  if (error?.code === 'sync_transport') return answer('offline', 'server', 'The cloud library could not be reached at that address. Check the address and your connection. Nothing was saved.');
+  if (status === 401 || status === 403) return answer('refused', 'token', 'The cloud library did not accept this token. Nothing was saved.');
+  if (status === 404) return answer('not_found', 'project', 'The cloud library has no workspace, project and dataset by those names. Nothing was saved.');
+  if (status) return answer('failed', null, `The cloud library answered with an error (${status}). Nothing was saved. Try again in a moment.`);
+  return answer('failed', null, 'The cloud library gave an answer Barkdown could not read. Nothing was saved.');
+}
+
+// `store()`, `profileId()` and `local()` are getters, as in sync-run.js. `local()`
+// returns the profile's own runtime while it is ready, else null.
+function createSyncService({
+  store, profileId, local, encrypt, decrypt, prepareSecrets = async () => {},
+  fetchImpl = globalThis.fetch, now = Date.now, onStatus = () => {}, runnerOptions = {},
+} = {}) {
+  const saved = () => {
+    const value = store().readJson(FILE, null);
+    return value?.version === VERSION && typeof value.server === 'string' && typeof value.tokenEncrypted === 'string' ? value : null;
+  };
+  const scopeOf = value => ({ server: value.server, workspace: value.workspace, project: value.project, dataset: value.dataset });
+  // The cloud the runner and the card use: null until connected, or when the token can't be unlocked here.
+  const cloud = () => {
+    const value = saved();
+    const token = value ? decrypt(value.tokenEncrypted) : '';
+    return value && token ? { ...scopeOf(value), token } : null;
+  };
+  let runner = null;
+  const publish = () => { try { onStatus(service.status()); } catch {} };
+  const theRunner = () => (runner ??= createSyncRunner({ store, profileId, cloud, local, fetchImpl, now, onStatus: publish, ...runnerOptions }));
+  const conflicts = createSyncConflicts({ store, profileId, cloud, local, fetchImpl, now });
+
+  const service = {
+    // Everything Settings shows. Never the token.
+    status() {
+      const value = saved();
+      if (!value) return { configured: false, connected: false, available: Boolean(local()) };
+      const runnerStatus = theRunner().status();
+      let summary = null;
+      try { summary = conflicts.status(); } catch { summary = null; }
+      return {
+        ...(summary?.configured ? summary : { configured: false }),
+        connected: true, available: Boolean(local()), unlocked: Boolean(cloud()),
+        cloud: scopeOf(value), connectedAt: value.connectedAt || null,
+        runner: runnerStatus,
+      };
+    },
+
+    async connect(input) {
+      const { value, problem } = checkInput(input);
+      if (problem) return problem;
+      const here = local();
+      if (here && origin(here.server) === value.server) return answer('invalid', 'server', 'That is the library on this computer. Enter the address of the cloud library instead.');
+      try {
+        internals.scopeOf(value, 'The cloud');
+        await cloudSource(value, fetchImpl).changes(0, 1);
+      } catch (error) {
+        if (error?.code === 'sync_scope') return answer('invalid', 'server', error.message + '.');
+        return probeAnswer(error);
+      }
+      await prepareSecrets();
+      const record = { version: VERSION, ...scopeOf(value), tokenEncrypted: encrypt(value.token), connectedAt: new Date(now()).toISOString() };
+      // Wait for a run in progress (against an earlier cloud) before the cloud changes under it.
+      await theRunner().exclusive(() => store().writeJson(FILE, record));
+      service.resume();
+      return { ok: true, status: service.status() };
+    },
+
+    async disconnect() {
+      if (!saved()) return { ok: true, status: service.status() };
+      theRunner().stop();
+      await theRunner().exclusive(() => store().remove(FILE));
+      publish();
+      return { ok: true, status: service.status() };
+    },
+
+    // Start (or restart) the runner when the profile's runtime is ready and a cloud is set.
+    resume() {
+      if (!saved()) return null;
+      theRunner().start();
+      return theRunner().run().catch(() => null);
+    },
+    stop() { runner?.stop(); },
+    // A person pressing "Sync now".
+    async runNow() {
+      if (!saved()) return service.status();
+      theRunner().start();
+      await theRunner().run().catch(() => null);
+      return service.status();
+    },
+    // Electron's `online` and `resume` hints.
+    online() { return runner && saved() ? runner.online().catch(() => null) : Promise.resolve(null); },
+
+    // The conflict card (#212). Its choices write the sync state: one at a time with the runs.
+    conflict: (type, id) => conflicts.conflict(type, id),
+    conflicts: () => conflicts.conflicts(),
+    async resolve(key, choice) {
+      const result = await theRunner().exclusive(() => conflicts.resolve(key, choice));
+      publish();
+      return result;
+    },
+  };
+  return service;
+}
+
+module.exports = { createSyncService, checkInput, probeAnswer, FILE };

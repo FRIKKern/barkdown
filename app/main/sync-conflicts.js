@@ -31,6 +31,7 @@ const { internals: pull } = require('./sync-pull');
 const { patchBody, internals: push } = require('./sync-push');
 const { loadState, baseStore, contentOf, fail, isObject, authored } = pull;
 const { idempotencyKey, writtenRev, equal } = push;
+const { PAPER } = require('./sync-paper');
 
 const CHOICES = ['mine', 'theirs', 'both'];
 const MAX_TOKENS = 600;
@@ -233,9 +234,31 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   if (localMoved || cloudMoved) refresh(localMoved ? sideNow(localDoc, type) : null, cloudMoved ? sideNow(remote, type) : null);
 
   const write = async (mutation, ifRev, id = docId) => {
+    if (type === PAPER && !String(id).startsWith('drafts.') && !mutation.delete) return writePaper(mutation, ifRev, id);
     const result = await cloud.mutate([mutation], idempotencyKey(profileId, key, ifRev, mutation));
     const rev = writtenRev(result, id) ?? (mutation.delete ? null : (await cloud.getDocument(type, id))?._rev ?? null);
     if (!mutation.delete && !rev) fail('write_unverified', 'The cloud did not return the revision it just wrote');
+    return rev;
+  };
+  // A published paper goes through Bulldocs (sync-paper.js, slice 5), as in the push: a real
+  // Barkpark refuses a paper on the exact-id route. A create is Bulldocs `create` (409 when the
+  // id is taken); an edit is block ops fenced on the integer rev of the cloud copy the person
+  // was shown, and a cloud copy past that rev answers as a 412 does. Deletes keep the fenced
+  // exact-id `delete`.
+  const writePaper = async (mutation, ifRev, id) => {
+    if (mutation.create) {
+      const { _id, _type, ...content } = mutation.create;
+      await cloud.papers.create(id, content);
+    } else {
+      const current = await cloud.getDocument(type, id);
+      if (!current || current._rev !== ifRev) fail('http', 'Barkpark answered 412 (precondition_failed)', { status: 412, serverCode: 'precondition_failed' });
+      const { set = {}, unset = [] } = mutation.patch;
+      const content = { ...authored(contentOf(current), type), ...set };
+      for (const field of unset) delete content[field];
+      await cloud.papers.edit(current, content, idempotencyKey(profileId, key, ifRev, mutation));
+    }
+    const rev = (await cloud.getDocument(type, id))?._rev ?? null;
+    if (!rev) fail('write_unverified', 'The cloud did not return the paper it just wrote');
     return rev;
   };
   const fenced = async run => {
@@ -311,6 +334,7 @@ function plainError(error) {
   const code = String(error?.code || '');
   if (code === 'sync_moved') return { code: 'moved', message: error.message };
   if (code === 'sync_not_found') return { code: 'gone', message: 'This note is no longer in conflict.' };
+  if (code === 'sync_unwritable') return { code: 'unwritable', message: 'Sync cannot yet write a paper’s description, tags or style, so this choice can’t be saved. Nothing was changed on this computer.' };
   if (code === 'sync_transport') return { code: 'offline', message: 'The cloud could not be reached. Nothing was changed on this computer. Try again when you are online.' };
   if (error?.status === 401 || error?.status === 403) return { code: 'refused', message: 'The cloud did not accept the sign-in for this library. Nothing was changed on this computer.' };
   if (error?.status) return { code: 'failed', message: `The cloud answered with an error (${error.status}). Nothing was changed on this computer. Try again in a moment.` };
