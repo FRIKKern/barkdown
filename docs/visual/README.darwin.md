@@ -2,78 +2,79 @@
 
 Approved fixture captures of the real Electron UI on darwin (OS 25.6.0, Electron 44.5.1). The primary gallery in [README.md](README.md) is the Windows source machine's; this page stands beside it, never in its place. See [rules](RULES.md).
 
-Reviewed by Codex. On MacBook Air, inspected 47 fixture frames and differences, including narrow and intermediate states. The capture environment and control geometry matched the prior macOS baseline. Two pixels exceeded the comparison threshold in the side-chat draft frame. The focused Electron test passed port rebind, banner navigation and restored-tab reuse. The fixture tour used disposable profiles with providers blocked.
+Reviewed by Claude (Unhobbling). On MacBook Air, same capture environment as the prior macOS baseline (darwin 25.6.0, Electron 44.5.1, scale 1). Inspected the comparison: 43 of 47 fixture frames within tolerance, no geometry change; the 4 small differences are single anti-aliasing pixels (the goal textarea resize grip in the three new-goal frames, one glyph edge in quick-open). The change is test-harness only: tests/lib/playwright.mjs now refuses every launch on a machine marked ~/.config/fleet/no-browser and is otherwise unchanged, so no pixel was expected to move. tests/no-browser.test.mjs and the capture-hook tests passed on the Mac mini. Fixture tour with disposable profiles, providers blocked.
 
-Source commit: ae774bc8ba51f1bc7def9e497d5bdc1973686670; review: docs/visual/reviews/approval-dc1a014b2b75ad45f17d4da8806c73d31b5b91eb22a2a2182df26bbdd3aaf206.json.
+Source commit: a4d533cb2572fcc1ddd925d5104f0136959c935d; review: docs/visual/reviews/approval-4e94c1b80ddbe0e5f917360f3d2fcd2198a515ff018207231aae8aa958921b41.json.
 
 ## workspace
 
 Real desktop navigation with disposable local notes; no cloud or provider.
 
-![Current view on darwin](runs/2026-12-08T01-40-14-446Z/workspace-4.png)
+![Current view on darwin](runs/2026-12-11T05-56-17-447Z/workspace-4.png)
 
-![Recorded interaction](runs/2026-12-08T01-40-14-446Z/workspace.gif)
+![Recorded interaction](runs/2026-12-11T05-56-17-447Z/workspace.gif)
 
 ## chat
 
 Shared main composer: draft, provider chooser and model chooser. No message is sent.
 
-![Current view on darwin](runs/2026-12-08T01-40-14-446Z/chat-2.png)
+![Current view on darwin](runs/2026-12-11T05-56-17-447Z/chat-2.png)
 
-![Recorded interaction](runs/2026-12-08T01-40-14-446Z/chat.gif)
+![Recorded interaction](runs/2026-12-11T05-56-17-447Z/chat.gif)
 
 ## side-chat
 
 A real saved side conversation and its independent composer, using disposable fixture state.
 
-![Current view on darwin](runs/2026-12-08T01-40-14-446Z/side-chat-3.png)
+![Current view on darwin](runs/2026-12-11T05-56-17-447Z/side-chat-3.png)
 
-![Recorded interaction](runs/2026-12-08T01-40-14-446Z/side-chat.gif)
+![Recorded interaction](runs/2026-12-11T05-56-17-447Z/side-chat.gif)
 
 ## documents
 
 Read-only legacy document viewer. The light frame is a theme-contrast comparison; no Paper server or editing is used.
 
-![Current view on darwin](runs/2026-12-08T01-40-14-446Z/documents-2.png)
+![Current view on darwin](runs/2026-12-11T05-56-17-447Z/documents-2.png)
 
-![Recorded interaction](runs/2026-12-08T01-40-14-446Z/documents.gif)
+![Recorded interaction](runs/2026-12-11T05-56-17-447Z/documents.gif)
 
 ## retained
 
 After the library switch the legacy notes are retained read-only. Dark by default; the light frame compares theme contrast. Fixture journal; no Paper server.
 
-![Current view on darwin](runs/2026-12-08T01-40-14-446Z/retained-4.png)
+![Current view on darwin](runs/2026-12-11T05-56-17-447Z/retained-4.png)
 
-![Recorded interaction](runs/2026-12-08T01-40-14-446Z/retained.gif)
+![Recorded interaction](runs/2026-12-11T05-56-17-447Z/retained.gif)
 
 ## settings
 
 Real Settings navigation and the approval choice at a narrow width. No server connection or credential is configured.
 
-![Current view on darwin](runs/2026-12-08T01-40-14-446Z/settings-5.png)
+![Current view on darwin](runs/2026-12-11T05-56-17-447Z/settings-5.png)
 
-![Recorded interaction](runs/2026-12-08T01-40-14-446Z/settings.gif)
+![Recorded interaction](runs/2026-12-11T05-56-17-447Z/settings.gif)
 
 ## goals
 
 Goal component with explicitly injected fixture snapshots and providers blocked. Saved worker chats use the ordinary composer; this is not live scheduler/provider proof.
 
-![Current view on darwin](runs/2026-12-08T01-40-14-446Z/goals-8.png)
+![Current view on darwin](runs/2026-12-11T05-56-17-447Z/goals-8.png)
 
-![Recorded interaction](runs/2026-12-08T01-40-14-446Z/goals.gif)
+![Recorded interaction](runs/2026-12-11T05-56-17-447Z/goals.gif)
 
 ## profiles
 
 Profile Settings controls with injected stable registry names. This tour makes no profile switch; real switching and Paper save protection have separate integration evidence.
 
-![Current view on darwin](runs/2026-12-08T01-40-14-446Z/profiles-3.png)
+![Current view on darwin](runs/2026-12-11T05-56-17-447Z/profiles-3.png)
 
-![Recorded interaction](runs/2026-12-08T01-40-14-446Z/profiles.gif)
+![Recorded interaction](runs/2026-12-11T05-56-17-447Z/profiles.gif)
 
 ## adoption
 
 Real recovery window with explicit fixture states; no migration is performed in this visual tour. Actual transaction/restart proof is separate.
 
-![Current view on darwin](runs/2026-12-08T01-40-14-446Z/adoption-7.png)
+![Current view on darwin](runs/2026-12-11T05-56-17-447Z/adoption-7.png)
 
-![Recorded interaction](runs/2026-12-08T01-40-14-446Z/adoption.gif)
+![Recorded interaction](runs/2026-12-11T05-56-17-447Z/adoption.gif)
+
