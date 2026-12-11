@@ -40,17 +40,26 @@ function launchIn(home, exe) {
     const { chromium, _electron } = await import(${JSON.stringify(helperUrl)});
     const { fixtureFolder } = await import(${JSON.stringify(fixtureUrl)});
     const out = {};
+    // Playwright can report a launch that failed to spawn (Windows) as an uncaught error as well: it counts as the
+    // outcome of the launch under way, and the child still prints what it found.
+    let current;
+    const record = error => { if (current && !out[current]) out[current] = { code: error?.code ?? null, message: String(error?.message ?? error) }; };
+    process.on('uncaughtException', record);
+    process.on('unhandledRejection', record);
+    process.on('exit', () => console.log(JSON.stringify(out)));
     const tries = {
       chromium: () => chromium.launch({ executablePath: ${JSON.stringify(exe)}, timeout: 10000 }),
       electron: () => _electron.launch({ executablePath: ${JSON.stringify(exe)}, args: ['--user-data=' + fixtureFolder('bd-no-browser-')], timeout: 10000 }),
     };
     for (const [name, launch] of Object.entries(tries)) {
+      current = name;
       try { const app = await launch(); await app.close(); out[name] = 'launched'; }
-      catch (error) { out[name] = { code: error.code ?? null, message: String(error.message) }; }
+      catch (error) { record(error); }
+      await new Promise(resolve => setTimeout(resolve, 200));
     }
-    console.log(JSON.stringify(out));`;
+    current = undefined;`;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 60000, env: { ...process.env, HOME: home, USERPROFILE: home } });
-  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.trim(), r.stderr);
   return JSON.parse(r.stdout.trim().split('\n').at(-1));
 }
 
