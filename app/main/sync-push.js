@@ -24,9 +24,13 @@
 //   changed. Writes that did land in the cloud are reconciled by the next push.
 // - A document whose local copy changes while the push runs keeps its old base:
 //   the next push gets a 412 and rebases the new edit cleanly.
+// - A write the cloud refuses for one document (409 or 422 that the steps below
+//   do not settle: a schema, a publish wall) does not stop the push for the
+//   others. That document is held as `write_refused` with the server's code; its
+//   local copy stays as it is and the next push tries it again (slice 4, #7).
 const crypto = require('node:crypto');
 const { cloudSource, resumeCursor, internals } = require('./sync-pull');
-const { requestJson, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, EXACT_API } = internals;
+const { requestJson, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, EXACT_API } = internals;
 
 const MAX_REBASE = 3;
 const BLOCKS = 'blocks';
@@ -176,7 +180,9 @@ async function pushOne(item, ctx) {
   const synced = entry && !entry.deleted;
   const conflict = (reason, extra) => ({ kind: 'conflict', reason, ...extra });
   const write = async (mutation, ifRev) => {
-    const result = await cloud.mutate([mutation], idempotencyKey(profileId, key, ifRev, mutation));
+    let result;
+    try { result = await cloud.mutate([mutation], idempotencyKey(profileId, key, ifRev, mutation)); }
+    catch (error) { if (isRefusedWrite(error)) error.refusedWrite = true; throw error; }
     const rev = writtenRev(result, docId) ?? (mutation.delete ? null : (await cloud.getDocument(type, docId))?._rev ?? null);
     if (!mutation.delete && !rev) fail('write_unverified', 'The cloud did not return the revision it just wrote');
     return rev;
@@ -275,7 +281,7 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
   state.conflicts = isObject(state.conflicts) ? state.conflicts : {};
   const push = isObject(state.push) && Array.isArray(state.push.checkpoints) ? state.push : { checkpoints: [{ cursor: '0', receivedAt: 0 }], projectId: null };
   const bases = baseStore(store, profileId, cloud.scope);
-  const tally = { pages: 0, pushed: 0, created: 0, deleted: 0, rebased: 0, reconciled: 0, unchanged: 0, skipped: 0, busy: 0, conflicts: [], from: resumeCursor(push.checkpoints, now()), cursor: null, more: false };
+  const tally = { pages: 0, pushed: 0, created: 0, deleted: 0, rebased: 0, reconciled: 0, unchanged: 0, skipped: 0, busy: 0, conflicts: [], refused: [], from: resumeCursor(push.checkpoints, now()), cursor: null, more: false };
 
   // Which documents to look at: those the local runtime changed since the last
   // push, and those the pull held.
@@ -303,7 +309,12 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     const { type, docId } = keys.get(key);
     const localDoc = await local.getDocument(type, docId);
     const item = { key, type, docId, localDoc, entry: state.documents[key], held: state.held[key] };
-    outcomes.push({ item, outcome: await pushOne(item, { cloud, profileId, bases }) });
+    let outcome;
+    try { outcome = await pushOne(item, { cloud, profileId, bases }); } catch (error) {
+      if (!error?.refusedWrite) throw error;
+      outcome = { kind: 'refused', ...refusal(error) };
+    }
+    outcomes.push({ item, outcome });
   }
 
   // Phase 2: the local runtime and the sync state.
@@ -311,6 +322,11 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     const { key, type, docId, entry } = item;
     if (outcome.kind === 'skip') { tally.skipped++; continue; }
     if (outcome.kind === 'busy') { tally.busy++; continue; }
+    if (outcome.kind === 'refused') {
+      state.held[key] = { ...(state.held[key] || {}), type, docId, reason: 'write_refused', status: outcome.status, serverCode: outcome.serverCode };
+      tally.refused.push({ type, docId, status: outcome.status, serverCode: outcome.serverCode });
+      continue;
+    }
     if (outcome.kind === 'conflict') {
       const { kind, ...rest } = outcome;
       state.conflicts[key] = { type, docId, baseRev: entry && !entry.deleted ? entry.rev : null, ...rest, at: new Date(now()).toISOString() };

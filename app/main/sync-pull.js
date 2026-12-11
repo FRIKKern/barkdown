@@ -15,6 +15,10 @@
 //   wrote it, or that sync never wrote. It holds that document for the push and
 //   conflict slices instead, so nothing local is silently lost.
 // - A refused or malformed feed page changes nothing: no local write, no cursor.
+// - A write the local runtime refuses for one document (409 or 422: its schema,
+//   a publish wall, a type the exact-id route cannot write) is not a refusal of
+//   the sync. That document is held as `write_refused` with the server's code,
+//   so it stays visible, and the rest of the page goes on (slice 4, #7).
 const crypto = require('node:crypto');
 
 const VERSION = 1;
@@ -182,6 +186,12 @@ function validatePage(page, since, scopeProjectId) {
 
 const keyOf = change => JSON.stringify([change.type, change.doc_id]);
 
+// A write refused for this one document, not for the caller: the server answered
+// 409 (a draft twin, an id taken) or 422 (validation, a publish wall).
+const REFUSED_WRITE = new Set([409, 422]);
+const isRefusedWrite = error => error?.code === 'sync_http' && REFUSED_WRITE.has(error.status);
+const refusal = error => ({ status: error.status, serverCode: error.serverCode ?? null });
+
 async function applyChange(change, state, cloud, local, tally, bases) {
   const key = keyOf(change), entry = state.documents[key];
   const hold = (reason, extra = {}) => {
@@ -201,7 +211,10 @@ async function applyChange(change, state, cloud, local, tally, bases) {
       return tally.skipped++;
     }
     if (!localIsOurs(localDoc)) return hold(entry ? 'local_changed' : 'local_only');
-    await local.remove(change.type, change.doc_id);
+    try { await local.remove(change.type, change.doc_id); } catch (error) {
+      if (!isRefusedWrite(error)) throw error;
+      return hold('write_refused', refusal(error));
+    }
     bases.drop(key);
     state.documents[key] = { type: change.type, docId: change.doc_id, rev: change.rev ?? null, localRev: null, cursor: change.cursor, deleted: true };
     delete state.held[key];
@@ -217,7 +230,10 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   const localDoc = await local.getDocument(change.type, change.doc_id);
   if (localDoc && !localIsOurs(localDoc)) return hold(entry && !entry.deleted ? 'local_changed' : 'local_only', { cloudRev: remote._rev ?? null });
   if (!localDoc && entry && !entry.deleted) return hold('local_deleted', { cloudRev: remote._rev ?? null });
-  await local.write(remote);
+  try { await local.write(remote); } catch (error) {
+    if (!isRefusedWrite(error)) throw error;
+    return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error) });
+  }
   const saved = await local.getDocument(change.type, change.doc_id);
   if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
   if (typeof remote._rev === 'string') bases.save(key, remote._rev, remote);
@@ -258,5 +274,5 @@ async function pullChanges({ store, profileId, cloud, local, now = Date.now, lim
 module.exports = {
   pullChanges, cloudSource, localTarget, resumeCursor, stateName, baseName, OVERLAP_MS,
   // Shared with the push slice (sync-push.js).
-  internals: { requestJson, scopeOf, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, EXACT_API },
+  internals: { requestJson, scopeOf, loadState, validatePage, recordCheckpoint, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, EXACT_API },
 };
