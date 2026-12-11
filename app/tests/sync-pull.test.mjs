@@ -35,16 +35,16 @@ async function setup(t) {
 
 test('first pull copies every visible cloud document and records the cursor', async t => {
   const env = await setup(t);
-  env.cloudServer.put('paper', 'alpha', { title: 'Alpha' });
-  env.cloudServer.put('paper', 'beta', { title: 'Beta' });
-  env.cloudServer.put('paper', 'drafts.gamma', { title: 'Gamma draft' });
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
+  env.cloudServer.put('note', 'beta', { title: 'Beta' });
+  env.cloudServer.put('note', 'drafts.gamma', { title: 'Gamma draft' });
   const result = await env.pull();
   assert.deepEqual({ written: result.written, deleted: result.deleted, held: result.held, from: result.from, cursor: result.cursor },
     { written: 3, deleted: 0, held: [], from: '0', cursor: '3' });
-  assert.equal(env.localServer.get('paper', 'alpha').title, 'Alpha');
-  assert.equal(env.localServer.get('paper', 'beta').title, 'Beta');
-  assert.equal(env.localServer.get('paper', 'drafts.gamma').title, 'Gamma draft');
-  assert.equal(env.localServer.get('paper', 'gamma'), null, 'a draft stays a draft locally');
+  assert.equal(env.localServer.get('note', 'alpha').title, 'Alpha');
+  assert.equal(env.localServer.get('note', 'beta').title, 'Beta');
+  assert.equal(env.localServer.get('note', 'drafts.gamma').title, 'Gamma draft');
+  assert.equal(env.localServer.get('note', 'gamma'), null, 'a draft stays a draft locally');
   const saved = JSON.parse(fs.readFileSync(env.statePath(), 'utf8'));
   assert.equal(saved.profileId, PROFILE);
   assert.deepEqual(saved.scope, { server: env.cloudServer.url, workspace: 'acme', project: 'notes', dataset: 'production' });
@@ -54,67 +54,67 @@ test('first pull copies every visible cloud document and records the cursor', as
 
 test('incremental pull resumes from a cursor at least 60 s old and reads only what changed', async t => {
   const env = await setup(t);
-  env.cloudServer.put('paper', 'alpha', { title: 'Alpha' });
-  env.cloudServer.put('paper', 'beta', { title: 'Beta' });
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
+  env.cloudServer.put('note', 'beta', { title: 'Beta' });
   await env.pull();
   const writesAfterFirst = env.localWrites();
   env.tick(OVERLAP_MS + 1);
-  env.cloudServer.put('paper', 'alpha', { title: 'Alpha, edited in the cloud' });
-  env.cloudServer.put('paper', 'delta', { title: 'Delta' });
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha, edited in the cloud' });
+  env.cloudServer.put('note', 'delta', { title: 'Delta' });
   const second = await env.pull();
   assert.equal(second.from, '2', 'resumes from the first pull\'s cursor once it is old enough');
   assert.deepEqual([second.written, second.skipped, second.cursor], [2, 0, '4']);
   assert.equal(env.localWrites() - writesAfterFirst, 2);
-  assert.equal(env.localServer.get('paper', 'alpha').title, 'Alpha, edited in the cloud');
-  assert.equal(env.localServer.get('paper', 'delta').title, 'Delta');
+  assert.equal(env.localServer.get('note', 'alpha').title, 'Alpha, edited in the cloud');
+  assert.equal(env.localServer.get('note', 'delta').title, 'Delta');
   assert.ok(env.cloudServer.requests.some(r => r.path.endsWith('/changes/production') && r.search.includes('since=2')));
 });
 
 test('pages through has_more and records each page', async t => {
   const env = await setup(t);
-  for (let i = 0; i < 5; i++) env.cloudServer.put('paper', 'p' + i, { title: 'P' + i });
+  for (let i = 0; i < 5; i++) env.cloudServer.put('note', 'p' + i, { title: 'P' + i });
   const result = await env.pull({ limit: 2 });
   assert.deepEqual([result.pages, result.written, result.cursor, result.more], [3, 5, '5', false]);
-  env.cloudServer.put('paper', 'p5', { title: 'P5' });
-  env.cloudServer.put('paper', 'p6', { title: 'P6' });
+  env.cloudServer.put('note', 'p5', { title: 'P5' });
+  env.cloudServer.put('note', 'p6', { title: 'P6' });
   env.tick(OVERLAP_MS + 1);
   const capped = await env.pull({ limit: 1, maxPages: 1 });
   assert.deepEqual([capped.pages, capped.written, capped.cursor, capped.more], [1, 1, '6', true]);
-  for (let i = 0; i < 5; i++) assert.equal(env.localServer.get('paper', 'p' + i).title, 'P' + i);
+  for (let i = 0; i < 5; i++) assert.equal(env.localServer.get('note', 'p' + i).title, 'P' + i);
 });
 
 test('a cloud delete removes the local copy sync wrote', async t => {
   const env = await setup(t);
-  env.cloudServer.put('paper', 'alpha', { title: 'Alpha' });
-  env.cloudServer.put('paper', 'beta', { title: 'Beta' });
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
+  env.cloudServer.put('note', 'beta', { title: 'Beta' });
   await env.pull();
   env.tick(OVERLAP_MS + 1);
-  env.cloudServer.remove('paper', 'beta');
+  env.cloudServer.remove('note', 'beta');
   const result = await env.pull();
   assert.deepEqual([result.deleted, result.written], [1, 0]);
-  assert.equal(env.localServer.get('paper', 'beta'), null);
-  assert.equal(env.localServer.get('paper', 'alpha').title, 'Alpha');
+  assert.equal(env.localServer.get('note', 'beta'), null);
+  assert.equal(env.localServer.get('note', 'alpha').title, 'Alpha');
 });
 
 test('a publish that folds a draft into its published twin lands locally', async t => {
   const env = await setup(t);
-  env.cloudServer.put('paper', 'drafts.memo', { title: 'Memo draft' });
+  env.cloudServer.put('note', 'drafts.memo', { title: 'Memo draft' });
   await env.pull();
   env.tick(OVERLAP_MS + 1);
-  env.cloudServer.put('paper', 'memo', { title: 'Memo' });
-  env.cloudServer.remove('paper', 'drafts.memo');
+  env.cloudServer.put('note', 'memo', { title: 'Memo' });
+  env.cloudServer.remove('note', 'drafts.memo');
   const result = await env.pull();
   assert.deepEqual([result.deleted, result.written, result.held], [1, 1, []]);
-  assert.equal(env.localServer.get('paper', 'drafts.memo'), null);
-  assert.equal(env.localServer.get('paper', 'memo').title, 'Memo');
+  assert.equal(env.localServer.get('note', 'drafts.memo'), null);
+  assert.equal(env.localServer.get('note', 'memo').title, 'Memo');
 });
 
 test('re-reading the overlap window neither duplicates writes nor resurrects a delete', async t => {
   const env = await setup(t);
-  env.cloudServer.put('paper', 'alpha', { title: 'Alpha' });
-  env.cloudServer.put('paper', 'beta', { title: 'Beta' });
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
+  env.cloudServer.put('note', 'beta', { title: 'Beta' });
   await env.pull();
-  env.cloudServer.remove('paper', 'beta');
+  env.cloudServer.remove('note', 'beta');
   env.tick(5_000);
   const second = await env.pull();
   assert.equal(second.from, '0', 'inside 60 s the overlap reaches back to the floor');
@@ -129,60 +129,60 @@ test('re-reading the overlap window neither duplicates writes nor resurrects a d
     assert.deepEqual([again.written, again.deleted, again.held], [0, 0, []]);
   }
   assert.equal(env.localWrites(), writes, 'no local write while re-reading');
-  assert.equal(env.localServer.get('paper', 'beta'), null, 'the delete stays a delete');
-  assert.equal(env.localServer.get('paper', 'alpha').title, 'Alpha');
+  assert.equal(env.localServer.get('note', 'beta'), null, 'the delete stays a delete');
+  assert.equal(env.localServer.get('note', 'alpha').title, 'Alpha');
 });
 
 test('a write that commits below an already-read cursor is caught by the overlap', async t => {
   const env = await setup(t);
-  env.cloudServer.put('paper', 'alpha', { title: 'Alpha' });
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
   await env.pull(); // cursor 1 at t0
   env.tick(OVERLAP_MS + 1);
-  const late = env.cloudServer.put('paper', 'slow', { title: 'Slow commit' }, { pending: true }); // id 2, not yet visible
-  env.cloudServer.put('paper', 'fast', { title: 'Fast commit' }); // id 3
+  const late = env.cloudServer.put('note', 'slow', { title: 'Slow commit' }, { pending: true }); // id 2, not yet visible
+  env.cloudServer.put('note', 'fast', { title: 'Fast commit' }); // id 3
   const second = await env.pull();
   assert.deepEqual([second.from, second.cursor, second.written], ['1', '3', 1]);
-  assert.equal(env.localServer.get('paper', 'slow'), null);
+  assert.equal(env.localServer.get('note', 'slow'), null);
   env.cloudServer.commit(late);
   env.tick(10_000);
   const third = await env.pull();
   assert.equal(third.from, '1', 'cursor 3 is younger than 60 s, so resume below it');
   assert.equal(third.written, 1);
-  assert.equal(env.localServer.get('paper', 'slow').title, 'Slow commit');
+  assert.equal(env.localServer.get('note', 'slow').title, 'Slow commit');
 });
 
 test('missing access is not deletion: a document the caller can no longer read stays local', async t => {
   const env = await setup(t);
-  env.cloudServer.put('paper', 'shared', { title: 'Shared' });
-  env.cloudServer.put('paper', 'theirs', { title: 'Owner scoped' });
+  env.cloudServer.put('note', 'shared', { title: 'Shared' });
+  env.cloudServer.put('note', 'theirs', { title: 'Owner scoped' });
   await env.pull();
   env.tick(OVERLAP_MS + 1);
   // Owner-scoped: the row is deleted by its owner, and its tombstone reaches only the owner.
-  env.cloudServer.hideTombstone('paper', 'theirs');
-  env.cloudServer.remove('paper', 'theirs');
+  env.cloudServer.hideTombstone('note', 'theirs');
+  env.cloudServer.remove('note', 'theirs');
   // Grant change: the row still exists but the caller can no longer read it.
-  env.cloudServer.put('paper', 'shared', { title: 'Shared, now outside the grant' });
-  env.cloudServer.hide('paper', 'shared');
+  env.cloudServer.put('note', 'shared', { title: 'Shared, now outside the grant' });
+  env.cloudServer.hide('note', 'shared');
   const result = await env.pull();
   assert.deepEqual([result.written, result.deleted], [0, 0]);
-  assert.equal(env.localServer.get('paper', 'theirs').title, 'Owner scoped');
-  assert.equal(env.localServer.get('paper', 'shared').title, 'Shared');
+  assert.equal(env.localServer.get('note', 'theirs').title, 'Owner scoped');
+  assert.equal(env.localServer.get('note', 'shared').title, 'Shared');
 });
 
 for (const [status, code] of [[404, 'not_found'], [403, 'not_a_member'], [403, 'dataset_not_bound'], [401, 'unauthorized']]) {
   test(`a ${status} ${code} from the changes feed leaves the local profile untouched`, async t => {
     const env = await setup(t);
-    env.cloudServer.put('paper', 'alpha', { title: 'Alpha' });
+    env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
     await env.pull();
     const stateBefore = fs.readFileSync(env.statePath(), 'utf8');
-    const localBefore = env.localServer.get('paper', 'alpha');
+    const localBefore = env.localServer.get('note', 'alpha');
     const writes = env.localWrites();
     env.tick(OVERLAP_MS + 1);
-    env.cloudServer.put('paper', 'alpha', { title: 'Alpha v2' });
+    env.cloudServer.put('note', 'alpha', { title: 'Alpha v2' });
     env.cloudServer.refuseNext(status, code);
     await assert.rejects(env.pull(), error => error.code === 'sync_http' && error.status === status && error.serverCode === code && !error.message.includes('token'));
     assert.equal(env.localWrites(), writes, 'no local write');
-    assert.deepEqual(env.localServer.get('paper', 'alpha'), localBefore);
+    assert.deepEqual(env.localServer.get('note', 'alpha'), localBefore);
     assert.equal(fs.readFileSync(env.statePath(), 'utf8'), stateBefore, 'the cursor did not move');
     // The next pull is unaffected.
     const retry = await env.pull();
@@ -192,7 +192,7 @@ for (const [status, code] of [[404, 'not_found'], [403, 'not_a_member'], [403, '
 
 test('a refused first pull writes neither documents nor a cursor', async t => {
   const env = await setup(t);
-  env.cloudServer.put('paper', 'alpha', { title: 'Alpha' });
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
   env.cloudServer.refuseNext(403, 'not_a_member');
   await assert.rejects(env.pull(), { code: 'sync_http', status: 403 });
   assert.equal(env.localWrites(), 0);
@@ -209,10 +209,10 @@ test('a scope the server does not know is a 404 and nothing changes', async t =>
 
 test('a malformed page is refused before any local write', async t => {
   const env = await setup(t);
-  const bad = { ...env.cloud, changes: async () => ({ changes: [{ doc_id: 'x', type: 'paper', deleted: 'no', cursor: '1' }], cursor: '1', has_more: false }) };
+  const bad = { ...env.cloud, changes: async () => ({ changes: [{ doc_id: 'x', type: 'note', deleted: 'no', cursor: '1' }], cursor: '1', has_more: false }) };
   await assert.rejects(pullChanges({ store: env.store, profileId: PROFILE, cloud: bad, local: env.local }), { code: 'sync_invalid_response' });
   const backwards = { ...env.cloud, changes: async () => ({ changes: [], cursor: '0', has_more: false }) };
-  env.cloudServer.put('paper', 'alpha', { title: 'Alpha' });
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
   await env.pull();
   env.tick(OVERLAP_MS + 1);
   await assert.rejects(pullChanges({ store: env.store, profileId: PROFILE, cloud: backwards, local: env.local, now: () => 10_000_000 }), { code: 'sync_invalid_response' });
@@ -220,22 +220,22 @@ test('a malformed page is refused before any local write', async t => {
 
 test('pull holds a document edited locally instead of overwriting or deleting it', async t => {
   const env = await setup(t);
-  env.cloudServer.put('paper', 'alpha', { title: 'Alpha' });
-  env.cloudServer.put('paper', 'beta', { title: 'Beta' });
-  env.localServer.put('paper', 'mine', { title: 'Local only' });
-  env.cloudServer.put('paper', 'mine', { title: 'Same id in the cloud' });
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
+  env.cloudServer.put('note', 'beta', { title: 'Beta' });
+  env.localServer.put('note', 'mine', { title: 'Local only' });
+  env.cloudServer.put('note', 'mine', { title: 'Same id in the cloud' });
   const first = await env.pull();
-  assert.deepEqual(first.held, [{ type: 'paper', docId: 'mine', reason: 'local_only' }]);
-  assert.equal(env.localServer.get('paper', 'mine').title, 'Local only');
-  env.localServer.put('paper', 'alpha', { title: 'Alpha, edited offline' });
-  env.localServer.put('paper', 'beta', { title: 'Beta, edited offline' });
+  assert.deepEqual(first.held, [{ type: 'note', docId: 'mine', reason: 'local_only' }]);
+  assert.equal(env.localServer.get('note', 'mine').title, 'Local only');
+  env.localServer.put('note', 'alpha', { title: 'Alpha, edited offline' });
+  env.localServer.put('note', 'beta', { title: 'Beta, edited offline' });
   env.tick(OVERLAP_MS + 1);
-  env.cloudServer.put('paper', 'alpha', { title: 'Alpha, edited in the cloud' });
-  env.cloudServer.remove('paper', 'beta');
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha, edited in the cloud' });
+  env.cloudServer.remove('note', 'beta');
   const second = await env.pull();
   assert.deepEqual(second.held.map(h => [h.docId, h.reason]).sort(), [['alpha', 'local_changed'], ['beta', 'local_changed']]);
-  assert.equal(env.localServer.get('paper', 'alpha').title, 'Alpha, edited offline');
-  assert.equal(env.localServer.get('paper', 'beta').title, 'Beta, edited offline');
+  assert.equal(env.localServer.get('note', 'alpha').title, 'Alpha, edited offline');
+  assert.equal(env.localServer.get('note', 'beta').title, 'Beta, edited offline');
   const saved = JSON.parse(fs.readFileSync(env.statePath(), 'utf8'));
   assert.deepEqual(Object.values(saved.held).map(h => h.docId).sort(), ['alpha', 'beta', 'mine']);
 });
@@ -253,7 +253,7 @@ test('a state file from another profile or scope is refused', async t => {
 test('the local target refuses a non-loopback server or a lost ownership', async t => {
   assert.throws(() => localTarget({ server: 'https://cloud.example', token: 't', workspace: 'default', project: 'default', dataset: 'production', assertOwned: async () => true }), { code: 'sync_scope' });
   const env = await setup(t);
-  env.cloudServer.put('paper', 'alpha', { title: 'Alpha' });
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha' });
   const disowned = localTarget({ server: env.localServer.url, token: env.localServer.token, workspace: 'default', project: 'default', dataset: 'production', assertOwned: async () => false });
   await assert.rejects(pullChanges({ store: env.store, profileId: PROFILE, cloud: env.cloud, local: disowned }), { code: 'sync_target_owner' });
   assert.equal(env.localWrites(), 0);
