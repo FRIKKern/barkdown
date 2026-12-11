@@ -102,6 +102,8 @@ try {
   const page = await app.firstWindow(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.waitForFunction(() => window.__barkdown?.state.loaded);
+  // An unfocused capture window throttles its timers, so toasts would outlive their 3.5 s; let them run on time.
+  await app.evaluate(({ BrowserWindow }) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.setBackgroundThrottling(false); });
   await app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('agent:start'); ipcMain.handle('agent:start', () => { throw Error('This journey must not invoke providers'); }); });
   let n = 0;
   for (const theme of THEMES) {
@@ -115,7 +117,13 @@ try {
       // Toasts from the round before expire on their own first; nothing is hidden for the picture.
       await page.waitForFunction(() => !document.querySelector('#bw-toasts')?.children.length, null, { timeout: 15_000 });
       // At phone width the note is expanded to the full width (the tab's Expand); on a desktop it sits beside the chat.
+      // Each round closes the round before's tab (its close button), so the note opens in its own tab.
+      await page.evaluate(() => { for (const close of document.querySelectorAll('#bw-tabs [data-close]')) close.click(); });
+      await page.waitForFunction(() => !document.querySelector('#bw-tabs [data-close]'), null, { timeout: 10_000 });
       await page.evaluate(([id, narrow]) => { const s = window.__barkdown.state; s.chats[s.current].editorExpanded = narrow; window.__barkdown.openTarget({ kind: 'doc', id, source: 'barkpark', title: 'Cabin trip' }); }, [c.id, width < 761]);
+      const opened = await page.evaluate(() => { const s = window.__barkdown.state, chat = s.chats[s.current], tab = chat.tabs.find(t => t.id === chat.active); return { path: tab?.path, expanded: Boolean(chat.editorExpanded), mode: document.querySelector('#app').dataset.mode }; });
+      assert.deepEqual(opened.path, [c.id], 'the note opens in its own tab');
+      assert.equal(opened.mode, width < 761 ? 'editor' : 'chat');
       const card = page.locator('.bw-paper-pane:visible .bw-sync-card');
       await card.waitFor({ timeout: 20_000 });
       await card.scrollIntoViewIfNeeded();
@@ -186,7 +194,7 @@ try {
   process.exitCode = 1;
   console.error(error);
   // What the window showed when it failed, kept outside the evidence folder.
-  try { const page = app && (await app.windows())[0]; if (page) { const file = path.join(userData, 'failure.png'); await page.screenshot({ path: file }); console.error('failure picture:', file); fs.copyFileSync(file, path.join(process.env.SYNC_CARD_FAILURE_DIR || userData, 'failure-copy.png')); } } catch {}
+  try { const page = app && (await app.windows())[0]; if (page) { console.error('toasts at failure:', await page.evaluate(() => [...document.querySelectorAll('#bw-toasts > *')].map(n => n.outerHTML.slice(0, 200)))); const file = path.join(userData, 'failure.png'); await page.screenshot({ path: file }); console.error('failure picture:', file); fs.copyFileSync(file, path.join(process.env.SYNC_CARD_FAILURE_DIR || userData, 'failure-copy.png')); } } catch {}
 } finally {
   await teardown();
 }
