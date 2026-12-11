@@ -142,11 +142,12 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
     },
     // The local server mints its own revision; the cloud's stays in the ledger.
     // Papers and tags are refused by the exact-id route, so they take their own
-    // writers (sync-paper.js, slice 5).
-    async write(doc) {
+    // writers (sync-paper.js, slice 5). `tagSource` reads a tag a paper names
+    // that this runtime lacks, so it is registered as the cloud holds it.
+    async write(doc, { tagSource } = {}) {
       if (doc._type === PAPER && !String(doc._id).startsWith('drafts.')) {
         const current = await target.getDocument(PAPER, doc._id);
-        return current ? void await papers().edit(current, doc) : papers().create(doc._id, doc);
+        return current ? void await papers().edit(current, doc, null, { tagSource }) : papers().create(doc._id, doc, { tagSource });
       }
       if (doc._type === TAG) { await owned(); return void await requestJson(fetchImpl, scope, token, 'POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations: tagMutations(doc) }); }
       const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]);
@@ -327,7 +328,7 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   }
   if (localDoc && !localIsOurs(localDoc)) return hold(entry && !entry.deleted ? 'local_changed' : 'local_only', { cloudRev: remote._rev ?? null });
   if (!localDoc && entry && !entry.deleted) return hold('local_deleted', { cloudRev: remote._rev ?? null });
-  try { await local.write(remote); } catch (error) {
+  try { await local.write(remote, { tagSource: id => cloud.getDocument(TAG, id) }); } catch (error) {
     if (!isRefusedWrite(error)) throw error;
     return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error) });
   }

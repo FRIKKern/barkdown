@@ -1,12 +1,11 @@
 // P4 slice 5 (#7): write papers through Bulldocs on both sync targets.
 //
-// A real Barkpark does not take a paper through the exact-id route the other
+// A real Barkpark does not create a paper through the exact-id route the other
 // document kinds use (slice 4, #217): `create`/`createOrReplace` answer 422
-// `validation_failed` and a `patch` hits the publish wall (`label_spine`). So a
-// paper is written the way Barkdown edits one:
+// `validation_failed`. So a paper is written the way Barkdown edits one:
 //
-// - An edit is a batch of Bulldocs block ops (`…/papers/:slug/ops`) derived from
-//   the paper's current blocks and the blocks it should hold, fenced on the
+// - A block edit is a batch of Bulldocs block ops (`…/papers/:slug/ops`) derived
+//   from the paper's current blocks and the blocks it should hold, fenced on the
 //   paper's integer `rev` (412 on a stale one). The batch is atomic.
 // - A new paper goes through `…/papers/:slug/create` (409 `paper_exists` if the
 //   slug is taken), which runs the publish wall: it needs a description and
@@ -15,16 +14,24 @@
 //   publish, which is how Barkpark registers one.
 // - Only authored fields are sent (`internals.authored`); the server derives
 //   `body`, `body_html*`, `preview`, `main_tag` and the integer `rev` itself.
-// - Block ops reach only `blocks`. A paper's title follows its title block, so
-//   a title that the blocks carry is written with them. Any other field (a
-//   description, tags, a style, or a title no block carries) changed on an
-//   existing paper cannot be written by this route: that write is refused for
-//   this one document (`paper_fields`) and the sync holds it, so it stays
-//   visible and nothing is overwritten or lost.
+// - Block ops reach only `blocks`; a paper's title follows its title block, so
+//   a title the blocks carry goes with them. No Bulldocs route on Barkpark main
+//   writes a paper's other fields fenced: `…/ops` and the BPML `…/sync` derive
+//   block ops only, and `POST …/papers` is an unfenced create-or-replace that
+//   refuses `ifRev`. So a change to any other field (a description, tags, a
+//   style, a title no block carries) goes as ONE exact-id `patch` of the paper
+//   (`/v2021-06-07/…/mutate`), fenced on its `_rev` (`ifRevisionID`, 412 on a
+//   stale one). It carries the blocks too when they changed, so each paper is
+//   one write per run, and the server's webhooks and site deploy fire once. On
+//   the e2e pin this patch runs the publish wall (`label_spine`, `unknown_tag`),
+//   re-derives `body_html`, bumps the integer `rev` and records a feed event.
+// - Every tag the paper names that the target lacks is registered first, from
+//   the source's own `tag` document when the caller can read it (`tagSource`),
+//   so a tag made by hand on one side reaches the other as it was made.
 // - Bulldocs routes are flat (`/v1/plugins/bulldocs/…`); the token's seat names
 //   the workspace and project, and the body names the dataset.
 const { internals } = require('./sync-pull');
-const { requestJson, fail, isObject, contentOf, authored } = internals;
+const { requestJson, fail, isObject, contentOf, authored, EXACT_API } = internals;
 
 const PAPER = 'paper';
 const TAG = 'tag';
@@ -54,7 +61,7 @@ function blocksTitle(blocks) {
 }
 
 // The fields block ops cannot write, changed between `from` and `to` (authored content).
-function unwritableFields(from, to) {
+function fieldChanges(from, to) {
   const fields = new Set([...Object.keys(from || {}), ...Object.keys(to || {})]);
   fields.delete('blocks');
   const changed = [];
@@ -99,41 +106,63 @@ function blockOps(from, to) {
 // A write this one paper cannot take: the sync holds it (`write_refused`).
 const unwritable = (serverCode, message) => fail('unwritable', message, { status: null, serverCode });
 
-// Bulldocs paper writes against one server. `getDocument` is the target's own exact-id read.
+// Paper writes against one server. `getDocument` is the target's own exact-id read.
 function paperWriter({ fetchImpl, scope, token, getDocument, before = async () => {} }) {
   const call = async (method, route, body, headers) => { await before(); return requestJson(fetchImpl, scope, token, method, route, body, headers); };
   const ws = `/w/${enc(scope.workspace)}/p/${enc(scope.project)}`;
 
-  // A tag is registered when a published `tag` document of that id exists.
-  async function registerTags(tags) {
+  // A tag is registered when a published `tag` document of that id exists. A
+  // missing one is registered as a draft and a publish: from `tagSource(id)`,
+  // the other side's own tag document, when it has one; else by its name.
+  async function registerTags(tags, tagSource = null) {
     if (!Array.isArray(tags)) return;
     for (const entry of tags) {
       const tag = isObject(entry) && typeof entry.tag === 'string' ? entry.tag : null;
       if (!tag || await getDocument(TAG, tag)) continue;
-      await call('POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations: [{ createOrReplace: { _id: tag, _type: TAG, title: tag } }, { publish: { id: tag, type: TAG } }] });
+      const source = tagSource ? await tagSource(tag) : null;
+      await registerTag(isObject(source) && source._id === tag && source._type === TAG ? source : { _id: tag, _type: TAG, title: tag });
     }
   }
+  const registerTag = doc => call('POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations: tagMutations(doc) });
 
   return {
     // A new paper: 409 when the slug is taken.
-    async create(id, content) {
+    async create(id, content, { tagSource } = {}) {
       const body = authored(contentOf(content), PAPER);
-      await registerTags(body.tags);
+      await registerTags(body.tags, tagSource);
       await call('POST', `${BULLDOCS}/${enc(id)}/create`, { ...body, dataset: scope.dataset });
     },
-    // Turn the paper `current` (as the server holds it) into `content`, fenced on its integer rev.
-    async edit(current, content, idempotencyKey) {
+    // Turn the paper `current` (as the server holds it) into `content`. Blocks
+    // alone: one batch of ops fenced on its integer rev. Any other field: one
+    // exact-id patch fenced on its `_rev`, with the blocks when they changed.
+    async edit(current, content, idempotencyKey, { tagSource } = {}) {
       const from = authored(contentOf(current), PAPER), to = authored(contentOf(content), PAPER);
-      const fields = unwritableFields(from, to);
-      if (fields.length) unwritable('paper_fields', `Block ops cannot write a paper's ${fields.join(', ')}`);
+      const fields = fieldChanges(from, to);
+      const headers = idempotencyKey ? { 'idempotency-key': idempotencyKey } : {};
+      if (fields.length) {
+        if (typeof current._rev !== 'string' || !current._rev) unwritable('paper_rev_unreadable', 'The paper has no revision to fence on');
+        const set = {}, unset = [];
+        for (const field of fields) (to[field] === undefined ? unset.push(field) : (set[field] = to[field]));
+        if (!equal(from.blocks, to.blocks)) {
+          if (to.blocks === undefined) unwritable('paper_blocks_missing', 'A paper cannot lose its blocks');
+          set.blocks = to.blocks;
+        }
+        await registerTags(to.tags, tagSource);
+        const patch = { id: current._id, ifRevisionID: current._rev, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) };
+        await call('POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=false`, { mutations: [{ patch }] }, headers);
+        return { changed: true, fields };
+      }
       const ops = blockOps(from.blocks, to.blocks);
       if (ops === null) unwritable('paper_blocks_without_ids', 'A paper block has no unique id');
       if (!ops.length) return { changed: false };
       if (!Number.isInteger(current.rev)) unwritable('paper_rev_unreadable', 'The paper has no integer rev to fence on');
-      await call('POST', `${BULLDOCS}/${enc(current._id)}/ops`, { ifRev: current.rev, ops, dataset: scope.dataset }, idempotencyKey ? { 'idempotency-key': idempotencyKey } : {});
+      await call('POST', `${BULLDOCS}/${enc(current._id)}/ops`, { ifRev: current.rev, ops, dataset: scope.dataset }, headers);
       return { changed: true };
     },
     registerTags,
+    // A tag made by hand: the exact-id route refuses to create one (422), so it
+    // is registered as Barkpark registers one, a draft and a publish.
+    registerTag,
   };
 }
 
@@ -144,4 +173,4 @@ function tagMutations(doc) {
   return [{ createOrReplace: { ...authored(contentOf(content), TAG), _id, _type } }, { publish: { id: _id, type: _type } }];
 }
 
-module.exports = { PAPER, TAG, paperWriter, blockOps, unwritableFields, blocksTitle, tagMutations };
+module.exports = { PAPER, TAG, paperWriter, blockOps, fieldChanges, blocksTitle, tagMutations };

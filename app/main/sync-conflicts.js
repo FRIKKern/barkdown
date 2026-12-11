@@ -31,7 +31,7 @@ const { internals: pull } = require('./sync-pull');
 const { patchBody, internals: push } = require('./sync-push');
 const { loadState, baseStore, contentOf, fail, isObject, authored } = pull;
 const { idempotencyKey, writtenRev, equal } = push;
-const { PAPER } = require('./sync-paper');
+const { PAPER, TAG } = require('./sync-paper');
 
 const CHOICES = ['mine', 'theirs', 'both'];
 const MAX_TOKENS = 600;
@@ -248,22 +248,24 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
     if (!mutation.delete && !rev) fail('write_unverified', 'The cloud did not return the revision it just wrote');
     return rev;
   };
-  // A published paper goes through Bulldocs (sync-paper.js, slice 5), as in the push: a real
-  // Barkpark refuses a paper on the exact-id route. A create is Bulldocs `create` (409 when the
-  // id is taken); an edit is block ops fenced on the integer rev of the cloud copy the person
-  // was shown, and a cloud copy past that rev answers as a 412 does. Deletes keep the fenced
-  // exact-id `delete`.
+  // A published paper is written as in the push (sync-paper.js): a real Barkpark refuses to
+  // create a paper on the exact-id route. A create is Bulldocs `create` (409 when the id is
+  // taken); an edit is block ops, or one patch when another field changed, fenced on the cloud
+  // copy the person was shown, and a cloud copy past it answers as a 412 does. Deletes keep the
+  // fenced exact-id `delete`. A tag the paper names that the cloud lacks is registered from the
+  // local runtime's copy.
+  const tagSource = tag => local.getDocument(TAG, tag);
   const writePaper = async (mutation, ifRev, id) => {
     if (mutation.create) {
       const { _id, _type, ...content } = mutation.create;
-      await cloud.papers.create(id, content);
+      await cloud.papers.create(id, content, { tagSource });
     } else {
       const current = await cloud.getDocument(type, id);
       if (!current || current._rev !== ifRev) fail('http', 'Barkpark answered 412 (precondition_failed)', { status: 412, serverCode: 'precondition_failed' });
       const { set = {}, unset = [] } = mutation.patch;
       const content = { ...authored(contentOf(current), type), ...set };
       for (const field of unset) delete content[field];
-      await cloud.papers.edit(current, content, idempotencyKey(profileId, key, ifRev, mutation));
+      await cloud.papers.edit(current, content, idempotencyKey(profileId, key, ifRev, mutation), { tagSource });
     }
     const rev = (await cloud.getDocument(type, id))?._rev ?? null;
     if (!rev) fail('write_unverified', 'The cloud did not return the paper it just wrote');
@@ -345,7 +347,7 @@ function plainError(error) {
   // Barkpark's publish wall refuses a paper that near-duplicates a published one (E4 dedup), so a
   // paper's "Keep both" copy is refused when its title and tags are close to the original's.
   if (error?.status === 409 && error?.serverCode === 'duplicate_of') return { code: 'duplicate', message: 'The cloud library won’t keep a second paper this close to an existing one, so “Keep both” can’t be saved for this paper. Nothing was changed on this computer. Choose “Keep my version” or “Keep the cloud version”.' };
-  if (code === 'sync_unwritable') return { code: 'unwritable', message: 'Sync cannot yet write a paper’s description, tags or style, so this choice can’t be saved. Nothing was changed on this computer.' };
+  if (code === 'sync_unwritable') return { code: 'unwritable', message: 'Sync cannot write this paper as it is (a block without an id, or no revision to check against), so this choice can’t be saved. Nothing was changed on this computer.' };
   if (code === 'sync_transport') return { code: 'offline', message: 'The cloud could not be reached. Nothing was changed on this computer. Try again when you are online.' };
   if (error?.status === 401 || error?.status === 403) return { code: 'refused', message: 'The cloud did not accept the sign-in for this library. Nothing was changed on this computer.' };
   if (error?.status) return { code: 'failed', message: `The cloud answered with an error (${error.status}). Nothing was changed on this computer. Try again in a moment.` };

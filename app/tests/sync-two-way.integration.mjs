@@ -81,7 +81,9 @@ async function startLink(target, port) {
   const sockets = new Set();
   const server = http.createServer((req, res) => {
     if (cut) return req.socket.destroy();
-    requests.push({ method: req.method, path: req.url.split('?')[0] });
+    const request = { method: req.method, path: req.url.split('?')[0], body: '' };
+    requests.push(request);
+    if (req.method === 'POST') req.on('data', chunk => { request.body += chunk; });
     const upstream = http.request(target + req.url, { method: req.method, headers: req.headers }, reply => { res.writeHead(reply.statusCode, reply.headers); reply.pipe(res); });
     upstream.on('error', () => req.socket.destroy());
     req.pipe(upstream);
@@ -420,6 +422,133 @@ test('papers, the laptop offline: written through Bulldocs on both sides, both e
   assert.equal(calm.status, 'synced', JSON.stringify(calm.error));
   assert.equal(link.writes(), writesChosen, `the next run sends nothing: ${JSON.stringify(link.requests.slice(-6))}`);
   assert.deepEqual(calm.refused ?? [], []);
+});
+
+// Paper fields (#7): a description, a tag and a style changed on each side while the laptop is offline.
+// No Bulldocs route on Barkpark main writes them fenced, so sync sends each changed paper as ONE exact-id
+// patch fenced on its `_rev` (with its blocks when they changed too): one write per paper per run, so the
+// server's webhooks fire once. A tag made by hand on one side is registered on the other first.
+test('paper fields, the laptop offline: a description, a tag and a style changed on each side land on both; the same field is a conflict; one write per paper',
+  { skip: SOURCE ? false : 'set BARKDOWN_SYNC_BARKPARK to a built Barkpark checkout to run this end to end', timeout: 15 * 60_000 }, async () => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-fields-'));
+  cleanups.unshift(async () => fs.rmSync(root, { recursive: true, force: true }));
+  const [cloudRuntime, laptopRuntime] = await Promise.all([bootRuntime(root, 'cloud'), bootRuntime(root, 'laptop')]);
+  const link = await startLink(cloudRuntime.server, await freePort());
+  const cloud = device(cloudRuntime), laptop = device(laptopRuntime);
+  const store = createStore(path.join(root, 'profile'));
+  let clock = Date.now();
+  const cloudOptions = { server: link.url, token: cloudRuntime.token, ...SCOPE };
+  const localOptions = () => ({ server: laptopRuntime.server, token: laptopRuntime.token, ...SCOPE, assertOwned: async () => true });
+  const runner = createSyncRunner({ store: () => store, profileId: () => PROFILE, now: () => clock, cloud: () => cloudOptions, local: localOptions,
+    setTimer: (fn, ms) => ({ fn, ms }), clearTimer: () => {} });
+  const stateFile = () => store.filePath(stateName(PROFILE, cloudTarget(cloudOptions).scope));
+  const state = () => JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
+  const run = async () => { clock += TICK_MS; return runner.run(); };
+  const para = (id, value) => ({ id, type: 'paragraph', content: [{ type: 'text', value }] });
+  const ptexts = doc => doc.blocks.map(b => `${b.id}:${b.content?.[0]?.value ?? b.text}`);
+  const ops = async (device, slug, list) => { const r = await device.paperOps(slug, list); assert.equal(r.status, 200, `${slug}: ${JSON.stringify(r.data).slice(0, 300)}`); };
+  // A field edit as the editor or another device makes one: an exact-id patch of what changed, fenced on _rev.
+  const fields = (device, slug, change) => device.edit('paper', slug, change);
+  const register = (device, id, title) => device.mutateDraftFirst([{ createOrReplace: { _id: id, _type: 'tag', title } }, { publish: { id, type: 'tag' } }]);
+  const weighted = (tag, strength, why) => ({ tag, strength, rationale: why });
+  // The cloud writes this run sent, per paper: exact-id mutations naming it, and Bulldocs requests for it.
+  const writesPerPaper = from => {
+    const counts = {};
+    for (const r of link.requests.slice(from).filter(r => r.method === 'POST')) {
+      const bulldocs = r.path.match(/^\/v1\/plugins\/bulldocs\/papers\/([^/]+)\//);
+      const named = bulldocs ? [bulldocs[1]] : r.path.includes('/v2021-06-07/') ? JSON.parse(r.body).mutations.map(m => (m.patch ?? m.delete ?? m.create ?? m.createOrReplace)?.id ?? (m.create ?? m.createOrReplace)?._id) : [];
+      for (const id of named) counts[id] = (counts[id] || 0) + 1;
+    }
+    return counts;
+  };
+
+  // 1. The cloud registers a tag and creates the papers; the laptop syncs them.
+  await register(cloud, 'planning', 'planning');
+  const papers = {
+    'road-trip': 'Road trip north', 'garden': 'Garden in spring', 'budget': 'Household budget', 'reading': 'Reading for winter', 'kitchen': 'Kitchen repairs',
+  };
+  for (const [slug, title] of Object.entries(papers)) {
+    const r = await cloud.paperCreate(slug, { title, description: `Notes about ${title.toLowerCase()} kept by the family.`, tags: [weighted('planning', 80, `the ${slug} paper is part of household planning`)],
+      blocks: [para('p1', `${title}: one`), para('p2', `${title}: two`)] });
+    assert.equal(r.status, 201, `create ${slug}: ${JSON.stringify(r.data).slice(0, 300)}`);
+  }
+  const first = await run();
+  assert.equal(first.status, 'synced', JSON.stringify(first.error));
+  for (const slug of Object.keys(papers)) assert.equal((await laptop.get('paper', slug)).description, (await cloud.get('paper', slug)).description, `${slug} reached the laptop`);
+  assert.deepEqual(state().held, {});
+
+  // 2. Offline, on the laptop: a tag made by hand, and field edits.
+  link.cut();
+  await register(laptop, 'travel', 'Travel and trips');
+  await fields(laptop, 'road-trip', d => ({ ...d, description: 'The laptop plan for the drive north, with stops.', style: 'memo',
+    tags: [weighted('travel', 90, 'the paper plans a long road trip north'), ...d.tags] }));
+  await fields(laptop, 'budget', d => ({ ...d, description: 'The laptop version of the household budget notes.' }));
+  await fields(laptop, 'reading', d => ({ ...d, style: 'memo' }));
+  await ops(laptop, 'kitchen', [{ op: 'replace-block', id: 'p1', block: para('p1', 'Kitchen: one, from the laptop') }]);
+  await fields(laptop, 'kitchen', d => ({ ...d, description: 'Kitchen repairs, with the laptop list of parts.' }));
+  const offline = await run();
+  assert.equal(offline.status, 'offline');
+
+  // 3. Meanwhile, on the cloud: its own tag and field edits.
+  await register(cloud, 'gardening', 'Gardening');
+  await fields(cloud, 'garden', d => ({ ...d, description: 'The cloud plan for the garden this spring.', style: 'memo',
+    tags: [weighted('gardening', 90, 'the paper is about the garden beds'), ...d.tags] }));
+  await fields(cloud, 'budget', d => ({ ...d, description: 'The cloud version of the household budget notes.' }));
+  await fields(cloud, 'reading', d => ({ ...d, description: 'Books for the winter evenings, from the cloud.' }));
+  await ops(cloud, 'kitchen', [{ op: 'replace-block', id: 'p2', block: para('p2', 'Kitchen: two, from the cloud') }]);
+
+  // 4. Reconnect.
+  link.restore();
+  clock += TICK_MS;
+  const mark = link.requests.length;
+  const back = await runner.online();
+  assert.equal(back.status, 'synced', JSON.stringify(back.error));
+  const tally = JSON.stringify({ pull: back.pull, push: back.push, held: state().held, conflicts: state().conflicts }).slice(0, 4000);
+  const both = async slug => [await cloud.get('paper', slug), await laptop.get('paper', slug)];
+  const spineOf = doc => ({ description: doc.description, style: doc.style ?? null, tags: doc.tags.map(t => t.tag) });
+
+  // Each side's field edit reaches the other, its hand-made tag registered there first, as it was made.
+  for (const doc of await both('road-trip')) assert.deepEqual(spineOf(doc), { description: 'The laptop plan for the drive north, with stops.', style: 'memo', tags: ['travel', 'planning'] }, tally);
+  for (const doc of await both('garden')) assert.deepEqual(spineOf(doc), { description: 'The cloud plan for the garden this spring.', style: 'memo', tags: ['gardening', 'planning'] }, tally);
+  assert.equal((await cloud.get('tag', 'travel'))?.title, 'Travel and trips', 'the laptop tag is registered in the cloud');
+  assert.equal((await laptop.get('tag', 'gardening'))?.title, 'Gardening', 'the cloud tag is registered on the laptop');
+  // Different fields on each side: both land on both sides.
+  for (const doc of await both('reading')) assert.deepEqual([doc.description, doc.style], ['Books for the winter evenings, from the cloud.', 'memo'], tally);
+  // Blocks and a description here, another block there: one patch on the cloud's newer rev, nothing lost.
+  for (const doc of await both('kitchen')) {
+    assert.deepEqual(ptexts(doc), ['p1:Kitchen: one, from the laptop', 'p2:Kitchen: two, from the cloud'], tally);
+    assert.equal(doc.description, 'Kitchen repairs, with the laptop list of parts.');
+  }
+  // The same field on both sides: a conflict, both kept, neither side overwritten.
+  const conflicts = Object.fromEntries(back.conflicts.map(c => [c.docId, c]));
+  assert.deepEqual(Object.keys(conflicts), ['budget'], tally);
+  assert.deepEqual(conflicts.budget.overlaps, [{ field: 'description' }]);
+  assert.equal((await cloud.get('paper', 'budget')).description, 'The cloud version of the household budget notes.');
+  assert.equal((await laptop.get('paper', 'budget')).description, 'The laptop version of the household budget notes.');
+  const record = state().conflicts[key('paper', 'budget')];
+  assert.deepEqual([record.local.content.description, record.cloud.content.description], ['The laptop version of the household budget notes.', 'The cloud version of the household budget notes.']);
+  assert.deepEqual(back.refused ?? [], [], tally);
+  // One write per paper to the cloud, never a block op beside a patch.
+  assert.deepEqual(writesPerPaper(mark), { 'road-trip': 1, 'reading': 1, 'kitchen': 1 }, JSON.stringify(link.requests.slice(mark).filter(r => r.method === 'POST').map(r => r.path)));
+
+  // 5. A further run sends nothing.
+  const writesSettled = link.writes();
+  const quiet = await run();
+  assert.equal(quiet.status, 'synced');
+  assert.equal(link.writes(), writesSettled, `no cloud write after everything settled: ${JSON.stringify(link.requests.slice(-6))}`);
+
+  // 6. The person keeps the laptop description on the card: one fenced patch.
+  const card = createSyncConflicts({ store: () => store, profileId: () => PROFILE, now: () => clock, cloud: () => cloudOptions, local: localOptions });
+  const before = link.requests.length;
+  const answer = await runner.exclusive(() => card.resolve(key('paper', 'budget'), 'mine'));
+  assert.equal(answer.ok, true, JSON.stringify(answer));
+  assert.deepEqual(writesPerPaper(before), { budget: 1 });
+  for (const doc of await both('budget')) assert.equal(doc.description, 'The laptop version of the household budget notes.');
+  const writesChosen = link.writes();
+  const calm = await run();
+  assert.equal(calm.status, 'synced', JSON.stringify(calm.error));
+  assert.equal(link.writes(), writesChosen, `the next run sends nothing: ${JSON.stringify(link.requests.slice(-6))}`);
+  assert.deepEqual(state().conflicts, {});
 });
 
 // Slice 6: the app's own sync service (main/sync-service.js) on the same two real runtimes. Connecting

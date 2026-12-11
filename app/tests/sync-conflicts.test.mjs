@@ -446,21 +446,27 @@ test('paper, keep mine: a cloud edit landing between the read and the ops is a 4
   assert.deepEqual(paperText(env.cloudServer, 'trip'), ['Pack', 'Drive, cloud', 'Arrive']);
 });
 
-test('paper, keep mine with a changed description: refused for this paper in plain words, nothing written anywhere', async t => {
+test('paper, keep mine with a changed description: ONE exact-id patch fenced on the shown cloud _rev carries the blocks and the description', async t => {
   const env = await setup(t);
   await paperInConflict(env);
-  const { _id, _type, _rev, _updatedAt, body, preview, ...fields } = env.localServer.get('paper', 'trip');
-  env.localServer.put('paper', 'trip', { ...fields, description: 'A changed plan.' }, { silent: true });
+  const { _id, _type, _rev, _updatedAt, body, preview, main_tag, rev, ...fields } = env.localServer.get('paper', 'trip');
+  env.localServer.put('paper', 'trip', { ...fields, description: 'A changed plan for the family trip.' }, { silent: true });
   // The card was drawn from the record; the local side moved, so first the card is redrawn.
   await assert.rejects(paperResolve(env, 'mine'), e => e.code === 'sync_moved');
-  const stateBefore = env.stateText();
+  const shown = env.cloudServer.get('paper', 'trip')._rev;
   const before = cloudPosts(env).length;
   const service = createSyncConflicts({ store: () => env.store, profileId: () => PROFILE, cloud: () => env.cloudOptions, local: () => env.localOptions, now: env.now });
   const answer = await service.resolve(PAPER_KEY, 'mine');
-  assert.deepEqual([answer.ok, answer.code], [false, 'unwritable']);
-  assert.match(answer.message, /description, tags or style/);
-  assert.match(answer.message, /Nothing was changed on this computer/);
-  assert.equal(cloudPosts(env).length, before, 'no cloud write');
-  assert.equal(env.stateText(), stateBefore, 'the sync state is byte-identical');
+  assert.equal(answer.ok, true, JSON.stringify(answer));
+  const sent = cloudPosts(env).slice(before);
+  assert.equal(sent.length, 1, 'one write');
+  assert.ok(sent[0].path.includes('/v2021-06-07/'));
+  const { patch } = sent[0].body.mutations[0];
+  assert.equal(patch.ifRevisionID, shown);
+  assert.deepEqual(Object.keys(patch.set).sort(), ['blocks', 'description']);
+  const cloud = env.cloudServer.get('paper', 'trip');
+  assert.equal(cloud.description, 'A changed plan for the family trip.');
+  assert.deepEqual(paperText(env.cloudServer, 'trip'), ['Pack', 'Drive, laptop', 'Arrive']);
+  assert.equal(env.state().conflicts[PAPER_KEY], undefined, 'settled');
 });
 
