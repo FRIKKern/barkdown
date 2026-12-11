@@ -2,9 +2,9 @@
 
 Approved fixture captures of the real Electron UI on darwin (OS 25.6.0, Electron 44.5.1). The primary gallery in [README.md](README.md) is the Windows source machine's; this page stands beside it, never in its place. See [rules](RULES.md).
 
-Reviewed by Claude (Unhobbling). On MacBook Air, same capture environment as the prior macOS baseline (darwin 25.6.0, Electron 44.5.1, scale 1). Inspected the comparison: 43 of 47 fixture frames within tolerance, no geometry change; the 4 small differences are single anti-aliasing pixels (the goal textarea resize grip in the three new-goal frames, one glyph edge in quick-open). The change is test-harness only: tests/lib/playwright.mjs now refuses every launch on a machine marked ~/.config/fleet/no-browser and is otherwise unchanged, so no pixel was expected to move. tests/no-browser.test.mjs and the capture-hook tests passed on the Mac mini. Fixture tour with disposable profiles, providers blocked.
+Reviewed by Unhobbling. On MacBook Air, same capture environment as the prior macOS baseline (darwin 25.6.0, Electron 44.5.1, scale 1). Inspected the comparison: 43 of 47 fixture frames within tolerance, no geometry change; the 4 small differences are single anti-aliasing pixels (the goal textarea resize grip in the three new-goal frames, one glyph edge in quick-open). The change is test-harness only: tests/lib/playwright.mjs now refuses every launch on a machine marked ~/.config/fleet/no-browser and is otherwise unchanged, so no pixel was expected to move. tests/no-browser.test.mjs and the capture-hook tests passed on the Mac mini. Fixture tour with disposable profiles, providers blocked.
 
-Source commit: a4d533cb2572fcc1ddd925d5104f0136959c935d; review: docs/visual/reviews/approval-4e94c1b80ddbe0e5f917360f3d2fcd2198a515ff018207231aae8aa958921b41.json.
+Source commit: a4d533cb2572fcc1ddd925d5104f0136959c935d; review: docs/visual/reviews/approval-35015765f401574fbc8f1744130fcba47f6a26df582189df639ab6d4e434f1e2.json.
 
 ## workspace
 
