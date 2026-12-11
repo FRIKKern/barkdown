@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-11T05-56-17-447Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-11T05-56-17-447Z/comparison.json",
-  "manifestHash": "ccc4aa6915f61a571e7594a2ecce031d7512bb35e828639760d9917979fd8e94",
-  "reportHash": "72cbd34c9081de35b8156fc69d3384f749f0f40fd8321824d5224b7493ba7ba7",
-  "reviewer": "Unhobbling",
-  "note": "On MacBook Air, same capture environment as the prior macOS baseline (darwin 25.6.0, Electron 44.5.1, scale 1). Inspected the comparison: 43 of 47 fixture frames within tolerance, no geometry change; the 4 small differences are single anti-aliasing pixels (the goal textarea resize grip in the three new-goal frames, one glyph edge in quick-open). The change is test-harness only: tests/lib/playwright.mjs now refuses every launch on a machine marked ~/.config/fleet/no-browser and is otherwise unchanged, so no pixel was expected to move. tests/no-browser.test.mjs and the capture-hook tests passed on the Mac mini. Fixture tour with disposable profiles, providers blocked.",
-  "reviewedAt": "2026-12-11T05:57:27.693Z",
-  "reviewPath": "docs/visual/reviews/approval-35015765f401574fbc8f1744130fcba47f6a26df582189df639ab6d4e434f1e2.json",
-  "reviewHash": "35015765f401574fbc8f1744130fcba47f6a26df582189df639ab6d4e434f1e2"
+  "manifest": "docs/visual/runs/2026-12-11T16-10-12-540Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-11T16-10-12-540Z/comparison.json",
+  "manifestHash": "ac16bb9e2899101c824ac788b8b3c2722f31832118130006b7978343bf876ca8",
+  "reportHash": "34ca131938a7dd3e3357746f0b95ffa701c3fc6153b344e48fe2275760134434",
+  "reviewer": "Agent review, barkdown #212 darwin recapture",
+  "note": "Darwin recapture of PR #212 head ff238c4 on the MacBook Air (darwin 25.6.0, arm64, Electron 44.5.1), the same environment as the darwin baseline run 2026-12-11T05-08-40-383Z; environmentChanged false, source not dirty. Inspected: 45 of 47 frames have no changed pixel; 2 small differences, no geometry change: workspace quick-open (one pixel over threshold, glyph edge in the palette list) and side-chat open (two pixels at the side-chat send button corner), anti-aliasing only. GIFs are encoded from these same stills; byte differences come from sub-threshold noise in palette quantization. No UI regression. The sync conflict card and Settings sync row stay hidden in this fixture tour (sync not set up); their own pictures are in docs/images/sync-conflict, behavior in tests/sync-conflicts.test.mjs and tests/sync-conflict-card.test.mjs.",
+  "reviewedAt": "2026-12-11T16:11:46.229Z",
+  "reviewPath": "docs/visual/reviews/approval-42ce6af337ff652e8078b0a0ea11155854a9980a217e22463d2f22eef990fb13.json",
+  "reviewHash": "42ce6af337ff652e8078b0a0ea11155854a9980a217e22463d2f22eef990fb13"
 }

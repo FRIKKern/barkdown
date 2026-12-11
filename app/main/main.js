@@ -497,7 +497,7 @@ const noteMutationChannels = new Set([
   'state:save', 'state:command', 'attachments:save',
   'docs:agentEdit', 'docs:undoAgentEdit', 'docs:create', 'docs:save', 'docs:delete', 'docs:restore', 'docs:proposal', 'docs:resolvePaperProposal',
   'barkpark:createNote', 'barkpark:createNoteWith', 'barkpark:deleteNote', 'barkpark:checkDeletion', 'barkpark:recoverNote',
-  'barkpark:applyOps', 'barkpark:uploadMedia', 'barkpark:publish', 'barkpark:patchTitle', 'barkpark:import', 'barkpark:importMarkdownNote',
+  'barkpark:applyOps', 'barkpark:uploadMedia', 'barkpark:publish', 'barkpark:patchTitle', 'barkpark:import', 'barkpark:importMarkdownNote', 'sync:resolve',
 ]);
 function handle(channel, fn, unowned = false) {
   ipcMain.handle(channel, async (event, ...args) => {
@@ -615,6 +615,18 @@ function registerIpc() {
   handle('paperDrafts:clearUnsaved', input => unsavedWords().clear(input));
   handle('paperDrafts:unsaved', input => unsavedWords().find(input));
   handle('paperDrafts:read', key => paperDrafts().read(key));
+  // Sync conflicts (P4 slice 3, #7): the conflict card reads and settles what the push kept in conflict
+  // (main/sync-conflicts.js). Connecting a profile to a cloud library is the next slice; until it does, both
+  // ends are null, nothing is in conflict and the card never shows.
+  const syncConflicts = () => {
+    if (!profileService) return null;
+    const profileId = profileService.view().profileId;
+    return require('./sync-conflicts').createSyncConflicts({ store: () => store.createStore(profileRegistry.storeFor(profileId).storeDir, { create: false }), profileId: () => profileId, cloud: () => null, local: () => null });
+  };
+  handle('sync:status', () => syncConflicts()?.status() ?? { configured: false });
+  handle('sync:conflict', ({ type, id }) => syncConflicts()?.conflict(type, id) ?? null);
+  handle('sync:conflicts', () => syncConflicts()?.conflicts() ?? []);
+  handle('sync:resolve', ({ key, choice }) => syncConflicts()?.resolve(key, choice) ?? { ok: false, code: 'gone', message: 'Sync is not set up for this library.' });
   handle('paperDrafts:copy', async ({ key, format }) => {
     if (!['text', 'record'].includes(format)) throw new Error('Unknown retained-draft copy format.');
     const record = paperDrafts().read(key), snapshot = record.content.draft.snapshot;
