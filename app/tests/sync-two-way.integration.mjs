@@ -210,9 +210,10 @@ test('two devices, the laptop offline: both edits land or the conflict is record
   assert.equal(runner.status().offlineSince, null);
 
   // Both sides edited different blocks: both edits land on both sides, ids as minted.
+  const tally = JSON.stringify({ pull: back.pull, push: back.push, held: state().held, conflicts: state().conflicts }).slice(0, 4000);
   const different = [await cloud.get('note', 'different'), await laptop.get('note', 'different')];
   for (const doc of different) {
-    assert.deepEqual(texts(doc), ['b1:Pack', 'b2:Drive north, offline', 'b3:Arrive at noon, cloud', 'n-laptop:Minted offline']);
+    assert.deepEqual(texts(doc), ['b1:Pack', 'b2:Drive north, offline', 'b3:Arrive at noon, cloud', 'n-laptop:Minted offline'], tally);
     assert.equal(doc.title, 'Different blocks');
   }
   assert.ok(back.push.rebased >= 1, 'the laptop edit was rebased on the cloud edit after a 412');
@@ -254,7 +255,7 @@ test('two devices, the laptop offline: both edits land or the conflict is record
   runner.stop();
 });
 
-test('papers: an edit the server refuses on the exact-id route is held and reported, never lost (the gap left for the next slice)',
+test('papers: a cloud paper the local runtime will not take by exact id is held and reported, never lost (the gap left for the next slice)',
   { skip: SOURCE ? false : 'set BARKDOWN_SYNC_BARKPARK to a built Barkpark checkout to run this end to end', timeout: 15 * 60_000 }, async () => {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-papers-'));
   cleanups.unshift(async () => fs.rmSync(root, { recursive: true, force: true }));
@@ -268,23 +269,29 @@ test('papers: an edit the server refuses on the exact-id route is held and repor
   const state = () => JSON.parse(fs.readFileSync(store.filePath(stateName(PROFILE, cloudTarget(cloudOptions).scope)), 'utf8'));
   const run = async () => { clock += OVERLAP_MS + 1; return runner.run(); };
 
-  // Each fresh runtime seeds its own `welcome` paper. Both sides edit it the way Barkdown edits a paper.
+  // The laptop starts without a paper; the cloud edits its `welcome` paper the way Barkdown edits one
+  // (Bulldocs block ops under the paper's integer rev).
+  await laptop.remove('paper', 'welcome');
+  assert.equal(await laptop.get('paper', 'welcome'), null);
   const cloudEdit = await cloud.paperOps('welcome', [{ op: 'append-block', block: { id: 'cloud-p', type: 'paragraph', content: [{ type: 'text', value: 'Added in the cloud' }] } }]);
-  const laptopEdit = await laptop.paperOps('welcome', [{ op: 'append-block', block: { id: 'laptop-p', type: 'paragraph', content: [{ type: 'text', value: 'Added on the laptop' }] } }]);
   assert.equal(cloudEdit.status, 200, JSON.stringify(cloudEdit.data));
-  assert.equal(laptopEdit.status, 200, JSON.stringify(laptopEdit.data));
-  const cloudBefore = await cloud.get('paper', 'welcome'), laptopBefore = await laptop.get('paper', 'welcome');
+  await cloud.create('note', 'beside', { title: 'A note beside the paper', blocks: [block('n1', 'Plain note')] });
+  const cloudBefore = await cloud.get('paper', 'welcome');
 
   const result = await run();
-  assert.equal(result.status, 'synced', 'one paper the server will not take does not stop the sync');
+  assert.equal(result.status, 'synced', 'one paper the local runtime will not take does not stop the sync');
+  assert.deepEqual(texts(await laptop.get('note', 'beside')), ['n1:Plain note'], 'the rest of the page still arrived');
+  // The exact-id route refuses a paper: it is held with the server's answer, so it shows as waiting.
   const held = state().held[key('paper', 'welcome')];
-  assert.ok(held, 'the paper is held, so it shows as waiting');
-  assert.equal(held.reason, 'write_refused');
-  assert.equal(held.status, 422);
+  assert.ok(held, 'the paper is held');
+  assert.deepEqual([held.reason, held.status], ['write_refused', 422]);
   assert.ok(result.refused.some(r => r.docId === 'welcome'), 'and the run reports it');
-  // Neither edit is lost: each side still has its own, untouched.
+  assert.equal(await laptop.get('paper', 'welcome'), null, 'nothing half-written on the laptop');
+  // The cloud's edit is untouched, and a second run neither loses the hold nor writes to the cloud.
   assert.equal((await cloud.get('paper', 'welcome'))._rev, cloudBefore._rev);
-  assert.equal((await laptop.get('paper', 'welcome'))._rev, laptopBefore._rev);
-  assert.ok(JSON.stringify((await cloud.get('paper', 'welcome')).blocks).includes('Added in the cloud'));
-  assert.ok(JSON.stringify((await laptop.get('paper', 'welcome')).blocks).includes('Added on the laptop'));
+  assert.ok(JSON.stringify(cloudBefore.blocks).includes('Added in the cloud'));
+  const again = await run();
+  assert.equal(again.status, 'synced');
+  assert.equal(state().held[key('paper', 'welcome')]?.reason, 'write_refused');
+  assert.equal((await cloud.get('paper', 'welcome'))._rev, cloudBefore._rev);
 });

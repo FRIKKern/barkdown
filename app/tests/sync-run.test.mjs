@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const require = createRequire(import.meta.url);
 const { stateName, OVERLAP_MS, localTarget } = require('../main/sync-pull');
-const { cloudTarget } = require('../main/sync-push');
+const { cloudTarget, REFUSED_RETRY_MS } = require('../main/sync-push');
 const { syncOnce, createSyncRunner, classify } = require('../main/sync-run');
 const { createStore } = require('../main/store');
 
@@ -230,9 +230,15 @@ test('a document the server refuses is held with its reason; the others still sy
   assert.equal(env.localServer.get('note', 'blocked').blocks[0].text, 'Kept here', 'the refused edit stays here, not lost');
   const held = env.state().held[JSON.stringify(['note', 'blocked'])];
   assert.deepEqual([held.reason, held.serverCode], ['write_refused', 'unknown_tag']);
-  // Once the server takes it, the next run sends it and clears the hold.
-  env.cloudServer.allowWrites('blocked');
+  // Unchanged and refused within the hour: the next run does not repeat the doomed write.
   env.tick();
+  const posts = () => env.cloudServer.requests.filter(r => r.method === 'POST').length;
+  const before = posts();
+  assert.equal((await env.sync()).status, 'synced');
+  assert.equal(posts(), before, 'no retry of an unchanged refused write within the hour');
+  // Once the server takes it, the first run after the hour sends it and clears the hold.
+  env.cloudServer.allowWrites('blocked');
+  env.tick(REFUSED_RETRY_MS);
   const third = await env.sync();
   assert.deepEqual(third.push.refused, []);
   assert.equal(env.cloudServer.get('note', 'blocked').blocks[0].text, 'Kept here');

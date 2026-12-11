@@ -11,6 +11,8 @@
 // missing id is a noop. `Idempotency-Key` replays an exact repeat's answer and
 // refuses a changed body with 422 `idempotency_key_reused`. The push sends one
 // mutation per transaction, so the fake checks a batch mutation by mutation.
+// Derived fields: every write adds `body` and `preview` from the blocks and title, as
+// the server does, and a revision's content leaves the title out, as history does.
 // History since a rev: revisions after the anchor, oldest first, with content;
 // a `_rev` anchors on the first revision that captured it (a delete repeats the
 // last `_rev`). Unknown or unreadable document: 404; a rev the document never
@@ -36,14 +38,18 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     const event = { id: nextId++, doc_id: id, type, mutation, rev: doc?._rev ?? null, previous_rev: previous?.rev ?? null, committed: !pending, inserted_at: new Date().toISOString() };
     events.push(event);
     const last = [...revisions].reverse().find(r => r.key === key(type, id));
-    revisions.push({ id: 'rv-' + String(revisions.length + 1).padStart(6, '0'), key: key(type, id), action: mutation, rev: doc?._rev ?? last?.rev ?? null, content: structuredClone(doc ?? last?.content ?? {}), timestamp: event.inserted_at });
+    // Barkpark keeps the title outside a revision's content, so history leaves it out.
+    const snapshot = doc ? (({ title, ...rest }) => rest)(doc) : null;
+    revisions.push({ id: 'rv-' + String(revisions.length + 1).padStart(6, '0'), key: key(type, id), action: mutation, rev: doc?._rev ?? last?.rev ?? null, content: structuredClone(snapshot ?? last?.content ?? {}), timestamp: event.inserted_at });
     return event;
   }
   const api = {
     url: null, token, workspace, project, dataset, requests,
     put(type, id, fields, opts) {
       const existing = docs.get(key(type, id));
-      docs.set(key(type, id), { ...fields, _id: id, _type: type, _rev: mintRev(), _updatedAt: new Date().toISOString() });
+      // As Barkpark does on every write: `body` and `preview` are derived from the blocks and title.
+      const derived = Array.isArray(fields.blocks) ? { body: { blocks: structuredClone(fields.blocks), html: fields.blocks.map(b => `<p>${b?.text ?? ''}</p>`).join('') }, preview: { title: fields.title ?? null, type } } : {};
+      docs.set(key(type, id), { ...fields, ...derived, _id: id, _type: type, _rev: mintRev(), _updatedAt: new Date().toISOString() });
       return record(type, id, existing ? 'update' : 'create', opts);
     },
     remove(type, id, opts) { docs.delete(key(type, id)); return record(type, id, 'delete', opts); },
