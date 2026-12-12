@@ -12,7 +12,8 @@ const at = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute
 // What sync is doing, in one or two plain sentences, and whether it needs the person (kind 'error').
 export function describeSync(status, { time = at } = {}) {
   if (!(status?.connected ?? status?.configured)) return { text: 'Not connected. Your notes stay in the library on this computer.', kind: '' };
-  if (status.unlocked === false) return { text: 'This computer can’t unlock the saved token. Disconnect, then connect again with the token.', kind: 'error' };
+  // A profile moved here from another computer, or a keychain that changed: the cloud is known, its token is not.
+  if (status.unlocked === false) return { text: 'This computer can’t unlock the saved token. Enter the token again to keep syncing; nothing is sent until then.', kind: 'error' };
   const runner = status.runner || {};
   if (status.available === false || runner.state === 'off') return { text: 'Paused until the library on this computer has started. Nothing is lost meanwhile.', kind: '' };
   switch (runner.state) {
@@ -46,9 +47,13 @@ export async function renderSyncSettings(box, sync) {
     const cloud = value.cloud || {};
     const where = cloud.server ? `${host(cloud.server)} · ${[cloud.workspace, cloud.project, cloud.dataset].filter(Boolean).join(' / ')}` : '';
     box.innerHTML = `<h3 id="${id}-title">Cloud sync</h3>
-      <div class="bw-set" role="group" aria-labelledby="${id}-title"><div class="bw-set-text"><b>Cloud library</b>${where ? `<small>${esc(where)}</small>` : ''}<span class="bw-status bw-sync-state" role="status" aria-live="polite" tabindex="-1"></span></div>
+      <div class="bw-set" role="group" aria-labelledby="${id}-title"><div class="bw-set-text"><b>Cloud library</b>${where ? `<small>${esc(where)}</small>` : ''}<span class="bw-status bw-sync-state" id="${id}-state" role="status" aria-live="polite" tabindex="-1"></span></div>
       <div class="bw-set-ctl"><button type="button" class="bw-btn" data-act="sync-now">Sync now</button><button type="button" class="bw-btn" data-act="sync-disconnect" aria-describedby="${id}-disconnect">Disconnect</button></div></div>
       <p class="bw-sheet-hint" id="${id}-disconnect">Disconnect stops sync and forgets the token. Your notes on this computer stay as they are.</p>
+      ${value.unlocked === false ? `<form class="bw-sync-unlock" aria-labelledby="${id}-title" novalidate>
+        <div class="bw-set bw-set-stack">${field(id, 'token', 'Token', `placeholder="token" aria-describedby="${id}-token-help ${id}-state"`, 'password')}<small id="${id}-token-help">The same cloud library, again on this computer. Kept encrypted here and never shown again.</small></div>
+        <div class="bw-set"><div class="bw-set-ctl"><button type="submit" class="bw-btn">Connect again</button></div></div>
+      </form>` : ''}
       <div class="bw-sync-conflicts" hidden></div>`;
     const words = describeSync({ ...value, connected: true });
     say(notice?.text || words.text, notice?.kind ?? words.kind);
@@ -57,7 +62,7 @@ export async function renderSyncSettings(box, sync) {
       now.disabled = true; say('Syncing…');
       let next = null;
       try { next = await sync.runNow(); } catch { next = null; }
-      if (disposed) return;
+      if (disposed || !box.contains(now) || off.disabled) return;
       now.disabled = false;
       if (next && connectedOf(next)) { const w = describeSync({ ...next, connected: true }); say(w.text, w.kind); conflicts(); }
       else say('Sync could not be started. Nothing was changed. Try again in a moment.', 'error');
@@ -71,6 +76,30 @@ export async function renderSyncSettings(box, sync) {
       status = answer.status || { connected: false, available: true };
       drawForm({ text: 'Disconnected. Your notes stay on this computer.', kind: '' });
       box.querySelector(`#${id}-server`)?.focus();
+    };
+    const unlock = box.querySelector('.bw-sync-unlock');
+    if (unlock) unlock.onsubmit = async event => {
+      event.preventDefault();
+      const input = unlock.querySelector('[name="token"]'), button = unlock.querySelector('[type="submit"]');
+      if (button.disabled || off.disabled) return;
+      input.removeAttribute('aria-invalid');
+      button.disabled = true; unlock.setAttribute('aria-busy', 'true');
+      say('Checking the cloud library…');
+      // The cloud is the one already saved; only the token is new. Connect checks it before anything is saved.
+      let answer;
+      try { answer = await sync.connect({ ...cloud, token: input.value }); } catch { answer = { ok: false, field: null, message: 'Barkdown could not connect. Nothing was saved. Try again in a moment.' }; }
+      if (disposed || !box.contains(unlock)) return;
+      unlock.removeAttribute('aria-busy'); button.disabled = false;
+      if (off.disabled) return;
+      if (answer?.ok) {
+        status = answer.status;
+        drawConnected(status, { text: 'Connected again. Sync has started.', kind: 'ok' });
+        box.querySelector('.bw-sync-state').focus();
+        return;
+      }
+      say(answer?.message || 'Barkdown could not connect. Nothing was saved.', 'error');
+      // A refused token or seat points at the token; an unreachable cloud does not.
+      if (answer?.field === 'token' || answer?.field === 'workspace') { input.setAttribute('aria-invalid', 'true'); input.focus(); } else button.focus();
     };
     conflicts();
   }
@@ -115,6 +144,8 @@ export async function renderSyncSettings(box, sync) {
   let lastState = status?.runner?.state ?? null;
   const unsubscribe = typeof sync.onChanged === 'function' ? sync.onChanged(next => {
     if (disposed || !connectedOf(next) || !box.querySelector('[data-act="sync-now"]')) return;
+    // The runner cannot change a locked card. Keep any feedback from Connect again visible.
+    if (next.unlocked === false && box.querySelector('.bw-sync-unlock')) return;
     const w = describeSync({ ...next, connected: true });
     say(w.text, w.kind);
     // The summary below reads the same status, so it never says "Not synced yet." under "Up to date".
