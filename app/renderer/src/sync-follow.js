@@ -17,7 +17,7 @@
 //   paper, since any of them may be among the rest.
 // - Ids only: the status carries no content and never the token.
 
-// The paper id a tab shows for a synced document id: a draft's twin is the same paper.
+// Match tabs and synced documents by the same id, with the draft prefix set aside.
 export const paperId = docId => String(docId || '').replace(/^drafts\./, '');
 
 // `refreshLibrary()` reloads Pages. `openPapers()` lists the open paper tabs as
@@ -31,7 +31,7 @@ export function createSyncFollower({ refreshLibrary, openPapers }) {
     const ids = new Set(documents.map(doc => paperId(doc.docId)).filter(Boolean));
     const papers = [];
     for (const tab of openPapers()) {
-      if (!changed.more && !ids.has(tab.id)) continue;
+      if (!changed.more && !ids.has(paperId(tab.id))) continue;
       papers.push(tab.id);
       void Promise.resolve().then(() => tab.refresh(tab.id)).catch(() => {});
     }
