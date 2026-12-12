@@ -187,8 +187,9 @@ test('a picture that can’t be uploaded holds its note back: nothing goes up wi
   assert.ok(cloudServer.get('note', 'plain'), 'the other notes sync');
   assert.deepEqual(first.push.unsent, [{ type: 'note', docId: 'trip', pictures: ['gone.png'] }]);
   const last = runner.status().last;
-  assert.deepEqual(last.media.held, [{ type: 'note', docId: 'trip', pictures: ['gone.png'] }]);
-  assert.deepEqual(last.media.documents, [{ type: 'note', docId: 'trip', direction: 'up', picture: 'gone.png', reason: 'missing', status: 404 }]);
+  // Named by the note's title and the reason; a file that isn't here is lasting: the person removes the picture or adds it again.
+  assert.deepEqual(last.media.held, [{ type: 'note', docId: 'trip', title: 'Trip', pictures: ['gone.png'], picture: 'gone.png', reason: 'missing', status: 404, lasting: true }]);
+  assert.deepEqual(last.media.documents, [{ type: 'note', docId: 'trip', title: 'Trip', direction: 'up', picture: 'gone.png', reason: 'missing', status: 404, lasting: true }]);
   const published = JSON.stringify(statuses);
   for (const secret of ['cloud-token', 'local-token', '/media/files/', '127.0.0.1']) assert.ok(!published.includes(secret), `status carries no ${secret}`);
 
@@ -219,7 +220,8 @@ test('a synced note that gains a picture the cloud refuses keeps its cloud versi
   cloudServer.refuseNext(413, 'payload_too_large', UPLOAD);
   const refused = await laptop.sync();
   assert.equal(refused.status, 'synced');
-  assert.deepEqual(refused.media.skipped, [{ type: 'note', docId: 'trip', direction: 'up', picture: 'huge.png', reason: 'refused', status: 413 }]);
+  // A 413 is a picture too large for the cloud: lasting, not a refusal the next run may pass.
+  assert.deepEqual(refused.media.skipped, [{ type: 'note', docId: 'trip', title: 'Trip', direction: 'up', picture: 'huge.png', reason: 'too_large', status: 413 }]);
   assert.deepEqual(refused.push.unsent, [{ type: 'note', docId: 'trip', pictures: ['huge.png'] }]);
   assert.deepEqual(cloudServer.get('note', 'trip').blocks.map(b => b.text), ['Pack'], 'the words wait with their picture');
   assert.equal(laptop.localServer.get('note', 'trip').blocks[0].text, 'Pack light', 'nothing here is touched');
@@ -333,6 +335,33 @@ test('the conflict card: Keep the cloud version writes its pictures here with lo
   assert.equal(cloudServer.uploads.length, uploads);
 });
 
+test('the conflict card: Keep the cloud version fetches a cloud picture this library doesn’t have yet, added after the card was shown', async t => {
+  const { cloudServer, laptop } = await setup(t);
+  cloudServer.put('note', 'trip', { title: 'Trip', blocks: [text('b1', 'Pack')] });
+  assert.equal((await laptop.sync()).status, 'synced');
+  laptop.tick();
+  laptop.localServer.put('note', 'trip', { ...fields(laptop.localServer.get('note', 'trip')), blocks: [text('b1', 'Pack light')] });
+  cloudServer.put('note', 'trip', { ...fields(cloudServer.get('note', 'trip')), blocks: [text('b1', 'Pack warm')] });
+  assert.deepEqual((await laptop.sync()).conflicts.map(c => c.docId), ['trip']);
+  // The cloud note gains a picture after the run: no pull has fetched it. The card shows the newest version first.
+  cloudServer.put('note', 'trip', { ...fields(cloudServer.get('note', 'trip')), blocks: [text('b1', 'Pack warm'), image('i1', cloudServer.putMedia('coat.png', OTHER))] });
+  const card = createSyncConflicts({ store: () => laptop.store, profileId: () => PROFILE, cloud: () => laptop.cloudOptions, local: () => laptop.localOptions, now: laptop.now });
+  const key = JSON.stringify(['note', 'trip']);
+  assert.equal((await card.resolve(key, 'theirs')).code, 'moved');
+  assert.equal(laptop.localServer.uploads.length, 0, 'a card that only refreshes fetches nothing');
+  const chosen = await card.resolve(key, 'theirs');
+  assert.equal(chosen.ok, true, JSON.stringify(chosen));
+  const note = laptop.localServer.get('note', 'trip');
+  assert.equal(note.blocks[0].text, 'Pack warm');
+  assert.ok(note.blocks[1].src.startsWith(laptop.localServer.url + '/media/files/'), `the picture is this library’s own copy: ${note.blocks[1].src}`);
+  assert.ok(bytesAt(laptop.localServer, note.blocks[1].src).equals(OTHER));
+  laptop.tick();
+  const after = await laptop.sync();
+  assert.equal(after.status, 'synced');
+  assert.equal(after.push.pushed + after.push.created, 0, 'nothing goes back up');
+  noLocalAddress(cloudServer, laptop);
+});
+
 test('the conflict card never sends a local address: Keep my version with a picture that could not go up is refused, and nothing changes', async t => {
   const { cloudServer, laptop } = await setup(t);
   cloudServer.put('note', 'trip', { title: 'Trip', blocks: [text('b1', 'Pack')] });
@@ -372,8 +401,8 @@ test('a cloud picture that can’t be fetched (gone, forbidden) keeps its cloud 
   assert.equal(timers.at(-1).ms, 60_000, 'the next automatic run is scheduled');
   const result = { media: { skipped: runner.status().last.media.documents }, push: runner.status().last.pushed };
   assert.deepEqual(result.media.skipped, [
-    { type: 'note', docId: 'a-harbour', direction: 'down', picture: 'deleted.png', reason: 'missing', status: 404 },
-    { type: 'note', docId: 'a-harbour', direction: 'down', picture: 'locked.png', reason: 'refused', status: 403 },
+    { type: 'note', docId: 'a-harbour', title: 'Harbour', direction: 'down', picture: 'deleted.png', reason: 'missing', status: 404, lasting: true },
+    { type: 'note', docId: 'a-harbour', title: 'Harbour', direction: 'down', picture: 'locked.png', reason: 'refused', status: 403, lasting: false },
   ]);
   const here = laptop.localServer.get('note', 'a-harbour');
   assert.deepEqual(here.blocks.map(b => b.src ?? b.text), [gone, locked, 'Boats']);
