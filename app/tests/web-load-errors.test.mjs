@@ -242,3 +242,66 @@ test('a page process that stopped offers Reload, which keeps focus until the pag
   assert.equal(w.error().hidden, true);
   assert.equal(focused(), w.view);
 });
+
+test('a second press while Trying again… / Reloading… is ignored: one load, not two', async t => {
+  const w = mount();
+  t.after(() => w.controller.destroy());
+  w.fire('did-start-navigation', start('https://busy.example/'));
+  w.fire('did-fail-load', fail('https://busy.example/', -102, 'ERR_CONNECTION_REFUSED'));
+  const retry = w.error().querySelector('[data-act="retry"]');
+  const loadsBefore = w.calls.filter(([name]) => name === 'loadURL').length;
+  retry.click();
+  assert.equal(retry.textContent, 'Trying again…');
+  retry.click();
+  await tick();
+  assert.equal(w.calls.filter(([name]) => name === 'loadURL').length - loadsBefore, 1, 'pressing Try again twice loads the page once');
+
+  w.fire('render-process-gone', { details: { reason: 'crashed' } });
+  const reload = w.error().querySelector('[data-act="reload"]');
+  reload.click();
+  assert.equal(reload.textContent, 'Reloading…');
+  reload.click();
+  assert.equal(w.calls.filter(([name]) => name === 'reload').length, 1, 'pressing Reload twice reloads once');
+});
+
+test('(c) Open in your browser that fails after the tab closed, or after the message changed, writes nothing', async t => {
+  let rejectOpen;
+  api.app.openExternal = () => new Promise((resolve, reject) => { rejectOpen = reject; });
+  t.after(() => { api.app.openExternal = async url => { opened.push(url); return true; }; });
+
+  // The tab closes while the browser request is still out.
+  const a = mount();
+  a.fire('did-start-navigation', start('https://closing.example/'));
+  a.fire('did-fail-load', fail('https://closing.example/'));
+  const box = a.error();
+  const before = box.textContent;
+  a.error().querySelector('[data-act="external"]').click(); await tick();
+  a.controller.destroy();
+  rejectOpen(new Error('ipc timed out')); await tick();
+  assert.equal(box.textContent, before, 'a closed tab\'s message is not rewritten');
+
+  // A newer message (the page process stopped) replaced the one whose button was pressed.
+  const b = mount();
+  t.after(() => b.controller.destroy());
+  b.fire('did-start-navigation', start('https://replaced.example/'));
+  b.fire('did-fail-load', fail('https://replaced.example/'));
+  b.error().querySelector('[data-act="external"]').click(); await tick();
+  b.fire('render-process-gone', { details: { reason: 'oom' } });
+  rejectOpen(new Error('ipc timed out')); await tick();
+  assert.match(b.shown(), /^This page stopped: it ran out of memory\./, 'the newer message stays');
+  assert.doesNotMatch(b.shown(), /could not tell whether your browser opened/);
+});
+
+test('(c) a blocked count that arrives after the tab closed does not redraw the shield', async t => {
+  let answer;
+  const original = api.browser.blockedCount;
+  api.browser.blockedCount = () => new Promise(resolve => { answer = resolve; });
+  t.after(() => { api.browser.blockedCount = original; });
+  const w = mount(); // dom-ready asks for the count
+  const shield = w.q('#shield');
+  const before = shield.textContent;
+  w.controller.destroy();
+  answer(5); await tick();
+  assert.equal(shield.textContent, before, 'a closed tab\'s shield keeps its count');
+  assert.doesNotMatch(shield.textContent, /5 blocked/);
+});
