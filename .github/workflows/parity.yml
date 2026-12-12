@@ -20,7 +20,9 @@ on:
   pull_request:
     # edited covers a retargeted base: the gate is recomputed against the new base instead of a green result
     # from the old one staying on the head commit. Every run computes; a title edit just reruns the gate.
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+    # Not ready_for_review: a draft already ran on opened and synchronize, and marking it ready changes neither
+    # the head commit nor the base, so it only ran the same rows again on the same commit.
+    types: [opened, synchronize, reopened, edited]
   schedule:
     - cron: '43 3 * * 0'
   workflow_dispatch:
@@ -43,9 +45,9 @@ run-name: "${{ github.event.action == 'edited' && !github.event.changes.base && 
 permissions:
   contents: read
 concurrency:
-  # A no-op edit gets a group of its own; pushes, a retargeted base, schedule and dispatch share the ref's group
-  # and cancel the older run.
-  group: parity-${{ github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-noop-{0}', github.run_id) || '' }}
+  # A no-op edit gets a group of its own; a pull request's pushes and a retargeted base share its ref's group and
+  # cancel the older run. The weekly and hand-started runs get a group of their own run, so none is ever cancelled.
+  group: parity-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.ref, github.run_id) }}${{ github.event.action == 'edited' && !github.event.changes.base && format('-noop-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 jobs:
   changes:

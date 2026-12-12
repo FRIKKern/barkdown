@@ -6,9 +6,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A newer push to a pull request cancels its older run; a hand-started run is never cancelled.
 concurrency:
   group: verify-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   concept:
     runs-on: ubuntu-latest
