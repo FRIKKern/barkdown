@@ -320,7 +320,7 @@ const selectorList = text => {
 };
 const specificity = sel => [/#[\w-]+/g, /\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g, /(^|[\s>+~(])[a-z][\w-]*/gi].map(re => (sel.match(re) || []).length);
 const heavier = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return true; };
-function cascaded(el, prop, width) {
+function cascaded(el, prop, width, pseudo = '') {
   let best = null;
   const visit = (rules, fits) => {
     for (const rule of rules) {
@@ -328,8 +328,9 @@ function cascaded(el, prop, width) {
       const value = fits && rule.selectorText ? rule.style.getPropertyValue(prop) : '';
       if (!value) continue;
       for (const sel of selectorList(rule.selectorText)) {
+        if (pseudo && !sel.endsWith(pseudo)) continue;
         let hit = false;
-        try { hit = el.matches(sel); } catch { hit = false; }
+        try { hit = el.matches(pseudo ? sel.slice(0, -pseudo.length) : sel); } catch { hit = false; }
         const weight = specificity(sel);
         if (hit && (!best || heavier(weight, best.weight))) best = { weight, value: value.trim() };
       }
@@ -338,6 +339,38 @@ function cascaded(el, prop, width) {
   visit(SHEET.cssRules, true);
   return best?.value ?? '';
 }
+
+test('the locked token placeholder meets 4.5:1 contrast in both themes at 390 px', async t => {
+  const { box, stop } = await mount({ status: async () => connected({ state: 'off' }, { unlocked: false }), conflicts: async () => [] });
+  t.after(() => { stop(); box.remove(); });
+  const input = box.querySelector('.bw-sync-unlock [name="token"]');
+  assert.ok(input.placeholder);
+  const width = 390;
+  const color = (value, theme) => {
+    const variable = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+    if (variable) value = cascaded(document.documentElement, variable, width);
+    const pair = /^light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)$/i.exec(value);
+    return pair ? pair[theme === 'light' ? 1 : 2] : value;
+  };
+  const luminance = hex => {
+    assert.match(hex, /^#[0-9a-f]{6}$/i);
+    const [r, g, b] = hex.slice(1).match(/../g).map(byte => {
+      const srgb = Number.parseInt(byte, 16) / 255;
+      return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  // Chromium uses #757575 when the author does not set a placeholder color.
+  const foreground = cascaded(input, 'color', width, '::placeholder') || '#757575';
+  const background = cascaded(input, 'background', width);
+  for (const theme of ['dark', 'light']) {
+    const fg = luminance(color(foreground, theme)), bg = luminance(color(background, theme));
+    const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+    assert.ok(ratio >= 4.5, `${theme} placeholder contrast is ${ratio.toFixed(2)}:1`);
+  }
+  assert.equal(cascaded(input, 'opacity', width, '::placeholder'), '1');
+});
+
 // jsdom keeps `flex` as written; its basis is the third part (`none` and `auto` mean auto).
 const basisOf = flex => (flex === 'none' || flex === 'auto' ? 'auto' : flex.split(/\s+/)[2] ?? '');
 
