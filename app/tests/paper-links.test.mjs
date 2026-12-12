@@ -30,8 +30,8 @@ const A = [{ id: 'plan', title: 'Launch plan' }, { id: 'notes', title: 'Field no
 function panel(id = 'A') {
   calls.backlinks.length = 0; calls.history.length = 0;
   const host = document.createElement('div'); document.body.append(host);
-  const followed = [], note = { id };
-  const links = createPaperLinks({ host, api: window.barkdown, read: () => ({ id: note.id, binding: 'conn' }), follow: target => followed.push(target) });
+  const followed = [], note = { id, binding: 'conn' };
+  const links = createPaperLinks({ host, api: window.barkdown, read: () => ({ id: note.id, binding: note.binding }), follow: target => followed.push(target) });
   return {
     host, links, followed, note,
     text: () => [...host.querySelector('.bw-links-body').children].map(node => node.textContent).join(' ').replace(/\s+/g, ' ').trim(),
@@ -72,6 +72,21 @@ test('(a) a check that fails after an earlier answer keeps that list, marked as 
   p.note.id = 'B'; p.links.load(); await p.answer(2, refused());
   assert.deepEqual(p.rows(), []);
   assert.match(p.text(), /Could not check which notes link here/);
+  p.done();
+});
+
+test('(a) after a rebind the same note id never inherits the earlier library\'s list', async () => {
+  const p = panel();
+  p.links.load(); await p.answer(0, A);
+  assert.deepEqual(p.rows(), ['plan', 'notes']);
+  p.note.binding = 'other'; p.links.load(); await p.answer(1, refused());
+  assert.deepEqual(p.rows(), [], 'no rows from the earlier library');
+  assert.match(p.text(), /Could not check which notes link here/);
+  assert.doesNotMatch(p.text(), /may be out of date/);
+  // An answer asked of the earlier library and landing after the rebind is old news too.
+  p.note.binding = 'conn'; p.links.load(); p.note.binding = 'other';
+  await p.answer(2, A);
+  assert.deepEqual(p.rows(), []);
   p.done();
 });
 
