@@ -163,6 +163,46 @@ test('Escape after a jump puts the caret at that heading in the note; without a 
   t.close();
 });
 
+test('Escape after the chosen heading was deleted from the note leaves the caret where it was', async () => {
+  const t = mount();
+  reducedMotion = true;
+  t.row('Food').focus();
+  t.row('Food').click();
+  const food = t.heading('Food');
+  t.setHeadings(['Gear', 'Tent']); // an agent deletes Food after it was chosen
+  assert.equal(food.isConnected, false, 'the chosen heading is gone from the note');
+  await delay(260); // the outline's 200 ms debounce
+  assert.equal(t.row('Food'), undefined, 'the list was redrawn without Food');
+  t.row('Gear').focus();
+  key(t.row('Gear'), 'Escape');
+  assert.equal(document.activeElement, t.pm, 'focus is in the note');
+  assert.deepEqual(t.selections, [], 'the caret was not moved into the deleted heading');
+  t.close();
+});
+
+test('a heading chosen on an earlier visit is forgotten: Escape on a new visit leaves the caret where it was', async () => {
+  const t = mount();
+  reducedMotion = true;
+  // Same visit: arrowing to another row keeps the jump, so Escape lands at its heading.
+  t.row('Food').focus();
+  t.row('Food').click();
+  key(t.row('Food'), 'ArrowUp');
+  assert.equal(document.activeElement, t.row('Tent'));
+  key(t.row('Tent'), 'Escape');
+  assert.deepEqual(t.selections, [210], 'within one visit the caret goes to Food');
+  // Earlier visit: jump to Food, then leave for the composer without Escape.
+  t.row('Food').focus();
+  t.row('Food').click();
+  const composer = document.getElementById('composer');
+  composer.focus();
+  // New visit, from outside the panel.
+  t.row('Tent').focus();
+  key(t.row('Tent'), 'Escape');
+  assert.equal(document.activeElement, t.pm, 'focus is in the note');
+  assert.deepEqual(t.selections, [210], 'the earlier visit\'s jump did not move the caret');
+  t.close();
+});
+
 test('narrow: a jump and Escape close the panel onto its button and never touch the caret', async () => {
   const t = mount();
   narrow = true; reducedMotion = true;
