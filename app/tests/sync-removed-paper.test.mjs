@@ -14,6 +14,7 @@ import { JSDOM } from 'jsdom';
 import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const require = createRequire(import.meta.url);
 const { createSyncService } = require('../main/sync-service');
+const { CHANGED_LIMIT } = require('../main/sync-run');
 const { createStore } = require('../main/store');
 const { createPaperDraftStore } = require('../main/paper-draft-store');
 
@@ -37,11 +38,19 @@ window.barkdown = {
     backlinks: async () => [], history: async () => [], bundle: async () => ({}), onLocalStatus: () => () => {},
   },
   docs: { paperProposals: async () => [], agentEdit: async () => null },
+  sync: {
+    conflict: async (type, id) => library.service.conflict(type, id),
+    resolve: (key, choice) => library.service.resolve(key, choice),
+  },
 };
 // The canvas: what the tab asks of <bp-paper-canvas>. `type()` leaves words on it that have not reached the library.
 class Canvas extends HTMLElement {
+  static observedAttributes = ['editable'];
   pending = false;
   connectedCallback() { this.innerHTML = '<div class="ProseMirror" tabindex="0"></div>'; }
+  attributeChangedCallback(_name, _previous, editable) {
+    if (editable === 'false' && this.contains(document.activeElement)) document.activeElement.blur();
+  }
   hasPendingChanges() { return this.pending; }
   recoverySnapshot() { return { mode: 'rich', blocks: structuredClone(this.blocks) }; }
   flushPendingChanges() {}
@@ -65,10 +74,11 @@ const SECRET = 'cloud-token-removed';
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
 const until = async (done, what) => { const end = Date.now() + 3000; while (!done()) { if (Date.now() > end) assert.fail('timed out waiting: ' + what); await new Promise(r => setTimeout(r, 10)); } };
 const block = (id, text) => ({ id, _type: 'block', style: 'normal', text });
+const para = (id, value) => ({ id, type: 'paragraph', content: [{ type: 'text', value }] });
 const encrypt = value => 'enc:' + Buffer.from(value).toString('base64');
 const decrypt = value => (value?.startsWith('enc:') ? Buffer.from(value.slice(4), 'base64').toString('utf8') : '');
 
-async function setup(t, { retain } = {}) {
+async function setup(t, { retain, type = 'note' } = {}) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-removed-'));
   const cloudServer = await startFakeBarkpark({ workspace: 'acme', project: 'notes', token: SECRET, derive: true });
   const localServer = await startFakeBarkpark({ workspace: 'default', project: 'default', token: 'local-token', projectId: 'local', derive: true });
@@ -78,13 +88,14 @@ async function setup(t, { retain } = {}) {
   const revs = new Map();
   library = {
     drafts,
-    retain: retain || ((token, draft) => Promise.resolve(drafts.retain(token, draft))),
+    retain: async (token, draft) => retain ? retain(token, draft, drafts) : drafts.retain(token, draft),
     async get(id) {
-      const doc = localServer.get('note', id);
-      if (!doc) throw Object.assign(new Error(`Paper ${id} not found`), { status: 404 });
+      const doc = localServer.get(type, id);
+      // The preload bridge returns the server's error code in the message.
+      if (!doc) throw new Error(`[not_found] Paper ${id} not found`);
       if (!revs.has(doc._rev)) revs.set(doc._rev, revs.size + 1);
       return { id, slug: id, title: doc.title, rev: revs.get(doc._rev), binding: 'local-binding', paperOwner: OWNER, recoveryToken: drafts.open({ id, paperOwner: OWNER }),
-        blocks: doc.blocks.map(b => ({ id: b.id, type: 'paragraph', content: [{ type: 'text', value: b.text }] })) };
+        blocks: type === 'paper' ? doc.blocks : doc.blocks.map(b => para(b.id, b.text)) };
     },
   };
   const localOptions = { server: localServer.url, token: localServer.token, workspace: 'default', project: 'default', dataset: 'production', assertOwned: async () => true };
@@ -97,28 +108,40 @@ async function setup(t, { retain } = {}) {
   const controller = mountPaper(tab, host, { tabChanged() {}, libraryChanged() {}, userIsEditing() {}, documentChanged() {}, openTarget() {}, openRetainedDrafts: () => opened.push('retained drafts') });
   const controllers = new Map([[tab.id, controller]]);
   const follow = createSyncFollower({ refreshLibrary: async () => {},
-    openPapers: () => [...controllers.values()].filter(c => c.type === 'doc' && c.tab.source === 'barkpark').map(c => ({ id: c.tab.path.at(-1), refresh: id => c.refresh?.(id), removed: id => c.removedBySync?.(id) })) });
+    openPapers: () => [...controllers.values()].filter(c => c.type === 'doc' && c.tab.source === 'barkpark').map(c => ({
+      id: c.tab.path.at(-1), refresh: (id, options) => c.refresh?.(id, options), removed: id => c.removedBySync?.(id),
+    })) });
   const service = createSyncService({
     store: () => store, profileId: () => PROFILE, local: () => localOptions, encrypt, decrypt, now: () => clock,
     onStatus: status => follow(structuredClone(status)),
     runnerOptions: { setTimer: () => ({}), clearTimer: () => {} },
   });
+  library.service = service;
   t.after(async () => { service.stop(); controller.destroy(); host.remove(); await cloudServer.close(); await localServer.close(); fs.rmSync(root, { recursive: true, force: true }); });
   assert.equal((await service.connect({ server: cloudServer.url, workspace: 'acme', project: 'notes', dataset: 'production', token: SECRET })).ok, true);
   await service.runNow();
 
   const q = s => host.querySelector(s);
   const env = {
-    cloudServer, localServer, drafts, controller, opened, q,
+    cloudServer, localServer, drafts, controller, service, opened, q,
     canvas: () => q('bp-paper-canvas'),
     saveState: () => q('#save-state').textContent,
     notice: () => q('#canvas-host .bw-reference-notice')?.textContent || '',
     async run() { clock += 60_001; await service.runNow(); await flush(); },
   };
   // A note both sides hold, open in the tab.
-  cloudServer.put('note', 'alpha', { title: 'Alpha', blocks: [block('b1', 'One'), block('b2', 'Two')] });
+  if (type === 'paper') {
+    cloudServer.put('tag', 'planning', { title: 'planning' });
+    cloudServer.put(type, 'alpha', {
+      title: 'Alpha', description: 'A plan for the next trip.', style: 'article', main_tag: 'planning',
+      tags: [{ tag: 'planning', strength: 80, rationale: 'This is part of trip planning.' }],
+      blocks: [para('b1', 'One'), para('b2', 'Two')],
+    });
+  } else {
+    cloudServer.put(type, 'alpha', { title: 'Alpha', blocks: [block('b1', 'One'), block('b2', 'Two')] });
+  }
   await env.run();
-  assert.equal(localServer.get('note', 'alpha').blocks[1].text, 'Two');
+  assert.ok(localServer.get(type, 'alpha'));
   controller.navigate();
   await until(() => env.canvas()?.blocks, 'the paper opens');
   assert.deepEqual(env.canvas().text(), ['One', 'Two']);
@@ -200,4 +223,85 @@ test('a removal heard after the note is back in the library leaves the Paper ope
   await env.controller.removedBySync('alpha');
   assert.ok(env.canvas(), 'still open');
   assert.notEqual(env.saveState(), 'Deleted');
+});
+
+test('a deletion outside the sync status limit keeps unsaved words and stops editing', async t => {
+  const env = await setup(t);
+  const otherIds = Array.from({ length: CHANGED_LIMIT }, (_, i) => `other-${i}`);
+  for (const id of otherIds) env.cloudServer.put('note', id, { title: id, blocks: [block('b1', 'Other note')] });
+  await env.run();
+  env.canvas().type('b2', 'Unsaved when the note was removed');
+
+  for (const id of otherIds) env.cloudServer.remove('note', id);
+  env.cloudServer.remove('note', 'alpha');
+  await env.run();
+  const changed = env.service.status().runner.last.changed;
+  assert.equal(changed.more, true);
+  assert.equal(changed.documents.length, CHANGED_LIMIT);
+  assert.ok(changed.documents.every(doc => doc.docId !== 'alpha'));
+  assert.equal(env.localServer.get('note', 'alpha'), null);
+
+  await until(() => env.saveState() === 'Deleted', 'the removed state for an unlisted deletion');
+  assert.equal(env.canvas(), null);
+  const [kept] = env.drafts.list();
+  assert.equal(env.drafts.read(kept.key).content.draft.snapshot.blocks[1].content[0].value, 'Unsaved when the note was removed');
+});
+
+test('accepting a cloud deletion from the open Paper’s conflict card removes its editor', async t => {
+  const env = await setup(t, { type: 'paper' });
+  const local = env.localServer.get('paper', 'alpha');
+  env.localServer.put('paper', 'alpha', { ...local, blocks: [local.blocks[0], para('b2', 'Locally edited')] });
+  env.cloudServer.remove('paper', 'alpha');
+  await env.run();
+  assert.equal(env.service.conflict('paper', 'alpha')?.cloud.deleted, true);
+  await env.controller.navigate();
+  await until(() => env.q('[data-choice="theirs"]'), 'the cloud deletion conflict card');
+  assert.equal(env.q('[data-choice="theirs"]').textContent, 'Delete it here too');
+  env.q('[data-choice="theirs"]').click();
+
+  await until(() => !env.localServer.get('paper', 'alpha'), 'the accepted deletion reaches the library');
+  await until(() => env.saveState() === 'Deleted', 'the chosen deletion reaches the open Paper');
+  assert.equal(env.canvas(), null);
+  assert.deepEqual(env.service.status().settled.changed.documents, [{ type: 'paper', docId: 'alpha', deleted: true }]);
+});
+
+test('a restoration received while unsaved words are being retained reopens the Paper', async t => {
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  t.after(finish.resolve);
+  const env = await setup(t, {
+    async retain(token, draft, drafts) {
+      started.resolve();
+      await finish.promise;
+      return drafts.retain(token, draft);
+    },
+  });
+  env.canvas().type('b2', 'Unsaved before restoration');
+  env.cloudServer.remove('note', 'alpha');
+  await env.run();
+  await started.promise;
+  assert.equal(env.canvas().getAttribute('editable'), 'false');
+
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha', blocks: [block('b1', 'One'), block('b2', 'Restored from cloud')] });
+  await env.run();
+  assert.equal(env.localServer.get('note', 'alpha').blocks[1].text, 'Restored from cloud');
+  finish.resolve();
+
+  await until(() => env.canvas()?.text()?.[1] === 'Restored from cloud', 'the restored Paper');
+  assert.equal(env.canvas().getAttribute('editable'), 'true');
+  assert.notEqual(env.saveState(), 'Deleted');
+  const [kept] = env.drafts.list();
+  assert.equal(env.drafts.read(kept.key).content.draft.snapshot.blocks[1].content[0].value, 'Unsaved before restoration');
+});
+
+test('a deletion moves keyboard focus from the active editor to the removed notice', async t => {
+  const env = await setup(t);
+  const editor = env.canvas().querySelector('.ProseMirror');
+  editor.focus();
+  assert.equal(document.activeElement, editor);
+
+  env.cloudServer.remove('note', 'alpha');
+  await env.run();
+  await until(() => env.saveState() === 'Deleted', 'the removed state for the focused Paper');
+  assert.equal(document.activeElement, env.q('#canvas-host .bw-reference-notice'));
 });

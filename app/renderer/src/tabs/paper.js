@@ -24,7 +24,7 @@ export function mountPaper(tab, host, ctx) {
   // the editor while a person reads, selects text or takes over an agent edit.
   q('.bw-kicker').insertBefore(q('#agent-edit'), q('#save-state'));
   const presence = agentPresence(pane, () => q('.ProseMirror'), q('#current'));
-  let refreshing = false, refreshAgain = false;
+  let refreshing = false, pendingRefresh = null;
   const updateUndo = () => renderAgentUndo(q('#agent-edit'), 'bp:' + slug(), rev, async () => { if (hasUnsavedWork()) throw new Error('Finish saving your edit before Undo.'); presence.stop(); await api.docs.undoAgentEdit('bp:' + slug(), q('#agent-edit').dataset.editId, paper?.binding); await controller.refresh(); ctx.libraryChanged(); }, paper?.binding);
   let paper = null, unsavedMarked = false;
   // True while a marker for words this tab could not save was written by this tab (a failed save, or a refused quit).
@@ -170,6 +170,13 @@ export function mountPaper(tab, host, ctx) {
   function themeAttr() { const t = document.documentElement.dataset.theme; return t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
 
   async function fetchPaper() { return api.barkpark.get(slug(), paper?.binding, tab.paperOwner || null); }
+
+  function replayRefresh() {
+    if (!pendingRefresh || refreshing || removing) return;
+    const { changedId, checkRemoval } = pendingRefresh;
+    pendingRefresh = null;
+    void controller.refresh(changedId, { checkRemoval });
+  }
 
   function renderMeta() {
     updateUndo();
@@ -481,15 +488,20 @@ export function mountPaper(tab, host, ctx) {
   let loadFailed = false;
   // The removed state a deleted note shows: no editor, no edits, a notice with what can be recovered.
   function showRemoved(notice) {
+    const focus = document.activeElement;
+    const moveFocus = q('#canvas-host').contains(focus) || q('#title') === focus
+      || q('#save-state') === focus || q('#sync-conflict').contains(focus);
     deleted = true; presence.stop(); canvas?.remove(); canvas = null; outline.watch(null);
     q('#title').disabled = true;
     q('#agent-edit').innerHTML = ''; q('#proposals').innerHTML = ''; q('#links').innerHTML = '';
     q('#banner').innerHTML = ''; q('#meta').textContent = '';
     setSaveState('Deleted');
-    q('#canvas-host').innerHTML = `<div class="bw-reference-notice" role="status">${notice}</div>`;
+    q('#conflict').innerHTML = ''; q('#sync-conflict').innerHTML = '';
+    q('#canvas-host').innerHTML = `<div class="bw-reference-notice" role="status" tabindex="-1">${notice}</div>`;
     const recovery = q('[data-deleted-notes]');
     if (recovery) recovery.onclick = () => ctx.openDeletedNotes?.();
     renderPath();
+    if (moveFocus) q('#canvas-host .bw-reference-notice').focus({ preventScroll: true });
   }
 
   async function load({ rebind = false, readOwner, quiet = false } = {}) {
@@ -605,7 +617,15 @@ export function mountPaper(tab, host, ctx) {
     // own slot, so a save that clears the save-conflict notices in #conflict leaves it in place.
     api.sync?.conflict('paper', id).then(view => {
       if (!view || !current() || q('#sync-conflict [data-sync-conflict]')) return;
-      q('#sync-conflict').append(syncConflictCard(view, { resolve: (key, choice) => api.sync.resolve(key, choice), done: (_result, message) => { if (!current()) return; toast(message); load({ quiet: true }); } }));
+      q('#sync-conflict').append(syncConflictCard(view, {
+        resolve: (key, choice) => api.sync.resolve(key, choice),
+        done: (result, message) => {
+          if (!current()) return;
+          toast(message);
+          if (result.deleted) void controller.removedBySync(id);
+          else void load({ quiet: true });
+        },
+      }));
     }).catch(() => {});
     deleted = false; removedBySync = false;
     rev = paper.rev;
@@ -650,7 +670,7 @@ export function mountPaper(tab, host, ctx) {
       : paper.blocks ? 'Read-only view of the Barkpark paper. Enable live editing above to edit in place.' : 'Preview converted from the paper\'s HTML body.';
     renderMeta(); renderBanner(); renderPath(); renderProposals();
     const linksReady = renderLinks();
-    if (refreshAgain) { refreshAgain = false; void controller.refresh(); }
+    replayRefresh();
     if (positionIntent === restoreIntent) scroller.scrollTop = restorePosition;
     else return true;
     // The editor and image dimensions can arrive after its custom element mounts.
@@ -706,10 +726,10 @@ export function mountPaper(tab, host, ctx) {
     // Until the words are kept nothing on screen goes: if keeping them fails, they stay, read-only, and the tab will
     // not close. A later sync that brings the note back reloads it (refresh).
     async removedBySync(changedId) {
-      if (destroyed || deleted || removing || !canvas || !paper) return;
+      if (destroyed || deleted || removing || !canvas || !paper || connectionChanged()) return;
       if (changedId && changedId !== 'bp:' + slug() && changedId !== slug()) return;
       const id = slug(), generation = loadGeneration, editor = canvas;
-      const current = () => !destroyed && generation === loadGeneration && canvas === editor && id === slug();
+      const current = () => !destroyed && generation === loadGeneration && canvas === editor && id === slug() && !connectionChanged();
       removing = true;
       try {
         // The run names what it removed; a later run may already have brought the note back.
@@ -718,8 +738,16 @@ export function mountPaper(tab, host, ctx) {
         if (!current()) return;
         if (present) { removing = false; return controller.refresh(changedId); }
         removedBySync = true;
+        const focus = document.activeElement;
+        const hadEditorFocus = canvas.contains(focus) || q('#title') === focus;
         canvas.setAttribute('editable', 'false'); q('#title').disabled = true; renderEditState(); renderPath();
         setSaveState('Removed by sync', 'error');
+        // Disabling the editor may blur it before the recovery write can finish.
+        if (hadEditorFocus && document.activeElement === document.body) {
+          const notice = q('#save-state');
+          notice.tabIndex = -1;
+          notice.focus({ preventScroll: true });
+        }
         // A save already under way fails now (its note is gone); let it finish before the words are read.
         const started = Date.now();
         while (saving && current() && Date.now() - started < 6000) await new Promise(resolve => setTimeout(resolve, 50));
@@ -738,10 +766,10 @@ export function mountPaper(tab, host, ctx) {
           }
           if (!current()) return;
         }
-        pendingRetry = null; titleDirty = false; q('#conflict').innerHTML = ''; q('#sync-conflict').innerHTML = '';
+        pendingRetry = null; titleDirty = false;
         showRemoved(`<p>This note was deleted on another device, and sync removed it here.${kept ? ' Your unsaved words are kept as a retained draft.' : ''}</p>${kept ? '<button class="bw-btn" data-retained-drafts>View retained drafts</button>' : ''}`);
         q('[data-retained-drafts]')?.addEventListener('click', () => ctx.openRetainedDrafts?.());
-      } finally { removing = false; }
+      } finally { removing = false; replayRefresh(); }
     },
     async renameTitle(title) {
       if (destroyed || !paper || !canvas) throw new Error('Wait for this Paper to open before renaming it.');
@@ -781,24 +809,31 @@ export function mountPaper(tab, host, ctx) {
       if (!hasUnsavedWork()) return true;
       canvas?.flushPendingChanges?.(); toast('Finish saving this paper before closing it. If saving failed, retry or discard the unsaved edits.', 'error'); return false;
     },
-    async refresh(changedId) {
-      if (changedId && changedId !== 'bp:' + slug() && changedId !== slug()) return;
-      // A note shown as deleted comes back when a later sync restores it; a note still gone stays as it is.
+    async refresh(changedId, { checkRemoval = false } = {}) {
+      if (destroyed || (changedId && changedId !== 'bp:' + slug() && changedId !== slug())) return;
+      // Replay after mounting, an in-flight refresh, or the retention of unsaved words after removal.
+      if (refreshing || removing || (!canvas && !deleted)) {
+        if (!pendingRefresh?.checkRemoval || checkRemoval) pendingRefresh = { changedId, checkRemoval };
+        return;
+      }
       if (deleted && !canvas) return load({ quiet: true });
-      // A read tool may open this pane and finish its edit before the first
-      // bundle/load mounts. Replay that notification once there is a canvas;
-      // absence during loading is not an older editor capability failure.
-      if (!canvas) { refreshAgain = true; return; }
-      if (refreshing) { refreshAgain = true; return; }
-      if (hasUnsavedWork()) return;
+      if (hasUnsavedWork() && !checkRemoval) return;
       refreshing = true;
       const id = slug(), beforeRev = rev, generation = loadGeneration;
+      const current = () => !destroyed && generation === loadGeneration && slug() === id;
       try {
-        const fresh = await fetchPaper();
-        if (destroyed || !fresh || id !== slug()) return;
+        let fresh;
+        try { fresh = await fetchPaper(); }
+        catch (error) {
+          if (checkRemoval && current() && (error?.status === 404 || errorCode(error) === 'not_found')) {
+            return await controller.removedBySync(id);
+          }
+          throw error;
+        }
+        if (!current() || !fresh || removing || deleted || hasUnsavedWork()) return;
         const proposals = await api.docs.paperProposals(id, paper?.binding).catch(() => []);
         const edit = await api.docs.agentEdit('bp:' + id, paper?.binding);
-        const allowed = () => !destroyed && generation === loadGeneration && slug() === id && rev === beforeRev && !hasUnsavedWork();
+        const allowed = () => current() && !removing && !deleted && rev === beforeRev && !hasUnsavedWork();
         const apply = () => {
           if (fresh.rev !== rev && canvas) {
             // A focused canvas may queue applyServerBlocks while retaining its
@@ -822,9 +857,9 @@ export function mountPaper(tab, host, ctx) {
         }
         if (edit && !edit.undoUnavailable && !edit.undone && edit.beforeRev === beforeRev && edit.afterRev === fresh.rev) await presence.run(edit, apply, allowed);
         else if (allowed()) apply();
-        renderProposals(); renderMeta(); renderLinks(); renderPath();
+        if (current() && !removing && !deleted) { renderProposals(); renderMeta(); renderLinks(); renderPath(); }
       } catch (error) { console.warn('Paper refresh:', error); }
-      finally { refreshing = false; if (refreshAgain) { refreshAgain = false; controller.refresh(); } }
+      finally { refreshing = false; replayRefresh(); }
     },
     navigate() { presence.stop(); return load(); },
     savePosition() { if (positionReady && !destroyed) tab.scroll = scroller.scrollTop; },

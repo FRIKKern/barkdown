@@ -161,12 +161,12 @@ function createSyncService({
     conflicts: () => conflicts.conflicts(),
     async resolve(key, choice) {
       const result = await theRunner().exclusive(() => conflicts.resolve(key, choice));
-      // A saved choice that writes this computer's library ("Keep the cloud version" rewrites the note, "Keep
-      // both" adds the copy) names what it wrote the way a run does, so an open paper and Pages follow it too.
+      // A saved choice names what it wrote or removed from this computer's library the way a run does,
+      // so an open paper and Pages follow it too.
       // "Keep my version" leaves this computer's note as it is.
       const chosen = result?.ok ? result.result : null;
       const documents = [
-        ...(chosen?.choice === 'theirs' && chosen.docId ? [{ type: chosen.type, docId: chosen.docId }] : []),
+        ...(chosen?.choice === 'theirs' && chosen.docId ? [{ type: chosen.type, docId: chosen.docId, ...(chosen.deleted ? { deleted: true } : {}) }] : []),
         ...(chosen?.copy?.docId ? [{ type: chosen.type, docId: chosen.copy.docId }] : []),
       ];
       if (documents.length) settled = { seq: ++settledCount, at: new Date(now()).toISOString(), changed: { documents, more: false } };

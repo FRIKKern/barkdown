@@ -13,11 +13,11 @@
 // - Refreshing is the paper tab's own `refresh()`: it applies the library's newer
 //   revision only while the person has no unsaved edit there (tabs/paper.js). An
 //   edit in flight is never replaced; its save meets the 412 and the conflict card.
-// - A run that names more documents than it lists (`more`) refreshes every open
-//   paper, since any of them may be among the rest.
+// - A run that names more documents than it lists (`more`) checks every open
+//   paper for updates and removals, since any of them may be among the rest.
 // - A paper the run removed here (every entry naming it is `deleted`) is told so with its tab's `removed()`:
 //   it shows the removed state a local deletion shows, after keeping unsaved words as a retained draft. A tab
-//   without `removed()`, or a run with `more`, refreshes instead.
+//   without `removed()` refreshes instead.
 // - A tab and a document are the same paper when their ids are, `drafts.` set aside on both sides: a local
 //   note's tab is `drafts.<id>`.
 // - Ids only: the status carries no content and never the token.
@@ -26,7 +26,7 @@
 export const paperId = docId => String(docId || '').replace(/^drafts\./, '');
 
 // `refreshLibrary()` reloads Pages. `openPapers()` lists the open paper tabs as
-// `{ id, refresh(id), removed?(id) }`. Returns `follow(status)`, which reports what it did.
+// `{ id, refresh(id, { checkRemoval }), removed?(id) }`. Returns `follow(status)`, which reports what it did.
 export function createSyncFollower({ refreshLibrary, openPapers }) {
   let followedRun = null, followedChoice = null;
   const act = changed => {
@@ -43,7 +43,7 @@ export function createSyncFollower({ refreshLibrary, openPapers }) {
       papers.push(tab.id);
       const gone = ids.has(id) && !kept.has(id) && typeof tab.removed === 'function';
       if (gone) removed.push(tab.id);
-      void Promise.resolve().then(() => gone ? tab.removed(tab.id) : tab.refresh(tab.id)).catch(() => {});
+      void Promise.resolve().then(() => gone ? tab.removed(tab.id) : tab.refresh(tab.id, { checkRemoval: changed.more === true })).catch(() => {});
     }
     return { library: true, papers, ...(removed.length ? { removed } : {}) };
   };

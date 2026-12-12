@@ -334,7 +334,11 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   delete state.conflicts[key];
   delete state.held[key];
   store.writeJson(name, state);
-  return { choice, type, docId, ...(copy ? { copy: { docId: copy.docId, title: copy.title } } : {}) };
+  return {
+    choice, type, docId,
+    ...(choice === 'theirs' && !remote ? { deleted: true } : {}),
+    ...(copy ? { copy: { docId: copy.docId, title: copy.title } } : {}),
+  };
 }
 
 // ---- Words for the card ---------------------------------------------------------
