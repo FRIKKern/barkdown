@@ -2,8 +2,9 @@
 // the real sidebar of renderer/index.html and a fake app API whose answers the test holds back and lets go:
 // one delete per chat however often Delete is pressed; a delete whose answer was lost is checked before anything is
 // said, and says "could not confirm" when it cannot check; an answer after a profile switch changes nothing and says
-// nothing; focus goes to the next chat after a delete only while the person has not gone elsewhere; and the list
-// works from the keyboard (Up/Down, F2, Delete, Shift+F10) with focus kept through redraws.
+// nothing; a delete main never answers is checked after 20 s and a late answer then says nothing; focus goes to the
+// next chat after a delete only while the person has not gone elsewhere; and the list works from the keyboard
+// (Up/Down, F2, Delete or Cmd+Backspace, Shift+F10) with focus kept through redraws.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,7 +16,7 @@ const dom = new JSDOM(`<!doctype html>${body}</body>`, { url: 'http://localhost'
 for (const name of ['window', 'document', 'HTMLElement', 'customElements', 'CustomEvent', 'Event', 'InputEvent', 'KeyboardEvent', 'Node', 'getComputedStyle', 'innerWidth', 'innerHeight']) globalThis[name] = dom.window[name];
 window.barkdown = {};
 const { createChatMenu } = await import('../renderer/src/chat-menu.js');
-const { createChatDeletion } = await import('../renderer/src/chat-delete.js');
+const { createChatDeletion, ANSWER_MS } = await import('../renderer/src/chat-delete.js');
 const { installMenuDismissal } = await import('../renderer/src/menus.js');
 installMenuDismissal();
 
@@ -224,7 +225,7 @@ test('(c) the delete question answered after its profile view closed: nothing is
 
 test('from the keyboard: arrows go between chats, F2 renames and keeps focus on the row, a redraw keeps focus', async () => {
   const app = boot({ profileId: null });
-  assert.match($('#bw-chat-keys-help').textContent, /F2 renames, Delete deletes, Shift\+F10/);
+  assert.match($('#bw-chat-keys-help').textContent, /F2 renames, Delete or Command\+Backspace deletes, Shift\+F10/);
   assert.equal(app.row('a').getAttribute('aria-describedby'), 'bw-chat-keys-help');
   app.row('a').focus();
   app.key(app.row('a'), 'ArrowDown');
@@ -249,4 +250,91 @@ test('from the keyboard: arrows go between chats, F2 renames and keeps focus on 
   app.row('b').click();
   assert.notEqual(app.row('b'), before, 'the row was rebuilt');
   assert.equal(document.activeElement, app.row('b'), 'focus stayed on the same chat through the redraw');
+});
+
+// The timeout tests run on fake timers (setTimeout only), so they wait with setImmediate, which stays real.
+const flush = async (n = 12) => { for (let i = 0; i < n; i++) await new Promise(resolve => setImmediate(resolve)); };
+const soon = promise => Promise.race([promise, flush().then(() => 'still waiting')]);
+
+test('(a) main never answers the delete: after 20 s the workspace is read again; still there says not deleted, and a late answer says nothing', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  assert.equal(ANSWER_MS, 20000);
+  const app = boot();
+  const outcome = app.deletion.deleteChat('a');
+  app.calls.load[0].resolve(app.workspace());
+  await flush();
+  assert.equal(app.calls.command.length, 1, 'the delete was sent');
+  t.mock.timers.tick(ANSWER_MS - 1);
+  await flush();
+  assert.equal(app.calls.load.length, 1, 'nothing is checked before 20 s');
+  assert.equal(app.deletion.deleting('a'), true);
+  assert.deepEqual(app.toasts(), []);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.equal(app.calls.load.length, 2, 'no answer in 20 s: the workspace is read again');
+  assert.deepEqual(app.toasts(), [], 'nothing is said before the check');
+  app.calls.load[1].resolve(app.workspace());
+  assert.equal(await soon(outcome), 'refused');
+  assert.deepEqual(app.toasts(), ['“Chat A” was not deleted: The app did not answer in time']);
+  assert.equal(app.deletion.deleting('a'), false);
+  assert.doesNotMatch(app.row('a').textContent, /deleting/, 'the row leaves deleting…');
+  // main's answer lands after all: it is stale.
+  const renders = app.renders();
+  app.calls.command[0].resolve({ revision: 8 });
+  await flush();
+  assert(app.state.chats.a, 'a late answer removes nothing');
+  assert.equal(app.renders(), renders, 'a late answer redraws nothing');
+  assert.equal(app.toasts().length, 1, 'a late answer says nothing');
+});
+
+test('(a) main never answers the delete: gone on the re-read says deleted; a re-read that never answers says could not confirm', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = boot();
+  const gone = app.deletion.deleteChat('a');
+  const unsure = app.deletion.deleteChat('b');
+  app.calls.load[0].resolve(app.workspace());
+  app.calls.load[1].resolve(app.workspace());
+  await flush();
+  assert.equal(app.calls.command.length, 2);
+  t.mock.timers.tick(ANSWER_MS);
+  await flush();
+  assert.equal(app.calls.load.length, 4, 'both chats are checked');
+  app.calls.load[2].resolve(app.workspace(['a']));
+  assert.equal(await soon(gone), 'deleted');
+  assert.equal(app.state.chats.a, undefined);
+  // b's re-read never answers either: after another 20 s it could not be confirmed, and the row leaves deleting….
+  t.mock.timers.tick(ANSWER_MS);
+  assert.equal(await soon(unsure), 'unknown');
+  const said = app.toasts();
+  assert.equal(said.length, 2, said.join(' | '));
+  assert.equal(said[0], 'Deleted “Chat A”.');
+  assert.match(said[1], /^Could not confirm whether “Chat B” was deleted \(The app did not answer in time\)/);
+  assert(app.state.chats.b);
+  assert.doesNotMatch(app.row('b').textContent, /deleting/);
+  app.calls.command[1].resolve({ revision: 8 });
+  app.calls.load[3].resolve(app.workspace(['b']));
+  await flush();
+  assert(app.state.chats.b, 'late answers change nothing');
+  assert.equal(app.toasts().length, 2, 'late answers say nothing');
+});
+
+test('on a Mac keyboard: Cmd+Backspace on a row asks "Delete chat?" and deletes; plain Backspace does nothing', async () => {
+  const app = boot({ profileId: null });
+  app.row('b').focus();
+  const plain = new window.KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true });
+  app.row('b').dispatchEvent(plain);
+  await tick();
+  assert.equal(plain.defaultPrevented, false, 'plain Backspace is left alone');
+  assert.equal($('#bw-dialog').hidden, true, 'plain Backspace asks nothing');
+  app.key(app.row('b'), 'Backspace', { ctrlKey: true });
+  await tick();
+  assert.equal($('#bw-dialog').hidden, true, 'Ctrl+Backspace asks nothing');
+  assert(app.row('b'));
+  app.key(app.row('b'), 'Backspace', { metaKey: true });
+  await tick();
+  assert.match($('#bw-dialog').textContent, /Delete chat\?/, 'Cmd+Backspace asks the same question as Delete');
+  await app.confirmDelete();
+  await settle();
+  assert.equal(app.row('b'), null, 'the chat is deleted');
+  assert.equal(document.activeElement, app.row('c'), 'focus goes to the next chat');
 });

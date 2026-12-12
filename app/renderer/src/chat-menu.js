@@ -11,12 +11,13 @@
 //   after a profile or library switch is dropped. A request main refuses for good is dropped with the reason;
 //   an unconfirmed one shows in Pages with Retry and Discard. The note's Markdown is capped (shared/chat-menu.js).
 // - Export as Markdown asks main for the save dialog; main writes only the file the person picked.
-// - Delete… goes through chat-delete.js: one delete per chat, the row says "deleting" until main answers, and an
+// - Delete… goes through chat-delete.js: one delete per chat, the row says "deleting" until main answers (or 20 s pass), and an
 //   answer that may have landed is checked before anything is said. While a chat is being deleted its menu items
 //   are off.
 //
 // From the keyboard each row is a button: Up, Down, Home and End go between chats, F2 renames, Delete deletes
-// (after the same question), and Shift+F10 or the menu key opens the menu. A redraw keeps focus on the same row.
+// (after the same question; on a Mac laptop, whose Delete key sends Backspace, Cmd+Backspace as in Finder; plain
+// Backspace does nothing), and Shift+F10 or the menu key opens the menu. A redraw keeps focus on the same row.
 // After Rename, Pin or Delete focus goes back to that row (after a delete, to the next one), but only while
 // focus is still in the list, in its menu, or nowhere: a person who moved on while main answered stays where
 // they went.
@@ -33,7 +34,7 @@ const REASONS = {
   library: ['Library off', 'Saving a chat as a note needs this profile’s local library. Turn it on in Settings › Barkpark.'],
   deleting: ['Deleting…', 'This chat is being deleted.'],
 };
-const KEYS_HELP = 'Up and Down go between chats. F2 renames, Delete deletes, Shift+F10 opens chat actions.';
+const KEYS_HELP = 'Up and Down go between chats. F2 renames, Delete or Command+Backspace deletes, Shift+F10 opens chat actions.';
 
 // deps: state, api, serialise, render, refresh (library), pages, place(note), openNote(note, chatId), deleteChat(id) (a
 // promise of 'deleted' or another outcome), deleting(id), switchChat(id).
@@ -188,8 +189,11 @@ export function createChatMenu(deps) {
       row.onclick = () => deps.switchChat(row.dataset.context);
       row.oncontextmenu = event => { event.preventDefault(); open(row.dataset.context, row.parentElement.querySelector('[data-chat-menu]'), { reopen: true }); };
       row.onkeydown = event => {
-        if (event.altKey || event.ctrlKey || event.metaKey) return;
         const id = row.dataset.context, chat = state.chats[id];
+        // Cmd+Backspace: the Mac laptop's Delete key, as in Finder. Never plain Backspace.
+        const macDelete = event.metaKey && event.key === 'Backspace' && !event.altKey && !event.ctrlKey && !event.shiftKey;
+        if (macDelete && chat) { event.preventDefault(); run(chat, 'delete'); return; }
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
         if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') { event.preventDefault(); open(id, row.parentElement.querySelector('[data-chat-menu]'), { reopen: true }); return; }
         if (event.shiftKey || !chat) return;
         if (event.key === 'F2') { event.preventDefault(); run(chat, 'rename'); return; }

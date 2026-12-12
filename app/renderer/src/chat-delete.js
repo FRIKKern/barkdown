@@ -9,12 +9,26 @@
 //   "not deleted" without knowing.
 // - An answer that lands after a profile switch, or after the chat was replaced by a reload, belongs to a view
 //   that is gone: it changes nothing here and says nothing.
+// - Each call to main gets ANSWER_MS (20 s, longer than website.js's 15 s page answer: a delete waits on main's
+//   workspace write). A delete request with no answer by then counts as an answer that never came back (checked as
+//   above), so the row always leaves "deleting…". An answer that lands after that is stale: it changes nothing and
+//   says nothing.
 //
 // deps: state, api, toast(message, kind, timeout), canDelete(chat) (false: a tab has unsaved work),
 // removeLocal(id) (takes the chat out of this window and redraws), render().
 import { errorMessage } from './ui.js';
 
+export const ANSWER_MS = 20000;
+
+// The call's answer, or an error once `ms` have passed. A late answer (or late error) goes nowhere.
+function bounded(call, ms) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The app did not answer in time')), ms); });
+  return Promise.race([Promise.resolve(call).finally(() => clearTimeout(timer)), late]);
+}
+
 export function createChatDeletion({ state, api, toast, canDelete = () => true, removeLocal, render = () => {} }) {
+  const load = () => bounded(api.state.load(), ANSWER_MS);
   const pending = new Map(); // chatId -> { chat, outcome }
 
   function deleteChat(id) {
@@ -42,10 +56,10 @@ export function createChatDeletion({ state, api, toast, canDelete = () => true, 
     const current = () => state.profileId === profileId && state.chats[id] === chat;
     let sent = false, failure = null;
     try {
-      const latest = await api.state.load();
+      const latest = await load();
       if (!current()) return 'stale';
       sent = true;
-      await api.state.command({ type: 'delete-chat', chatId: id, expectedRevision: latest.ownership.revision });
+      await bounded(api.state.command({ type: 'delete-chat', chatId: id, expectedRevision: latest.ownership.revision }), ANSWER_MS);
     } catch (error) { failure = error; }
     if (!current()) return 'stale';
     if (!failure) { done(); removeLocal(id); toast(`Deleted “${title}”.`); return 'deleted'; }
@@ -53,7 +67,7 @@ export function createChatDeletion({ state, api, toast, canDelete = () => true, 
     // The request reached main and its answer was an error, or no answer: read the workspace before saying anything.
     let gone;
     try {
-      const latest = await api.state.load();
+      const latest = await load();
       if (!current()) return 'stale';
       gone = !latest?.chats?.[id];
     } catch {
