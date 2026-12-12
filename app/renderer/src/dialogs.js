@@ -7,6 +7,8 @@
 // Only the top sheet hears Escape, a backdrop click and Tab, and Tab stays inside it. Closing a sheet gives
 // focus back to what opened it, unless focus has already gone somewhere else. Closing a sheet that is not
 // on top (a late save, a finished load) removes only that sheet: it never hides the newer one or moves focus.
+// A sheet opened again while it is open is reused (`reuseDialog`), never stacked twice: two copies would share
+// element ids, and the older one would come back with values from before the newer one saved.
 import { el, esc } from './ui.js';
 
 const host = () => document.getElementById('bw-dialog');
@@ -20,9 +22,20 @@ function focusables(node) {
   return node.getClientRects().length ? items.filter(n => n.getClientRects().length) : items;
 }
 
+// The keys belong to something else while the app under the dialog layer is inert (profile preparation holds it),
+// while focus is in a native modal <dialog> (Retained drafts), or while focus is outside the app root (the
+// preparation notice sits beside #app, not in it).
+const inert = node => { for (let n = node; n; n = n.parentElement) if (n.inert || n.hasAttribute('inert')) return true; return false; };
+function keysElsewhere(entry) {
+  const active = document.activeElement, app = host().parentElement;
+  if (inert(entry.node)) return true;
+  if (active?.closest?.('dialog[open]')) return true;
+  return Boolean(active && active !== document.body && app && !app.contains(active));
+}
+
 function onKey(e) {
   const entry = top();
-  if (!entry) return;
+  if (!entry || keysElsewhere(entry)) return;
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); entry.dismiss(); return; }
   if (e.key !== 'Tab') return;
   const items = focusables(entry.node);
@@ -72,6 +85,24 @@ export function openDialog(node, { onDismiss } = {}) {
 
 // True while `node` is a mounted sheet the user can see (on top of the stack).
 export function isTopDialog(node) { return top()?.node === node; }
+
+// The open sheet matching `selector` (the newest, when `match` also accepts it), or null. An opener calls this
+// first and, when it gets a sheet back, shows that one instead of stacking a second copy. A sheet on top gets
+// focus unless focus is already in it; a sheet under another one stays where it is and comes back when that closes.
+export function reuseDialog(selector, match = () => true) {
+  const entry = stack.findLast(e => !e.closed && e.node.matches(selector) && match(e.node));
+  if (!entry) return null;
+  if (top() === entry && !entry.node.contains(document.activeElement)) {
+    const target = focusables(entry.node)[0] || entry.node;
+    if (target === entry.node && !entry.node.hasAttribute('tabindex')) entry.node.tabIndex = -1;
+    target.focus();
+  }
+  return entry.node;
+}
+
+// Dismiss the open sheet `node` as Escape would (its own onDismiss runs). For an opener whose open sheet belongs to
+// something else now (another chat's goals, another library's deleted notes).
+export function dismissDialog(node) { stack.find(e => e.node === node && !e.closed)?.dismiss(); }
 
 // Ask for one line of text. Resolves with the trimmed value, or null when dismissed.
 export function askText({ title, label = '', value = '', placeholder = '', confirm = 'OK', hint = '' } = {}) {

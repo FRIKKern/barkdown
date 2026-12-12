@@ -9,7 +9,7 @@ import { el, esc, iconHtml, toast, errorMessage as withoutCode } from './ui.js';
 const errorMessage = error => String(error?.message || error).replace(/^Error invoking remote method '[^']+': /, '');
 import { state } from './state.js';
 import { modelsFor, defaultModelLabel } from './models.js';
-import { openDialog, askConfirm } from './dialogs.js';
+import { openDialog, askConfirm, reuseDialog } from './dialogs.js';
 import { ensureCanvasBundle, describeCanvasBundle, refreshCanvasBundleAfterSettings } from './canvas-bundle.js';
 import { renderSyncSettings } from './sync-settings.js';
 
@@ -48,7 +48,16 @@ const selectHtml = (id, options, extra = '') => `<span class="bw-select"><select
 const switchHtml = (id, label, help = '') => `<label class="bw-set bw-set-switch" for="${id}"><span class="bw-set-text"><b>${esc(label)}</b>${help ? `<small>${help}</small>` : ''}</span><span class="bw-switch"><input type="checkbox" id="${id}" role="switch"><i></i></span></label>`;
 const setting = (title, help, control, opts = {}) => `<div class="bw-set ${opts.stack ? 'bw-set-stack' : ''}"><div class="bw-set-text"><b>${esc(title)}</b>${help ? `<small>${help}</small>` : ''}</div><div class="bw-set-ctl">${control}</div></div>`;
 
-export function openSettings(onChange, { pane = 'general', section = null, beforeProfileSwitch = async () => true } = {}) {
+export function openSettings(onChange, options = {}) {
+  const { pane = 'general', section = null, beforeProfileSwitch = async () => true } = options;
+  // Settings already open (Cmd+, again, the palette, the gear): that sheet is shown, on the pane asked for, never a
+  // second copy whose Cancel or Save would undo what the first one saved.
+  const open = reuseDialog('.bw-settings');
+  if (open) {
+    if (options.pane) open.querySelector(`nav [data-pane="${options.pane}"]`)?.click();
+    if (section) open.querySelector(`#settings-${section}`)?.scrollIntoView({ block: 'start' });
+    return;
+  }
   const s = state.settings;
   const p = s.providers || {};
   const original = { theme: s.theme || 'system', chatWidth: s.chatWidth || 60 };
@@ -276,6 +285,9 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
     api.migration.status().then(showSwitch).catch(error => { switchStatus.textContent = error.message; });
     const run = async (action, confirm) => {
       if (!await askConfirm(confirm.message, { title: confirm.title, confirm: confirm.confirm, danger: action === 'rollback' })) return;
+      // Confirmed: Settings closes before the hold. Preparation makes the app (and the dialog layer in it) inert, so a
+      // sheet left up would sit under the notice where no key reaches it; the notice and a toast report the outcome.
+      cancel();
       switchBtn.disabled = rollbackBtn.disabled = true; switchStatus.textContent = action === 'switch' ? 'Preparing, backing up, staging and comparing under the hold…' : 'Rolling back under the hold…';
       try { await window.__barkdown.prepareProfile(); const value = action === 'switch' ? await api.migration.switch() : await api.migration.rollback(); showSwitch(value); toast(action === 'switch' ? 'Notes now live on Paper. Reloading.' : 'Back on legacy notes. Reloading.'); setTimeout(() => window.location.reload(), 800); }
       catch (error) { switchStatus.textContent = error.message; toast(error.message, 'error'); switchBtn.disabled = rollbackBtn.disabled = false; api.migration.status().then(showSwitch).catch(() => {}); }
