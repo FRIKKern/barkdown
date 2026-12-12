@@ -27,6 +27,7 @@ import { mountReview } from './tabs/review.js';
 import { mountProject, buffers, dirtyCount } from './tabs/project.js';
 import { mountSideChat } from './tabs/sidechat.js';
 import { mountTerminal } from './tabs/terminal.js';
+import { tabStop, stopIndex, paintTabStrip, installTabStripKeys, newWorkButton } from './tab-strip.js';
 import { openSettings as openSettingsSheet } from './settings.js';
 import { ensureCanvasBundle } from './canvas-bundle.js';
 import { toggleMenu, hideMenus as closeMenus, installMenuDismissal } from './menus.js';
@@ -187,14 +188,17 @@ function renderTabs() {
   const nav = q('#bw-tabs');
   // The work panel is something you open: with no tabs in a chat it stays collapsed and the chat takes the width.
   root.classList.toggle('bw-nowork', state.mode !== 'document' && !chat?.editorExpanded && !(chat?.tabs?.length));
+  // One Tab stop for the strip (tab-strip.js): the focused tab while focus is in the strip, else the open one.
+  const stop = tabStop(nav, chat?.tabs || [], chat?.active);
   const html = (chat?.tabs || []).map(t => {
     const dirty = t.type === 'project' && chat.folder && dirtyCount(chat.folder) > 0;
     if (t.type === 'chat' && state.chats[t.sideChatId]?.title) t.title = state.chats[t.sideChatId].title;
     const title = t.type === 'doc' ? t.path.map((id, i) => documentSummary(id, t.source, t.paperOwner || null)?.title || (i === t.path.length - 1 && t.title) || id).join(' → ') : t.type === 'web' ? t.url || t.title : t.title;
-    return `<div class="bw-tab ${t.id === chat.active ? 'active' : ''} ${t.agent ? 'bw-tab-agent' : ''}"><button data-tab="${t.id}" aria-current="${t.id === chat.active ? 'page' : 'false'}" title="${esc(title)}${t.agent ? ' · opened by the assistant' : ''}">${iconHtml(TYPE_ICON[t.type])}<span class="bw-tab-label">${esc(t.title)}</span>${t.unread ? '<span class="bw-dot" aria-label="Updated by the assistant"></span>' : dirty ? '<span class="bw-dot bw-dot-dirty" aria-label="Unsaved edits"></span>' : ''}</button><div class="bw-tab-actions"><button data-fav="${t.id}" class="${favoriteFor(t) ? 'on' : ''}" aria-label="${favoriteFor(t) ? 'Remove from favorites' : 'Add to favorites'}" title="${favoriteFor(t) ? 'Remove from favorites' : 'Add to favorites'}">${iconHtml('star', 12)}</button><button data-close="${t.id}" aria-label="Close ${esc(t.title)}">${iconHtml('x', 12)}</button></div></div>`;
+    return `<div class="bw-tab ${t.id === chat.active ? 'active' : ''} ${t.agent ? 'bw-tab-agent' : ''}"><button data-tab="${t.id}" tabindex="${stopIndex(t.id, stop)}" aria-current="${t.id === chat.active ? 'page' : 'false'}" aria-keyshortcuts="F2 Delete" title="${esc(title)}${t.agent ? ' · opened by the assistant' : ''}">${iconHtml(TYPE_ICON[t.type])}<span class="bw-tab-label">${esc(t.title)}</span>${t.unread ? '<span class="bw-dot" aria-hidden="true"></span><span class="bw-tab-status">, updated by the assistant</span>' : dirty ? '<span class="bw-dot bw-dot-dirty" aria-hidden="true"></span><span class="bw-tab-status">, unsaved edits</span>' : ''}</button><div class="bw-tab-actions"><button data-fav="${t.id}" tabindex="${stopIndex(t.id, stop)}" class="${favoriteFor(t) ? 'on' : ''}" aria-label="${favoriteFor(t) ? 'Remove from favorites' : 'Add to favorites'}" title="${favoriteFor(t) ? 'Remove from favorites' : 'Add to favorites'}">${iconHtml('star', 12)}</button><button data-close="${t.id}" tabindex="${stopIndex(t.id, stop)}" aria-label="Close ${esc(t.title)}">${iconHtml('x', 12)}</button></div></div>`;
   }).join('');
-  // Only touch the DOM when the strip changed: keeps double-clicks (rename) and hover states intact.
-  if (nav.innerHTML !== html) nav.innerHTML = html;
+  // Only touch the DOM when the strip changed: keeps double-clicks (rename) and hover states intact. Focus stays
+  // on the same control, or moves to the open tab (or New work tab) when its tab closed.
+  paintTabStrip(nav, html, { fallback: () => newWorkButton(root) });
   pushBrowserTabs();
   requestAnimationFrame(() => { const b = nav.querySelector(`[data-tab="${chat?.active}"]`); if (b) { const o = nav.getBoundingClientRect(), i = b.getBoundingClientRect(); if (i.right > o.right) nav.scrollLeft += i.right - o.right; else if (i.left < o.left) nav.scrollLeft -= o.left - i.left; } });
 }
@@ -902,6 +906,7 @@ function wire() {
   q('#bw-mobile-back').onclick = () => { if (state.mode === 'document') { state.mode = 'chat'; render(); } root.classList.toggle('mobile-chat'); };
   document.addEventListener('click', e => { const img = e.target.closest('[data-lightbox]'); const box = q('#bw-lightbox'); if (img) { box.querySelector('img').src = img.dataset.lightbox; box.hidden = false; } else if (!box.hidden) box.hidden = true; });
   q('#bw-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const chat = workspaceChat(); if (b.dataset.tab) focusTab(chat, b.dataset.tab); else if (b.dataset.close) closeTab(chat, b.dataset.close); else if (b.dataset.fav) toggleFavorite(b.dataset.fav); });
+  installTabStripKeys(q('#bw-tabs'), { rename: id => startRenameTab(workspaceChat(), id), close: id => closeTab(workspaceChat(), id) });
   q('#bw-tabs').addEventListener('dblclick', e => { const b = e.target.closest('[data-tab]'); if (b) { e.preventDefault(); startRenameTab(workspaceChat(), b.dataset.tab); } });
   q('#bw-tabs').addEventListener('auxclick', e => { const b = e.target.closest('[data-tab]'); if (e.button === 1 && b) { e.preventDefault(); closeTab(workspaceChat(), b.dataset.tab); } });
   q('#bw-tabs').addEventListener('pointerdown', e => { if (e.button === 1) e.preventDefault(); });
