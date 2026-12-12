@@ -86,7 +86,10 @@ test('error: a refused token is said in plain words, the token field is marked a
   submit(box.querySelector('form'));
   await tick();
   assert.equal(token.hasAttribute('aria-invalid'), false);
-  assert.equal(document.activeElement, box.querySelector('[name="server"]'));
+  const server = box.querySelector('[name="server"]');
+  assert.equal(document.activeElement, server);
+  assert.equal(server.getAttribute('aria-invalid'), 'true');
+  assert.equal(cascaded(server, 'border-inline-start-width', 390), '3px');
   box.remove();
 });
 
@@ -192,7 +195,6 @@ test('locked (a profile moved here): the cloud is named and only the token is as
   const token = form.querySelector('[name="token"]');
   assert.equal(token.type, 'password');
   assert.equal(labelOf(token), 'Token');
-  assert.ok(token.getAttribute('aria-describedby').split(' ').includes(state().id), 'the status line describes the token field, so an error is read with it');
   assert.equal(form.querySelector('[type="submit"]').textContent, 'Connect again');
   token.value = TOKEN;
   submit(form);
@@ -200,13 +202,20 @@ test('locked (a profile moved here): the cloud is named and only the token is as
   await tick();
   assert.match(state().textContent, /could not be reached/);
   assert.equal(token.hasAttribute('aria-invalid'), false, 'an unreachable cloud is not the token’s fault');
+  assert.equal(cascaded(token, 'border-inline-start-width', 390), '');
   assert.equal(document.activeElement, form.querySelector('[type="submit"]'));
   submit(form);
   await tick();
   assert.equal(state().textContent, 'The cloud library did not accept this token. Nothing was saved.');
   assert.equal(token.getAttribute('aria-invalid'), 'true');
+  const descriptions = token.getAttribute('aria-describedby')?.split(/\s+/).map(id => document.getElementById(id));
+  assert.ok(descriptions?.includes(state()), 'the invalid token field references the status line containing the error');
   assert.equal(document.activeElement, token);
+  assert.equal(cascaded(token, 'border-color', 390), 'var(--bw-delete)');
+  assert.equal(cascaded(token, 'border-inline-start-width', 390), '3px');
+  assert.equal(cascaded(token, 'outline-offset', 390), '2px');
   submit(form);
+  assert.equal(token.hasAttribute('aria-invalid'), false, 'retrying clears the invalid marker');
   await tick();
   assert.deepEqual(calls, Array(3).fill({ ...CLOUD, token: TOKEN }), 'the saved cloud with the token typed, nothing else');
   assert.equal(state().textContent, 'Connected again. Sync has started.');
