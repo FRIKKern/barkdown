@@ -232,8 +232,12 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   const bases = baseStore(store, profileId, cloud.scope);
 
   // Phase 1: read both sides again; write only what the person was shown.
-  const localDoc = await local.getDocument(type, docId);
   const remote = await cloud.getDocument(type, docId);
+  // Keep the cloud version, or both: the cloud's pictures this library lacks are fetched first, before
+  // this side is read for the check below, as in the pull (sync-media.js). One that can't be fetched keeps
+  // its cloud address here, as a pulled note's does.
+  if (choice !== 'mine' && remote && !moved(record.cloud, remote) && typeof local.prepare === 'function') await local.prepare(remote);
+  const localDoc = await local.getDocument(type, docId);
   const refresh = (localSide, cloudSide) => {
     state.conflicts[key] = { ...record, local: localSide ?? record.local, cloud: cloudSide ?? record.cloud, at: new Date(now()).toISOString() };
     store.writeJson(name, state);

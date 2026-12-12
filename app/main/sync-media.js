@@ -78,6 +78,13 @@ function pictureName(src) {
   return name.replace(/[\u0000-\u001f\u007f]+/g, '').slice(-120) || 'a picture';
 }
 
+// A note's title, for a person to find the note in Settings: plain text, short, or ''.
+function noteTitle(doc) {
+  return typeof doc?.title === 'string' ? doc.title.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 120) : '';
+}
+// Reasons no later run changes: the person has to remove the picture or add it again.
+const LASTING = new Set(['too_large', 'not_image', 'missing']);
+
 // Every picture address in a document's own fields: blocks of type `image`, and
 // any nested `{ type: 'image', src }` (a callout's media). Derived renderings are
 // strings and are left alone; the server derives them again on write. `fn(src, place)`:
@@ -262,7 +269,9 @@ function withMedia(local, cloud, { store, profileId, report = newReport() }) {
 
   // A picture that failed in this run is not tried again for every read of its note.
   const failed = new Map();
-  const reasonOf = error => error?.code === 'sync_media_too_large' ? 'too_large' : error?.code === 'sync_media_type' ? 'not_image' : error?.status === 404 ? 'missing' : error?.status ? 'refused' : 'unreadable';
+  // A 413 is a picture too large for the other side, a 415 one it doesn't take as a picture, a 410 one it no longer has:
+  // like a missing file, no later run changes them (LASTING). Any other refusal or read error may pass.
+  const reasonOf = error => error?.code === 'sync_media_too_large' || error?.status === 413 ? 'too_large' : error?.code === 'sync_media_type' || error?.status === 415 ? 'not_image' : error?.status === 404 || error?.status === 410 ? 'missing' : error?.status ? 'refused' : 'unreadable';
   // Once per note, direction and picture: sync reads a note more than once in a run.
   const noted = new Set();
   const skip = (doc, direction, src, error) => {
@@ -270,7 +279,7 @@ function withMedia(local, cloud, { store, profileId, report = newReport() }) {
     if (error) failed.set(id, { reason: reasonOf(error), ...(error.status ? { status: error.status } : {}) });
     const entry = failed.get(id);
     const key = JSON.stringify([doc._type, doc._id, direction, src]);
-    if (!noted.has(key)) { noted.add(key); report.skipped.push({ type: doc._type, docId: doc._id, direction, picture: pictureName(src), ...entry }); }
+    if (!noted.has(key)) { noted.add(key); const title = noteTitle(doc); report.skipped.push({ type: doc._type, docId: doc._id, ...(title ? { title } : {}), direction, picture: pictureName(src), ...entry }); }
     return src;
   };
   // A local runtime that is down is not the cloud being out of reach (sync-run.js).
@@ -365,4 +374,4 @@ function withMedia(local, cloud, { store, profileId, report = newReport() }) {
 
 const newReport = () => ({ uploaded: 0, downloaded: 0, skipped: [] });
 
-module.exports = { withMedia, mediaClient, mediaName, localPath, cloudRef, localPictures, pictureName, sourceIdOf, newReport, cloudUploadRoute, localUploadRoute, MAX_BYTES };
+module.exports = { withMedia, mediaClient, mediaName, localPath, cloudRef, localPictures, pictureName, noteTitle, LASTING, sourceIdOf, newReport, cloudUploadRoute, localUploadRoute, MAX_BYTES };
