@@ -114,6 +114,19 @@ test('Try again searches once more with quick open open and focus in the field; 
   assert.equal(p.status(), '1 result');
 });
 
+test('a click on Try again (Chromium focuses the clicked row) leaves focus in the field after the repaint', async () => {
+  const p = bootPalette();
+  p.context.openPalette(); await settle();
+  await p.type('zq');
+  await answer(p.calls, { files: [], chats: [], docs: [], barkpark: new Error('offline') });
+  const retry = [...document.querySelectorAll('#bw-palette-list [data-palette]')].find(b => /Try again/.test(b.textContent));
+  assert(retry, 'a Try again row');
+  retry.focus(); retry.click();
+  await answer(p.calls, { files: [], chats: [], docs: [] });
+  assert.equal($('#bw-palette').hidden, false, 'quick open stays open');
+  assert.equal(document.activeElement, p.input, 'focus is back in the field, not on the removed row or the page');
+});
+
 test('only the newest search paints: a slower one for older words, or from before a close and reopen, is dropped', async () => {
   const p = bootPalette();
   p.context.openPalette(); await settle();

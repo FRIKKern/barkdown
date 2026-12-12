@@ -698,7 +698,8 @@ function openChatHit(hit) {
 }
 function openPalette(prefill = '') { hideMenus(); const palette = q('#bw-palette'); quickOpen().opened(); palette.hidden = false; q('#bw-palette-input').value = prefill; paletteIndex = 0; paintedQuery = null; renderPalette(); q('#bw-palette-input').focus(); }
 // A Try again row (`stay`) runs with quick open still open; every other row closes it first.
-function runPalette(n, alt = false) { const item = paletteItems[n]; if (!item) return; if (!item.stay) { q('#bw-palette').hidden = true; quickOpen().closed(); } (alt && item.alt ? item.alt.run : item.run)(); }
+// A click puts focus on the row, and the repaint after Try again removes that row: focus goes back to the field first.
+function runPalette(n, alt = false) { const item = paletteItems[n]; if (!item) return; if (!item.stay) { q('#bw-palette').hidden = true; quickOpen().closed(); } else q('#bw-palette-input').focus(); (alt && item.alt ? item.alt.run : item.run)(); }
 
 // ---------- documents ----------
 const refreshLibrary = createLibraryRefresh({ state, api, render: () => { renderSidebar(); renderTabs(); }, report: message => toast(message, 'error') });
