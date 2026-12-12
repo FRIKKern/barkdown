@@ -1,0 +1,666 @@
+{
+  "candidate": "docs/visual/runs/2026-12-12T17-49-50-875Z/manifest.json",
+  "candidateHash": "71f008a0b1ba63dbe2fa3841b54fd8a69feee0fe73d3ec871323599daa18d8e5",
+  "baseline": "docs/visual/runs/2026-12-12T13-53-59-832Z/manifest.json",
+  "environmentChanged": false,
+  "entries": [
+    {
+      "area": "workspace",
+      "step": "default",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/workspace-0.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-0.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 8.19000819000819e-7,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "workspace",
+      "step": "quick-open",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/workspace-1.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-1.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": true
+    },
+    {
+      "area": "workspace",
+      "step": "dismiss",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/workspace-2.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-2.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00002538902538902539,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "workspace",
+      "step": "narrow",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/workspace-3.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-3.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "workspace",
+      "step": "restore",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/workspace-4.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-4.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00002538902538902539,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "chat",
+      "step": "draft",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/chat-0.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/chat-0.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/chat-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "chat",
+      "step": "assistant",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/chat-1.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/chat-1.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/chat-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "chat",
+      "step": "ready",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/chat-2.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/chat-2.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/chat-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00002538902538902539,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "side-chat",
+      "step": "open",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/side-chat-0.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/side-chat-0.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/side-chat-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "side-chat",
+      "step": "draft",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/side-chat-1.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/side-chat-1.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/side-chat-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "side-chat",
+      "step": "assistant",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/side-chat-2.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/side-chat-2.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/side-chat-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "side-chat",
+      "step": "ready",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/side-chat-3.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/side-chat-3.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/side-chat-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "documents",
+      "step": "open",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/documents-0.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/documents-0.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/documents-0-diff.png",
+      "metrics": {
+        "kind": "small-difference",
+        "changedRatio": 0.00005651105651105651,
+        "meanError": 0.004156838656838657,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "documents",
+      "step": "dark",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/documents-1.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/documents-1.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/documents-1-diff.png",
+      "metrics": {
+        "kind": "small-difference",
+        "changedRatio": 0.00005651105651105651,
+        "meanError": 0.004156838656838657,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "documents",
+      "step": "light",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/documents-2.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/documents-2.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/documents-2-diff.png",
+      "metrics": {
+        "kind": "small-difference",
+        "changedRatio": 0.00005651105651105651,
+        "meanError": 0.004374283374283374,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "badge",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/retained-0.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-0.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "open",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/retained-1.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-1.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-1-diff.png",
+      "metrics": {
+        "kind": "small-difference",
+        "changedRatio": 0.00005651105651105651,
+        "meanError": 0.004157248157248157,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "dark",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/retained-2.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-2.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-2-diff.png",
+      "metrics": {
+        "kind": "small-difference",
+        "changedRatio": 0.00005651105651105651,
+        "meanError": 0.004273136773136773,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "light",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/retained-3.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-3.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-3-diff.png",
+      "metrics": {
+        "kind": "small-difference",
+        "changedRatio": 0.00005651105651105651,
+        "meanError": 0.004374283374283374,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "interrupted",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/retained-4.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-4.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "general",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/settings-0.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-0.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "assistant",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/settings-1.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-1.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "barkpark",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/settings-2.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-2.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "library-switch",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/settings-3.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-3.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "shortcuts",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/settings-4.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-4.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "approvals-narrow",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/settings-5.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-5.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-5-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "new-goal",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/goals-0.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-0.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "new-goal-narrow",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/goals-1.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-1.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.000677985677985678,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "new-goal-restore",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/goals-2.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-2.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 4.095004095004095e-7,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "planned",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/goals-3.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-3.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00015724815724815725,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "running",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/goals-4.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-4.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "paused",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/goals-5.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-5.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-5-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "narrow",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/goals-6.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-6.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-6-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "restore",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/goals-7.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-7.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-7-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "worker-chat",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/goals-8.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-8.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-8-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00002538902538902539,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "profiles",
+      "step": "settings",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/profiles-0.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/profiles-0.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/profiles-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "profiles",
+      "step": "new-name",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/profiles-1.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/profiles-1.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/profiles-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.000028255528255528255,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "profiles",
+      "step": "narrow",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/profiles-2.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/profiles-2.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/profiles-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "profiles",
+      "step": "restore",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/profiles-3.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/profiles-3.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/profiles-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00005200655200655201,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "confirm",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/adoption-0.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-0.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "busy",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/adoption-1.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-1.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "interrupted",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/adoption-2.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-2.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "narrow",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/adoption-3.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-3.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "blocked",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/adoption-4.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-4.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "restore",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/adoption-5.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-5.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-5-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "disk-repair",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/adoption-6.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-6.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-6-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "disk-repair-narrow",
+      "before": "docs/visual/runs/2026-12-12T13-53-59-832Z/adoption-7.png",
+      "after": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-7.png",
+      "diff": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-7-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    }
+  ]
+}
