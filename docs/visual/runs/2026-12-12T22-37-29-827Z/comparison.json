@@ -1,0 +1,4030 @@
+{
+  "candidate": "docs/visual/runs/2026-12-12T22-37-29-827Z/manifest.json",
+  "candidateHash": "a369f91e34b6ca6a078a3b561b44774295dfa2d0fa505c13b033e6a2e40e4f43",
+  "baseline": "docs/visual/runs/2026-12-12T17-49-50-875Z/manifest.json",
+  "environmentChanged": false,
+  "entries": [
+    {
+      "area": "workspace",
+      "step": "default",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-0.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/workspace-0.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/workspace-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 8.19000819000819e-7,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "workspace",
+      "step": "quick-open",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-1.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/workspace-1.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/workspace-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "workspace",
+      "step": "dismiss",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-2.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/workspace-2.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/workspace-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "workspace",
+      "step": "narrow",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-3.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/workspace-3.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/workspace-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "workspace",
+      "step": "restore",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/workspace-4.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/workspace-4.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/workspace-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00002538902538902539,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "chat",
+      "step": "draft",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/chat-0.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/chat-0.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/chat-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00002538902538902539,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "chat",
+      "step": "assistant",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/chat-1.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/chat-1.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/chat-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "chat",
+      "step": "ready",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/chat-2.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/chat-2.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/chat-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "side-chat",
+      "step": "open",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/side-chat-0.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/side-chat-0.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/side-chat-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "side-chat",
+      "step": "draft",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/side-chat-1.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/side-chat-1.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/side-chat-1-diff.png",
+      "metrics": {
+        "kind": "small-difference",
+        "changedRatio": 0.000002457002457002457,
+        "meanError": 0.00006674856674856674,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "side-chat",
+      "step": "assistant",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/side-chat-2.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/side-chat-2.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/side-chat-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "side-chat",
+      "step": "ready",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/side-chat-3.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/side-chat-3.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/side-chat-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "documents",
+      "step": "open",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/documents-0.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/documents-0.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/documents-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "documents",
+      "step": "dark",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/documents-1.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/documents-1.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/documents-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00011916461916461917,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "documents",
+      "step": "light",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/documents-2.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/documents-2.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/documents-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "badge",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-0.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/retained-0.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/retained-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "open",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-1.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/retained-1.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/retained-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "dark",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-2.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/retained-2.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/retained-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00012162162162162162,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "light",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-3.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/retained-3.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/retained-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "retained",
+      "step": "interrupted",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/retained-4.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/retained-4.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/retained-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "general",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-0.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/settings-0.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/settings-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "assistant",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-1.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/settings-1.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/settings-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "barkpark",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-2.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/settings-2.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/settings-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "library-switch",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-3.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/settings-3.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/settings-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "shortcuts",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-4.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/settings-4.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/settings-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "settings",
+      "step": "approvals-narrow",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/settings-5.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/settings-5.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/settings-5-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "new-goal",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-0.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-0.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "new-goal-narrow",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-1.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-1.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.000677985677985678,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "new-goal-restore",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-2.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-2.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "planned",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-3.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-3.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0.00015724815724815725,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "goals",
+      "step": "running",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-4.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-4.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-4-diff.png",
+      "metrics": {
+        "kind": "review-required",
+        "changedRatio": 0.04989066339066339,
+        "meanError": 5.049984438984439,
+        "hotTiles": [
+          {
+            "at": "6,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "11,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "12,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "13,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "14,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "15,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "16,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "17,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "18,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "19,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "20,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "21,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "22,0",
+            "ratio": 0.0517578125
+          },
+          {
+            "at": "23,0",
+            "ratio": 0.056640625
+          },
+          {
+            "at": "24,0",
+            "ratio": 0.08203125
+          },
+          {
+            "at": "25,0",
+            "ratio": 0.078125
+          },
+          {
+            "at": "26,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "27,0",
+            "ratio": 0.0625
+          },
+          {
+            "at": "28,0",
+            "ratio": 0.0595703125
+          },
+          {
+            "at": "6,1",
+            "ratio": 0.21484375
+          },
+          {
+            "at": "7,1",
+            "ratio": 0.19921875
+          },
+          {
+            "at": "8,1",
+            "ratio": 0.2177734375
+          },
+          {
+            "at": "9,1",
+            "ratio": 0.154296875
+          },
+          {
+            "at": "10,1",
+            "ratio": 0.21875
+          },
+          {
+            "at": "11,1",
+            "ratio": 0.0966796875
+          },
+          {
+            "at": "27,1",
+            "ratio": 0.0927734375
+          },
+          {
+            "at": "6,2",
+            "ratio": 0.2353515625
+          },
+          {
+            "at": "7,2",
+            "ratio": 0.2490234375
+          },
+          {
+            "at": "8,2",
+            "ratio": 0.240234375
+          },
+          {
+            "at": "9,2",
+            "ratio": 0.21875
+          },
+          {
+            "at": "10,2",
+            "ratio": 0.294921875
+          },
+          {
+            "at": "11,2",
+            "ratio": 0.19921875
+          },
+          {
+            "at": "12,2",
+            "ratio": 0.12890625
+          },
+          {
+            "at": "13,2",
+            "ratio": 0.1474609375
+          },
+          {
+            "at": "14,2",
+            "ratio": 0.1611328125
+          },
+          {
+            "at": "6,4",
+            "ratio": 0.32421875
+          },
+          {
+            "at": "7,4",
+            "ratio": 0.318359375
+          },
+          {
+            "at": "8,4",
+            "ratio": 0.271484375
+          },
+          {
+            "at": "9,4",
+            "ratio": 0.1650390625
+          },
+          {
+            "at": "10,4",
+            "ratio": 0.2294921875
+          },
+          {
+            "at": "11,4",
+            "ratio": 0.2470703125
+          },
+          {
+            "at": "12,4",
+            "ratio": 0.2197265625
+          },
+          {
+            "at": "13,4",
+            "ratio": 0.193359375
+          },
+          {
+            "at": "26,4",
+            "ratio": 0.0888671875
+          },
+          {
+            "at": "27,4",
+            "ratio": 0.1318359375
+          },
+          {
+            "at": "6,5",
+            "ratio": 0.30078125
+          },
+          {
+            "at": "7,5",
+            "ratio": 0.3115234375
+          },
+          {
+            "at": "8,5",
+            "ratio": 0.361328125
+          },
+          {
+            "at": "9,5",
+            "ratio": 0.275390625
+          },
+          {
+            "at": "10,5",
+            "ratio": 0.3603515625
+          },
+          {
+            "at": "11,5",
+            "ratio": 0.337890625
+          },
+          {
+            "at": "12,5",
+            "ratio": 0.302734375
+          },
+          {
+            "at": "13,5",
+            "ratio": 0.3583984375
+          },
+          {
+            "at": "14,5",
+            "ratio": 0.10546875
+          },
+          {
+            "at": "15,5",
+            "ratio": 0.1181640625
+          },
+          {
+            "at": "26,5",
+            "ratio": 0.1162109375
+          },
+          {
+            "at": "27,5",
+            "ratio": 0.1630859375
+          },
+          {
+            "at": "6,6",
+            "ratio": 0.1982421875
+          },
+          {
+            "at": "7,6",
+            "ratio": 0.1806640625
+          },
+          {
+            "at": "8,6",
+            "ratio": 0.2353515625
+          },
+          {
+            "at": "9,6",
+            "ratio": 0.2421875
+          },
+          {
+            "at": "10,6",
+            "ratio": 0.1640625
+          },
+          {
+            "at": "11,6",
+            "ratio": 0.1015625
+          },
+          {
+            "at": "12,6",
+            "ratio": 0.0927734375
+          },
+          {
+            "at": "13,6",
+            "ratio": 0.1357421875
+          },
+          {
+            "at": "14,6",
+            "ratio": 0.10546875
+          },
+          {
+            "at": "15,6",
+            "ratio": 0.1181640625
+          },
+          {
+            "at": "6,7",
+            "ratio": 0.146484375
+          },
+          {
+            "at": "7,7",
+            "ratio": 0.1103515625
+          },
+          {
+            "at": "8,7",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "9,7",
+            "ratio": 0.19140625
+          },
+          {
+            "at": "10,7",
+            "ratio": 0.0693359375
+          },
+          {
+            "at": "26,7",
+            "ratio": 0.0576171875
+          },
+          {
+            "at": "27,7",
+            "ratio": 0.0556640625
+          },
+          {
+            "at": "6,8",
+            "ratio": 0.1728515625
+          },
+          {
+            "at": "7,8",
+            "ratio": 0.322265625
+          },
+          {
+            "at": "8,8",
+            "ratio": 0.369140625
+          },
+          {
+            "at": "9,8",
+            "ratio": 0.2451171875
+          },
+          {
+            "at": "10,8",
+            "ratio": 0.1884765625
+          },
+          {
+            "at": "11,8",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "26,8",
+            "ratio": 0.177734375
+          },
+          {
+            "at": "27,8",
+            "ratio": 0.162109375
+          },
+          {
+            "at": "6,9",
+            "ratio": 0.1796875
+          },
+          {
+            "at": "7,9",
+            "ratio": 0.388671875
+          },
+          {
+            "at": "8,9",
+            "ratio": 0.44140625
+          },
+          {
+            "at": "9,9",
+            "ratio": 0.3740234375
+          },
+          {
+            "at": "10,9",
+            "ratio": 0.248046875
+          },
+          {
+            "at": "11,9",
+            "ratio": 0.2333984375
+          },
+          {
+            "at": "12,9",
+            "ratio": 0.1474609375
+          },
+          {
+            "at": "13,9",
+            "ratio": 0.158203125
+          },
+          {
+            "at": "26,9",
+            "ratio": 0.08984375
+          },
+          {
+            "at": "27,9",
+            "ratio": 0.0869140625
+          },
+          {
+            "at": "6,10",
+            "ratio": 0.1591796875
+          },
+          {
+            "at": "7,10",
+            "ratio": 0.265625
+          },
+          {
+            "at": "8,10",
+            "ratio": 0.30859375
+          },
+          {
+            "at": "9,10",
+            "ratio": 0.2958984375
+          },
+          {
+            "at": "10,10",
+            "ratio": 0.16796875
+          },
+          {
+            "at": "11,10",
+            "ratio": 0.16796875
+          },
+          {
+            "at": "12,10",
+            "ratio": 0.1748046875
+          },
+          {
+            "at": "13,10",
+            "ratio": 0.1865234375
+          },
+          {
+            "at": "6,11",
+            "ratio": 0.1201171875
+          },
+          {
+            "at": "7,11",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "8,11",
+            "ratio": 0.189453125
+          },
+          {
+            "at": "9,11",
+            "ratio": 0.1103515625
+          },
+          {
+            "at": "26,11",
+            "ratio": 0.1162109375
+          },
+          {
+            "at": "27,11",
+            "ratio": 0.1123046875
+          },
+          {
+            "at": "6,12",
+            "ratio": 0.1318359375
+          },
+          {
+            "at": "7,12",
+            "ratio": 0.27734375
+          },
+          {
+            "at": "8,12",
+            "ratio": 0.310546875
+          },
+          {
+            "at": "9,12",
+            "ratio": 0.25
+          },
+          {
+            "at": "10,12",
+            "ratio": 0.1455078125
+          },
+          {
+            "at": "26,12",
+            "ratio": 0.115234375
+          },
+          {
+            "at": "27,12",
+            "ratio": 0.1103515625
+          },
+          {
+            "at": "6,13",
+            "ratio": 0.2041015625
+          },
+          {
+            "at": "7,13",
+            "ratio": 0.4052734375
+          },
+          {
+            "at": "8,13",
+            "ratio": 0.4482421875
+          },
+          {
+            "at": "9,13",
+            "ratio": 0.4443359375
+          },
+          {
+            "at": "10,13",
+            "ratio": 0.265625
+          },
+          {
+            "at": "11,13",
+            "ratio": 0.150390625
+          },
+          {
+            "at": "12,13",
+            "ratio": 0.1484375
+          },
+          {
+            "at": "13,13",
+            "ratio": 0.1591796875
+          },
+          {
+            "at": "6,14",
+            "ratio": 0.080078125
+          },
+          {
+            "at": "7,14",
+            "ratio": 0.1630859375
+          },
+          {
+            "at": "8,14",
+            "ratio": 0.1689453125
+          },
+          {
+            "at": "9,14",
+            "ratio": 0.15234375
+          },
+          {
+            "at": "10,14",
+            "ratio": 0.1396484375
+          },
+          {
+            "at": "11,14",
+            "ratio": 0.142578125
+          },
+          {
+            "at": "12,14",
+            "ratio": 0.1484375
+          },
+          {
+            "at": "13,14",
+            "ratio": 0.1591796875
+          },
+          {
+            "at": "6,15",
+            "ratio": 0.095703125
+          },
+          {
+            "at": "7,15",
+            "ratio": 0.1357421875
+          },
+          {
+            "at": "8,15",
+            "ratio": 0.16015625
+          },
+          {
+            "at": "9,15",
+            "ratio": 0.0888671875
+          },
+          {
+            "at": "26,15",
+            "ratio": 0.087890625
+          },
+          {
+            "at": "27,15",
+            "ratio": 0.0849609375
+          },
+          {
+            "at": "6,16",
+            "ratio": 0.2119140625
+          },
+          {
+            "at": "7,16",
+            "ratio": 0.35546875
+          },
+          {
+            "at": "8,16",
+            "ratio": 0.4208984375
+          },
+          {
+            "at": "9,16",
+            "ratio": 0.3818359375
+          },
+          {
+            "at": "10,16",
+            "ratio": 0.173828125
+          },
+          {
+            "at": "11,16",
+            "ratio": 0.146484375
+          },
+          {
+            "at": "26,16",
+            "ratio": 0.08984375
+          },
+          {
+            "at": "27,16",
+            "ratio": 0.087890625
+          },
+          {
+            "at": "6,17",
+            "ratio": 0.1728515625
+          },
+          {
+            "at": "7,17",
+            "ratio": 0.3232421875
+          },
+          {
+            "at": "8,17",
+            "ratio": 0.33984375
+          },
+          {
+            "at": "9,17",
+            "ratio": 0.341796875
+          },
+          {
+            "at": "10,17",
+            "ratio": 0.2099609375
+          },
+          {
+            "at": "11,17",
+            "ratio": 0.216796875
+          },
+          {
+            "at": "12,17",
+            "ratio": 0.15625
+          },
+          {
+            "at": "13,17",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "6,18",
+            "ratio": 0.0771484375
+          },
+          {
+            "at": "7,18",
+            "ratio": 0.1728515625
+          },
+          {
+            "at": "8,18",
+            "ratio": 0.1728515625
+          },
+          {
+            "at": "9,18",
+            "ratio": 0.1640625
+          },
+          {
+            "at": "10,18",
+            "ratio": 0.1630859375
+          },
+          {
+            "at": "11,18",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "12,18",
+            "ratio": 0.171875
+          },
+          {
+            "at": "13,18",
+            "ratio": 0.18359375
+          },
+          {
+            "at": "6,19",
+            "ratio": 0.146484375
+          },
+          {
+            "at": "7,19",
+            "ratio": 0.1767578125
+          },
+          {
+            "at": "6,20",
+            "ratio": 0.2001953125
+          },
+          {
+            "at": "7,20",
+            "ratio": 0.232421875
+          },
+          {
+            "at": "8,20",
+            "ratio": 0.08203125
+          },
+          {
+            "at": "9,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "10,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "11,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "12,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "13,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "14,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "15,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "16,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "17,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "18,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "19,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "20,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "21,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "22,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "23,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "24,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "25,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "26,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "27,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "28,20",
+            "ratio": 0.0625
+          },
+          {
+            "at": "6,21",
+            "ratio": 0.1640625
+          },
+          {
+            "at": "7,21",
+            "ratio": 0.1572265625
+          },
+          {
+            "at": "8,21",
+            "ratio": 0.1708984375
+          },
+          {
+            "at": "9,21",
+            "ratio": 0.1591796875
+          },
+          {
+            "at": "10,21",
+            "ratio": 0.1796875
+          },
+          {
+            "at": "11,21",
+            "ratio": 0.1435546875
+          },
+          {
+            "at": "12,21",
+            "ratio": 0.1484375
+          },
+          {
+            "at": "13,21",
+            "ratio": 0.150390625
+          },
+          {
+            "at": "14,21",
+            "ratio": 0.15234375
+          },
+          {
+            "at": "15,21",
+            "ratio": 0.1435546875
+          },
+          {
+            "at": "16,21",
+            "ratio": 0.19140625
+          },
+          {
+            "at": "17,21",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "18,21",
+            "ratio": 0.1572265625
+          },
+          {
+            "at": "19,21",
+            "ratio": 0.1513671875
+          },
+          {
+            "at": "20,21",
+            "ratio": 0.1533203125
+          },
+          {
+            "at": "26,21",
+            "ratio": 0.0703125
+          },
+          {
+            "at": "27,21",
+            "ratio": 0.16796875
+          },
+          {
+            "at": "6,22",
+            "ratio": 0.080078125
+          },
+          {
+            "at": "7,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "8,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "9,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "10,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "11,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "12,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "13,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "14,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "15,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "16,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "17,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "18,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "19,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "20,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "21,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "22,22",
+            "ratio": 0.0791015625
+          },
+          {
+            "at": "23,22",
+            "ratio": 0.091796875
+          },
+          {
+            "at": "24,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "25,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "26,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "27,22",
+            "ratio": 0.0625
+          },
+          {
+            "at": "28,22",
+            "ratio": 0.0634765625
+          }
+        ]
+      },
+      "geometryChanged": true
+    },
+    {
+      "area": "goals",
+      "step": "paused",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-5.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-5.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-5-diff.png",
+      "metrics": {
+        "kind": "review-required",
+        "changedRatio": 0.05280712530712531,
+        "meanError": 5.098312858312858,
+        "hotTiles": [
+          {
+            "at": "6,4",
+            "ratio": 0.3203125
+          },
+          {
+            "at": "7,4",
+            "ratio": 0.3173828125
+          },
+          {
+            "at": "8,4",
+            "ratio": 0.279296875
+          },
+          {
+            "at": "9,4",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "10,4",
+            "ratio": 0.2314453125
+          },
+          {
+            "at": "11,4",
+            "ratio": 0.2490234375
+          },
+          {
+            "at": "12,4",
+            "ratio": 0.22265625
+          },
+          {
+            "at": "13,4",
+            "ratio": 0.2080078125
+          },
+          {
+            "at": "27,4",
+            "ratio": 0.1630859375
+          },
+          {
+            "at": "6,5",
+            "ratio": 0.376953125
+          },
+          {
+            "at": "7,5",
+            "ratio": 0.365234375
+          },
+          {
+            "at": "8,5",
+            "ratio": 0.3671875
+          },
+          {
+            "at": "9,5",
+            "ratio": 0.27734375
+          },
+          {
+            "at": "10,5",
+            "ratio": 0.3642578125
+          },
+          {
+            "at": "11,5",
+            "ratio": 0.3505859375
+          },
+          {
+            "at": "12,5",
+            "ratio": 0.3154296875
+          },
+          {
+            "at": "13,5",
+            "ratio": 0.34375
+          },
+          {
+            "at": "14,5",
+            "ratio": 0.10546875
+          },
+          {
+            "at": "15,5",
+            "ratio": 0.1181640625
+          },
+          {
+            "at": "27,5",
+            "ratio": 0.1943359375
+          },
+          {
+            "at": "6,6",
+            "ratio": 0.77734375
+          },
+          {
+            "at": "7,6",
+            "ratio": 0.8681640625
+          },
+          {
+            "at": "8,6",
+            "ratio": 0.18359375
+          },
+          {
+            "at": "9,6",
+            "ratio": 0.2265625
+          },
+          {
+            "at": "10,6",
+            "ratio": 0.2001953125
+          },
+          {
+            "at": "11,6",
+            "ratio": 0.1015625
+          },
+          {
+            "at": "12,6",
+            "ratio": 0.0927734375
+          },
+          {
+            "at": "13,6",
+            "ratio": 0.1357421875
+          },
+          {
+            "at": "14,6",
+            "ratio": 0.10546875
+          },
+          {
+            "at": "15,6",
+            "ratio": 0.1181640625
+          },
+          {
+            "at": "6,7",
+            "ratio": 0.755859375
+          },
+          {
+            "at": "7,7",
+            "ratio": 0.8740234375
+          },
+          {
+            "at": "8,7",
+            "ratio": 0.2001953125
+          },
+          {
+            "at": "9,7",
+            "ratio": 0.232421875
+          },
+          {
+            "at": "10,7",
+            "ratio": 0.123046875
+          },
+          {
+            "at": "24,7",
+            "ratio": 0.0673828125
+          },
+          {
+            "at": "25,7",
+            "ratio": 0.0869140625
+          },
+          {
+            "at": "26,7",
+            "ratio": 0.0947265625
+          },
+          {
+            "at": "27,7",
+            "ratio": 0.078125
+          },
+          {
+            "at": "6,8",
+            "ratio": 0.1650390625
+          },
+          {
+            "at": "7,8",
+            "ratio": 0.30078125
+          },
+          {
+            "at": "8,8",
+            "ratio": 0.3388671875
+          },
+          {
+            "at": "9,8",
+            "ratio": 0.240234375
+          },
+          {
+            "at": "10,8",
+            "ratio": 0.1884765625
+          },
+          {
+            "at": "11,8",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "24,8",
+            "ratio": 0.14453125
+          },
+          {
+            "at": "25,8",
+            "ratio": 0.2158203125
+          },
+          {
+            "at": "26,8",
+            "ratio": 0.224609375
+          },
+          {
+            "at": "27,8",
+            "ratio": 0.16796875
+          },
+          {
+            "at": "6,9",
+            "ratio": 0.1826171875
+          },
+          {
+            "at": "7,9",
+            "ratio": 0.3662109375
+          },
+          {
+            "at": "8,9",
+            "ratio": 0.4072265625
+          },
+          {
+            "at": "9,9",
+            "ratio": 0.3505859375
+          },
+          {
+            "at": "10,9",
+            "ratio": 0.2158203125
+          },
+          {
+            "at": "11,9",
+            "ratio": 0.2001953125
+          },
+          {
+            "at": "12,9",
+            "ratio": 0.1484375
+          },
+          {
+            "at": "13,9",
+            "ratio": 0.1591796875
+          },
+          {
+            "at": "24,9",
+            "ratio": 0.0791015625
+          },
+          {
+            "at": "25,9",
+            "ratio": 0.12890625
+          },
+          {
+            "at": "26,9",
+            "ratio": 0.1298828125
+          },
+          {
+            "at": "27,9",
+            "ratio": 0.091796875
+          },
+          {
+            "at": "6,10",
+            "ratio": 0.146484375
+          },
+          {
+            "at": "7,10",
+            "ratio": 0.341796875
+          },
+          {
+            "at": "8,10",
+            "ratio": 0.3681640625
+          },
+          {
+            "at": "9,10",
+            "ratio": 0.341796875
+          },
+          {
+            "at": "10,10",
+            "ratio": 0.2919921875
+          },
+          {
+            "at": "11,10",
+            "ratio": 0.27734375
+          },
+          {
+            "at": "12,10",
+            "ratio": 0.2861328125
+          },
+          {
+            "at": "13,10",
+            "ratio": 0.29296875
+          },
+          {
+            "at": "14,10",
+            "ratio": 0.1474609375
+          },
+          {
+            "at": "15,10",
+            "ratio": 0.12109375
+          },
+          {
+            "at": "6,11",
+            "ratio": 0.1142578125
+          },
+          {
+            "at": "7,11",
+            "ratio": 0.2724609375
+          },
+          {
+            "at": "8,11",
+            "ratio": 0.263671875
+          },
+          {
+            "at": "9,11",
+            "ratio": 0.2412109375
+          },
+          {
+            "at": "10,11",
+            "ratio": 0.2880859375
+          },
+          {
+            "at": "11,11",
+            "ratio": 0.2646484375
+          },
+          {
+            "at": "12,11",
+            "ratio": 0.1376953125
+          },
+          {
+            "at": "13,11",
+            "ratio": 0.1337890625
+          },
+          {
+            "at": "14,11",
+            "ratio": 0.1435546875
+          },
+          {
+            "at": "15,11",
+            "ratio": 0.12109375
+          },
+          {
+            "at": "6,12",
+            "ratio": 0.1123046875
+          },
+          {
+            "at": "7,12",
+            "ratio": 0.189453125
+          },
+          {
+            "at": "8,12",
+            "ratio": 0.1708984375
+          },
+          {
+            "at": "9,12",
+            "ratio": 0.1708984375
+          },
+          {
+            "at": "10,12",
+            "ratio": 0.18359375
+          },
+          {
+            "at": "11,12",
+            "ratio": 0.1689453125
+          },
+          {
+            "at": "12,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "13,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "14,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "15,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "16,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "17,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "18,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "19,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "20,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "21,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "22,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "23,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "24,12",
+            "ratio": 0.083984375
+          },
+          {
+            "at": "25,12",
+            "ratio": 0.09375
+          },
+          {
+            "at": "26,12",
+            "ratio": 0.09375
+          },
+          {
+            "at": "27,12",
+            "ratio": 0.083984375
+          },
+          {
+            "at": "6,13",
+            "ratio": 0.16796875
+          },
+          {
+            "at": "7,13",
+            "ratio": 0.2919921875
+          },
+          {
+            "at": "8,13",
+            "ratio": 0.3037109375
+          },
+          {
+            "at": "9,13",
+            "ratio": 0.220703125
+          },
+          {
+            "at": "10,13",
+            "ratio": 0.154296875
+          },
+          {
+            "at": "11,13",
+            "ratio": 0.0654296875
+          },
+          {
+            "at": "12,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "13,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "14,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "15,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "16,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "17,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "18,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "19,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "20,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "21,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "22,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "23,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "24,13",
+            "ratio": 0.173828125
+          },
+          {
+            "at": "25,13",
+            "ratio": 0.2470703125
+          },
+          {
+            "at": "26,13",
+            "ratio": 0.255859375
+          },
+          {
+            "at": "27,13",
+            "ratio": 0.197265625
+          },
+          {
+            "at": "6,14",
+            "ratio": 0.208984375
+          },
+          {
+            "at": "7,14",
+            "ratio": 0.390625
+          },
+          {
+            "at": "8,14",
+            "ratio": 0.431640625
+          },
+          {
+            "at": "9,14",
+            "ratio": 0.3466796875
+          },
+          {
+            "at": "10,14",
+            "ratio": 0.1591796875
+          },
+          {
+            "at": "11,14",
+            "ratio": 0.060546875
+          },
+          {
+            "at": "12,14",
+            "ratio": 0.0556640625
+          },
+          {
+            "at": "13,14",
+            "ratio": 0.0576171875
+          },
+          {
+            "at": "24,14",
+            "ratio": 0.09375
+          },
+          {
+            "at": "25,14",
+            "ratio": 0.1533203125
+          },
+          {
+            "at": "26,14",
+            "ratio": 0.162109375
+          },
+          {
+            "at": "27,14",
+            "ratio": 0.1171875
+          },
+          {
+            "at": "6,15",
+            "ratio": 0.1689453125
+          },
+          {
+            "at": "7,15",
+            "ratio": 0.3623046875
+          },
+          {
+            "at": "8,15",
+            "ratio": 0.37890625
+          },
+          {
+            "at": "9,15",
+            "ratio": 0.3740234375
+          },
+          {
+            "at": "10,15",
+            "ratio": 0.314453125
+          },
+          {
+            "at": "11,15",
+            "ratio": 0.275390625
+          },
+          {
+            "at": "12,15",
+            "ratio": 0.2861328125
+          },
+          {
+            "at": "13,15",
+            "ratio": 0.29296875
+          },
+          {
+            "at": "14,15",
+            "ratio": 0.1474609375
+          },
+          {
+            "at": "15,15",
+            "ratio": 0.12109375
+          },
+          {
+            "at": "6,16",
+            "ratio": 0.1298828125
+          },
+          {
+            "at": "7,16",
+            "ratio": 0.3623046875
+          },
+          {
+            "at": "8,16",
+            "ratio": 0.357421875
+          },
+          {
+            "at": "9,16",
+            "ratio": 0.328125
+          },
+          {
+            "at": "10,16",
+            "ratio": 0.3720703125
+          },
+          {
+            "at": "11,16",
+            "ratio": 0.34765625
+          },
+          {
+            "at": "12,16",
+            "ratio": 0.23046875
+          },
+          {
+            "at": "13,16",
+            "ratio": 0.2353515625
+          },
+          {
+            "at": "14,16",
+            "ratio": 0.1474609375
+          },
+          {
+            "at": "15,16",
+            "ratio": 0.12109375
+          },
+          {
+            "at": "6,17",
+            "ratio": 0.115234375
+          },
+          {
+            "at": "7,17",
+            "ratio": 0.1962890625
+          },
+          {
+            "at": "8,17",
+            "ratio": 0.1787109375
+          },
+          {
+            "at": "9,17",
+            "ratio": 0.1708984375
+          },
+          {
+            "at": "10,17",
+            "ratio": 0.189453125
+          },
+          {
+            "at": "11,17",
+            "ratio": 0.1796875
+          },
+          {
+            "at": "12,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "13,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "14,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "15,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "16,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "17,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "18,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "19,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "20,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "21,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "22,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "23,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "24,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "25,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "26,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "27,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "6,18",
+            "ratio": 0.12890625
+          },
+          {
+            "at": "7,18",
+            "ratio": 0.1953125
+          },
+          {
+            "at": "8,18",
+            "ratio": 0.21875
+          },
+          {
+            "at": "9,18",
+            "ratio": 0.1357421875
+          },
+          {
+            "at": "10,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "11,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "12,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "13,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "14,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "15,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "16,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "17,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "18,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "19,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "20,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "21,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "22,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "23,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "24,18",
+            "ratio": 0.173828125
+          },
+          {
+            "at": "25,18",
+            "ratio": 0.2470703125
+          },
+          {
+            "at": "26,18",
+            "ratio": 0.255859375
+          },
+          {
+            "at": "27,18",
+            "ratio": 0.197265625
+          },
+          {
+            "at": "6,19",
+            "ratio": 0.208984375
+          },
+          {
+            "at": "7,19",
+            "ratio": 0.3564453125
+          },
+          {
+            "at": "8,19",
+            "ratio": 0.42578125
+          },
+          {
+            "at": "9,19",
+            "ratio": 0.365234375
+          },
+          {
+            "at": "10,19",
+            "ratio": 0.1484375
+          },
+          {
+            "at": "11,19",
+            "ratio": 0.1279296875
+          },
+          {
+            "at": "24,19",
+            "ratio": 0.115234375
+          },
+          {
+            "at": "25,19",
+            "ratio": 0.1845703125
+          },
+          {
+            "at": "26,19",
+            "ratio": 0.193359375
+          },
+          {
+            "at": "27,19",
+            "ratio": 0.138671875
+          },
+          {
+            "at": "6,20",
+            "ratio": 0.1484375
+          },
+          {
+            "at": "7,20",
+            "ratio": 0.28125
+          },
+          {
+            "at": "8,20",
+            "ratio": 0.2958984375
+          },
+          {
+            "at": "9,20",
+            "ratio": 0.306640625
+          },
+          {
+            "at": "10,20",
+            "ratio": 0.2138671875
+          },
+          {
+            "at": "11,20",
+            "ratio": 0.1923828125
+          },
+          {
+            "at": "12,20",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "13,20",
+            "ratio": 0.16796875
+          }
+        ]
+      },
+      "geometryChanged": true
+    },
+    {
+      "area": "goals",
+      "step": "narrow",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-6.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-6.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-6-diff.png",
+      "metrics": {
+        "kind": "review-required",
+        "changedRatio": 0.14515246015246014,
+        "meanError": 15.16003003003003,
+        "hotTiles": [
+          {
+            "at": "1,3",
+            "ratio": 0.216796875
+          },
+          {
+            "at": "2,3",
+            "ratio": 0.2080078125
+          },
+          {
+            "at": "3,3",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "4,3",
+            "ratio": 0.09765625
+          },
+          {
+            "at": "5,3",
+            "ratio": 0.119140625
+          },
+          {
+            "at": "6,3",
+            "ratio": 0.134765625
+          },
+          {
+            "at": "7,3",
+            "ratio": 0.1513671875
+          },
+          {
+            "at": "8,3",
+            "ratio": 0.0751953125
+          },
+          {
+            "at": "10,3",
+            "ratio": 0.1220703125
+          },
+          {
+            "at": "0,4",
+            "ratio": 0.0732421875
+          },
+          {
+            "at": "1,4",
+            "ratio": 0.369140625
+          },
+          {
+            "at": "2,4",
+            "ratio": 0.3095703125
+          },
+          {
+            "at": "3,4",
+            "ratio": 0.3720703125
+          },
+          {
+            "at": "4,4",
+            "ratio": 0.2783203125
+          },
+          {
+            "at": "5,4",
+            "ratio": 0.337890625
+          },
+          {
+            "at": "6,4",
+            "ratio": 0.328125
+          },
+          {
+            "at": "7,4",
+            "ratio": 0.353515625
+          },
+          {
+            "at": "8,4",
+            "ratio": 0.259765625
+          },
+          {
+            "at": "9,4",
+            "ratio": 0.1220703125
+          },
+          {
+            "at": "10,4",
+            "ratio": 0.248046875
+          },
+          {
+            "at": "11,4",
+            "ratio": 0.0517578125
+          },
+          {
+            "at": "0,5",
+            "ratio": 0.181640625
+          },
+          {
+            "at": "1,5",
+            "ratio": 0.859375
+          },
+          {
+            "at": "2,5",
+            "ratio": 0.6484375
+          },
+          {
+            "at": "3,5",
+            "ratio": 0.3017578125
+          },
+          {
+            "at": "4,5",
+            "ratio": 0.3037109375
+          },
+          {
+            "at": "5,5",
+            "ratio": 0.255859375
+          },
+          {
+            "at": "6,5",
+            "ratio": 0.193359375
+          },
+          {
+            "at": "7,5",
+            "ratio": 0.2021484375
+          },
+          {
+            "at": "8,5",
+            "ratio": 0.1845703125
+          },
+          {
+            "at": "9,5",
+            "ratio": 0.123046875
+          },
+          {
+            "at": "10,5",
+            "ratio": 0.1416015625
+          },
+          {
+            "at": "0,6",
+            "ratio": 0.1923828125
+          },
+          {
+            "at": "1,6",
+            "ratio": 0.8427734375
+          },
+          {
+            "at": "2,6",
+            "ratio": 0.599609375
+          },
+          {
+            "at": "3,6",
+            "ratio": 0.150390625
+          },
+          {
+            "at": "4,6",
+            "ratio": 0.1787109375
+          },
+          {
+            "at": "5,6",
+            "ratio": 0.078125
+          },
+          {
+            "at": "8,6",
+            "ratio": 0.0625
+          },
+          {
+            "at": "9,6",
+            "ratio": 0.0625
+          },
+          {
+            "at": "10,6",
+            "ratio": 0.056640625
+          },
+          {
+            "at": "1,7",
+            "ratio": 0.294921875
+          },
+          {
+            "at": "2,7",
+            "ratio": 0.3046875
+          },
+          {
+            "at": "3,7",
+            "ratio": 0.2626953125
+          },
+          {
+            "at": "4,7",
+            "ratio": 0.16015625
+          },
+          {
+            "at": "5,7",
+            "ratio": 0.12109375
+          },
+          {
+            "at": "6,7",
+            "ratio": 0.083984375
+          },
+          {
+            "at": "7,7",
+            "ratio": 0.12109375
+          },
+          {
+            "at": "8,7",
+            "ratio": 0.2158203125
+          },
+          {
+            "at": "9,7",
+            "ratio": 0.224609375
+          },
+          {
+            "at": "10,7",
+            "ratio": 0.19140625
+          },
+          {
+            "at": "1,8",
+            "ratio": 0.3173828125
+          },
+          {
+            "at": "2,8",
+            "ratio": 0.41015625
+          },
+          {
+            "at": "3,8",
+            "ratio": 0.4140625
+          },
+          {
+            "at": "4,8",
+            "ratio": 0.2900390625
+          },
+          {
+            "at": "5,8",
+            "ratio": 0.16796875
+          },
+          {
+            "at": "6,8",
+            "ratio": 0.1171875
+          },
+          {
+            "at": "7,8",
+            "ratio": 0.1298828125
+          },
+          {
+            "at": "8,8",
+            "ratio": 0.1953125
+          },
+          {
+            "at": "9,8",
+            "ratio": 0.162109375
+          },
+          {
+            "at": "10,8",
+            "ratio": 0.13671875
+          },
+          {
+            "at": "1,9",
+            "ratio": 0.271484375
+          },
+          {
+            "at": "2,9",
+            "ratio": 0.376953125
+          },
+          {
+            "at": "3,9",
+            "ratio": 0.3916015625
+          },
+          {
+            "at": "4,9",
+            "ratio": 0.33984375
+          },
+          {
+            "at": "5,9",
+            "ratio": 0.291015625
+          },
+          {
+            "at": "6,9",
+            "ratio": 0.294921875
+          },
+          {
+            "at": "7,9",
+            "ratio": 0.2958984375
+          },
+          {
+            "at": "8,9",
+            "ratio": 0.2490234375
+          },
+          {
+            "at": "9,9",
+            "ratio": 0.1259765625
+          },
+          {
+            "at": "10,9",
+            "ratio": 0.09375
+          },
+          {
+            "at": "1,10",
+            "ratio": 0.2470703125
+          },
+          {
+            "at": "2,10",
+            "ratio": 0.3466796875
+          },
+          {
+            "at": "3,10",
+            "ratio": 0.3740234375
+          },
+          {
+            "at": "4,10",
+            "ratio": 0.3349609375
+          },
+          {
+            "at": "5,10",
+            "ratio": 0.3544921875
+          },
+          {
+            "at": "6,10",
+            "ratio": 0.3076171875
+          },
+          {
+            "at": "7,10",
+            "ratio": 0.240234375
+          },
+          {
+            "at": "8,10",
+            "ratio": 0.20703125
+          },
+          {
+            "at": "9,10",
+            "ratio": 0.1259765625
+          },
+          {
+            "at": "10,10",
+            "ratio": 0.09375
+          },
+          {
+            "at": "1,11",
+            "ratio": 0.15625
+          },
+          {
+            "at": "2,11",
+            "ratio": 0.1767578125
+          },
+          {
+            "at": "3,11",
+            "ratio": 0.189453125
+          },
+          {
+            "at": "4,11",
+            "ratio": 0.1728515625
+          },
+          {
+            "at": "5,11",
+            "ratio": 0.1904296875
+          },
+          {
+            "at": "6,11",
+            "ratio": 0.1376953125
+          },
+          {
+            "at": "7,11",
+            "ratio": 0.0625
+          },
+          {
+            "at": "8,11",
+            "ratio": 0.0625
+          },
+          {
+            "at": "9,11",
+            "ratio": 0.0625
+          },
+          {
+            "at": "10,11",
+            "ratio": 0.0625
+          },
+          {
+            "at": "1,12",
+            "ratio": 0.1689453125
+          },
+          {
+            "at": "2,12",
+            "ratio": 0.1943359375
+          },
+          {
+            "at": "3,12",
+            "ratio": 0.1982421875
+          },
+          {
+            "at": "4,12",
+            "ratio": 0.1044921875
+          },
+          {
+            "at": "5,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "6,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "7,12",
+            "ratio": 0.150390625
+          },
+          {
+            "at": "8,12",
+            "ratio": 0.2470703125
+          },
+          {
+            "at": "9,12",
+            "ratio": 0.255859375
+          },
+          {
+            "at": "10,12",
+            "ratio": 0.220703125
+          },
+          {
+            "at": "1,13",
+            "ratio": 0.2978515625
+          },
+          {
+            "at": "2,13",
+            "ratio": 0.396484375
+          },
+          {
+            "at": "3,13",
+            "ratio": 0.3955078125
+          },
+          {
+            "at": "4,13",
+            "ratio": 0.283203125
+          },
+          {
+            "at": "5,13",
+            "ratio": 0.1171875
+          },
+          {
+            "at": "7,13",
+            "ratio": 0.091796875
+          },
+          {
+            "at": "8,13",
+            "ratio": 0.1845703125
+          },
+          {
+            "at": "9,13",
+            "ratio": 0.193359375
+          },
+          {
+            "at": "10,13",
+            "ratio": 0.162109375
+          },
+          {
+            "at": "1,14",
+            "ratio": 0.3134765625
+          },
+          {
+            "at": "2,14",
+            "ratio": 0.43359375
+          },
+          {
+            "at": "3,14",
+            "ratio": 0.4306640625
+          },
+          {
+            "at": "4,14",
+            "ratio": 0.3955078125
+          },
+          {
+            "at": "5,14",
+            "ratio": 0.3349609375
+          },
+          {
+            "at": "6,14",
+            "ratio": 0.2783203125
+          },
+          {
+            "at": "7,14",
+            "ratio": 0.2958984375
+          },
+          {
+            "at": "8,14",
+            "ratio": 0.2490234375
+          },
+          {
+            "at": "9,14",
+            "ratio": 0.1259765625
+          },
+          {
+            "at": "10,14",
+            "ratio": 0.087890625
+          },
+          {
+            "at": "1,15",
+            "ratio": 0.2890625
+          },
+          {
+            "at": "2,15",
+            "ratio": 0.392578125
+          },
+          {
+            "at": "3,15",
+            "ratio": 0.4267578125
+          },
+          {
+            "at": "4,15",
+            "ratio": 0.3828125
+          },
+          {
+            "at": "5,15",
+            "ratio": 0.4052734375
+          },
+          {
+            "at": "6,15",
+            "ratio": 0.36328125
+          },
+          {
+            "at": "7,15",
+            "ratio": 0.2958984375
+          },
+          {
+            "at": "8,15",
+            "ratio": 0.2490234375
+          },
+          {
+            "at": "9,15",
+            "ratio": 0.1259765625
+          },
+          {
+            "at": "10,15",
+            "ratio": 0.095703125
+          },
+          {
+            "at": "1,16",
+            "ratio": 0.15625
+          },
+          {
+            "at": "2,16",
+            "ratio": 0.177734375
+          },
+          {
+            "at": "3,16",
+            "ratio": 0.189453125
+          },
+          {
+            "at": "4,16",
+            "ratio": 0.17578125
+          },
+          {
+            "at": "5,16",
+            "ratio": 0.1923828125
+          },
+          {
+            "at": "6,16",
+            "ratio": 0.138671875
+          },
+          {
+            "at": "7,16",
+            "ratio": 0.0625
+          },
+          {
+            "at": "8,16",
+            "ratio": 0.0625
+          },
+          {
+            "at": "9,16",
+            "ratio": 0.0625
+          },
+          {
+            "at": "10,16",
+            "ratio": 0.06640625
+          },
+          {
+            "at": "1,17",
+            "ratio": 0.1689453125
+          },
+          {
+            "at": "2,17",
+            "ratio": 0.1943359375
+          },
+          {
+            "at": "3,17",
+            "ratio": 0.1982421875
+          },
+          {
+            "at": "4,17",
+            "ratio": 0.1103515625
+          },
+          {
+            "at": "5,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "6,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "7,17",
+            "ratio": 0.1328125
+          },
+          {
+            "at": "8,17",
+            "ratio": 0.2158203125
+          },
+          {
+            "at": "9,17",
+            "ratio": 0.224609375
+          },
+          {
+            "at": "10,17",
+            "ratio": 0.1943359375
+          },
+          {
+            "at": "1,18",
+            "ratio": 0.25390625
+          },
+          {
+            "at": "2,18",
+            "ratio": 0.3203125
+          },
+          {
+            "at": "3,18",
+            "ratio": 0.3232421875
+          },
+          {
+            "at": "4,18",
+            "ratio": 0.248046875
+          },
+          {
+            "at": "5,18",
+            "ratio": 0.158203125
+          },
+          {
+            "at": "6,18",
+            "ratio": 0.0771484375
+          },
+          {
+            "at": "7,18",
+            "ratio": 0.091796875
+          },
+          {
+            "at": "8,18",
+            "ratio": 0.1845703125
+          },
+          {
+            "at": "9,18",
+            "ratio": 0.193359375
+          },
+          {
+            "at": "10,18",
+            "ratio": 0.162109375
+          },
+          {
+            "at": "1,19",
+            "ratio": 0.265625
+          },
+          {
+            "at": "2,19",
+            "ratio": 0.3505859375
+          },
+          {
+            "at": "3,19",
+            "ratio": 0.3564453125
+          },
+          {
+            "at": "4,19",
+            "ratio": 0.314453125
+          },
+          {
+            "at": "5,19",
+            "ratio": 0.2265625
+          },
+          {
+            "at": "6,19",
+            "ratio": 0.162109375
+          },
+          {
+            "at": "7,19",
+            "ratio": 0.177734375
+          },
+          {
+            "at": "8,19",
+            "ratio": 0.1533203125
+          },
+          {
+            "at": "1,20",
+            "ratio": 0.2607421875
+          },
+          {
+            "at": "2,20",
+            "ratio": 0.349609375
+          },
+          {
+            "at": "3,20",
+            "ratio": 0.380859375
+          },
+          {
+            "at": "4,20",
+            "ratio": 0.333984375
+          },
+          {
+            "at": "5,20",
+            "ratio": 0.345703125
+          },
+          {
+            "at": "6,20",
+            "ratio": 0.3251953125
+          },
+          {
+            "at": "7,20",
+            "ratio": 0.2841796875
+          },
+          {
+            "at": "8,20",
+            "ratio": 0.244140625
+          },
+          {
+            "at": "9,20",
+            "ratio": 0.12109375
+          },
+          {
+            "at": "10,20",
+            "ratio": 0.0927734375
+          }
+        ]
+      },
+      "geometryChanged": true
+    },
+    {
+      "area": "goals",
+      "step": "restore",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-7.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-7.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-7-diff.png",
+      "metrics": {
+        "kind": "review-required",
+        "changedRatio": 0.05280712530712531,
+        "meanError": 5.098312858312858,
+        "hotTiles": [
+          {
+            "at": "6,4",
+            "ratio": 0.3203125
+          },
+          {
+            "at": "7,4",
+            "ratio": 0.3173828125
+          },
+          {
+            "at": "8,4",
+            "ratio": 0.279296875
+          },
+          {
+            "at": "9,4",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "10,4",
+            "ratio": 0.2314453125
+          },
+          {
+            "at": "11,4",
+            "ratio": 0.2490234375
+          },
+          {
+            "at": "12,4",
+            "ratio": 0.22265625
+          },
+          {
+            "at": "13,4",
+            "ratio": 0.2080078125
+          },
+          {
+            "at": "27,4",
+            "ratio": 0.1630859375
+          },
+          {
+            "at": "6,5",
+            "ratio": 0.376953125
+          },
+          {
+            "at": "7,5",
+            "ratio": 0.365234375
+          },
+          {
+            "at": "8,5",
+            "ratio": 0.3671875
+          },
+          {
+            "at": "9,5",
+            "ratio": 0.27734375
+          },
+          {
+            "at": "10,5",
+            "ratio": 0.3642578125
+          },
+          {
+            "at": "11,5",
+            "ratio": 0.3505859375
+          },
+          {
+            "at": "12,5",
+            "ratio": 0.3154296875
+          },
+          {
+            "at": "13,5",
+            "ratio": 0.34375
+          },
+          {
+            "at": "14,5",
+            "ratio": 0.10546875
+          },
+          {
+            "at": "15,5",
+            "ratio": 0.1181640625
+          },
+          {
+            "at": "27,5",
+            "ratio": 0.1943359375
+          },
+          {
+            "at": "6,6",
+            "ratio": 0.77734375
+          },
+          {
+            "at": "7,6",
+            "ratio": 0.8681640625
+          },
+          {
+            "at": "8,6",
+            "ratio": 0.18359375
+          },
+          {
+            "at": "9,6",
+            "ratio": 0.2265625
+          },
+          {
+            "at": "10,6",
+            "ratio": 0.2001953125
+          },
+          {
+            "at": "11,6",
+            "ratio": 0.1015625
+          },
+          {
+            "at": "12,6",
+            "ratio": 0.0927734375
+          },
+          {
+            "at": "13,6",
+            "ratio": 0.1357421875
+          },
+          {
+            "at": "14,6",
+            "ratio": 0.10546875
+          },
+          {
+            "at": "15,6",
+            "ratio": 0.1181640625
+          },
+          {
+            "at": "6,7",
+            "ratio": 0.755859375
+          },
+          {
+            "at": "7,7",
+            "ratio": 0.8740234375
+          },
+          {
+            "at": "8,7",
+            "ratio": 0.2001953125
+          },
+          {
+            "at": "9,7",
+            "ratio": 0.232421875
+          },
+          {
+            "at": "10,7",
+            "ratio": 0.123046875
+          },
+          {
+            "at": "24,7",
+            "ratio": 0.0673828125
+          },
+          {
+            "at": "25,7",
+            "ratio": 0.0869140625
+          },
+          {
+            "at": "26,7",
+            "ratio": 0.0947265625
+          },
+          {
+            "at": "27,7",
+            "ratio": 0.078125
+          },
+          {
+            "at": "6,8",
+            "ratio": 0.1650390625
+          },
+          {
+            "at": "7,8",
+            "ratio": 0.30078125
+          },
+          {
+            "at": "8,8",
+            "ratio": 0.3388671875
+          },
+          {
+            "at": "9,8",
+            "ratio": 0.240234375
+          },
+          {
+            "at": "10,8",
+            "ratio": 0.1884765625
+          },
+          {
+            "at": "11,8",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "24,8",
+            "ratio": 0.14453125
+          },
+          {
+            "at": "25,8",
+            "ratio": 0.2158203125
+          },
+          {
+            "at": "26,8",
+            "ratio": 0.224609375
+          },
+          {
+            "at": "27,8",
+            "ratio": 0.16796875
+          },
+          {
+            "at": "6,9",
+            "ratio": 0.1826171875
+          },
+          {
+            "at": "7,9",
+            "ratio": 0.3662109375
+          },
+          {
+            "at": "8,9",
+            "ratio": 0.4072265625
+          },
+          {
+            "at": "9,9",
+            "ratio": 0.3505859375
+          },
+          {
+            "at": "10,9",
+            "ratio": 0.2158203125
+          },
+          {
+            "at": "11,9",
+            "ratio": 0.2001953125
+          },
+          {
+            "at": "12,9",
+            "ratio": 0.1484375
+          },
+          {
+            "at": "13,9",
+            "ratio": 0.1591796875
+          },
+          {
+            "at": "24,9",
+            "ratio": 0.0791015625
+          },
+          {
+            "at": "25,9",
+            "ratio": 0.12890625
+          },
+          {
+            "at": "26,9",
+            "ratio": 0.1298828125
+          },
+          {
+            "at": "27,9",
+            "ratio": 0.091796875
+          },
+          {
+            "at": "6,10",
+            "ratio": 0.146484375
+          },
+          {
+            "at": "7,10",
+            "ratio": 0.341796875
+          },
+          {
+            "at": "8,10",
+            "ratio": 0.3681640625
+          },
+          {
+            "at": "9,10",
+            "ratio": 0.341796875
+          },
+          {
+            "at": "10,10",
+            "ratio": 0.2919921875
+          },
+          {
+            "at": "11,10",
+            "ratio": 0.27734375
+          },
+          {
+            "at": "12,10",
+            "ratio": 0.2861328125
+          },
+          {
+            "at": "13,10",
+            "ratio": 0.29296875
+          },
+          {
+            "at": "14,10",
+            "ratio": 0.1474609375
+          },
+          {
+            "at": "15,10",
+            "ratio": 0.12109375
+          },
+          {
+            "at": "6,11",
+            "ratio": 0.1142578125
+          },
+          {
+            "at": "7,11",
+            "ratio": 0.2724609375
+          },
+          {
+            "at": "8,11",
+            "ratio": 0.263671875
+          },
+          {
+            "at": "9,11",
+            "ratio": 0.2412109375
+          },
+          {
+            "at": "10,11",
+            "ratio": 0.2880859375
+          },
+          {
+            "at": "11,11",
+            "ratio": 0.2646484375
+          },
+          {
+            "at": "12,11",
+            "ratio": 0.1376953125
+          },
+          {
+            "at": "13,11",
+            "ratio": 0.1337890625
+          },
+          {
+            "at": "14,11",
+            "ratio": 0.1435546875
+          },
+          {
+            "at": "15,11",
+            "ratio": 0.12109375
+          },
+          {
+            "at": "6,12",
+            "ratio": 0.1123046875
+          },
+          {
+            "at": "7,12",
+            "ratio": 0.189453125
+          },
+          {
+            "at": "8,12",
+            "ratio": 0.1708984375
+          },
+          {
+            "at": "9,12",
+            "ratio": 0.1708984375
+          },
+          {
+            "at": "10,12",
+            "ratio": 0.18359375
+          },
+          {
+            "at": "11,12",
+            "ratio": 0.1689453125
+          },
+          {
+            "at": "12,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "13,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "14,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "15,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "16,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "17,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "18,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "19,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "20,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "21,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "22,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "23,12",
+            "ratio": 0.0625
+          },
+          {
+            "at": "24,12",
+            "ratio": 0.083984375
+          },
+          {
+            "at": "25,12",
+            "ratio": 0.09375
+          },
+          {
+            "at": "26,12",
+            "ratio": 0.09375
+          },
+          {
+            "at": "27,12",
+            "ratio": 0.083984375
+          },
+          {
+            "at": "6,13",
+            "ratio": 0.16796875
+          },
+          {
+            "at": "7,13",
+            "ratio": 0.2919921875
+          },
+          {
+            "at": "8,13",
+            "ratio": 0.3037109375
+          },
+          {
+            "at": "9,13",
+            "ratio": 0.220703125
+          },
+          {
+            "at": "10,13",
+            "ratio": 0.154296875
+          },
+          {
+            "at": "11,13",
+            "ratio": 0.0654296875
+          },
+          {
+            "at": "12,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "13,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "14,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "15,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "16,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "17,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "18,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "19,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "20,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "21,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "22,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "23,13",
+            "ratio": 0.0625
+          },
+          {
+            "at": "24,13",
+            "ratio": 0.173828125
+          },
+          {
+            "at": "25,13",
+            "ratio": 0.2470703125
+          },
+          {
+            "at": "26,13",
+            "ratio": 0.255859375
+          },
+          {
+            "at": "27,13",
+            "ratio": 0.197265625
+          },
+          {
+            "at": "6,14",
+            "ratio": 0.208984375
+          },
+          {
+            "at": "7,14",
+            "ratio": 0.390625
+          },
+          {
+            "at": "8,14",
+            "ratio": 0.431640625
+          },
+          {
+            "at": "9,14",
+            "ratio": 0.3466796875
+          },
+          {
+            "at": "10,14",
+            "ratio": 0.1591796875
+          },
+          {
+            "at": "11,14",
+            "ratio": 0.060546875
+          },
+          {
+            "at": "12,14",
+            "ratio": 0.0556640625
+          },
+          {
+            "at": "13,14",
+            "ratio": 0.0576171875
+          },
+          {
+            "at": "24,14",
+            "ratio": 0.09375
+          },
+          {
+            "at": "25,14",
+            "ratio": 0.1533203125
+          },
+          {
+            "at": "26,14",
+            "ratio": 0.162109375
+          },
+          {
+            "at": "27,14",
+            "ratio": 0.1171875
+          },
+          {
+            "at": "6,15",
+            "ratio": 0.1689453125
+          },
+          {
+            "at": "7,15",
+            "ratio": 0.3623046875
+          },
+          {
+            "at": "8,15",
+            "ratio": 0.37890625
+          },
+          {
+            "at": "9,15",
+            "ratio": 0.3740234375
+          },
+          {
+            "at": "10,15",
+            "ratio": 0.314453125
+          },
+          {
+            "at": "11,15",
+            "ratio": 0.275390625
+          },
+          {
+            "at": "12,15",
+            "ratio": 0.2861328125
+          },
+          {
+            "at": "13,15",
+            "ratio": 0.29296875
+          },
+          {
+            "at": "14,15",
+            "ratio": 0.1474609375
+          },
+          {
+            "at": "15,15",
+            "ratio": 0.12109375
+          },
+          {
+            "at": "6,16",
+            "ratio": 0.1298828125
+          },
+          {
+            "at": "7,16",
+            "ratio": 0.3623046875
+          },
+          {
+            "at": "8,16",
+            "ratio": 0.357421875
+          },
+          {
+            "at": "9,16",
+            "ratio": 0.328125
+          },
+          {
+            "at": "10,16",
+            "ratio": 0.3720703125
+          },
+          {
+            "at": "11,16",
+            "ratio": 0.34765625
+          },
+          {
+            "at": "12,16",
+            "ratio": 0.23046875
+          },
+          {
+            "at": "13,16",
+            "ratio": 0.2353515625
+          },
+          {
+            "at": "14,16",
+            "ratio": 0.1474609375
+          },
+          {
+            "at": "15,16",
+            "ratio": 0.12109375
+          },
+          {
+            "at": "6,17",
+            "ratio": 0.115234375
+          },
+          {
+            "at": "7,17",
+            "ratio": 0.1962890625
+          },
+          {
+            "at": "8,17",
+            "ratio": 0.1787109375
+          },
+          {
+            "at": "9,17",
+            "ratio": 0.1708984375
+          },
+          {
+            "at": "10,17",
+            "ratio": 0.189453125
+          },
+          {
+            "at": "11,17",
+            "ratio": 0.1796875
+          },
+          {
+            "at": "12,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "13,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "14,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "15,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "16,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "17,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "18,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "19,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "20,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "21,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "22,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "23,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "24,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "25,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "26,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "27,17",
+            "ratio": 0.0625
+          },
+          {
+            "at": "6,18",
+            "ratio": 0.12890625
+          },
+          {
+            "at": "7,18",
+            "ratio": 0.1953125
+          },
+          {
+            "at": "8,18",
+            "ratio": 0.21875
+          },
+          {
+            "at": "9,18",
+            "ratio": 0.1357421875
+          },
+          {
+            "at": "10,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "11,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "12,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "13,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "14,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "15,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "16,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "17,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "18,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "19,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "20,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "21,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "22,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "23,18",
+            "ratio": 0.0625
+          },
+          {
+            "at": "24,18",
+            "ratio": 0.173828125
+          },
+          {
+            "at": "25,18",
+            "ratio": 0.2470703125
+          },
+          {
+            "at": "26,18",
+            "ratio": 0.255859375
+          },
+          {
+            "at": "27,18",
+            "ratio": 0.197265625
+          },
+          {
+            "at": "6,19",
+            "ratio": 0.208984375
+          },
+          {
+            "at": "7,19",
+            "ratio": 0.3564453125
+          },
+          {
+            "at": "8,19",
+            "ratio": 0.42578125
+          },
+          {
+            "at": "9,19",
+            "ratio": 0.365234375
+          },
+          {
+            "at": "10,19",
+            "ratio": 0.1484375
+          },
+          {
+            "at": "11,19",
+            "ratio": 0.1279296875
+          },
+          {
+            "at": "24,19",
+            "ratio": 0.115234375
+          },
+          {
+            "at": "25,19",
+            "ratio": 0.1845703125
+          },
+          {
+            "at": "26,19",
+            "ratio": 0.193359375
+          },
+          {
+            "at": "27,19",
+            "ratio": 0.138671875
+          },
+          {
+            "at": "6,20",
+            "ratio": 0.1484375
+          },
+          {
+            "at": "7,20",
+            "ratio": 0.28125
+          },
+          {
+            "at": "8,20",
+            "ratio": 0.2958984375
+          },
+          {
+            "at": "9,20",
+            "ratio": 0.306640625
+          },
+          {
+            "at": "10,20",
+            "ratio": 0.2138671875
+          },
+          {
+            "at": "11,20",
+            "ratio": 0.1923828125
+          },
+          {
+            "at": "12,20",
+            "ratio": 0.166015625
+          },
+          {
+            "at": "13,20",
+            "ratio": 0.16796875
+          }
+        ]
+      },
+      "geometryChanged": true
+    },
+    {
+      "area": "goals",
+      "step": "worker-chat",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/goals-8.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-8.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/goals-8-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "profiles",
+      "step": "settings",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/profiles-0.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/profiles-0.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/profiles-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "profiles",
+      "step": "new-name",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/profiles-1.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/profiles-1.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/profiles-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "profiles",
+      "step": "narrow",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/profiles-2.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/profiles-2.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/profiles-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "profiles",
+      "step": "restore",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/profiles-3.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/profiles-3.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/profiles-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "confirm",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-0.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-0.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-0-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "busy",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-1.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-1.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-1-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "interrupted",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-2.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-2.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-2-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "narrow",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-3.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-3.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-3-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "blocked",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-4.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-4.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-4-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "restore",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-5.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-5.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-5-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "disk-repair",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-6.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-6.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-6-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    },
+    {
+      "area": "adoption",
+      "step": "disk-repair-narrow",
+      "before": "docs/visual/runs/2026-12-12T17-49-50-875Z/adoption-7.png",
+      "after": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-7.png",
+      "diff": "docs/visual/runs/2026-12-12T22-37-29-827Z/adoption-7-diff.png",
+      "metrics": {
+        "kind": "within-tolerance",
+        "changedRatio": 0,
+        "meanError": 0,
+        "hotTiles": []
+      },
+      "geometryChanged": false
+    }
+  ]
+}
