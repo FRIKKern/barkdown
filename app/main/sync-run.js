@@ -25,6 +25,7 @@
 //   and the server's error code.
 const { pullChanges, localTarget } = require('./sync-pull');
 const { pushChanges, cloudTarget } = require('./sync-push');
+const { withMedia, newReport } = require('./sync-media');
 
 const UNAVAILABLE = new Set([502, 503, 504]);
 const DEFAULT_BACKOFF = [5_000, 15_000, 60_000, 300_000];
@@ -43,17 +44,20 @@ const plainError = error => ({ code: String(error?.code || 'sync_failed'), ...(e
 async function syncOnce({ store, profileId, cloud, local, now = Date.now, limit, maxPages, pulledChanges = [] }) {
   const extra = { ...(limit ? { limit } : {}), ...(maxPages ? { maxPages } : {}) };
   // The local runtime being down is not the cloud being out of reach: tag which side failed.
-  const localSide = sided(local, 'local');
+  // Pictures cross in cloud addresses: a new one here is uploaded before the note that shows it,
+  // a cloud one is fetched in before the note is written here (sync-media.js).
+  const media = newReport();
+  const localSide = withMedia(sided(local, 'local'), cloud, { store, profileId, report: media });
   let pull = null, push = null;
   try {
     pull = await pullChanges({ store, profileId, cloud, local: localSide, now, ...extra, changed: pulledChanges });
     push = await pushChanges({ store, profileId, cloud, local: localSide, now, ...extra });
   } catch (error) {
     if (!String(error?.code || '').startsWith('sync_')) throw error;
-    return { status: error.side === 'local' ? 'failed' : classify(error), pull, push, error: { ...plainError(error), ...(error.side ? { side: error.side } : {}) } };
+    return { status: error.side === 'local' ? 'failed' : classify(error), pull, push, media, error: { ...plainError(error), ...(error.side ? { side: error.side } : {}) } };
   }
   return {
-    status: 'synced', pull, push,
+    status: 'synced', pull, push, media,
     // What a person would want to know about: notes that need a choice, and notes the server would not take.
     conflicts: push.conflicts,
     refused: [...pull.held.filter(h => h.reason === 'write_refused'), ...push.refused],
@@ -168,6 +172,15 @@ function changedDocuments(pull, push) {
   };
 }
 
+// Pictures sent and fetched; notes held back because a picture in them could not be sent (`held`);
+// and each picture that could not cross this run. Ids, file names and a reason, never an address.
+function mediaSummary(media, push) {
+  if (!media) return null;
+  const held = (push?.unsent || []).slice(0, CHANGED_LIMIT).map(({ type, docId, pictures }) => ({ type, docId, pictures }));
+  const documents = media.skipped.slice(0, CHANGED_LIMIT).map(s => ({ type: s.type, docId: s.docId, direction: s.direction, picture: s.picture, reason: s.reason, ...(s.status ? { status: s.status } : {}) }));
+  return { uploaded: media.uploaded, downloaded: media.downloaded, held, skipped: media.skipped.length, documents };
+}
+
 function summary(result, pulledChanges) {
   if (!result || result.status === 'off') return null;
   const pull = result.pull, push = result.push;
@@ -177,6 +190,7 @@ function summary(result, pulledChanges) {
     changed: changedDocuments(pull ?? { changed: pulledChanges }, push),
     pulled: pull ? { written: pull.written, deleted: pull.deleted, held: pull.held.length } : null,
     pushed: push ? { pushed: push.pushed, created: push.created, deleted: push.deleted, rebased: push.rebased, conflicts: push.conflicts.length, refused: push.refused.length } : null,
+    media: mediaSummary(result.media, push),
   };
 }
 

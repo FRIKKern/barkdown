@@ -32,6 +32,7 @@ const { patchBody, internals: push } = require('./sync-push');
 const { loadState, baseStore, contentOf, fail, isObject, authored } = pull;
 const { idempotencyKey, writtenRev, equal } = push;
 const { PAPER, TAG } = require('./sync-paper');
+const { withMedia, localPictures } = require('./sync-media');
 
 const CHOICES = ['mine', 'theirs', 'both'];
 const MAX_TOKENS = 600;
@@ -240,6 +241,8 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   };
   const localMoved = moved(record.local, localDoc), cloudMoved = moved(record.cloud, remote);
   if (localMoved || cloudMoved) refresh(localMoved ? sideNow(localDoc, type) : null, cloudMoved ? sideNow(remote, type) : null);
+  // A picture here that could not be uploaded keeps its local address, which never goes to the cloud (sync-media.js).
+  if (choice !== 'theirs' && localDoc && localPictures(localDoc, cloud.scope.server).length) fail('picture_unsent', 'A picture in this note could not be sent to the cloud yet');
 
   const write = async (mutation, ifRev, id = docId) => {
     if (type === PAPER && !String(id).startsWith('drafts.') && !mutation.delete) return writePaper(mutation, ifRev, id);
@@ -378,7 +381,9 @@ function createSyncConflicts({ store, profileId, cloud, local, fetchImpl = globa
       const s = scoped();
       if (!s) return { ok: false, code: 'gone', message: 'Sync is not set up for this library.' };
       try {
-        const result = await resolveConflict({ store: s.store, profileId: s.profileId, cloud: s.target, local: localTarget(local(), fetchImpl), key: String(key), choice: String(choice), now });
+        // The same picture bridge as a sync run: the cloud sees cloud addresses, this library local ones (sync-media.js).
+        const here = withMedia(localTarget(local(), fetchImpl), s.target, { store: s.store, profileId: s.profileId });
+        const result = await resolveConflict({ store: s.store, profileId: s.profileId, cloud: s.target, local: here, key: String(key), choice: String(choice), now });
         return { ok: true, result, status: syncStatus(s) };
       } catch (error) {
         const plain = plainError(error);
