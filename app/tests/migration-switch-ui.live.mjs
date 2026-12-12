@@ -212,7 +212,7 @@ try {
   assert.equal(beforeB, 'Legacy notes, not switched');
   await page.locator('[data-act="switch-paper"]').click(); await page.locator('.bw-ask').waitFor(); await confirmSheet();
   await page.waitForFunction(async () => (await window.barkdown.migration.status())?.selection?.status === 'replacing', null, { timeout: 240000 });
-  await page.locator('.bw-toast, [role="alert"]', { hasText: 'simulated crash' }).first().waitFor({ timeout: 15000 }).catch(() => {});
+  await page.locator('#bp-switch-status, .bw-toast, [role="alert"]', { hasText: 'simulated crash' }).first().waitFor({ timeout: 15000 }).catch(() => {});
   const interrupted = await page.evaluate(() => window.barkdown.migration.status());
   assert.equal(interrupted.selection.status, 'replacing');
   await shot('06-interrupted-replacing');

@@ -278,7 +278,7 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
       if (!await askConfirm(confirm.message, { title: confirm.title, confirm: confirm.confirm, danger: action === 'rollback' })) return;
       switchBtn.disabled = rollbackBtn.disabled = true; switchStatus.textContent = action === 'switch' ? 'Preparing, backing up, staging and comparing under the hold…' : 'Rolling back under the hold…';
       try { await window.__barkdown.prepareProfile(); const value = action === 'switch' ? await api.migration.switch() : await api.migration.rollback(); showSwitch(value); toast(action === 'switch' ? 'Notes now live on Paper. Reloading.' : 'Back on legacy notes. Reloading.'); setTimeout(() => window.location.reload(), 800); }
-      catch (error) { switchStatus.textContent = error.message; toast(error.message, 'error'); switchBtn.disabled = rollbackBtn.disabled = false; api.migration.status().then(showSwitch).catch(() => {}); }
+      catch (error) { failInline(switchStatus, error.message); switchBtn.disabled = rollbackBtn.disabled = false; api.migration.status().then(showSwitch).catch(() => {}); }
     };
     switchBtn.onclick = () => run('switch', { title: 'Switch this library to Paper?', message: 'Every legacy note is backed up, staged as a Paper and compared while the runtime refuses other writers. Legacy notes stay retained and read-only. You can roll back afterwards.', confirm: 'Switch' });
     rollbackBtn.onclick = () => run('rollback', { title: 'Roll back to legacy notes?', message: 'The legacy navigation is restored exactly. Papers and any edits made on them stay on Paper; nothing is converted back. Chats, tabs and page changes made while on Paper are retained beside the backup, not restored.', confirm: 'Roll back' });
@@ -321,6 +321,13 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
   const stopProgress = api.portable?.onProgress?.(event => { const n = q(event.action === 'export' ? '#profile-export-status' : '#profile-import-status'); if (n && phases[event.phase]) n.textContent = phases[event.phase]; else if (!n) stopProgress?.(); });
   // Refusal reasons are read by a person: the internal code stays in the log.
   const plain = withoutCode;
+  // A line in the sheet that is already a live region says why it failed; a toast as well would be said twice
+  // (#bw-toasts stays exposed while Settings is open). Only when the sheet is gone does the toast say it.
+  function failInline(note, text) {
+    note.textContent = text;
+    if (note.classList.contains('bw-set-note')) note.className = 'bw-status bw-set-note err';
+    if (!note.isConnected) toast(text, 'error');
+  }
   const loadProfiles = () => api.profiles.status().then(showProfiles);
   const showProfiles = status => {
     if (!status.enabled) return;
@@ -336,8 +343,8 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
     for (const profile of unfinished) {
       const note = box.querySelector(`[data-unfinished-status="${profile.id}"]`), act = async (run, saying, done) => {
         for (const b of box.querySelectorAll('button')) b.disabled = true; note.className = 'bw-status bw-set-note'; note.textContent = saying;
-        try { const result = await run(); toast(done(result)); await loadProfiles(); if (result?.profile) { q('#profile-choice').value = result.profile.id; const said = q('#profile-import-status'); said.textContent = done(result) + ' Choose it above and press Switch to open it.'; said.className = 'bw-status bw-set-note ok'; } }
-        catch (error) { await loadProfiles().catch(() => {}); const n = box.querySelector(`[data-unfinished-status="${profile.id}"]`) || q('#profile-import-status'); n.textContent = plain(error); n.className = 'bw-status bw-set-note err'; toast(plain(error), 'error'); }
+        try { const result = await run(); if (!result?.profile) toast(done(result)); await loadProfiles(); if (result?.profile) { q('#profile-choice').value = result.profile.id; const said = q('#profile-import-status'); said.textContent = done(result) + ' Choose it above and press Switch to open it.'; said.className = 'bw-status bw-set-note ok'; } }
+        catch (error) { await loadProfiles().catch(() => {}); failInline(box.querySelector(`[data-unfinished-status="${profile.id}"]`) || q('#profile-import-status'), plain(error)); }
       };
       const again = box.querySelector(`[data-import-again="${profile.id}"]`);
       if (again) again.onclick = () => act(() => api.portable.importAgain(profile.id), 'Importing again…', result => `Imported “${result.profile.name}” with ${result.papers} Paper${result.papers === 1 ? '' : 's'}.`);
@@ -356,7 +363,7 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
         const done = await api.portable.export();
         note.textContent = `Exported ${done.papers} Paper${done.papers === 1 ? '' : 's'} to ${done.folder}`; note.className = 'bw-status bw-set-note ok';
         toast('Export completed. Restart Barkdown to continue editing.');
-      } catch (error) { note.textContent = plain(error); note.className = 'bw-status bw-set-note err'; toast(plain(error), 'error'); }
+      } catch (error) { failInline(note, plain(error)); }
       finally { busy(false); await window.__barkdown.preparationStatus?.().catch(() => {}); }
     };
     q('#profile-import').onclick = async () => {
@@ -370,7 +377,7 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
         q('#profile-choice').append(option); q('#profile-choice').value = done.profile.id;
         note.textContent = `Imported “${done.profile.name}” with ${done.papers} Paper${done.papers === 1 ? '' : 's'}. Choose it above and press Switch to open it.`; note.className = 'bw-status bw-set-note ok';
         toast('Profile imported.');
-      } catch (error) { note.textContent = plain(error); note.className = 'bw-status bw-set-note err'; toast(plain(error), 'error'); }
+      } catch (error) { failInline(note, plain(error)); }
       finally { busy(false); }
     };
     q('#profile-switch').onclick = async () => {
