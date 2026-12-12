@@ -309,6 +309,7 @@ async function applyChange(change, state, cloud, local, tally, bases) {
     bases.drop(key);
     state.documents[key] = { type: change.type, docId: change.doc_id, rev: change.rev ?? null, localRev: null, cursor: change.cursor, deleted: true };
     delete state.held[key];
+    tally.changed.push({ type: change.type, docId: change.doc_id, deleted: true });
     return tally.deleted++;
   }
   if (entry && !entry.deleted && change.rev != null && entry.rev === change.rev) return tally.skipped++;
@@ -337,6 +338,7 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   if (typeof remote._rev === 'string') bases.save(key, remote._rev, remote);
   state.documents[key] = { type: change.type, docId: change.doc_id, rev: typeof remote._rev === 'string' ? remote._rev : change.rev ?? null, localRev: saved._rev, cursor: change.cursor, deleted: false };
   delete state.held[key];
+  tally.changed.push({ type: change.type, docId: change.doc_id });
   return tally.written++;
 }
 
@@ -349,7 +351,8 @@ async function pullChanges({ store, profileId, cloud, local, now = Date.now, lim
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) fail('scope', 'The page limit must be between 1 and 200');
   const { name, state } = loadState(store, profileId, cloud.scope);
   const bases = baseStore(store, profileId, cloud.scope);
-  const tally = { pages: 0, written: 0, deleted: 0, skipped: 0, held: [], from: state.cursor, resynced: false, cursor: null, more: false };
+  // `changed` names every local document this pull wrote or removed, so what is on screen can follow (sync-run.js).
+  const tally = { pages: 0, written: 0, deleted: 0, skipped: 0, held: [], changed: [], from: state.cursor, resynced: false, cursor: null, more: false };
   let since = tally.from;
   for (;;) {
     if (tally.pages >= maxPages) { tally.more = true; break; }

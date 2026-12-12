@@ -153,14 +153,31 @@ function createSyncRunner({
   };
 }
 
+// The most documents one run names to the window; past that it says `more` and the window refreshes every open paper.
+const CHANGED_LIMIT = 200;
+
+// The local documents a run wrote or removed, once each (the push's rewrite after the pull's write), ids only.
+function changedDocuments(pull, push) {
+  const byKey = new Map();
+  for (const change of [...(pull?.changed || []), ...(push?.changed || [])]) byKey.set(JSON.stringify([change.type, change.docId]), change);
+  const all = [...byKey.values()];
+  return {
+    documents: all.slice(0, CHANGED_LIMIT).map(({ type, docId, deleted }) => ({ type, docId, ...(deleted ? { deleted: true } : {}) })),
+    more: all.length > CHANGED_LIMIT,
+  };
+}
+
 function summary(result) {
   if (!result || result.status === 'off') return null;
   const pull = result.pull, push = result.push;
   return {
     status: result.status,
+    // What this run changed on this computer, so open papers and Pages can follow (renderer/src/sync-follow.js).
+    // A run that failed after its pull still names what the pull wrote.
+    changed: changedDocuments(pull, push),
     pulled: pull ? { written: pull.written, deleted: pull.deleted, held: pull.held.length } : null,
     pushed: push ? { pushed: push.pushed, created: push.created, deleted: push.deleted, rebased: push.rebased, conflicts: push.conflicts.length, refused: push.refused.length } : null,
   };
 }
 
-module.exports = { syncOnce, createSyncRunner, classify, DEFAULT_BACKOFF, DEFAULT_INTERVAL };
+module.exports = { syncOnce, createSyncRunner, classify, changedDocuments, CHANGED_LIMIT, DEFAULT_BACKOFF, DEFAULT_INTERVAL };

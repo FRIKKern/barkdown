@@ -345,7 +345,8 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
   // The local runtime's feed has its own opaque cursor (sync-pull.js), kept apart from the cloud's.
   const push = isObject(state.push) && isCursor(state.push.cursor) ? state.push : { cursor: '0', syncedAt: 0, projectId: null };
   const bases = baseStore(store, profileId, cloud.scope);
-  const tally = { pages: 0, pushed: 0, created: 0, deleted: 0, rebased: 0, reconciled: 0, unchanged: 0, skipped: 0, busy: 0, conflicts: [], refused: [], from: push.cursor, resynced: false, cursor: null, more: false };
+  // `changed` names every local document the push rewrote (a rebase brings the cloud's blocks down).
+  const tally = { pages: 0, pushed: 0, created: 0, deleted: 0, rebased: 0, reconciled: 0, unchanged: 0, skipped: 0, busy: 0, conflicts: [], refused: [], changed: [], from: push.cursor, resynced: false, cursor: null, more: false };
 
   // Which documents to look at: those the local runtime changed since the last
   // push, and those the pull held.
@@ -427,6 +428,7 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
       const saved = await local.getDocument(type, docId);
       if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
       localRev = saved._rev;
+      tally.changed.push({ type, docId });
     }
     bases.save(key, outcome.rev, outcome.content);
     state.documents[key] = { type, docId, rev: outcome.rev, localRev, cursor: entry?.cursor ?? null, deleted: false };

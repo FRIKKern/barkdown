@@ -35,6 +35,7 @@ import { renderPages, seedTree, addPage, pagePath, pageKey, ensurePages, inTree 
 import { tabToTarget, favoriteKey } from './state.js';
 import { mountControl } from './control.js';
 import { chatHitItems, revealMessage } from './chat-search.js';
+import { createSyncFollower } from './sync-follow.js';
 
 const api = window.barkdown;
 const root = document.getElementById('app');
@@ -935,6 +936,10 @@ function wire() {
   window.addEventListener('beforeunload', () => { savePositions(); save.flush(); });
   // The network is back: an offline cloud sync tries at once instead of waiting for its next retry (P4, #7).
   window.addEventListener('online', () => { api.sync?.online().catch(() => {}); });
+  // What a sync run or a saved conflict choice changed on this computer: Pages and the open papers it names follow.
+  const followSync = createSyncFollower({ refreshLibrary,
+    openPapers: () => [...controllers.values()].filter(c => c.type === 'doc' && c.tab.source === 'barkpark').map(c => ({ id: c.tab.path.at(-1), refresh: id => c.refresh?.(id) })) });
+  api.sync?.onChanged?.(status => { try { followSync(status); } catch (error) { console.warn('Sync follow:', error.message); } });
   installQuitSettlement({ api, root, state, controllers, savePositions, save });
   wireSplitter();
 }
