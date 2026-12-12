@@ -34,6 +34,7 @@ const LOADS = Object.freeze({
   './screenshot-count.mjs': "the chain's record of the count",
   './launch-fixtures.mjs': "the launch fixtures, handed Electron's launcher and nothing else (the last row)",
   './no-browser.mjs': 'refuses every launch on a machine marked no-browser, before Playwright starts anything (owner rule 2026-12-11)',
+  './element-margin.mjs': "takes an element's picture with 8 px of the page around it, so a focus ring outside its box is not cut off (backlog 139)",
   'node:fs': 'watches the writes Playwright makes',
   'node:module': "loads Playwright as the app's tests do",
   playwright: 'the library it hooks',
