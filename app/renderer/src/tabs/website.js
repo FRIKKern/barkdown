@@ -15,18 +15,88 @@ function normaliseUrl(value) {
   return 'https://duckduckgo.com/?q=' + encodeURIComponent(raw);
 }
 
+// A page that did not load, in words: what happened to which site, and what the person can do about it.
+// `code` and `description` are Chromium's (did-fail-load's errorCode and errorDescription, e.g. -105 and
+// ERR_NAME_NOT_RESOLVED); the code is never shown. `again` is true when Try again failed the same way.
+export function loadFailureText(code, description, url, { again = false } = {}) {
+  let host = '';
+  try { host = new URL(url).host; } catch {}
+  const site = host || 'The page';
+  const n = Number(code);
+  const plain = String(description || '').replace(/^net::/, '').replace(/^ERR_/, '').replace(/_/g, ' ').toLowerCase().trim();
+  let title, advice;
+  if (n === -106) { title = `You are offline, so ${host || 'the page'} could not be opened.`; advice = 'Connect to the internet, then press Try again.'; }
+  else if (n === -105 || n === -137) { title = `${site} could not be found.`; advice = 'Check the address for typos, or press Try again if your connection just came back.'; }
+  else if (n === -102) { title = `${site} refused the connection.`; advice = 'If it is a site you run on this computer, start it, then press Try again.'; }
+  else if (n === -7 || n === -118) { title = `${site} took too long to answer.`; advice = 'Press Try again, or open it in your browser.'; }
+  else if ([-21, -100, -101, -103, -104, -109, -324].includes(n)) { title = `The connection to ${host || 'the page'} was cut off.`; advice = 'Press Try again.'; }
+  else if (n === -107 || (n <= -200 && n > -300)) { title = `${site} could not prove it is the site it says it is, so Barkdown did not open it.`; advice = 'Check the address. Open it in your browser if you want to look more closely.'; }
+  else if (n === -20) { title = `Barkdown's ad and tracker blocker stopped ${host || 'this page'}.`; advice = 'Allow ads on this site with the shield in the address bar, or open it in your browser.'; }
+  else if (n === -310) { title = `${site} kept sending the page somewhere else, and it never arrived.`; advice = 'Open it in your browser, where you may be signed in.'; }
+  else { title = `${site} could not be opened${plain ? ` (${plain})` : ''}.`; advice = 'Press Try again, or open it in your browser.'; }
+  return { title: again ? 'Still not loaded. ' + title : title, advice };
+}
+
 export function mountWebsite(tab, host, ctx) {
   const pane = el(`<div class="bw-pane bw-web-pane"><form class="bw-browserbar" id="bar"><button type="button" data-nav="back" title="Back"><i data-lucide="arrow-left"></i></button><button type="button" data-nav="forward" title="Forward"><i data-lucide="arrow-right"></i></button><button type="button" data-nav="reload" title="Reload"><i data-lucide="rotate-cw"></i></button><input id="address" aria-label="Website address" spellcheck="false" autocomplete="off" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false"><span class="bw-preview-label" id="status"></span><button type="button" id="shield" class="bw-shield" hidden></button><button type="button" id="zoom" class="bw-zoom" title="Zoom (⌘= / ⌘− / ⌘0 resets)" hidden></button><button type="button" id="clip" title="Save to notes" aria-label="Save to notes"><i data-lucide="notebook-pen"></i></button><button type="button" data-nav="external" title="Open in your browser"><i data-lucide="external-link"></i></button><ul class="bw-suggest" id="suggest" role="listbox" hidden></ul></form><div class="bw-find bw-webfind" id="find" hidden><input id="find-q" aria-label="Find in page" placeholder="Find in page"><span class="bw-find-count" id="find-count"></span><button type="button" id="find-prev" title="Previous (Shift+Enter)">${iconHtml('arrow-left', 12)}</button><button type="button" id="find-next" title="Next (Enter)">${iconHtml('arrow-right', 12)}</button><button type="button" id="find-close" title="Close (Escape)">${iconHtml('x', 12)}</button></div><div class="bw-menu bw-context-menu" id="context" hidden></div><div class="bw-error" id="error" hidden></div><div class="bw-webview"><webview id="view" allowpopups partition="${'persist:barkdown-web-' + esc(state.profileId || 'app') + (tab.agent ? '-agent' : '')}"></webview></div></div>`);
   host.appendChild(pane);
   const q = s => pane.querySelector(s);
   const view = q('#view');
   const address = q('#address');
-  let ready = false;
+  let ready = false, destroyed = false;
+
+  // One line under the bar says what went wrong (a page that did not load, a page process that stopped, an
+  // address that cannot open here): one message at a time, read out as an alert, with the buttons that act on
+  // it. The same failure reported twice draws (and is announced) once.
+  const errorBox = q('#error');
+  errorBox.setAttribute('role', 'alert');
+  let errorKey = '', retrying = false, navTarget = '';
+  const sameUrl = (a, b) => { try { return new URL(a).href === new URL(b).href; } catch { return a === b; } };
+  const clearError = () => {
+    errorBox.hidden = true; errorBox.replaceChildren(); errorKey = ''; retrying = false;
+    address.removeAttribute('aria-invalid'); address.removeAttribute('aria-describedby');
+  };
+  const showError = ({ key, title, advice, actions = [], field = null }) => {
+    if (destroyed || (key === errorKey && !errorBox.hidden && !retrying)) return;
+    // A redraw keeps focus on the button the person was on (Try again that failed again), never takes it.
+    const focusedAct = errorBox.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+    errorKey = key; retrying = false;
+    const text = document.createElement('p'); text.className = 'bw-load-error-text'; text.id = `web-error-${tab.id || 'tab'}`;
+    const strong = document.createElement('strong'); strong.textContent = title;
+    text.append(strong, advice ? ' ' + advice : '');
+    const row = document.createElement('div'); row.className = 'bw-load-error-actions';
+    for (const [act, label, run] of actions) {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'bw-btn'; button.dataset.act = act; button.textContent = label;
+      button.onclick = () => { if (!destroyed && button.getAttribute('aria-disabled') !== 'true') run(button); };
+      row.append(button);
+    }
+    errorBox.replaceChildren(text, ...(actions.length ? [row] : []));
+    errorBox.hidden = false;
+    if (field) { field.setAttribute('aria-invalid', 'true'); field.setAttribute('aria-describedby', text.id); }
+    else { address.removeAttribute('aria-invalid'); address.removeAttribute('aria-describedby'); }
+    if (focusedAct) errorBox.querySelector(`[data-act="${focusedAct}"]`)?.focus();
+  };
+  // Try again (and Reload) stay where they are while the page loads; focus moves to the page only once it
+  // has loaded, and only if it is still on the button (the person may have gone elsewhere meanwhile).
+  const markRetrying = button => { retrying = true; button.setAttribute('aria-disabled', 'true'); button.textContent = button.dataset.act === 'reload' ? 'Reloading…' : 'Trying again…'; };
+  const loadAgain = (url, button) => { markRetrying(button); navTarget = url; if (ready) view.loadURL(url).catch(() => {}); else view.setAttribute('src', url); };
+  // Open in your browser cannot tell whether the browser opened, so it never says it did; if the request
+  // itself failed, the line says the browser may not have opened and where the address is.
+  const openOutside = (url, button) => {
+    Promise.resolve().then(() => api.app.openExternal(url)).catch(() => {
+      if (destroyed || !button.isConnected) return;
+      const text = errorBox.querySelector('.bw-load-error-text');
+      const strong = document.createElement('strong'); strong.textContent = 'Barkdown could not tell whether your browser opened the page.';
+      text.replaceChildren(strong, ' If it did not, copy the address from the bar above and paste it into your browser.');
+    });
+  };
+  const failureActions = url => [['retry', 'Try again', b => loadAgain(url, b)], ['external', 'Open in your browser', b => openOutside(url, b)]];
 
   function go(value) {
     const url = normaliseUrl(value);
-    if (!url) { q('#error').hidden = false; q('#error').textContent = 'Only http(s) addresses can be opened here.'; return; }
-    q('#error').hidden = true;
+    if (!url) { showError({ key: 'address', title: 'Only web addresses (http or https) open here.', advice: 'Type an address such as example.com, or words to search for.', field: address }); return; }
+    clearError();
+    navTarget = url;
     tab.url = url;
     address.value = url;
     ctx.tabChanged(tab);
@@ -45,6 +115,7 @@ export function mountWebsite(tab, host, ctx) {
     suggest.querySelectorAll('li').forEach(li => { li.onmousedown = e => { e.preventDefault(); hideSuggestions(); go(suggestions[Number(li.dataset.index)].url); }; });
   };
   address.addEventListener('input', () => {
+    if (errorKey === 'address') clearError();
     const value = address.value; clearTimeout(suggestTimer);
     if (!value.trim()) return hideSuggestions();
     const seq = ++suggestSeq;
@@ -141,24 +212,46 @@ export function mountWebsite(tab, host, ctx) {
       if (action === 'reload') view.reload();
     };
   });
-  view.addEventListener('dom-ready', () => { ready = true; api.browser.blockedCount(view.getWebContentsId()).then(count => { blockedCount = count; renderShield(); }, () => {}); if (tab.zoom && tab.zoom !== 1) { const i = ZOOM.indexOf(tab.zoom); if (i >= 0) zoomTo(i); } renderShield(); window.__barkdown?.pushBrowserTabs?.(); });
-  view.addEventListener('did-start-loading', () => { q('#status').textContent = 'Loading…'; });
-  view.addEventListener('did-stop-loading', () => { q('#status').textContent = ''; });
-  view.addEventListener('did-navigate', e => { tab.url = e.url; address.value = e.url; renderShield(); ctx.tabChanged(tab); });
-  view.addEventListener('did-navigate-in-page', e => { if (e.isMainFrame) { tab.url = e.url; address.value = e.url; ctx.tabChanged(tab); } });
-  view.addEventListener('page-title-updated', e => { tab.title = e.title || tab.title; ctx.tabChanged(tab); });
-  view.addEventListener('did-fail-load', e => { if (e.errorCode === -3 || !e.isMainFrame) return; q('#error').hidden = false; q('#error').textContent = `Could not load ${e.validatedURL || tab.url}: ${e.errorDescription || e.errorCode}. Open it in your browser instead.`; });
-  // A page whose process died leaves a grey view: say so, and offer the reload a browser would.
-  view.addEventListener('render-process-gone', e => {
-    const reason = e.details?.reason || 'crashed', error = q('#error'), again = document.createElement('button');
-    view.dataset.gone = reason; error.hidden = false; error.textContent = `This page stopped (${reason}). `;
-    again.type = 'button'; again.textContent = 'Reload'; again.onclick = () => { error.hidden = true; delete view.dataset.gone; view.reload(); };
-    error.append(again);
+  // Every webview event is ignored once the tab is closed: no tab writes, no messages, no focus moves.
+  const on = (name, handler) => view.addEventListener(name, e => { if (!destroyed) handler(e); });
+  on('dom-ready', () => { ready = true; api.browser.blockedCount(view.getWebContentsId()).then(count => { if (destroyed) return; blockedCount = count; renderShield(); }, () => {}); if (tab.zoom && tab.zoom !== 1) { const i = ZOOM.indexOf(tab.zoom); if (i >= 0) zoomTo(i); } renderShield(); window.__barkdown?.pushBrowserTabs?.(); });
+  on('did-start-loading', () => { q('#status').textContent = 'Loading…'; });
+  on('did-stop-loading', () => { q('#status').textContent = ''; });
+  // The page the tab is going to now: a failure for any other address is an old one and is not shown.
+  on('did-start-navigation', e => { if (e.isMainFrame && !e.isInPlace && e.url) navTarget = e.url; });
+  on('did-redirect-navigation', e => { if (e.isMainFrame && !e.isInPlace && e.url) navTarget = e.url; });
+  on('did-navigate', e => {
+    tab.url = e.url; address.value = e.url; navTarget = e.url;
+    if (!errorBox.hidden) {
+      const wasOnError = errorBox.contains(document.activeElement);
+      clearError();
+      if (wasOnError) view.focus();
+    }
+    renderShield(); ctx.tabChanged(tab);
   });
-  view.addEventListener('new-window', e => { view.loadURL(e.url).catch(() => {}); });
+  on('did-navigate-in-page', e => { if (e.isMainFrame) { tab.url = e.url; address.value = e.url; ctx.tabChanged(tab); } });
+  on('page-title-updated', e => { tab.title = e.title || tab.title; ctx.tabChanged(tab); });
+  on('did-fail-load', e => {
+    if (e.errorCode === -3 || !e.isMainFrame) return;
+    const url = e.validatedURL || tab.url || '';
+    if (navTarget && url && !sameUrl(url, navTarget)) return;
+    const again = retrying && errorKey === `load ${url}`;
+    showError({ key: `load ${url}`, ...loadFailureText(e.errorCode, e.errorDescription, url, { again }), actions: failureActions(url) });
+  });
+  // A page whose process died leaves a grey view: say so, and offer the reload a browser would.
+  on('render-process-gone', e => {
+    const reason = e.details?.reason || 'crashed';
+    view.dataset.gone = reason;
+    const title = reason === 'oom' ? 'This page stopped: it ran out of memory.' : reason === 'killed' ? 'This page stopped: something on this computer ended it.' : 'This page stopped working.';
+    showError({ key: 'gone', title, advice: 'Press Reload to load it again.', actions: [['reload', 'Reload', b => { markRetrying(b); delete view.dataset.gone; view.reload(); }]] });
+  });
+  on('new-window', e => { view.loadURL(e.url).catch(() => {}); });
 
   address.value = tab.url || '';
-  if (tab.url) view.setAttribute('src', tab.url); else setTimeout(() => address.focus(), 50);
+  // A new empty tab puts the caret in the address, unless the person has gone elsewhere in the meantime.
+  let focusTimer = null;
+  if (tab.url) { navTarget = tab.url; view.setAttribute('src', tab.url); }
+  else focusTimer = setTimeout(() => { const active = document.activeElement; if (!destroyed && (!active || active === document.body || pane.contains(active))) address.focus(); }, 50);
 
   return {
     el: pane,
@@ -170,6 +263,6 @@ export function mountWebsite(tab, host, ctx) {
     savePosition() {},
     focus() { if (!tab.url) address.focus(); },
     refresh() {},
-    destroy() { unBlocked(); pane.remove(); },
+    destroy() { destroyed = true; clearTimeout(focusTimer); clearTimeout(suggestTimer); unBlocked(); pane.remove(); },
   };
 }
