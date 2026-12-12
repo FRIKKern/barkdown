@@ -21,6 +21,7 @@ import { refuseMachineText } from './visual-machine-text.mjs';
 import fs from 'fs'; import os from 'os'; import path from 'path';
 import { fileURLToPath } from 'url';
 import { archiveStatusManifest } from './helpers/status-history.mjs';
+import { encodeGif } from './lib/gif-encode.mjs';
 import { runOwned, ownedRuntime } from './lib/bp-runner.mjs';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
 // Refuse before anything is written or sent unless this run started its own Barkpark.
@@ -196,20 +197,14 @@ await page.evaluate(() => window.__barkdown.openPalette());
 // user's query appearing in the stable modal.
 await page.waitForTimeout(350); await frame(600); await typeSlow('stat'); await frame(1200);
 await page.keyboard.press('Escape'); await settled(); await frame(1500);
-// GIF has only 256 colours per frame. ImageMagick's Floyd-Steinberg conversion
-// preserves the modal shadow as a smooth visual texture; gifenc has no dithering
-// and rendered the same gradient as broad false concentric bands. Keep the lossless
-// source frames in the retained capture directory and pass each real frame delay.
+// GIF has only 256 colours per frame. tests/lib/gif-encode.mjs builds it in Node, so the capture needs no
+// ImageMagick: gifenc's palette plus Floyd-Steinberg dithering keeps the modal shadow a smooth texture, not
+// broad false concentric bands. Keep the lossless source frames in the retained capture directory; the last
+// frame holds for two seconds and every other frame keeps its real delay.
 const gifFramesDir = path.join(userData, 'status-gif-frames');
 fs.mkdirSync(gifFramesDir, { recursive: true });
-const gifArgs = [];
-for (const [i, f] of frames.entries()) {
-  const file = path.join(gifFramesDir, `${String(i).padStart(3, '0')}.png`);
-  fs.writeFileSync(file, PNG.sync.write({ width: f.width, height: f.height, data: f.data }));
-  gifArgs.push('-delay', String(Math.max(1, Math.round((i === frames.length - 1 ? 2000 : f.delay) / 10))), file);
-}
-gifArgs.push('-dither', 'FloydSteinberg', '-colors', '256', '-loop', '0', path.join(out, 'editing.gif'));
-execFileSync('magick', gifArgs, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 20e6 });
+for (const [i, f] of frames.entries()) fs.writeFileSync(path.join(gifFramesDir, `${String(i).padStart(3, '0')}.png`), PNG.sync.write({ width: f.width, height: f.height, data: f.data }));
+fs.writeFileSync(path.join(out, 'editing.gif'), encodeGif(frames.map((f, i) => ({ ...f, delay: i === frames.length - 1 ? 2000 : f.delay }))));
 shots.push({ file: 'editing.gif', caption: 'An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open.' });
 console.log('gif', frames.length, 'frames,', Math.round(fs.statSync(path.join(out, 'editing.gif')).size / 1024), 'KB');
 
