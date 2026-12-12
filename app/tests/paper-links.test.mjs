@@ -251,3 +251,19 @@ for (const how of ['deleted here', 'removed by sync']) {
     } finally { tab.done(); }
   });
 }
+
+test('a note deleted before its position is restored throws nothing', async () => {
+  const errors = [], caught = error => errors.push(error);
+  process.on('unhandledRejection', caught);
+  try {
+    const tab = await mountTab();
+    try {
+      // No wait: the position restore is still waiting for a frame when the note goes.
+      tab.controller.showDeletion({ status: 'deleted' });
+      calls.backlinks[0].resolve([]); calls.history[0].resolve([]);
+      for (let i = 0; i < 6; i++) await tick();
+    } finally { tab.done(); }
+    for (let i = 0; i < 2; i++) await tick();
+  } finally { process.off('unhandledRejection', caught); }
+  assert.deepEqual(errors.map(String), []);
+});

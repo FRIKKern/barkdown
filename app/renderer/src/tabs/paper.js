@@ -666,11 +666,13 @@ export function mountPaper(tab, host, ctx) {
     else return true;
     // The editor and image dimensions can arrive after its custom element mounts.
     // Keep the saved value authoritative until that initial layout is usable.
+    // A note deleted or removed while this waits has no editor left to measure: the restore stops there.
+    const restoring = () => current() && !deleted && Boolean(canvas);
     void (async () => {
       const cancelled = new Promise(resolve => { cancelPositionRestore = () => resolve(false); });
         const ready = (async () => {
           await new Promise(resolve => requestAnimationFrame(resolve));
-          if (!current()) return;
+          if (!restoring()) return;
           await Promise.all([linksReady, ...[...canvas.querySelectorAll('img')].map(image => {
             // Offscreen lazy media must not delay the visible editor.
             if (image.complete || image.loading === 'lazy' || !image.decode) return;
@@ -680,7 +682,7 @@ export function mountPaper(tab, host, ctx) {
           return true;
         })();
         const settled = await Promise.race([ready, cancelled]);
-        if (!current() || positionIntent !== restoreIntent) return;
+        if (!restoring() || positionIntent !== restoreIntent) return;
         // This task never blocks load. Slow successful media can still restore
         // the saved position; any human engagement cancels that late movement.
         if (!settled) return;
