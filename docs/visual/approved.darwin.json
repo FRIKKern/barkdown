@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-12T06-46-21-936Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-12T06-46-21-936Z/comparison.json",
-  "manifestHash": "1a5d37b4ff9bda5c08813c2c41c2ea001c5c29f4396a7a3dbca96b6257978b55",
-  "reportHash": "8e939ce6a6d642e4b53a44933c12f7c1f11af2a49b0d190094cc77ad9979f90b",
-  "reviewer": "O3 lead (agent on Air)",
-  "note": "Darwin recapture for PR #227 (Node GIF encoder) at 214fe7b7 on the MacBook Air (darwin 25.6.0, arm64), the darwin baseline machine; environmentChanged false. Compared with run 2026-12-11T19-39-43-244Z (#220): 47 frames, 47 paired, none new or removed, no geometry change; visual:compare rates 45 within tolerance and 2 small-difference (side-chat open 2 px, workspace quick-open 1 px of 814000). Exact pixel check: 36 frames byte-identical; 11 frames differ in 615 px in all, largest settings approvals-narrow 415 px (a 1 px horizontal line under the tab bar and the rounded corners of the segmented control and code chips), max channel delta 29. I viewed the stills and zoomed before/after/diff crops of quick-open, side-chat, settings approvals-narrow, retained light and profiles narrow: every changed pixel is antialiasing on rounded borders, checkbox outlines, icons or glyph edges, with identical layout, text and colours. Expected: the PR changes only the status-GIF encoder and dependencies, not renderer code. GIFs are built from these same stills, so their few-byte size changes follow from the same pixels. Electron launched with --use-mock-keychain via a local preload (not committed). Behaviour tests: not run here; CI covers them.",
-  "reviewedAt": "2026-12-12T06:48:38.499Z",
-  "reviewPath": "docs/visual/reviews/approval-eb9ffe92e9120c224e9036b3cebac6e6ea67a993d593d8bb5ed8f1ac7d804fee.json",
-  "reviewHash": "eb9ffe92e9120c224e9036b3cebac6e6ea67a993d593d8bb5ed8f1ac7d804fee"
+  "manifest": "docs/visual/runs/2026-12-12T10-13-48-332Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-12T10-13-48-332Z/comparison.json",
+  "manifestHash": "ae16357522bd4e614f4ebf39942bceb60dd5ecec592a5a4f848056210dd134ea",
+  "reportHash": "a3585f7a8080f6eb06093f2590d0fa3fd557356a991c8cbe2e5c23233b76d13d",
+  "reviewer": "implementation sub-agent (Opus) on the MacBook Air",
+  "note": "Darwin recapture for #224 (sync-follow.js and a 5-line hook in index.js; no tour frame shows a sync-followed Paper). 47 frames, environment unchanged; 45 within tolerance, side-chat open differs by one pixel. One review-required frame, workspace quick-open (0.25%): the palette list and its styling are identical, only the selected row differs (Website instead of Interaction notes). Palette selection follows pointermove (index.js:661); this PR does not touch quick-open or the capture harness, and the same frame came out in both #229 captures on this host minutes earlier, so it is the host's pointer, not this change. Status pictures were retaken separately with npm run shots.",
+  "reviewedAt": "2026-12-12T10:14:41.103Z",
+  "reviewPath": "docs/visual/reviews/approval-ae6808e973e061146674cec6c9918bf91cd38356ca7d2a819156e96137d80691.json",
+  "reviewHash": "ae6808e973e061146674cec6c9918bf91cd38356ca7d2a819156e96137d80691"
 }
