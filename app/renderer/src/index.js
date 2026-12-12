@@ -4,6 +4,7 @@ import { installQuitSettlement } from './quit-settlement.js';
 import { installProfilePreparation } from './profile-preparation.js';
 import { installSwitchNotice } from './switch-notice.js';
 import { createLibraryRefresh, libraryScope } from './library-refresh.js';
+import { createConnectionBadge } from './connection-badge.js';
 import { createNoteAction } from './note-creation.js';
 import { createMarkdownImport } from './markdown-import.js';
 import { createClipAction } from './clip-note.js';
@@ -455,9 +456,10 @@ function renderPageTree() {
 function renderSidebar() {
   if (libraryKnown) renderPageTree();
   chatMenu.renderList(q('#bw-recent-chats'));
-  q('#bw-connection').textContent = state.settings?.barkpark?.enabled ? `Barkpark${state.barkparkDocs.length ? ' · ' + state.barkparkDocs.length : ''}` : 'Local';
-  q('#bw-connection').title = state.settings?.barkpark?.enabled ? state.settings.barkpark.effectiveServer || state.settings.barkpark.server || 'via bp CLI' : 'Local library';
+  connectionBadge().render();
 }
+// A function declaration, so renderSidebar may run before this line is reached.
+function connectionBadge() { return connectionBadge.view ||= createConnectionBadge({ root: q('.bw-account'), state, refresh: () => refreshLibrary(), isShown: () => q('#bw-sidebar').getClientRects().length > 0 }); }
 
 function isOpenDoc(id) { const chat = workspaceChat(); const tab = activeTab(chat); return tab?.type === 'doc' && tab.path.at(-1) === id; }
 
@@ -904,7 +906,7 @@ function wire() {
     if (!root.classList.contains('bw-pages-open') || e.defaultPrevented) return;
     const inside = e.target.closest('#bw-sidebar');
     if (!inside && !e.target.closest('#bw-pages-toggle')) setPagesOpen(false);
-    else if (inside && e.target.closest('button, a')) setTimeout(() => setPagesOpen(false), 0);
+    else if (inside && e.target.closest('button, a') && !e.target.closest('[data-keeps-sidebar]')) setTimeout(() => setPagesOpen(false), 0);
   });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || !root.classList.contains('bw-pages-open')) return;

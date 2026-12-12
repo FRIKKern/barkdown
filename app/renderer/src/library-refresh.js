@@ -22,6 +22,8 @@ export function createLibraryRefresh({ state, api, render, report }) {
     // Start both requests together, and publish only while still owned.
     const results = await Promise.allSettled([api.docs.list(), state.settings?.barkpark?.enabled ? api.barkpark.list() : Promise.resolve([])]);
     if (!current()) return { status: 'superseded', isCurrent: current };
+    // This connection has answered (or refused); the account badge stops saying "checking" (connection-badge.js).
+    state.barkparkLibraryScope = scope;
     if (results[0].status === 'fulfilled') state.documents = results[0].value;
     else report(results[0].reason.message);
     if (results[1].status === 'fulfilled') { state.barkparkDocs = results[1].value; state.barkparkLibraryError = null; }
