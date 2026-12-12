@@ -89,7 +89,7 @@ h1,h2,h3,p{margin:0}
 .bw-tab{position:relative;display:flex;flex:1 0 94px;max-width:175px;min-width:0;border-right:1px solid var(--bw-border)}
 .bw-tab>button:first-child{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--bw-muted);width:100%;border-radius:0;padding:0 9px;white-space:nowrap;min-width:0}
 .bw-tab.active>button:first-child{box-shadow:inset 0 2px var(--bw-accent);background:var(--bw-bg);color:var(--bw-text)}
-.bw-tab-label{overflow:hidden;text-overflow:ellipsis}.bw-dot{background:var(--bw-accent);width:5px;height:5px;flex-shrink:0;border-radius:50%}.bw-dot-dirty{background:var(--bw-delete)}
+.bw-tab-label{overflow:hidden;text-overflow:ellipsis}.bw-tab-status{position:absolute;width:1px;height:1px;padding:0;margin:0;clip-path:inset(50%);overflow:hidden;white-space:nowrap}.bw-dot{background:var(--bw-accent);width:5px;height:5px;flex-shrink:0;border-radius:50%}.bw-dot-dirty{background:var(--bw-delete)}
 .bw-tab-actions{position:absolute;right:2px;top:7px;display:none;background:var(--bw-side);border-radius:4px}.bw-tab:hover .bw-tab-actions,.bw-tab:focus-within .bw-tab-actions{display:flex}.bw-tab>button:first-child{padding-right:49px}.bw-tab-actions button{padding:4px;display:grid;place-items:center}.bw-tab-actions svg{width:12px;height:12px}
 .bw-icon-button{display:flex;align-items:center;gap:4px;padding:5px!important;flex-shrink:0;font-size:11px}.bw-pins-label{display:none}@media(min-width:1250px){.bw-pins-label{display:inline}}
 .bw-sidebar{grid-column:1;grid-row:2;background:var(--bw-side);border-right:1px solid var(--bw-border);padding:12px 10px 10px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:auto}
