@@ -3,8 +3,13 @@ name: Desktop suite
 # the signal a developer's machine cannot give. Pull requests that touch a path the chain builds, installs,
 # imports or reads (the list below) run Windows and macOS; Linux runs weekly and on dispatch. Other
 # documentation and plan changes never trigger this. Artifact uploads are diagnostics and never fail a green run.
+# macOS on a pull request only on a train (head branch train/*) or with the macos label, the account's five hosted
+# macOS slots being the bottleneck; other pull requests run Windows only. Adding the macos label starts a run. Any
+# other label, or any label on a train, starts a run whose one job is skipped and which sits in its own concurrency
+# group, so it cancels nothing.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     # app/ and the root package files (npm ci, the Playwright pin every live test drives), plus what the chain
     # reads outside app/: npm ci runs scripts/playwright-electron-focus.cjs (postinstall); cli-fence.test.mjs reads
     # the call sites in scripts/demo-names.cjs; capture-hook.test.mjs allow-lists scripts/record-validation.cjs and
@@ -39,11 +44,14 @@ permissions:
   contents: read
 # A newer push to a pull request cancels its older run; the weekly and hand-started runs are never cancelled.
 concurrency:
-  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  group: desktop-${{ github.event.pull_request.number || github.ref }}${{ (github.event.action == 'labeled' && (github.event.label.name != 'macos' || startsWith(github.head_ref, 'train/'))) && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   desktop:
     name: Desktop suite (${{ matrix.os }})
+    # Not on a label event other than macos added to a pull request that is not a train (see the header).
+    if: >-
+      !(github.event.action == 'labeled' && (github.event.label.name != 'macos' || startsWith(github.head_ref, 'train/')))
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.advisory }}
     timeout-minutes: 45
@@ -51,11 +59,12 @@ jobs:
       fail-fast: false
       # Local runs are the authority (D-hosts, 2026-09-28). A pull request buys the Windows signal the Mac
       # cannot give, and the macOS runner's layout, the one the nightly release chain runs on (its checkout
-      # and node sit under the runner's home folder); Linux runs weekly and on dispatch. The matrix is
+      # and node sit under the runner's home folder), the latter only on a train or with the macos label;
+      # Linux runs weekly and on dispatch. The matrix is
       # chosen with fromJSON because expressions are not allowed inside exclude entries (the
       # earlier form was refused as a workflow-file error and no lane ran).
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"windows-latest","advisory":false},{"os":"macos-latest","advisory":false}]' || (inputs.os != '' && format('[{{"os":"{0}","advisory":false}}]', inputs.os)) || '[{"os":"windows-latest","advisory":false},{"os":"ubuntu-latest","advisory":true},{"os":"macos-latest","advisory":true}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && ((startsWith(github.head_ref, 'train/') || contains(github.event.pull_request.labels.*.name, 'macos')) && '[{"os":"windows-latest","advisory":false},{"os":"macos-latest","advisory":false}]' || '[{"os":"windows-latest","advisory":false}]') || (inputs.os != '' && format('[{{"os":"{0}","advisory":false}}]', inputs.os)) || '[{"os":"windows-latest","advisory":false},{"os":"ubuntu-latest","advisory":true},{"os":"macos-latest","advisory":true}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
