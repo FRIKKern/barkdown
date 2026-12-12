@@ -12,7 +12,7 @@ import { modelsFor, defaultModelLabel } from './models.js';
 import { openDialog, askConfirm } from './dialogs.js';
 import { ensureCanvasBundle, describeCanvasBundle, refreshCanvasBundleAfterSettings } from './canvas-bundle.js';
 import { renderSyncSettings } from './sync-settings.js';
-import { createProfileSwitch } from './profile-switch.js';
+import { createProfileSwitch, workspaceRegions } from './profile-switch.js';
 
 const api = window.barkdown;
 
@@ -323,6 +323,7 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
   // Refusal reasons are read by a person: the internal code stays in the log.
   const plain = withoutCode;
   const profileSwitch = createProfileSwitch({ api, beforeSwitch: beforeProfileSwitch, unsaved: unsavedWork, reload: () => window.location.reload(), toast, plain, isOpen: () => !closed,
+    workspace: () => workspaceRegions(document.getElementById('app')),
     blocked: () => dirty ? 'Save or cancel Settings changes before switching profiles.' : null });
   const loadProfiles = () => profileSwitch.load(showProfiles);
   const showProfiles = status => {

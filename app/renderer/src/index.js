@@ -82,8 +82,8 @@ function openSettings(onChange, options = {}) {
     await api.state.save(serialise());
     return true;
   },
-  // Asked again right before the reload into the other profile, without a word: work typed while main was
-  // opening it lives only in this window (project buffers are not saved on unload).
+  // Asked again right before the reload into the other profile, without a word: a second guard behind the inert
+  // workspace (profile-switch.js). Unsaved work then can no longer be saved, and a reload would drop it.
   unsavedWork: () => dirtyCount() > 0 || [...controllers.values()].some(controller => controller.isDirty?.()) });
 }
 

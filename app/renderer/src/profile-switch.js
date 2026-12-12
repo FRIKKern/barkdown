@@ -7,13 +7,16 @@
 // deps: api (window.barkdown), beforeSwitch() → true, false (the open work already said why) or a reason to say,
 // blocked() → a reason not to start, or null; unsaved() → true while the window holds work a reload would drop
 // (asked again, without a word to the person, right before the reload); reload(), toast(text, kind),
-// plain(error) → text, isOpen().
+// plain(error) → text, isOpen(), workspace() → the regions to make inert while main opens the other profile.
 //
-// The app behind Settings is not made inert while main opens the other profile: the Settings sheet lives inside
-// the app root, so an inert root would also freeze the sheet, drop focus off Switch and leave nobody a way out
-// of a select that hangs. Work typed meanwhile is caught by the unsaved() check before the reload instead.
-export function createProfileSwitch({ api, beforeSwitch, blocked = () => null, unsaved = () => false, reload, toast, plain, isOpen }) {
-  let nodes = null, busy = null, said = { text: '', kind: '' }, loads = 0;
+// Work must not turn unsaved during the switch: once main has rotated the profile generation, this window's owned
+// calls (files.write, paper saves, state:save) are refused as a stale view, and project buffers live only in
+// memory, so nothing typed after the select can be saved here. So, as profile-preparation.js does for its
+// capture, the workspace is inert from just before the select until the reload: the main panes, sidebar and tab
+// strip, but not the dialog host (#bw-dialog), where the Settings sheet keeps Switch focused and usable. A failed
+// select gives the workspace back. unsaved() stays as a second guard; if it ever fires, it says what is true.
+export function createProfileSwitch({ api, beforeSwitch, blocked = () => null, unsaved = () => false, reload, toast, plain, isOpen, workspace = () => [] }) {
+  let nodes = null, busy = null, said = { text: '', kind: '' }, loads = 0, thaw = null;
 
   const paint = () => {
     if (!nodes) return;
@@ -32,6 +35,7 @@ export function createProfileSwitch({ api, beforeSwitch, blocked = () => null, u
   // The settled word: in the sheet's status line while it is open, as one toast once it has closed.
   function settle(text, kind) {
     busy = null;
+    thaw?.(); thaw = null;
     if (!isOpen()) { said = { text: '', kind: '' }; if (text) toast(text, kind === 'err' ? 'error' : 'info'); return; }
     say(text, kind);
     // Focus comes back to Switch only from where the switch left it: on Switch, or on the page itself (a
@@ -40,13 +44,14 @@ export function createProfileSwitch({ api, beforeSwitch, blocked = () => null, u
     if (here === nodes.button || !here || here === document.body) nodes.button.focus();
   }
 
-  // Main has opened the other profile, and a reload is how the window follows. The open work was saved before
-  // the select, but the select can take seconds and the app stayed usable: a project file typed into meanwhile
-  // lives only in this window, and a reload would drop it. Then the window stays as it is and says what to do.
+  // Main has opened the other profile, and a reload is how the window follows, with the workspace still inert.
+  // The open work was saved before the select and nothing could be typed since. Should unsaved work show up
+  // anyway, a reload would drop it and a save would be refused: the window stays, its workspace given back so
+  // the text can be copied out, and says so.
   function land(name) {
     let held;
     try { held = unsaved(); } catch { held = true; }
-    if (held) return settle(`“${name}” is open. Save your files, then restart Barkdown to use it.`, 'err');
+    if (held) return settle(stranded(name), 'err');
     reload();
   }
 
@@ -66,6 +71,7 @@ export function createProfileSwitch({ api, beforeSwitch, blocked = () => null, u
     // Nothing has been asked of main yet: a sheet closed meanwhile is a switch let go of.
     if (!isOpen()) return settle('Not switched: Settings was closed before the switch began.', 'err');
     say(`Opening “${name}”… Barkdown reloads when it is ready.`);
+    thaw = holdInert(workspace());
     try { await api.profiles.select(id); }
     catch (error) {
       // The answer is lost, not the switch: main may have moved the foreground before it failed.
@@ -94,4 +100,18 @@ export function createProfileSwitch({ api, beforeSwitch, blocked = () => null, u
     },
     get busy() { return Boolean(busy); },
   };
+}
+
+// The one thing to say when work turned unsaved during a switch anyway: it can no longer be saved in this window.
+export const stranded = name => `“${name}” is open, but this window still shows unsaved text from the previous profile that can no longer be saved here. Copy it somewhere safe, then restart Barkdown.`;
+
+// The workspace behind Settings: every region of the app root except the dialog host the sheet lives in.
+export const workspaceRegions = root => [...(root?.children || [])].filter(node => node.id !== 'bw-dialog');
+
+// Inert on each node not inert already; the returned function gives back exactly those. The attribute, not the
+// property, so it reads the same in every DOM.
+export function holdInert(nodes) {
+  const held = [...nodes].filter(node => node && !node.hasAttribute('inert'));
+  for (const node of held) node.setAttribute('inert', '');
+  return () => { for (const node of held) node.removeAttribute('inert'); };
 }

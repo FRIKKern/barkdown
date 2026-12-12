@@ -2,19 +2,21 @@
 // API: it says what it is doing while it saves and opens the other profile; one press switches once; a failed
 // select whose answer may have been lost asks main before calling anything certain; a redraw of the profile box
 // or a late list answer does not undo a newer state; a closed sheet gets one toast and nothing else; focus comes
-// back to Switch only when the person has not moved elsewhere; work typed while main opens the other profile is
-// not reloaded away.
+// back to Switch only when the person has not moved elsewhere; the workspace behind Settings is inert while main
+// opens the other profile, and work that turned unsaved anyway is not reloaded away nor promised a save.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost', pretendToBeVisual: true });
 for (const name of ['window', 'document', 'HTMLElement', 'Node', 'Event']) globalThis[name] = dom.window[name];
-const { createProfileSwitch } = await import('../renderer/src/profile-switch.js');
+const { createProfileSwitch, workspaceRegions } = await import('../renderer/src/profile-switch.js');
 
 const PROFILES = [{ id: 'p1', name: 'First' }, { id: 'p2', name: 'Second' }];
 const later = () => { let resolve, reject; const promise = new Promise((y, n) => { resolve = y; reject = n; }); return { promise, resolve, reject }; };
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+// The one honest word when work turned unsaved during a switch: it cannot be saved here any more.
+const STRANDED = '“Second” is open, but this window still shows unsaved text from the previous profile that can no longer be saved here. Copy it somewhere safe, then restart Barkdown.';
 
 // The profile box as settings.js draws it, plus another control in the sheet to move focus to.
 function draw(sheet) {
@@ -23,8 +25,11 @@ function draw(sheet) {
   return { select: sheet.querySelector('#profile-choice'), button: sheet.querySelector('#profile-switch'), status: sheet.querySelector('#profile-switch-status'), elsewhere: sheet.querySelector('#elsewhere') };
 }
 
-function boot({ ready = async () => true, dirty = null, unsaved = () => false } = {}) {
-  document.body.innerHTML = '<div id="sheet"></div>';
+function boot({ ready = async () => true, dirty = null, unsaved = () => false, app = false } = {}) {
+  // app: the sheet inside the app root's dialog host, as index.html has it, behind it the workspace with one open
+  // project buffer; the switch makes the workspace inert as settings.js wires it.
+  document.body.innerHTML = app ? `<div id="app"><aside id="bw-sidebar"><button id="doc">Notes</button></aside><div class="bw-workbar"><nav id="bw-tabs"><button id="tab">notes.md</button></nav></div>
+    <section class="bw-chat"><textarea id="bw-prompt"></textarea></section><section id="bw-workspace"><textarea id="buffer">draft</textarea></section><div id="bw-dialog"><div id="sheet"></div></div></div>` : '<div id="sheet"></div>';
   const sheet = document.querySelector('#sheet');
   const t = { open: true, selects: [], statuses: [], toasts: [], reloads: 0, select: null, status: null, unsavedAsked: [] };
   const api = { profiles: {
@@ -32,7 +37,7 @@ function boot({ ready = async () => true, dirty = null, unsaved = () => false } 
     status: () => { t.status = later(); t.statuses.push(t.status); return t.status.promise; },
   } };
   t.switcher = createProfileSwitch({ api, beforeSwitch: ready, blocked: () => dirty, unsaved: () => { t.unsavedAsked.push(t.selects.length); return unsaved(); }, reload: () => { t.reloads++; }, toast: (text, kind) => t.toasts.push([text, kind]),
-    plain: error => error.message, isOpen: () => t.open });
+    plain: error => error.message, isOpen: () => t.open, ...(app ? { workspace: () => workspaceRegions(document.getElementById('app')) } : {}) });
   t.nodes = () => ({ select: t.selectNode, button: t.button, status: t.statusNode, currentId: 'p1', profiles: PROFILES });
   t.attach = () => { const n = draw(sheet); t.selectNode = n.select; t.button = n.button; t.statusNode = n.status; t.elsewhere = n.elsewhere; t.switcher.attach(t.nodes()); };
   t.attach();
@@ -171,16 +176,17 @@ test('(e) after a failure focus comes back to Switch only if the person stayed',
   assert.equal(document.activeElement, t.button, 'focus back on the redrawn Switch');
 });
 
-// A select can take seconds, and the app behind Settings stays usable: a project file typed into meanwhile lives
-// only in the window, and the reload would drop it (beforeunload does not save project buffers).
-test('(f) work typed while the select is pending: no reload, the status line says how to finish', async () => {
+// The second guard, forced: work that turns unsaved while the select is pending can no longer be saved (main has
+// rotated the generation; owned saves are refused), and the reload would drop it.
+test('(f) work unsaved after the select anyway: no reload, the status line says copy it and restart, not save', async () => {
   let typed = false;
   const t = boot({ unsaved: () => typed });
   await t.press();
   typed = true; // Escape would not stop main; the person types into an open project file meanwhile
   t.select.resolve({ profileId: 'p2' }); await flush();
   assert.equal(t.reloads, 0, 'the unsaved edit is not reloaded away');
-  assert.equal(t.statusNode.textContent, '“Second” is open. Save your files, then restart Barkdown to use it.');
+  assert.equal(t.statusNode.textContent, STRANDED);
+  assert.doesNotMatch(t.statusNode.textContent, /save your files/i);
   assert.match(t.statusNode.className, /\berr\b/);
   assert.equal(t.button.hasAttribute('aria-busy'), false);
   assert.equal(document.activeElement, t.button, 'focus stays on Switch');
@@ -194,7 +200,7 @@ test('(f) the same with the sheet closed mid-switch: one toast, no reload, no fo
   t.open = false; t.button.blur(); typed = true; // Switch → Escape → typing in a project file
   t.select.resolve({ profileId: 'p2' }); await flush();
   assert.equal(t.reloads, 0);
-  assert.deepEqual(t.toasts, [['“Second” is open. Save your files, then restart Barkdown to use it.', 'error']]);
+  assert.deepEqual(t.toasts, [[STRANDED, 'error']]);
   assert.notEqual(document.activeElement, t.button);
 });
 
@@ -206,7 +212,7 @@ test('(f) work typed while a select fails but main says it opened after all: no 
   typed = true;
   t.status.resolve({ profileId: 'p2' }); await flush();
   assert.equal(t.reloads, 0);
-  assert.equal(t.statusNode.textContent, '“Second” is open. Save your files, then restart Barkdown to use it.');
+  assert.equal(t.statusNode.textContent, STRANDED);
   assert.equal(document.activeElement, t.button);
   // Closed sheet on the same path: one toast.
   const u = boot({ unsaved: () => typed });
@@ -215,7 +221,7 @@ test('(f) work typed while a select fails but main says it opened after all: no 
   u.select.reject(new Error('The answer was lost.')); await flush();
   u.status.resolve({ profileId: 'p2' }); await flush();
   assert.equal(u.reloads, 0);
-  assert.deepEqual(u.toasts, [['“Second” is open. Save your files, then restart Barkdown to use it.', 'error']]);
+  assert.deepEqual(u.toasts, [[STRANDED, 'error']]);
 });
 
 test('(f) nothing typed meanwhile: unsaved work is asked again after the select, then it reloads as before', async () => {
@@ -231,4 +237,70 @@ test('(f) nothing typed meanwhile: unsaved work is asked again after the select,
   u.status.resolve({ profileId: 'p2' }); await flush();
   assert.deepEqual(u.unsavedAsked, [1]);
   assert.equal(u.reloads, 1);
+});
+
+// A browser gives an inert subtree no focus and no input; jsdom does not implement inert, so typing here follows
+// the browser: keys reach a buffer only when no ancestor is inert. The project buffer turns dirty on input.
+function buffers() {
+  const buffer = document.querySelector('#buffer');
+  let dirty = 0;
+  buffer.addEventListener('input', () => { dirty = 1; });
+  const type = (node, text) => { if (node.closest('[inert]')) return false; node.focus(); node.value += text; node.dispatchEvent(new Event('input', { bubbles: true })); return true; };
+  return { buffer, type, dirtyCount: () => dirty };
+}
+const regions = () => workspaceRegions(document.getElementById('app'));
+
+test('(g) while the select is pending the workspace is inert, the sheet is not: typing into a project buffer is impossible', async () => {
+  let work;
+  const saving = later();
+  const t = boot({ app: true, ready: () => saving.promise, unsaved: () => work.dirtyCount() > 0 });
+  work = buffers();
+  await t.press();
+  assert.equal(document.querySelector('[inert]'), null, 'not inert while the open work is being saved');
+  saving.resolve(true); await flush();
+  assert.deepEqual(regions().map(node => node.hasAttribute('inert')), regions().map(() => true), 'every region but the dialog host');
+  assert.ok(['#bw-sidebar', '.bw-workbar', '.bw-chat', '#bw-workspace'].every(sel => document.querySelector(sel).closest('[inert]')));
+  assert.equal(document.querySelector('#bw-dialog').hasAttribute('inert'), false);
+  assert.equal(document.activeElement, t.button, 'focus stays on Switch, in the sheet');
+  assert.equal(work.type(work.buffer, ' typed meanwhile'), false);
+  assert.equal(work.buffer.value, 'draft');
+  assert.equal(work.dirtyCount(), 0);
+  t.select.resolve({ profileId: 'p2' }); await flush();
+  assert.equal(t.reloads, 1, 'nothing unsaved: it reloads');
+  assert.ok(document.querySelector('#bw-workspace').hasAttribute('inert'), 'still inert up to the reload');
+});
+
+test('(g) the select fails: the workspace is given back as it was and focus is on Switch', async () => {
+  const t = boot({ app: true });
+  const work = buffers();
+  document.querySelector('.bw-workbar').setAttribute('inert', ''); // inert for its own reason before the switch
+  await t.press();
+  assert.ok(document.querySelector('#bw-workspace').hasAttribute('inert'));
+  t.select.reject(new Error('Refused.')); await flush();
+  assert.ok(document.querySelector('#bw-workspace').hasAttribute('inert'), 'still inert while main is asked whether it opened');
+  t.status.resolve({ profileId: 'p1' }); await flush();
+  assert.equal(t.statusNode.textContent, 'Not switched: Refused. “First” is still open.');
+  assert.deepEqual(regions().filter(node => node.hasAttribute('inert')).map(node => node.className), ['bw-workbar'], 'only what was inert before');
+  assert.equal(document.activeElement, t.button);
+  assert.equal(work.type(work.buffer, '!'), true, 'the buffer takes typing again');
+  // A sheet closed mid-switch gives the workspace back too, with its one toast.
+  const u = boot({ app: true });
+  await u.press();
+  u.open = false; u.button.blur();
+  u.select.reject(new Error('Refused.')); await flush();
+  u.status.resolve({ profileId: 'p1' }); await flush();
+  assert.equal(document.querySelector('[inert]'), null);
+  assert.deepEqual(u.toasts, [['Not switched: Refused. “First” is still open.', 'error']]);
+});
+
+test('(g) the unsaved guard fires anyway: no reload, the workspace is given back to copy from, and it says copy and restart', async () => {
+  const t = boot({ app: true, unsaved: () => true }); // forced: something turned unsaved without a key reaching it
+  await t.press();
+  t.select.resolve({ profileId: 'p2' }); await flush();
+  assert.equal(t.reloads, 0);
+  assert.equal(document.querySelector('[inert]'), null, 'the text can be selected and copied');
+  assert.equal(t.statusNode.textContent, STRANDED);
+  assert.match(t.statusNode.textContent, /Copy it somewhere safe, then restart Barkdown\.$/);
+  assert.doesNotMatch(t.statusNode.textContent, /save your files/i);
+  assert.equal(document.activeElement, t.button);
 });
