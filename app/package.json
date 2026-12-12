@@ -42,7 +42,7 @@
     "shots": "npm run build && node tests/status-shots-isolated.mjs",
     "shots:isolated": "npm run shots",
     "shots:sync-locked": "npm run build && SYNC_SETTINGS_SHOTS=../docs/images/sync-settings node tests/sync-settings-locked.live.mjs",
-    "test:goals": "node --test tests/goals.test.mjs tests/goal-provider.test.mjs tests/goal-service.test.mjs tests/goal-process.test.mjs tests/goal-worker-agent.test.mjs tests/goal-recovery.test.mjs tests/goal-coordinator.test.mjs tests/goal-coordinator-native.test.mjs",
+    "test:goals": "node --test tests/goals.test.mjs tests/goal-sheet.test.mjs tests/goal-provider.test.mjs tests/goal-service.test.mjs tests/goal-process.test.mjs tests/goal-worker-agent.test.mjs tests/goal-recovery.test.mjs tests/goal-coordinator.test.mjs tests/goal-coordinator-native.test.mjs",
     "test:goal-ui": "npm run build && node tests/goal-ui.live.mjs",
     "test:paper-host": "node tests/paper-host.test.mjs",
     "test:paper-host:isolated": "npm run build && node tests/status-shots-isolated.mjs tests/paper-host.live.mjs",
