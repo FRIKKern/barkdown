@@ -13,7 +13,7 @@ const body = html.slice(html.indexOf('<body'), html.indexOf('<script src="dist/a
 const dom = new JSDOM(`<!doctype html>${body}</body>`, { url: 'http://localhost', pretendToBeVisual: true });
 for (const name of ['window', 'document', 'HTMLElement', 'customElements', 'CustomEvent', 'Event', 'InputEvent', 'KeyboardEvent', 'Node', 'MutationObserver', 'getComputedStyle', 'innerWidth', 'innerHeight']) globalThis[name] = dom.window[name];
 window.barkdown = {};
-const { attachMentionPicker, provideOpenPanes, NO_NOTE_MATCHES, PAPER_CHECKING, PAPER_FAILED, PAPER_UNSURE } = await import('../renderer/src/note-mention.js');
+const { attachMentionPicker, provideOpenPanes, mentionLibraryLanded, NO_NOTE_MATCHES, PAPER_CHECKING, PAPER_FAILED, PAPER_UNSURE } = await import('../renderer/src/note-mention.js');
 const { state } = await import('../renderer/src/state.js');
 const { createLibraryRefresh } = await import('../renderer/src/library-refresh.js');
 
@@ -30,7 +30,8 @@ const api = {
 };
 const reports = [];
 const refreshLibrary = createLibraryRefresh({ state, api, report: message => reports.push(message),
-  render: () => { if (renderThrows) { renderThrows = false; throw new Error('render failed after the library answered'); } } });
+  // As in index.js: the refresh's render redraws Pages and the badge, then tells the open mention pickers.
+  render: () => { if (renderThrows) { renderThrows = false; throw new Error('render failed after the library answered'); } mentionLibraryLanded?.(); } });
 provideOpenPanes(() => [], { refresh: refreshLibrary });
 
 const $ = selector => document.querySelector(selector);
@@ -206,3 +207,97 @@ test('the answer keeps the screen reader on the note the person moved to while i
   assert.equal(t.input.value, 'see @[Field notes] ');
   t.done();
 });
+
+// One listing, not two. Guard: retry() asks `refreshLibrary({ join: true })` (library-refresh.js returns the listing
+// already in flight instead of starting another, whose start would throw the earlier one away as superseded).
+test('Try again while a badge, Pages or sync refresh is in flight joins that listing: one Paper listing, one answer', async () => {
+  const t = await boot();
+  const badge = refreshLibrary(); // the account badge's Try again (or Pages, or sync follow) is asking the library
+  assert.equal(listings.length, 1);
+  t.type('see @zebra');
+  t.press('Enter');
+  await t.settle();
+  assert.equal(listings.length, 1, 'Try again joined the listing in flight: exactly one api.barkpark.list() call');
+  assert.deepEqual(t.rows(), [PAPER_CHECKING]);
+  answerPaper(listings[0], [{ id: 'p9', title: 'Zebra crossing', paperOwner: 'o1' }]);
+  assert.equal((await badge).status, 'ready', 'the badge keeps its own answer: it was not superseded');
+  await t.settle();
+  assert.deepEqual(t.rows(), ['Zebra crossing'], 'the picker shows what that listing found; no Try again row');
+  assert.deepEqual(t.heard.slice(t.heard.indexOf(PAPER_CHECKING)), [PAPER_CHECKING, '1 note'], '"Checking" once, the answer once');
+  t.done();
+});
+
+// No final answer from a superseded listing. Guard: library-refresh.js `follow()` waits for the refresh that superseded
+// a joined one (or takes the answer it already gave), so the picker stays "Checking" and settles on the newest answer.
+for (const order of ['the background refresh answers first', 'the Try again listing answers first']) {
+  test(`Try again superseded by a background refresh that succeeds shows its notes, said once (${order})`, async () => {
+    const t = await boot();
+    t.type('see @zebra');
+    t.press('Enter');
+    await t.settle();
+    assert.equal(listings.length, 1);
+    const background = refreshLibrary(); // e.g. sync follow saw the library change: Try again's listing is superseded
+    assert.equal(listings.length, 2);
+    if (order.startsWith('the background')) {
+      answerPaper(listings[1], [{ id: 'p9', title: 'Zebra crossing', paperOwner: 'o1' }]); await background; await t.settle();
+      assert.deepEqual(t.rows(), [PAPER_CHECKING], 'the picker that asked keeps saying Checking until its own answer');
+      listings[0].reject(new Error('503 Service Unavailable')); await t.settle();
+    } else {
+      listings[0].reject(new Error('503 Service Unavailable')); await t.settle();
+      assert.deepEqual(t.rows(), [PAPER_CHECKING], 'a superseded listing is not the answer: still Checking');
+      assert.equal(t.hint(), null, 'and the old failure is not shown');
+      answerPaper(listings[1], [{ id: 'p9', title: 'Zebra crossing', paperOwner: 'o1' }]); await background; await t.settle();
+    }
+    assert.equal(state.barkparkLibraryError, null);
+    assert.deepEqual(t.rows(), ['Zebra crossing'], 'the newer listing\'s note is shown and Try again is gone');
+    assert.equal(t.hint(), null);
+    assert.deepEqual(t.heard.slice(t.heard.indexOf(PAPER_CHECKING)), [PAPER_CHECKING, '1 note'], 'one announcement for the answer');
+    assert.equal(listings.length, 2, 'nothing asked again');
+    assert.equal(document.activeElement, t.input);
+    t.done();
+  });
+}
+
+// Guard: the landed hook (`mentionLibraryLanded()` → landed()) redraws an open picker after any refresh.
+test('an open picker shows what a background refresh listed, and says it once', async () => {
+  const t = await boot();
+  t.type('see @zebra');
+  assert.deepEqual(t.rows(), ['Try listing Paper notes again']);
+  await t.settle(); // the status region's first sentence is heard before the refresh starts
+  const said = t.heard.length;
+  const background = refreshLibrary();
+  answerPaper(listings[0], [{ id: 'p9', title: 'Zebra crossing', paperOwner: 'o1' }]); await background; await t.settle();
+  assert.deepEqual(t.rows(), ['Zebra crossing'], 'no Try again row once the library answered');
+  assert.equal(t.chosen(), 'Zebra crossing');
+  assert.deepEqual(t.heard.slice(said), ['1 note'], 'one message');
+  t.done();
+});
+
+// Guards: retry() joins (one listing), and landed() / retry() draw nothing in a closed picker.
+test('a picker closed while its Try again waits on a background refresh draws and says nothing when it lands', async () => {
+  const t = await boot();
+  const badge = refreshLibrary();
+  t.type('see @zebra');
+  t.press('Enter');
+  await t.settle();
+  assert.equal(listings.length, 1, 'joined the badge listing');
+  const elsewhere = $('#bw-send');
+  elsewhere.focus(); // the person left the message box: the picker closes
+  assert.equal(t.menu.hidden, true);
+  await t.settle();
+  const said = t.heard.length, drawn = t.list.innerHTML;
+  const background = refreshLibrary(); // and a newer refresh supersedes the joined one
+  answerPaper(listings[1], [{ id: 'p9', title: 'Zebra crossing', paperOwner: 'o1' }]); await background;
+  listings[0].reject(new Error('503 Service Unavailable')); await badge; await t.settle();
+  assert.equal(t.menu.hidden, true, 'the picker stays closed');
+  assert.equal(t.list.innerHTML, drawn, 'nothing is drawn');
+  assert.equal(t.input.hasAttribute('aria-expanded'), false);
+  assert.equal(t.heard.length, said, 'nothing is said');
+  assert.equal(document.activeElement, elsewhere, 'focus stays where the person went');
+  assert.equal(listings.length, 2);
+  t.input.focus();
+  t.type('see @zebra');
+  assert.deepEqual(t.rows(), ['Zebra crossing'], 'opened again, it shows the library as the newest refresh left it');
+  t.done();
+});
+

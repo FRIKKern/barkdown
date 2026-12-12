@@ -29,8 +29,14 @@ let pickers = 0; // numbers each picker's ids
 const SAVE_WAIT_MS = 4000;
 // The mounted tab controllers (index.js owns them); a send asks the ones showing a mentioned note to finish saving.
 let openPanes = () => [];
-// The library refresh (library-refresh.js; index.js owns it): the picker's Try again asks it once.
+// The library refresh (library-refresh.js; index.js owns it): the picker's Try again joins a listing already in flight
+// ({ join: true }), or asks once.
 let refreshLibrary = null;
+// Every attached picker's redraw. index.js calls `mentionLibraryLanded()` from the library refresh's render, the hook
+// Pages and the account badge redraw from, so an open picker shows what any refresh listed.
+const landedHooks = new Set();
+// A picker that fails to redraw never breaks the refresh that Pages and the badge are waiting on.
+export function mentionLibraryLanded() { for (const hook of landedHooks) { try { hook(); } catch (error) { console.warn('Mention picker redraw failed', error); } } }
 export const provideOpenPanes = (list, { refresh } = {}) => { openPanes = list; if (refresh) refreshLibrary = refresh; };
 export const PAPER_CHECKING = 'Checking Paper notes…';
 export const PAPER_FAILED = 'Paper notes could not be listed, so some may be missing.';
@@ -208,15 +214,25 @@ export function attachMentionPicker(input, getChat, onChange) {
     open.index = kept >= 0 ? kept : onAction ? (rows > items.length ? items.length : 0) : was ? Math.min(prior, Math.max(0, rows - 1)) : 0;
     draw();
   }
-  // Try again: asks the library once (a second Enter while it is asked does nothing), then shows the newest answer in
-  // the picker that asked, if it is still open on the same chat and library. The answer never moves focus.
+  // Any library refresh landed (Pages, sync, the badge, another picker): an open picker shows the library as it is now.
+  // A picker that is asking says nothing until its own answer settles (one message); a closed one draws nothing.
+  function landed() {
+    if (!open || menu.hidden || libraryPhase(check) === 'checking') return;
+    if (!owned()) { close(); return; }
+    if (check.unsure) check = { ...check, unsure: false }; // a refresh that finished answers what the throw left open
+    update();
+  }
+  landedHooks.add(landed);
+  // Try again: joins the listing already in flight, or asks the library once (a second Enter while it is asked does
+  // nothing), then shows the newest refresh's answer (library-refresh.js waits for a refresh that superseded it) in the
+  // picker that asked, if it is still open on the same chat and library. The answer never moves focus.
   async function retry() {
     if (!owned() || libraryPhase(check) === 'checking' || !refreshLibrary) return;
     const ask = { request: ++checks };
     check = { scope: open.scope, checking: ask, unsure: false };
     update();
     let answer;
-    try { answer = await refreshLibrary(); } catch { answer = { status: 'unknown' }; }
+    try { answer = await refreshLibrary({ join: true }); } catch { answer = { status: 'unknown' }; }
     if (ask.request !== checks) return; // an older Try again's late answer never replaces a newer one
     const unsure = answer?.status === 'unknown';
     check = { scope: check.scope, checking: null, unsure };
@@ -274,5 +290,5 @@ export function attachMentionPicker(input, getChat, onChange) {
   input.addEventListener('input', update);
   input.addEventListener('click', update);
   input.addEventListener('blur', close);
-  return { close, destroy() { close(); input.removeEventListener('keydown', keydown); input.removeEventListener('beforeinput', noteBefore); input.removeEventListener('input', prune); input.removeEventListener('input', update); input.removeEventListener('click', update); input.removeEventListener('blur', close); menu.remove(); status.remove(); for (const name of ['aria-autocomplete', 'aria-controls', 'aria-activedescendant', 'aria-expanded']) input.removeAttribute(name); } };
+  return { close, destroy() { close(); landedHooks.delete(landed); input.removeEventListener('keydown', keydown); input.removeEventListener('beforeinput', noteBefore); input.removeEventListener('input', prune); input.removeEventListener('input', update); input.removeEventListener('click', update); input.removeEventListener('blur', close); menu.remove(); status.remove(); for (const name of ['aria-autocomplete', 'aria-controls', 'aria-activedescendant', 'aria-expanded']) input.removeAttribute(name); } };
 }
