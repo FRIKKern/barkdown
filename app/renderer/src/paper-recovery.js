@@ -83,7 +83,7 @@ export async function openDeletedNotes({ refresh, openPaper }) {
           // A failed answer does not mean no copy was made: the request may have landed. Saying so is the truth,
           // and pressing again is safe, because a retry of this note's request opens the same copy.
           try { paper = await api.barkpark.recoverNote(r.key, binding); }
-          catch (error) { if (current()) say(`Could not confirm a copy of “${title}”: ${sentence(error)} A copy may have been made. Press the button again: it opens that copy and never makes a second one.`); reload = focusBack = true; return; }
+          catch (error) { if (current()) say(`Could not confirm a copy of “${title}”: ${sentence(error)} A copy may have been made. Pressing the button again is safe: it never makes a second copy.`); reload = focusBack = true; return; }
           if (!current()) return;
           let listed = true;
           try { await refresh(); } catch { listed = false; }

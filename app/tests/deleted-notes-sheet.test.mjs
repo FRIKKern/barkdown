@@ -69,7 +69,7 @@ test('(a) a recovery whose answer failed never says it worked: a copy may exist,
   t.row('b').querySelector('[data-recover]').click();
   calls.recoverNote.shift().reject(new Error('The app stopped answering'));
   await flush();
-  assert.match(t.status.textContent, /^Could not confirm a copy of “Field notes”: The app stopped answering\. A copy may have been made\. Press the button again: it opens that copy and never makes a second one\.$/);
+  assert.match(t.status.textContent, /^Could not confirm a copy of “Field notes”: The app stopped answering\. A copy may have been made\. Pressing the button again is safe: it never makes a second copy\.$/);
   assert.equal(t.opened.papers.length, 0);
   assert.equal($('#bw-toasts').textContent, '', 'no toast says it was recovered');
   assert.equal(calls.deletedNotes.length, 1, 'the list is read again, so a copy that did land shows as Open recovered copy');
