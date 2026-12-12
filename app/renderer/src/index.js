@@ -81,7 +81,10 @@ function openSettings(onChange, options = {}) {
     if (dirtyCount()) return 'Save your project files before switching profiles.';
     await api.state.save(serialise());
     return true;
-  } });
+  },
+  // Asked again right before the reload into the other profile, without a word: work typed while main was
+  // opening it lives only in this window (project buffers are not saved on unload).
+  unsavedWork: () => dirtyCount() > 0 || [...controllers.values()].some(controller => controller.isDirty?.()) });
 }
 
 // ---------- helpers ----------

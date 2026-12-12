@@ -49,7 +49,7 @@ const selectHtml = (id, options, extra = '') => `<span class="bw-select"><select
 const switchHtml = (id, label, help = '') => `<label class="bw-set bw-set-switch" for="${id}"><span class="bw-set-text"><b>${esc(label)}</b>${help ? `<small>${help}</small>` : ''}</span><span class="bw-switch"><input type="checkbox" id="${id}" role="switch"><i></i></span></label>`;
 const setting = (title, help, control, opts = {}) => `<div class="bw-set ${opts.stack ? 'bw-set-stack' : ''}"><div class="bw-set-text"><b>${esc(title)}</b>${help ? `<small>${help}</small>` : ''}</div><div class="bw-set-ctl">${control}</div></div>`;
 
-export function openSettings(onChange, { pane = 'general', section = null, beforeProfileSwitch = async () => true } = {}) {
+export function openSettings(onChange, { pane = 'general', section = null, beforeProfileSwitch = async () => true, unsavedWork = () => false } = {}) {
   const s = state.settings;
   const p = s.providers || {};
   const original = { theme: s.theme || 'system', chatWidth: s.chatWidth || 60 };
@@ -322,7 +322,7 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
   const stopProgress = api.portable?.onProgress?.(event => { const n = q(event.action === 'export' ? '#profile-export-status' : '#profile-import-status'); if (n && phases[event.phase]) n.textContent = phases[event.phase]; else if (!n) stopProgress?.(); });
   // Refusal reasons are read by a person: the internal code stays in the log.
   const plain = withoutCode;
-  const profileSwitch = createProfileSwitch({ api, beforeSwitch: beforeProfileSwitch, reload: () => window.location.reload(), toast, plain, isOpen: () => !closed,
+  const profileSwitch = createProfileSwitch({ api, beforeSwitch: beforeProfileSwitch, unsaved: unsavedWork, reload: () => window.location.reload(), toast, plain, isOpen: () => !closed,
     blocked: () => dirty ? 'Save or cancel Settings changes before switching profiles.' : null });
   const loadProfiles = () => profileSwitch.load(showProfiles);
   const showProfiles = status => {
