@@ -11,17 +11,58 @@ const api = window.barkdown;
 const DIM = '\x1b[2m', WARN = '\x1b[33m', ERR = '\x1b[31m', RESET = '\x1b[0m';
 
 export function mountTerminal(tab, host, ctx) {
-  const pane = el(`<div class="bw-pane bw-terminal"><div class="bw-path" id="path"></div><div class="bw-term-search" id="search" hidden><input id="search-q" aria-label="Find in terminal" placeholder="Find"><button type="button" id="search-prev" title="Previous (Shift+Enter)">${iconHtml('arrow-left', 12)}</button><button type="button" id="search-next" title="Next (Enter)">${iconHtml('arrow-right', 12)}</button><button type="button" id="search-close" title="Close (Escape)">${iconHtml('x', 12)}</button></div><div class="bw-term-host" id="term"><div class="bw-term-surface" id="surface"></div></div><div class="bw-term-mirror" id="mirror" hidden><div class="bw-term-mirror-head"><span class="bw-muted">Assistant ran</span><span class="bw-muted" id="mirror-count"></span><div class="bw-spacer"></div><button type="button" class="bw-icon-button" id="mirror-toggle" title="Collapse" aria-expanded="true">${iconHtml('chevron-down', 12)}</button><button type="button" class="bw-icon-button" id="mirror-clear" title="Clear the assistant's commands">${iconHtml('x', 12)}</button></div><div class="bw-term-mirror-body" id="mirror-body" tabindex="0" role="log" aria-label="Commands the assistant ran in this chat"></div></div></div>`);
+  const pane = el(`<div class="bw-pane bw-terminal" role="region"><div class="bw-path" id="path"></div><p class="bw-term-status" id="status" role="status" aria-live="polite" aria-atomic="true"></p><div class="bw-term-search" id="search" hidden><input id="search-q" aria-label="Find in terminal" placeholder="Find"><button type="button" id="search-prev" title="Previous (Shift+Enter)" aria-label="Previous match">${iconHtml('arrow-left', 12)}</button><button type="button" id="search-next" title="Next (Enter)" aria-label="Next match">${iconHtml('arrow-right', 12)}</button><button type="button" id="search-close" title="Close (Escape)" aria-label="Close find">${iconHtml('x', 12)}</button></div><div class="bw-term-host" id="term"><div class="bw-term-surface" id="surface"></div></div><div class="bw-term-mirror" id="mirror" hidden><div class="bw-term-mirror-head"><span class="bw-muted">Assistant ran</span><span class="bw-muted" id="mirror-count"></span><div class="bw-spacer"></div><button type="button" class="bw-icon-button" id="mirror-toggle" title="Collapse" aria-expanded="true">${iconHtml('chevron-down', 12)}</button><button type="button" class="bw-icon-button" id="mirror-clear" title="Clear the assistant's commands">${iconHtml('x', 12)}</button></div><div class="bw-term-mirror-body" id="mirror-body" tabindex="0" role="log" aria-label="Commands the assistant ran in this chat"></div></div></div>`);
   host.appendChild(pane);
   const q = s => pane.querySelector(s);
-  let session = null, destroyed = false, starting = null, uncertain = false, observer = null;
+  let session = null, destroyed = false, starting = null, uncertain = false, observer = null, checked = false;
   // ctx.engine lets a test hand in a fake terminal; otherwise xterm.js loads.
   const ready = ctx.engine ? Promise.resolve(ctx.engine()) : createTerminal();
   let term = null, fit = null, search = null, themeOf = null;
   // The platform decides the copy and paste keys; a test may hand in both the platform and a clipboard.
   const platform = ctx.platform || (/mac/i.test(navigator.platform || '') ? 'darwin' : /win/i.test(navigator.platform || '') ? 'win32' : 'linux');
   const clipboard = ctx.clipboard || navigator.clipboard;
-  const say = (text, color = DIM) => term?.write(`${color}${text}${RESET}\r\n`);
+  const say = (text, color = DIM) => { if (!destroyed) term?.write(`${color}${text}${RESET}\r\n`); };
+  // Its name, for the pane and the emulator's input: a screen reader says which shell and folder it is in.
+  const nameOf = () => { const root = session?.cwd || ctx.folder(), where = root ? basename(root) : 'the home folder'; return session && !uncertain ? `${session.shell} terminal in ${where}` : !checked ? `Terminal in ${where}` : uncertain ? `Terminal in ${where}, shutdown unverified` : `Terminal in ${where}, no shell running`; };
+  const rename = name => { pane.setAttribute('aria-label', name); term?.textarea?.setAttribute('aria-label', name); };
+  rename(nameOf());
+  // A short spoken line (copied, could not copy). A new node each time, so the same words twice are said twice.
+  const announce = text => { if (destroyed) return; const line = document.createElement('span'); line.textContent = text; q('#status').replaceChildren(line); };
+  // Focus that has to wait for the shell is a promise to the person who asked for it. It lapses when they press a
+  // key or the pointer anywhere outside the terminal surface before it comes due, and on a closed or hidden tab.
+  // say, announce and renderPath check `destroyed` themselves; destroy() drops the claim, so a closed tab never focuses.
+  let claim = null;
+  function askFocus() {
+    claim?.drop();
+    const mine = { lapsed: false };
+    const lapse = event => { if (!q('#term').contains(event.target)) mine.lapsed = true; };
+    document.addEventListener('keydown', lapse, true); document.addEventListener('pointerdown', lapse, true);
+    mine.drop = () => { document.removeEventListener('keydown', lapse, true); document.removeEventListener('pointerdown', lapse, true); if (claim === mine) claim = null; };
+    return (claim = mine);
+  }
+  function takeFocus() {
+    const mine = claim; if (!mine) return;
+    mine.drop();
+    if (mine.lapsed || pane.hidden) return;
+    term?.focus();
+  }
+  // Copy: once per selection (a drag changes it many times), spoken only when the clipboard took it, and only the
+  // newest copy speaks: an older one that settles late does not overwrite it.
+  const copyDelay = ctx.copyDelay ?? 200;
+  let copies = 0, copyTimer = null, copiedSelection = null;
+  const copiedWords = text => { const lines = text.split(/\r?\n/).length; return lines > 1 ? `Copied ${lines} lines` : `Copied ${text.length} character${text.length === 1 ? '' : 's'}`; };
+  async function copy(text) {
+    const mine = ++copies;
+    let failure = null;
+    try { if (typeof clipboard?.writeText !== 'function') throw new Error('the clipboard is not available here'); await clipboard.writeText(text); }
+    catch (error) { failure = error; }
+    if (mine !== copies) return;
+    if (!failure) { announce(copiedWords(text)); return; }
+    const reason = String(failure?.message || '').replace(/\.$/, '') || 'no reason was given';
+    if (copiedSelection === text) copiedSelection = null; // selecting it again tries again
+    announce(`Could not copy: ${reason}`);
+    say(`Could not copy the selection: ${reason}. Select the text again to retry.`, ERR);
+  }
   // The assistant's commands: appended to the strip, never to the shell's screen. The newest stays in view.
   let mirrored = 0;
   function mirrorLine(className, text, command = false) {
@@ -35,12 +76,18 @@ export function mountTerminal(tab, host, ctx) {
   const size = () => term ? { cols: term.cols, rows: term.rows } : { cols: 80, rows: 24 };
 
   function renderPath() {
+    if (destroyed) return;
     const root = session?.cwd || ctx.folder();
-    q('#path').innerHTML = `<span class="bw-muted">${iconHtml('terminal', 12)} ${session ? esc(session.shell) : 'Terminal'} · ${root ? esc(basename(root)) : 'no working folder (home)'}</span><div class="bw-spacer"></div>${search ? `<button type="button" class="bw-icon-button" data-act="find" title="Find (⌘F)">${iconHtml('search', 12)}</button>` : ''}<button type="button" class="bw-icon-button" data-act="clear" title="Clear">${iconHtml('minus', 12)}</button><button type="button" class="bw-icon-button" data-act="restart" title="${session ? 'Restart the shell' : 'Start the shell'}">${iconHtml('rotate-cw', 12)}</button>`;
+    // The bar is redrawn when the shell starts, stops or exits; a button that had focus has it again afterwards.
+    const focused = q('#path').contains(document.activeElement) ? document.activeElement.dataset?.act : null;
+    const startLabel = session ? 'Restart the shell' : 'Start the shell';
+    q('#path').innerHTML = `<span class="bw-muted">${iconHtml('terminal', 12)} ${session ? esc(session.shell) : 'Terminal'} · ${root ? esc(basename(root)) : 'no working folder (home)'}</span><div class="bw-spacer"></div>${search ? `<button type="button" class="bw-icon-button" data-act="find" title="Find (⌘F)" aria-label="Find in terminal" aria-keyshortcuts="Meta+F Control+F">${iconHtml('search', 12)}</button>` : ''}<button type="button" class="bw-icon-button" data-act="clear" title="Clear" aria-label="Clear the screen">${iconHtml('minus', 12)}</button><button type="button" class="bw-icon-button" data-act="restart" title="${startLabel}" aria-label="${startLabel}">${iconHtml('rotate-cw', 12)}</button>`;
+    rename(nameOf());
+    if (focused) q(`[data-act="${focused}"]`)?.focus();
     q('#path').title = root || '';
     if (q('[data-act="find"]')) q('[data-act="find"]').onclick = openSearch;
     q('[data-act="clear"]').onclick = () => { term?.clear(); term?.focus(); };
-    q('[data-act="restart"]').onclick = async () => { await initializing; await start(true); };
+    q('[data-act="restart"]').onclick = async () => { askFocus(); await initializing; await start(true); };
   }
 
   async function start(restart = false) {
@@ -48,14 +95,22 @@ export function mountTerminal(tab, host, ctx) {
     starting = (async () => {
       try {
         await ready;
-        if (session && restart) { await api.term.stop(session); session = null; }
+        if (destroyed) return;
+        // A stop that failed may still have landed: the old shell is neither running nor stopped for sure, so its
+        // input is blocked and the name says so until Restart checks again.
+        if (session && restart) {
+          try { await api.term.stop(session); }
+          catch (error) { uncertain = true; say(`Could not verify the old shell stopped: ${error.message}. Input is blocked; press Restart to check again.`, ERR); renderPath(); claim?.drop(); return; }
+          session = null; uncertain = false;
+          if (destroyed) return;
+        }
         if (session) return;
         const next = await api.term.start(tab.id, ctx.folder(), ctx.chatId, size());
         if (destroyed) { await api.term.stop(next); return; }
         session = next; uncertain = false;
         say(`${session.shell} in ${session.cwd}`);
       } catch (error) { say(`Could not start a shell: ${error.message}`, ERR); }
-      renderPath(); term?.focus();
+      renderPath(); takeFocus();
     })();
     try { await starting; } finally { starting = null; }
   }
@@ -84,7 +139,12 @@ export function mountTerminal(tab, host, ctx) {
     term.onData(data => { if (session && !uncertain) api.term.write(session, data).catch(error => say(error.message, ERR)); });
     term.onResize(({ cols, rows }) => { if (session) api.term.resize(session, cols, rows).catch(() => {}); });
     // Copy on select, like a terminal: a selection made with the mouse lands on the clipboard.
-    term.onSelectionChange(() => { const text = term.getSelection(); if (text) clipboard?.writeText(text).catch(() => {}); });
+    term.onSelectionChange(() => {
+      clearTimeout(copyTimer); copyTimer = null;
+      const text = term.getSelection();
+      if (!text) { copiedSelection = null; return; }
+      copyTimer = setTimeout(() => { copyTimer = null; const settled = term.getSelection(); if (settled && settled !== copiedSelection) { copiedSelection = settled; copy(settled); } }, copyDelay);
+    });
     // Off macOS the terminal follows Windows Terminal: Ctrl+V (and Ctrl+Shift+V) pastes, Ctrl+C copies when text is
     // selected and interrupts when none is, Ctrl+Shift+C always copies. On macOS ⌘C and ⌘V are the system's own.
     // The emulator's own paste wraps the text in bracketed-paste marks when the shell asked for them.
@@ -96,7 +156,7 @@ export function mountTerminal(tab, host, ctx) {
       if (e.metaKey && !e.altKey && key === 'k') { term.clear(); return true; }
       if (platform !== 'darwin' && e.ctrlKey && !e.altKey && !e.metaKey) {
         if (key === 'v') { e.preventDefault?.(); paste(); return true; }
-        if (key === 'c' && (e.shiftKey || term.getSelection())) { e.preventDefault?.(); const text = term.getSelection(); if (text) clipboard?.writeText(text).catch(() => {}); term.clearSelection?.(); return true; }
+        if (key === 'c' && (e.shiftKey || term.getSelection())) { e.preventDefault?.(); const text = term.getSelection(); if (text) copy(text); term.clearSelection?.(); return true; }
       }
       return false;
     };
@@ -109,16 +169,19 @@ export function mountTerminal(tab, host, ctx) {
     renderPath();
   }).catch(error => { q('#term').textContent = 'The terminal emulator could not start: ' + error.message; });
 
+  askFocus();
   const initializing = api.term.status(tab.id, ctx.chatId).then(async result => {
+    checked = true;
     if (destroyed) return;
     await ready;
+    if (destroyed) return;
     if (result.state === 'new') await start();
-    else if (result.state === 'running') { session = result.session; say(`${session.shell} in ${session.cwd} (still running)`); renderPath(); api.term.resize(session, size().cols, size().rows).catch(() => {}); }
+    else if (result.state === 'running') { claim?.drop(); session = result.session; say(`${session.shell} in ${session.cwd} (still running)`); renderPath(); api.term.resize(session, size().cols, size().rows).catch(() => {}); }
     else {
-      uncertain = result.state !== 'stopped'; session = result.session || null; renderPath();
+      claim?.drop(); uncertain = result.state !== 'stopped'; session = result.session || null; renderPath();
       say(uncertain ? 'Previous shell shutdown is unverified. Use Start to check again; input is blocked.' : 'Previous shell stopped; its process tree is verified closed. Press Start to open a new shell.', uncertain ? ERR : DIM);
     }
-  }).catch(error => { uncertain = true; say(`Could not verify the previous shell: ${error.message}`, ERR); });
+  }).catch(error => { checked = true; claim?.drop(); if (destroyed) return; uncertain = true; say(`Could not verify the previous shell: ${error.message}`, ERR); rename(nameOf()); });
 
   return {
     el: pane, type: 'terminal', tab,
@@ -153,6 +216,6 @@ export function mountTerminal(tab, host, ctx) {
       try { await api.term.stop(session); session = null; uncertain = false; return true; }
       catch (error) { uncertain = true; say(`Could not verify shutdown: ${error.message}. The tab remains open.`, ERR); return false; }
     },
-    destroy() { destroyed = true; off(); observer?.disconnect(); if (session) api.term.stop(session).catch(() => {}); try { term?.dispose(); } catch {} pane.remove(); },
+    destroy() { destroyed = true; claim?.drop(); clearTimeout(copyTimer); off(); observer?.disconnect(); if (session) api.term.stop(session).catch(() => {}); try { term?.dispose(); } catch {} pane.remove(); },
   };
 }

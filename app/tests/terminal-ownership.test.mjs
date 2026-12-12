@@ -272,10 +272,10 @@ test('terminal UI distinguishes fresh/restored shells, keeps launch cwd and reje
   assert.deepEqual(press(win, { key: 'c', ctrlKey: true }), { claimed: false, prevented: false }, 'Ctrl+C without a selection reaches the shell as an interrupt');
   assert.equal(writes.length, before + 1, 'a copy writes nothing to the shell');
   winTab.destroy();
-  // Copy on select: a selection made with the mouse lands on the clipboard.
+  // Copy on select: a selection made with the mouse lands on the clipboard once it settles (tests/terminal-tab.test.mjs).
   const sel = fakeEngine(), selBoard = { text: 'before', readText: async () => selBoard.text, writeText: async value => { selBoard.text = value; } };
-  const selTab = mountTerminal({ id: 'same' }, host, { ...ctx, engine: () => sel.engine, platform: 'win32', clipboard: selBoard }); await delay(5);
-  sel.engine.term.selection = 'two words'; sel.handlers.selection.forEach(fn => fn()); await delay(0); assert.equal(selBoard.text, 'two words');
+  const selTab = mountTerminal({ id: 'same' }, host, { ...ctx, engine: () => sel.engine, platform: 'win32', clipboard: selBoard, copyDelay: 5 }); await delay(5);
+  sel.engine.term.selection = 'two words'; sel.handlers.selection.forEach(fn => fn()); await delay(25); assert.equal(selBoard.text, 'two words');
   selTab.destroy();
   const mac = fakeEngine(), macTab = mountTerminal({ id: 'same' }, host, { ...ctx, engine: () => mac.engine, platform: 'darwin', clipboard: board });
   await delay(5);
