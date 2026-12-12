@@ -32,6 +32,8 @@ export function mountPaper(tab, host, ctx) {
   // every later open would offer back words they chose to throw away.
   let markedHere = false;
   let deletionPending = false, deleted = false;
+  // A cloud sync removed this note here (P4, #7): editing stops while its unsaved words are kept (removedBySync).
+  let removedBySync = false, removing = false;
   let canvas = null;
   let positionReady = false, positionIntent = 0, cancelPositionRestore = () => {};
   const scroller = q('#current');
@@ -65,7 +67,7 @@ export function mountPaper(tab, host, ctx) {
   const hasUnsavedWork = () => Boolean(preparationLock || quitLock || hasUnsavedContent());
   const currentConnection = () => state.settings?.barkpark?.connectionIdentity;
   const connectionChanged = () => navigationMismatch || Boolean(paper?.connectionIdentity && paper.connectionIdentity !== currentConnection());
-  const writesOn = () => Boolean(state.settings?.barkpark?.writes) && !connectionChanged() && !deletionPending && !deleted;
+  const writesOn = () => Boolean(state.settings?.barkpark?.writes) && !connectionChanged() && !deletionPending && !deleted && !removedBySync;
   const writeUnavailable = () => connectionChanged() ? 'Restore this Paper’s original connection to use this action.' : 'Barkpark writes are off';
 
   // Send what is still pending and wait, at most timeoutMs, for it to arrive. True when nothing is left unsaved.
@@ -477,6 +479,19 @@ export function mountPaper(tab, host, ctx) {
   }
 
   let loadFailed = false;
+  // The removed state a deleted note shows: no editor, no edits, a notice with what can be recovered.
+  function showRemoved(notice) {
+    deleted = true; presence.stop(); canvas?.remove(); canvas = null; outline.watch(null);
+    q('#title').disabled = true;
+    q('#agent-edit').innerHTML = ''; q('#proposals').innerHTML = ''; q('#links').innerHTML = '';
+    q('#banner').innerHTML = ''; q('#meta').textContent = '';
+    setSaveState('Deleted');
+    q('#canvas-host').innerHTML = `<div class="bw-reference-notice" role="status">${notice}</div>`;
+    const recovery = q('[data-deleted-notes]');
+    if (recovery) recovery.onclick = () => ctx.openDeletedNotes?.();
+    renderPath();
+  }
+
   async function load({ rebind = false, readOwner, quiet = false } = {}) {
     if (hasUnsavedWork()) {
       tab.path = [...mountedPath]; tab.source = mountedSource;
@@ -592,7 +607,7 @@ export function mountPaper(tab, host, ctx) {
       if (!view || !current() || q('#sync-conflict [data-sync-conflict]')) return;
       q('#sync-conflict').append(syncConflictCard(view, { resolve: (key, choice) => api.sync.resolve(key, choice), done: (_result, message) => { if (!current()) return; toast(message); load({ quiet: true }); } }));
     }).catch(() => {});
-    deleted = false;
+    deleted = false; removedBySync = false;
     rev = paper.rev;
     lastAcked = paper.blocks || [];
     tab.title = paper.title;
@@ -683,14 +698,50 @@ export function mountPaper(tab, host, ctx) {
         q('#banner').innerHTML = '<div class="bw-conflict">Deletion is unconfirmed. Open Deleted notes to check it or recover a separate copy.</div>';
         return;
       }
-      deleted = true; presence.stop(); canvas?.remove(); canvas = null; outline.watch(null);
-      q('#title').disabled = true;
-      q('#agent-edit').innerHTML = ''; q('#proposals').innerHTML = ''; q('#links').innerHTML = '';
-      q('#banner').innerHTML = ''; q('#meta').textContent = '';
-      setSaveState('Deleted');
-      q('#canvas-host').innerHTML = '<div class="bw-reference-notice" role="status"><p>This note was deleted. Its snapshot is retained; you can recover a separate copy.</p><button class="bw-btn" data-deleted-notes>Deleted notes</button></div>';
-      q('[data-deleted-notes]').onclick = () => ctx.openDeletedNotes?.();
-      renderPath();
+      showRemoved('<p>This note was deleted. Its snapshot is retained; you can recover a separate copy.</p><button class="bw-btn" data-deleted-notes>Deleted notes</button>');
+    },
+    // A cloud sync removed this note from this computer's library (P4, #7; renderer/src/sync-follow.js). The tab
+    // shows the removed state a local deletion shows. Words not saved yet are kept first, as a retained draft (the
+    // store a failed save and quit use), and editing stops before that, so nothing is typed into a note that is gone.
+    // Until the words are kept nothing on screen goes: if keeping them fails, they stay, read-only, and the tab will
+    // not close. A later sync that brings the note back reloads it (refresh).
+    async removedBySync(changedId) {
+      if (destroyed || deleted || removing || !canvas || !paper) return;
+      if (changedId && changedId !== 'bp:' + slug() && changedId !== slug()) return;
+      const id = slug(), generation = loadGeneration, editor = canvas;
+      const current = () => !destroyed && generation === loadGeneration && canvas === editor && id === slug();
+      removing = true;
+      try {
+        // The run names what it removed; a later run may already have brought the note back.
+        let present = true;
+        try { present = Boolean(await fetchPaper()); } catch { present = false; }
+        if (!current()) return;
+        if (present) { removing = false; return controller.refresh(changedId); }
+        removedBySync = true;
+        canvas.setAttribute('editable', 'false'); q('#title').disabled = true; renderEditState(); renderPath();
+        setSaveState('Removed by sync', 'error');
+        // A save already under way fails now (its note is gone); let it finish before the words are read.
+        const started = Date.now();
+        while (saving && current() && Date.now() - started < 6000) await new Promise(resolve => setTimeout(resolve, 50));
+        if (!current()) return;
+        const unsaved = Boolean(composing.size || titleDirty || pendingRetry || saving || canvas.hasPendingChanges?.());
+        let kept = false;
+        if (unsaved) {
+          try {
+            const receipt = await retainRecovery();
+            if (!receipt?.key || !receipt.current) throw new Error('The words changed while they were being kept.');
+            kept = true;
+          } catch (error) {
+            if (!current()) return;
+            q('#banner').innerHTML = `<div class="bw-conflict" data-removed-by-sync><strong>This note was deleted on another device, and sync removed it here.</strong> Your unsaved words could not be kept as a retained draft (${esc(errorMessage(error))}). They stay on screen, read-only: copy them before you close this tab.</div>`;
+            return;
+          }
+          if (!current()) return;
+        }
+        pendingRetry = null; titleDirty = false; q('#conflict').innerHTML = ''; q('#sync-conflict').innerHTML = '';
+        showRemoved(`<p>This note was deleted on another device, and sync removed it here.${kept ? ' Your unsaved words are kept as a retained draft.' : ''}</p>${kept ? '<button class="bw-btn" data-retained-drafts>View retained drafts</button>' : ''}`);
+        q('[data-retained-drafts]')?.addEventListener('click', () => ctx.openRetainedDrafts?.());
+      } finally { removing = false; }
     },
     async renameTitle(title) {
       if (destroyed || !paper || !canvas) throw new Error('Wait for this Paper to open before renaming it.');
@@ -732,6 +783,8 @@ export function mountPaper(tab, host, ctx) {
     },
     async refresh(changedId) {
       if (changedId && changedId !== 'bp:' + slug() && changedId !== slug()) return;
+      // A note shown as deleted comes back when a later sync restores it; a note still gone stays as it is.
+      if (deleted && !canvas) return load({ quiet: true });
       // A read tool may open this pane and finish its edit before the first
       // bundle/load mounts. Replay that notification once there is a canvas;
       // absence during loading is not an older editor capability failure.

@@ -15,13 +15,18 @@
 //   edit in flight is never replaced; its save meets the 412 and the conflict card.
 // - A run that names more documents than it lists (`more`) refreshes every open
 //   paper, since any of them may be among the rest.
+// - A paper the run removed here (every entry naming it is `deleted`) is told so with its tab's `removed()`:
+//   it shows the removed state a local deletion shows, after keeping unsaved words as a retained draft. A tab
+//   without `removed()`, or a run with `more`, refreshes instead.
+// - A tab and a document are the same paper when their ids are, `drafts.` set aside on both sides: a local
+//   note's tab is `drafts.<id>`.
 // - Ids only: the status carries no content and never the token.
 
 // The paper id a tab shows for a synced document id: a draft's twin is the same paper.
 export const paperId = docId => String(docId || '').replace(/^drafts\./, '');
 
 // `refreshLibrary()` reloads Pages. `openPapers()` lists the open paper tabs as
-// `{ id, refresh(id) }`. Returns `follow(status)`, which reports what it did.
+// `{ id, refresh(id), removed?(id) }`. Returns `follow(status)`, which reports what it did.
 export function createSyncFollower({ refreshLibrary, openPapers }) {
   let followedRun = null, followedChoice = null;
   const act = changed => {
@@ -29,13 +34,22 @@ export function createSyncFollower({ refreshLibrary, openPapers }) {
     if (!documents.length && !changed?.more) return { library: false, papers: [] };
     void Promise.resolve().then(refreshLibrary).catch(() => {});
     const ids = new Set(documents.map(doc => paperId(doc.docId)).filter(Boolean));
-    const papers = [];
+    // Removed only when nothing the run names for that paper is still there (a note and its draft twin).
+    const kept = new Set(documents.filter(doc => doc.deleted !== true).map(doc => paperId(doc.docId)));
+    const papers = [], removed = [];
     for (const tab of openPapers()) {
-      if (!changed.more && !ids.has(tab.id)) continue;
+      const id = paperId(tab.id);
+      if (!changed.more && !ids.has(id)) continue;
       papers.push(tab.id);
-      void Promise.resolve().then(() => tab.refresh(tab.id)).catch(() => {});
+      const gone = ids.has(id) && !kept.has(id) && typeof tab.removed === 'function';
+      if (gone) removed.push(tab.id);
+      void Promise.resolve().then(() => gone ? tab.removed(tab.id) : tab.refresh(tab.id)).catch(() => {});
     }
-    return { library: true, papers };
+    return { library: true, papers, ...(removed.length ? { removed } : {}) };
+  };
+  const merge = (done, result) => {
+    done.library ||= result.library; done.papers.push(...result.papers);
+    if (result.removed) (done.removed ||= []).push(...result.removed);
   };
   return function follow(status) {
     const done = { library: false, papers: [] };
@@ -43,15 +57,13 @@ export function createSyncFollower({ refreshLibrary, openPapers }) {
     const run = status.runner;
     if (run?.lastRunAt && run.lastRunAt !== followedRun) {
       followedRun = run.lastRunAt;
-      const result = act(run.last?.changed);
-      done.library ||= result.library; done.papers.push(...result.papers);
+      merge(done, act(run.last?.changed));
     }
     const choice = status.settled;
     const choiceKey = choice?.seq ? `${choice.at}#${choice.seq}` : null;
     if (choiceKey && choiceKey !== followedChoice) {
       followedChoice = choiceKey;
-      const result = act(choice.changed);
-      done.library ||= result.library; done.papers.push(...result.papers);
+      merge(done, act(choice.changed));
     }
     return done;
   };
