@@ -451,3 +451,4 @@ h1,h2,h3,p{margin:0}
 .bw-agent-copy pre{white-space:pre;overflow-x:auto}.bw-agent-copy s{color:var(--bw-muted)}
 /* Daily notes: a daily note's path bar steps to the previous or next day (daily-note.js). */
 .bw-daily-nav{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin-left:6px;min-width:0}.bw-daily-nav button{white-space:nowrap}.bw-daily-missing{display:inline-flex;align-items:center;gap:2px;color:var(--bw-muted);white-space:nowrap}.bw-daily-missing[hidden]{display:none}
+.bw-sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}.bw-transcript:focus{outline:0}.bw-transcript:focus-visible{outline:2px solid var(--bw-accent);outline-offset:-2px}

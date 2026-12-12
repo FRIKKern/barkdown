@@ -152,7 +152,7 @@ export function runningLabel(t) {
   }
 }
 
-function describeTool(t) {
+export function describeTool(t) {
   const input = t.input || {};
   switch (t.tool) {
     case 'Read': return `Read ${input.file_path || input.path || ''}`;

@@ -17,6 +17,7 @@ import { captureManagedView, mergeManagedView } from './managed-workspace.js';
 import { el, esc, iconHtml, renderIcons, toast, basename, errorMessage } from './ui.js';
 import { state, load, save, pauseWorkspaceSaves, serialise, newChat, newTab, currentChat, activeTab, touch, chatTitleFrom } from './state.js';
 import { transcriptHtml, handleAgentEvent, respondApproval, providerFor, formatDuration, sendMessage, cancelRun } from './conversation.js';
+import { createTranscriptVoice, replaceKeepingFocus } from './transcript-voice.js';
 import { provideOpenPanes } from './note-mention.js';
 import { mountDocument } from './tabs/document.js';
 import { mountPaper } from './tabs/paper.js';
@@ -345,6 +346,8 @@ function startFolderChat(folder) {
 
 async function chooseFolder() { return mainComposer.chooseFolder(); }
 
+// What the main transcript says to a screen reader: each reply, step and question once (transcript-voice.js).
+const transcriptVoice = createTranscriptVoice(q('#bw-transcript-voice'));
 const closedSteps = new Set();
 function openConversationTarget(target, chat, manual = true) {
   if (state.current !== chat.id) switchChat(chat.id);
@@ -399,12 +402,13 @@ function renderChat() {
   const transcript = q('#bw-transcript');
   const footer = chat.events.length && !chat.following ? `<button class="bw-follow-action" id="bw-latest">Go to latest activity →</button>` : '';
   const atBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 80;
-  transcript.innerHTML = (chat.parent ? `<div class="bw-chat-parent"><button data-parent="${esc(chat.parent)}" ${state.chats[chat.parent] ? '' : 'disabled'}>From ${esc(state.chats[chat.parent]?.title || chat.parentTitle || 'deleted conversation')}</button></div>` : '') + transcriptHtml(chat, { footer });
+  replaceKeepingFocus(transcript, (chat.parent ? `<div class="bw-chat-parent"><button data-parent="${esc(chat.parent)}" ${state.chats[chat.parent] ? '' : 'disabled'}>From ${esc(state.chats[chat.parent]?.title || chat.parentTitle || 'deleted conversation')}</button></div>` : '') + transcriptHtml(chat, { footer }));
   transcript.querySelector('[data-parent]')?.addEventListener('click', () => switchChat(chat.parent));
   bindTranscript(transcript, chat);
   if (atBottom || chat.runId) transcript.scrollTop = transcript.scrollHeight;
   mainComposer?.render();
   q('#bw-run-state').hidden = !chat.runId;
+  transcriptVoice.follow(chat);
 }
 
 
