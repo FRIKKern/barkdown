@@ -85,6 +85,8 @@ export async function renderSyncSettings(box, sync) {
     if (line.textContent === text && line.classList.contains('ok') === (kind === 'ok') && line.classList.contains('err') === (kind === 'error')) return;
     line.textContent = text; line.classList.toggle('ok', kind === 'ok'); line.classList.toggle('err', kind === 'error');
   };
+  // A field marked invalid stops being so once the person changes it.
+  const unmark = event => event.target?.removeAttribute?.('aria-invalid');
   const conflicts = () => { const list = box.querySelector('.bw-sync-conflicts'); if (list) renderSyncSection(list, sync); };
 
   function drawConnected(value, notice = null) {
@@ -122,6 +124,8 @@ export async function renderSyncSettings(box, sync) {
       box.querySelector(`#${id}-server`)?.focus();
     };
     const unlock = box.querySelector('.bw-sync-unlock');
+    // Typing a new token takes back the mark; the status line keeps saying what happened.
+    if (unlock) unlock.oninput = unmark;
     if (unlock) unlock.onsubmit = async event => {
       event.preventDefault();
       const input = unlock.querySelector('[name="token"]'), button = unlock.querySelector('[type="submit"]');
@@ -158,6 +162,7 @@ export async function renderSyncSettings(box, sync) {
         <div class="bw-set"><div class="bw-set-text"><span class="bw-status bw-sync-state" id="${id}-status" role="status" aria-live="polite" tabindex="-1"></span></div><div class="bw-set-ctl"><button type="submit" class="bw-btn">Connect</button></div></div>
       </form>`;
     const form = box.querySelector('form');
+    form.oninput = unmark;
     const words = describeSync({ connected: false });
     say(notice?.text || words.text, notice?.kind ?? words.kind);
     form.onsubmit = async event => {
