@@ -50,6 +50,8 @@ async function syncOnce({ store, profileId, cloud, local, now = Date.now, limit,
   let pull = null, push = null;
   try {
     pull = await pullChanges({ store, profileId, cloud, local: localSide, now, ...extra, changed: pulledChanges });
+    // Pictures an earlier run could not fetch are tried again; a note rewritten here is a change the window follows.
+    if (typeof localSide.retryPictures === 'function') for (const doc of await localSide.retryPictures()) pull.changed.push(doc);
     push = await pushChanges({ store, profileId, cloud, local: localSide, now, ...extra });
   } catch (error) {
     if (!String(error?.code || '').startsWith('sync_')) throw error;
@@ -173,8 +175,12 @@ function changedDocuments(pull, push) {
 
 function mediaSummary(media) {
   if (!media) return null;
-  const skipped = media.skipped.map(s => ({ type: s.type, docId: s.docId, direction: s.direction, reason: s.reason, ...(s.status ? { status: s.status } : {}) }));
-  return { uploaded: media.uploaded, downloaded: media.downloaded, skipped: skipped.length, documents: skipped.slice(0, CHANGED_LIMIT) };
+  const plain = s => ({ type: s.type, docId: s.docId, direction: s.direction, reason: s.reason, ...(s.status ? { status: s.status } : {}) });
+  const skipped = media.skipped.map(plain);
+  // `missing`: notes whose pictures have not crossed yet, from this run or an earlier one (sync-media.js keeps them).
+  const missing = (media.missing || []).map(plain);
+  const notes = new Set(missing.map(m => JSON.stringify([m.type, m.docId]))).size;
+  return { uploaded: media.uploaded, downloaded: media.downloaded, skipped: skipped.length, documents: skipped.slice(0, CHANGED_LIMIT), missing: notes, missingDocuments: missing.slice(0, CHANGED_LIMIT) };
 }
 
 function summary(result, pulledChanges) {

@@ -317,15 +317,19 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
     if (content) bases.save(k, rev, content); else bases.drop(k);
     state.documents[k] = { type, docId: d, rev: content ? rev : null, localRev: content ? localRev : null, cursor: state.documents[k]?.cursor ?? null, deleted: !content };
   };
-  const writeLocal = async (id, content) => {
-    await local.write({ ...content, _id: id, _type: type });
+  // `ifLocalRev`: the note here must still be the one the person was shown; fetching a picture first takes time (sync-media.js).
+  const writeLocal = async (id, content, ifLocalRev) => {
+    try { await local.write({ ...content, _id: id, _type: type }, ifLocalRev === undefined ? {} : { ifLocalRev }); } catch (error) {
+      if (error?.code === 'sync_local_moved') refresh(sideNow(await local.getDocument(type, id), type), null);
+      throw error;
+    }
     const saved = await local.getDocument(type, id);
     if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
     return saved._rev;
   };
   if (choice === 'theirs') {
     if (!remote) { if (localDoc) await local.remove(type, docId); settle(key, docId, null, null, null); }
-    else { const theirs = authored(contentOf(remote), type); settle(key, docId, remote._rev, await writeLocal(docId, theirs), theirs); }
+    else { const theirs = authored(contentOf(remote), type); settle(key, docId, remote._rev, await writeLocal(docId, theirs, localDoc?._rev ?? null), theirs); }
   } else {
     if (sent.deleted) settle(key, docId, null, null, null);
     else settle(key, docId, sent.rev, localDoc._rev, authored(contentOf(localDoc), type));

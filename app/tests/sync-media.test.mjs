@@ -1,6 +1,7 @@
 // P4 A4 (#7): pictures travel with cloud sync (main/sync-media.js).
 // A cloud and two computers' local runtimes are contract fakes on port 0
-// (tests/fixtures/sync-barkpark-fake.mjs), with Barkpark's ordinary media routes.
+// (tests/fixtures/sync-barkpark-fake.mjs), with Barkpark's media routes (the v1 upload
+// dedupes by sourceId and bytes within the dataset). The review's findings: sync-media-review.test.mjs.
 // No real or production Barkpark is contacted, and no token is real.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,6 +28,8 @@ const image = (id, src) => ({ id, _type: 'block', type: 'image', src, alt: 'A pi
 const fields = doc => { const { _id, _type, _rev, _updatedAt, body, preview, ...rest } = doc; return structuredClone(rest); };
 const mediaRequests = (server, method) => server.requests.filter(r => r.path.startsWith('/media/') && (!method || r.method === method));
 const TICK_MS = 60_001;
+// Any media upload route: the plain one or v1, flat or scoped.
+const UPLOAD = /\/media\/(?:.*\/)?upload$/;
 
 // One computer: its own profile store and local runtime, syncing with `cloudServer`.
 async function computer(t, cloudServer, name) {
@@ -50,7 +53,7 @@ async function setup(t) {
   return { cloudServer, laptop: await computer(t, cloudServer, 'laptop') };
 }
 // The bytes behind a cloud or local picture address.
-const bytesAt = (server, src) => server.media.get(decodeURIComponent(new URL(src).pathname.slice('/media/files/'.length)))?.bytes ?? null;
+const bytesAt = (server, src) => { const m = new URL(src).pathname.match(/\/media\/files\/(.+)$/); return m ? server.media.get(decodeURIComponent(m[1]))?.bytes ?? null : null; };
 
 test('addresses: only this library’s files and the cloud’s own files are pictures to move', () => {
   assert.equal(localPath('http://127.0.0.1:53123/media/files/a.png'), '/media/files/a.png');
@@ -60,6 +63,7 @@ test('addresses: only this library’s files and the cloud’s own files are pic
   assert.equal(localPath('data:image/png;base64,AAAA'), null);
   assert.equal(cloudRef('https://cloud.test/media/files/a.png', 'https://cloud.test'), 'https://cloud.test/media/files/a.png');
   assert.equal(cloudRef('https://cdn.test/media/files/a.png', 'https://cloud.test'), null, 'another server’s file is left as it is');
+  assert.equal(cloudRef('https://cloud.test/w/acme/p/notes/media/files/a.png', 'https://cloud.test'), 'https://cloud.test/w/acme/p/notes/media/files/a.png', 'a workspace’s own address');
   assert.match(sourceIdOf(sha1(PICTURE)), /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/, 'a valid Barkpark source id');
 });
 
@@ -72,19 +76,19 @@ test('push: a picture is uploaded to the cloud before the note that shows it, an
   assert.equal(result.push.created, 1);
   assert.deepEqual([result.media.uploaded, result.media.skipped], [1, []]);
 
-  // One upload, through the ordinary route, deduplicated by a stable source id.
+  // One upload, through Barkpark's v1 upload in the synced workspace and project, named by a stable source id.
   assert.equal(cloudServer.uploads.length, 1);
   const [upload] = cloudServer.uploads;
-  assert.deepEqual([upload.dataset, upload.dedupe, upload.sourceId, upload.name], ['production', 'true', sourceIdOf(sha1(PICTURE)), 'beach.png']);
+  assert.deepEqual([upload.route, Object.keys(upload.fields), upload.sourceId, upload.name], ['/w/acme/p/notes/v1/media/production/upload', ['sourceId'], sourceIdOf(sha1(PICTURE)), 'beach.png']);
   assert.ok(upload.bytes.equals(PICTURE));
   // The upload came before the write that names it.
   const order = cloudServer.requests.map(r => r.path);
-  const uploadAt = order.indexOf('/media/upload'), writeAt = order.findIndex(p => /\/data\/mutate\//.test(p));
+  const uploadAt = order.findIndex(p => UPLOAD.test(p)), writeAt = order.findIndex(p => /\/data\/mutate\//.test(p));
   assert.ok(uploadAt >= 0 && writeAt > uploadAt, `upload (${uploadAt}) before the note write (${writeAt})`);
 
   // The cloud note shows the cloud's own file; the note here keeps its local address.
   const cloudSrc = cloudServer.get('note', 'trip').blocks[1].src;
-  assert.ok(cloudSrc.startsWith(cloudServer.url + '/media/files/'), cloudSrc);
+  assert.ok(cloudSrc.startsWith(cloudServer.url + '/w/acme/p/notes/media/files/'), cloudSrc);
   assert.ok(bytesAt(cloudServer, cloudSrc).equals(PICTURE));
   assert.equal(laptop.localServer.get('note', 'trip').blocks[1].src, localSrc);
   // Neither the cloud nor the local token is written into the media state.
@@ -107,14 +111,14 @@ test('dedupe: syncing again uploads nothing, the same picture in another note up
   assert.equal(cloudServer.uploads.length, 1);
   laptop.tick();
 
-  // An edit to the words of the note re-sends the note, not the picture, and reads nothing from the library.
+  // An edit to the words of the note re-sends the note, not the picture; the picture here is read once, to check its bytes.
   const localReads = mediaRequests(laptop.localServer, 'GET').length;
   laptop.localServer.put('note', 'trip', { ...fields(laptop.localServer.get('note', 'trip')), blocks: [text('b1', 'At the beach at noon'), image('i1', localSrc)] });
   const again = await laptop.sync();
   assert.equal(again.status, 'synced');
   assert.equal(again.push.pushed, 1);
   assert.equal(cloudServer.uploads.length, 1, 'no new upload');
-  assert.equal(mediaRequests(laptop.localServer, 'GET').length, localReads, 'the picture was not read again');
+  assert.equal(mediaRequests(laptop.localServer, 'GET').length, localReads + 1, 'the picture was read once in the run, to check its bytes');
   assert.equal(cloudServer.get('note', 'trip').blocks[0].text, 'At the beach at noon');
   laptop.tick();
 
@@ -147,8 +151,8 @@ test('a picture that can’t be read here is skipped and reported; the note and 
   assert.equal(result.media.uploaded, 1);
   assert.deepEqual(result.media.skipped, [{ type: 'note', docId: 'trip', direction: 'up', reason: 'missing', status: 404 }]);
   const cloudNote = cloudServer.get('note', 'trip');
-  assert.equal(cloudNote.blocks[0].src, missing, 'the unreadable picture keeps the address it had');
-  assert.ok(cloudNote.blocks[1].src.startsWith(cloudServer.url + '/media/files/'));
+  assert.equal(cloudNote.blocks[0].src, '', 'the unreadable picture goes up without an address, never this computer’s');
+  assert.ok(cloudNote.blocks[1].src.startsWith(cloudServer.url + '/w/acme/p/notes/media/files/'));
   assert.equal(cloudNote.blocks[2].text, 'Words');
   assert.ok(cloudServer.get('note', 'plain'));
 });
@@ -156,14 +160,14 @@ test('a picture that can’t be read here is skipped and reported; the note and 
 test('a picture the cloud won’t take is skipped and reported; an unreachable cloud ends the run offline and the next run sends it', async t => {
   const { cloudServer, laptop } = await setup(t);
   laptop.localServer.put('note', 'trip', { title: 'Trip', blocks: [image('i1', laptop.localServer.putMedia('huge.png', PICTURE))] });
-  cloudServer.refuseNext(413, 'payload_too_large', /^\/media\/upload$/);
+  cloudServer.refuseNext(413, 'payload_too_large', UPLOAD);
   const refused = await laptop.sync();
   assert.equal(refused.status, 'synced');
   assert.deepEqual(refused.media.skipped, [{ type: 'note', docId: 'trip', direction: 'up', reason: 'refused', status: 413 }]);
   laptop.tick();
 
   laptop.localServer.put('note', 'later', { title: 'Later', blocks: [image('i2', laptop.localServer.putMedia('later.png', OTHER))] });
-  cloudServer.refuseNext(503, 'unavailable', /^\/media\/upload$/);
+  cloudServer.refuseNext(503, 'unavailable', UPLOAD);
   const offline = await laptop.sync();
   assert.equal(offline.status, 'offline');
   assert.equal(cloudServer.get('note', 'later'), null, 'no note lands with a picture that is not there');
@@ -190,7 +194,7 @@ test('pull: a cloud picture is fetched into this library, the note here points a
   // The same bytes under a second cloud name: one file here (SHA-1).
   assert.equal(laptop.localServer.get('note', 'again').blocks[0].src, localSrc);
   assert.equal(laptop.localServer.uploads.length, 1);
-  assert.deepEqual([laptop.localServer.uploads[0].dedupe, laptop.localServer.uploads[0].sourceId], ['true', sourceIdOf(sha1(PICTURE))]);
+  assert.deepEqual([laptop.localServer.uploads[0].route, Object.keys(laptop.localServer.uploads[0].fields), laptop.localServer.uploads[0].sourceId], ['/v1/media/production/upload', ['sourceId'], sourceIdOf(sha1(PICTURE))]);
   // The cloud note is untouched, and is not pushed back.
   assert.equal(cloudServer.get('note', 'harbour').blocks[1].src, cloudSrc);
   assert.equal(result.push.pushed + result.push.created, 0);
@@ -257,7 +261,8 @@ test('the runner reports moved and skipped pictures by id, without addresses or 
   const runner = createSyncRunner({ store: () => laptop.store, profileId: () => PROFILE, cloud: () => laptop.cloudOptions, local: () => laptop.localOptions, now: laptop.now, setTimer: () => 0, clearTimer: () => {}, onStatus: s => statuses.push(s) });
   assert.equal((await runner.run()).status, 'synced');
   const last = runner.status().last;
-  assert.deepEqual(last.media, { uploaded: 1, downloaded: 0, skipped: 1, documents: [{ type: 'note', docId: 'trip', direction: 'up', reason: 'missing', status: 404 }] });
+  const gone = { type: 'note', docId: 'trip', direction: 'up', reason: 'missing', status: 404 };
+  assert.deepEqual(last.media, { uploaded: 1, downloaded: 0, skipped: 1, documents: [gone], missing: 1, missingDocuments: [gone] });
   const published = JSON.stringify(statuses);
   for (const secret of ['cloud-token', 'local-token', '/media/files/']) assert.ok(!published.includes(secret), `status carries no ${secret}`);
   assert.ok(cloudServer.uploads.length === 1);

@@ -290,8 +290,14 @@ test('the words for each state', () => {
   // Pictures a run could not copy (main/sync-media.js) are named by how many notes hold them.
   const skipped = docIds => ({ state: 'synced', last: { media: { uploaded: 0, downloaded: 0, skipped: docIds.length, documents: docIds.map(docId => ({ type: 'note', docId, direction: 'up', reason: 'missing', status: 404 })) } } });
   assert.equal(words({ state: 'synced', last: { media: { uploaded: 2, downloaded: 1, skipped: 0, documents: [] } } }), 'Up to date with the cloud library.');
-  assert.equal(words(skipped(['trip'])), 'Up to date with the cloud library, except pictures in one note that couldn’t be copied. Their words synced; the pictures are tried again when the note changes.');
-  assert.equal(words(skipped(['trip', 'trip', 'album'])), 'Up to date with the cloud library, except pictures in 2 notes that couldn’t be copied. Their words synced; the pictures are tried again when the note changes.');
+  const yet = n => `Up to date with the cloud library, except pictures in ${n} that couldn’t be copied yet. Their words synced; every sync tries the pictures again.`;
+  assert.equal(words(skipped(['trip'])), yet('one note'));
+  assert.equal(words(skipped(['trip', 'trip', 'album'])), yet('2 notes'));
+  // Finding 7 (#231 review): a later run that skipped nothing new still names the notes whose pictures are missing,
+  // and a run where they all arrived is up to date again.
+  const still = { type: 'note', docId: 'trip', direction: 'down', reason: 'missing', status: 404 };
+  assert.equal(words({ state: 'synced', last: { media: { uploaded: 0, downloaded: 0, skipped: 0, documents: [], missing: 1, missingDocuments: [still] } } }), yet('one note'));
+  assert.equal(words({ state: 'synced', last: { media: { uploaded: 0, downloaded: 1, skipped: 0, documents: [], missing: 0, missingDocuments: [] } } }), 'Up to date with the cloud library.');
   assert.equal(words({ state: 'synced' }, { unlocked: false }), 'This computer can’t unlock the saved token. Enter the token again to keep syncing; nothing is sent until then.');
   // A status from #212's handlers (configured, no `connected`) reads as connected.
   assert.equal(describeSync({ configured: true }).text, 'Connected. The first sync starts in a moment.');

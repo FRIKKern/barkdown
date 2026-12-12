@@ -35,11 +35,24 @@
 // a `_rev` anchors on the first revision that captured it (a delete repeats the
 // last `_rev`). Unknown or unreadable document: 404; a rev the document never
 // had: 404 with details.parameter "sinceRev".
-// Media, as Barkpark's ordinary routes: `POST /media/upload` (multipart `file`,
-// `dataset`, `dedupe`, `source_id`) answers 201 with the file's `url`
-// (`/media/files/<path>`), or 200 with the file already there when `source_id`
-// matches one or, with `dedupe=true`, its SHA-1 does; `GET /media/files/<path>`
-// serves the bytes. Every upload is kept in `uploads` with the fields it sent.
+// Media, as Barkpark's routes behave (barkpark api/lib/barkpark_web/controllers/v1/media_controller.ex):
+// - `POST /v1/media/<dataset>/upload` (flat: the Default workspace and project) and
+//   `POST /w/<ws>/p/<proj>/v1/media/<dataset>/upload` (that workspace and project),
+//   multipart `file` and optional `sourceId`. Dedupe is always on: a file in the same
+//   workspace and dataset with this `sourceId`, or with the same bytes, answers
+//   200 `{ result, existing: true }` and stores nothing; else 201 `{ result }`.
+//   `result.url` is `/media/files/<path>`, under `/w/<ws>/p/<proj>` on the scoped
+//   route. A `sourceId` outside `[A-Za-z0-9][A-Za-z0-9._:-]{0,199}` is a 422
+//   `validation_failed` (`MediaFile.valid_source_id?/1`), not ignored.
+// - The ordinary `POST /media/upload` reads `file` and `dataset` only: it ignores
+//   `dedupe` and `source_id` and stores every upload in the Default project, as the
+//   real route does (barkpark MediaController.upload).
+// - `GET /media/files/<path>` and `GET /w/<ws>/p/<proj>/media/files/<path>` serve the
+//   bytes with their content type. `forbidMedia(path)` answers 403 for one file, as
+//   Barkpark's per-file access check does; `streamMedia` serves without a length;
+//   `failMedia` answers an error with a large body; `onMediaRead` runs before a file
+//   is served. `mediaSent` counts the bytes each file actually put on the wire.
+// Every upload is kept in `uploads` with the route and the fields it sent.
 import http from 'node:http';
 import crypto from 'node:crypto';
 
@@ -55,8 +68,11 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
   const revisions = []; // { id, key, action, rev, content, timestamp }
   const idempotency = new Map(); // key -> { body, status, data }
   const refusedWrites = new Map(); // doc id -> { status, code }: every write naming it is refused
-  const media = new Map(); // path -> { bytes, mime, sha1, sourceId }
-  const uploads = []; // { name, mime, dataset, dedupe, sourceId, bytes }
+  const media = new Map(); // path -> { bytes, mime, sha1, sourceId, workspace, project, dataset, stream, fail }
+  const uploads = []; // { route, workspace, project, dataset, name, mime, sourceId, fields, bytes }
+  const forbidden = new Set(); // media paths answered 403
+  const mediaSent = new Map(); // media path -> bytes written before the reader stopped
+  const SOURCE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
   let nextId = 1, revSeq = 0, refuse = null, dropReply = false, unreachable = false;
   let cursorKey = crypto.randomBytes(32);
   // The cursor's wire form, signed for this feed's scope; position 0 is the start.
@@ -90,8 +106,21 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     return event;
   }
   const api = {
-    url: null, token, workspace, project, dataset, requests, uploads, media,
-    putMedia(path, bytes, mime = 'image/png') { media.set(path, { bytes: Buffer.from(bytes), mime, sha1: crypto.createHash('sha1').update(bytes).digest('hex'), sourceId: null }); return `${api.url}/media/files/${path}`; },
+    url: null, token, workspace, project, dataset, requests, uploads, media, mediaSent,
+    // A file already in this library, in this fake's own workspace and project. Its address is flat unless `scoped`.
+    putMedia(path, bytes, mime = 'image/png', { scoped = false } = {}) {
+      media.set(path, { bytes: Buffer.from(bytes), mime, sha1: crypto.createHash('sha1').update(bytes).digest('hex'), sourceId: null, workspace, project, dataset });
+      return `${api.url}${scoped ? `/w/${workspace}/p/${project}` : ''}/media/files/${path}`;
+    },
+    // Serve `size` bytes of a picture without a length, as a chunked answer.
+    streamMedia(path, size, mime = 'image/png') { media.set(path, { bytes: Buffer.alloc(0), mime, sha1: null, sourceId: null, workspace, project, dataset, stream: size }); return `${api.url}/media/files/${path}`; },
+    // Answer `status` with a `size`-byte body for this file.
+    failMedia(path, status, size) { media.set(path, { bytes: Buffer.alloc(0), mime: 'text/plain', sha1: null, sourceId: null, workspace, project, dataset, fail: { status, size } }); return `${api.url}/media/files/${path}`; },
+    forbidMedia(path) { forbidden.add(path); },
+    allowMedia(path) { forbidden.delete(path); },
+    onMediaRead: null,
+    // Where a stored file lives.
+    mediaScope(path) { const f = media.get(path); return f ? { workspace: f.workspace, project: f.project, dataset: f.dataset } : null; },
     put(type, id, fields, opts = {}) {
       const existing = docs.get(key(type, id));
       // As Barkpark does on every write: `body` and `preview` are derived from the blocks and title.
@@ -156,33 +185,65 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const raw = Buffer.concat(chunks);
-    const isMedia = url.pathname === '/media/upload' || url.pathname.startsWith('/media/files/');
+    const mediaFile = url.pathname.match(/^(?:\/w\/([^/]+)\/p\/([^/]+))?\/media\/files\/(.+)$/);
+    const mediaUpload = url.pathname === '/media/upload' ? { route: 'plain' } : (m => m && { route: 'v1', workspace: m[1] ?? null, project: m[2] ?? null, dataset: decodeURIComponent(m[3]) })(url.pathname.match(/^(?:\/w\/([^/]+)\/p\/([^/]+))?\/v1\/media\/([^/]+)\/upload$/));
+    const isMedia = Boolean(mediaFile || mediaUpload);
     const body = isMedia ? '' : raw.toString('utf8');
     requests.push({ method: req.method, path: url.pathname, search: url.search, body: body ? JSON.parse(body) : null, idempotencyKey: req.headers['idempotency-key'] ?? null });
     const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
     if (refuse && (!refuse.match || refuse.match.test(url.pathname)) && refuse.after-- <= 0) { const r = refuse; refuse = null; return send(r.status, { error: { code: r.code, reason: r.code, message: 'refused' } }); }
     if (req.headers.authorization !== 'Bearer ' + token) return send(401, { error: { code: 'unauthorized' } });
     let m;
-    if (req.method === 'GET' && url.pathname.startsWith('/media/files/')) {
-      const file = media.get(decodeURIComponent(url.pathname.slice('/media/files/'.length)));
-      if (!file) return send(404, { error: { code: 'not_found' } });
+    if (req.method === 'GET' && mediaFile) {
+      const [, ws, proj, rawPath] = mediaFile;
+      const filePath = decodeURIComponent(rawPath);
+      const file = media.get(filePath);
+      // The scoped serve route finds a file only in its own workspace and project.
+      if (!file || (ws && (ws !== file.workspace || proj !== file.project))) return send(404, { error: { code: 'not_found' } });
+      if (forbidden.has(filePath)) return send(403, { error: { code: 'forbidden', message: 'original access is restricted for this asset' } });
+      if (api.onMediaRead) await api.onMediaRead(filePath);
+      // A large answer is written in chunks and stops when the reader goes away; `mediaSent` keeps what got out.
+      const pour = async (status, headers, size, chunk) => {
+        res.writeHead(status, headers);
+        let sent = 0;
+        mediaSent.set(filePath, 0);
+        while (sent < size && !res.destroyed) {
+          const piece = chunk.subarray(0, Math.min(chunk.length, size - sent));
+          const more = res.write(piece);
+          sent += piece.length;
+          mediaSent.set(filePath, sent);
+          if (!more) await new Promise(resolve => { res.once('drain', resolve); res.once('close', resolve); });
+        }
+        res.end();
+      };
+      if (file.fail) return pour(file.fail.status, { 'content-type': 'text/plain' }, file.fail.size, Buffer.alloc(64 * 1024, 'x'));
+      if (file.stream) return pour(200, { 'content-type': file.mime }, file.stream, Buffer.alloc(64 * 1024, 7));
+      mediaSent.set(filePath, file.bytes.length);
       res.writeHead(200, { 'content-type': file.mime, 'content-length': file.bytes.length });
       return res.end(file.bytes);
     }
-    if (req.method === 'POST' && url.pathname === '/media/upload') {
+    if (req.method === 'POST' && mediaUpload) {
       const form = await new Response(raw, { headers: { 'content-type': req.headers['content-type'] || '' } }).formData().catch(() => null);
       const file = form?.get('file');
-      if (!file || typeof file === 'string') return send(400, { error: { code: 'malformed' } });
+      if (!file || typeof file === 'string') return send(400, { error: { code: 'malformed', message: "missing 'file' field in multipart upload" } });
       const bytes = Buffer.from(await file.arrayBuffer());
-      const entry = { name: file.name, mime: file.type, dataset: form.get('dataset'), dedupe: form.get('dedupe'), sourceId: form.get('source_id'), bytes };
-      uploads.push(entry);
+      const fields = Object.fromEntries([...form.entries()].filter(([name]) => name !== 'file'));
+      const plain = mediaUpload.route === 'plain';
+      // Flat routes land in the Default workspace and project (AssignDefaultScope).
+      const where = plain ? { workspace: 'default', project: 'default', dataset: String(form.get('dataset') || 'production') } : { workspace: mediaUpload.workspace ?? 'default', project: mediaUpload.project ?? 'default', dataset: mediaUpload.dataset };
+      if (!plain && mediaUpload.workspace && (mediaUpload.workspace !== workspace || mediaUpload.project !== project)) return send(404, { error: { code: 'not_found' } });
+      const sourceId = plain ? null : (typeof fields.sourceId === 'string' && fields.sourceId.trim() ? fields.sourceId : null);
+      uploads.push({ route: url.pathname, ...where, name: file.name, mime: file.type, sourceId, fields, bytes });
+      if (sourceId && !SOURCE_ID.test(sourceId)) return send(422, { error: { code: 'validation_failed', message: 'sourceId has invalid format', details: { sourceId: ['has invalid format'] } } });
       const hash = crypto.createHash('sha1').update(bytes).digest('hex');
-      const found = [...media.entries()].find(([, f]) => (entry.sourceId && f.sourceId === entry.sourceId) || (entry.dedupe === 'true' && f.sha1 === hash));
-      const render = (path, f) => ({ id: 'mf-' + path, path, url: '/media/files/' + path, mimeType: f.mime, size: f.bytes.length });
-      if (found) return send(200, render(found[0], found[1]));
-      const path = `${media.size + 1}-${String(file.name || 'file').replace(/[^\w.-]+/g, '_')}`;
-      media.set(path, { bytes, mime: file.type || 'application/octet-stream', sha1: hash, sourceId: entry.sourceId || null });
-      return send(201, render(path, media.get(path)));
+      const prefix = !plain && mediaUpload.workspace ? `/w/${mediaUpload.workspace}/p/${mediaUpload.project}` : '';
+      const render = (filePath, f) => ({ id: 'mf-' + filePath, mediaFileId: 'mf-' + filePath, dataset: f.dataset, path: filePath, url: `${prefix}/media/files/${filePath}`, originalUrl: `${prefix}/media/files/${filePath}`, mimeType: f.mime, size: f.bytes.length });
+      // v1: dedupe is always on, by sourceId or by bytes, within the workspace and dataset. The plain route never dedupes.
+      const found = plain ? null : [...media.entries()].find(([, f]) => f.workspace === where.workspace && f.dataset === where.dataset && ((sourceId && f.sourceId === sourceId) || f.sha1 === hash));
+      if (found) return send(200, { result: render(found[0], found[1]), existing: true });
+      const filePath = `${media.size + 1}-${String(file.name || 'file').replace(/[^\w.-]+/g, '_')}`;
+      media.set(filePath, { bytes, mime: file.type || 'application/octet-stream', sha1: hash, sourceId, ...where });
+      return send(201, plain ? { url: `/media/files/${filePath}`, assetDocId: 'image-' + filePath } : { result: render(filePath, media.get(filePath)) });
     }
     if (req.method === 'POST' && (m = url.pathname.match(/^\/v1\/plugins\/bulldocs\/papers\/([^/]+)\/(create|ops)$/))) return bulldocs(decodeURIComponent(m[1]), m[2], JSON.parse(body || '{}'), (status, data) => { if (dropReply && status < 300) { dropReply = false; return req.socket.destroy(); } send(status, data); });
     const scoped = url.pathname.match(/^\/w\/([^/]+)\/p\/([^/]+)\/(v[^/]+)\/data\/(.*)$/);

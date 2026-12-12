@@ -153,8 +153,9 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
       const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]);
     },
     async remove(type, id) { await mutate([{ delete: { id } }]); },
-    // This library's pictures, read and added by sync-media.js. Required here, not at the top: it requires this module.
-    media: require('./sync-media').mediaClient({ server: scope.server, token }, fetchImpl, owned),
+    // This library's pictures, read and added by sync-media.js through the flat v1 upload, so they keep
+    // flat /media/files/ addresses as the editor's own do. Required here, not at the top: it requires this module.
+    media: (({ mediaClient, localUploadRoute }) => mediaClient({ server: scope.server, token, uploadRoute: localUploadRoute(scope), ...(options.maxMediaBytes ? { maxBytes: options.maxMediaBytes } : {}) }, fetchImpl, owned))(require('./sync-media')),
   };
   return target;
 }
@@ -331,7 +332,10 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   }
   if (localDoc && !localIsOurs(localDoc)) return hold(entry && !entry.deleted ? 'local_changed' : 'local_only', { cloudRev: remote._rev ?? null });
   if (!localDoc && entry && !entry.deleted) return hold('local_deleted', { cloudRev: remote._rev ?? null });
-  try { await local.write(remote, { tagSource: id => cloud.getDocument(TAG, id) }); } catch (error) {
+  // `ifLocalRev`: the note here must still be the one checked above when it is written; a
+  // picture fetched first can take a while (sync-media.js), and a Paper may save meanwhile.
+  try { await local.write(remote, { tagSource: id => cloud.getDocument(TAG, id), ifLocalRev: localDoc?._rev ?? null }); } catch (error) {
+    if (error?.code === 'sync_local_moved') return hold(entry && !entry.deleted ? 'local_changed' : 'local_only', { cloudRev: remote._rev ?? null });
     if (!isRefusedWrite(error)) throw error;
     return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error) });
   }

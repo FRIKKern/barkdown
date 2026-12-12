@@ -42,7 +42,7 @@
 const crypto = require('node:crypto');
 const { cloudSource, internals } = require('./sync-pull');
 const { paperWriter, PAPER, TAG } = require('./sync-paper');
-const { mediaClient } = require('./sync-media');
+const { mediaClient, cloudUploadRoute } = require('./sync-media');
 const { requestJson, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API } = internals;
 
 const MAX_REBASE = 3;
@@ -94,8 +94,8 @@ function cloudTarget(options, fetchImpl = globalThis.fetch) {
     // Papers are written through Bulldocs, their other fields by one fenced patch,
     // and a new tag is registered (sync-paper.js).
     papers: paperWriter({ fetchImpl: fetchCloud, scope, token, getDocument: source.getDocument }),
-    // Pictures: the ordinary `/media/upload` and the cloud's media files (sync-media.js).
-    media: mediaClient({ server: scope.server, token }, fetchCloud),
+    // Pictures: Barkpark's v1 upload in this workspace and project, and the cloud's media files (sync-media.js).
+    media: mediaClient({ server: scope.server, token, uploadRoute: cloudUploadRoute(scope), ...(options.maxMediaBytes ? { maxBytes: options.maxMediaBytes } : {}) }, fetchCloud),
   };
 }
 
@@ -289,7 +289,7 @@ async function pushOne(item, ctx) {
   }
 
   const local = authored(contentOf(localDoc), type);
-  if (synced && localDoc._rev === entry.localRev && !held) return { kind: 'skip' };
+  if (synced && localDoc._rev === entry.localRev && !held && !item.retry) return { kind: 'skip' };
   if (synced && held?.cloudDeleted) return conflict('cloud_deleted', { local: { rev: localDoc._rev, content: local }, cloud: { rev: held.cloudRev ?? null, deleted: true, content: null } });
 
   // A document the cloud has never had from this profile.
@@ -381,6 +381,8 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     for (const change of internals.unreportedPapers(state, await local.revs(PAPER), entry => entry.localRev, since)) keys.set(keyOf(change), { type: change.type, docId: change.doc_id });
   }
   for (const [key, held] of Object.entries(state.held)) keys.set(key, { type: held.type, docId: held.docId });
+  // Notes whose pictures could not be sent: offered again on every run, though they did not change (sync-media.js).
+  for (const { type, docId } of typeof local.retryKeys === 'function' ? local.retryKeys() : []) { const key = keyOf({ type, doc_id: docId }); if (!keys.has(key)) keys.set(key, { type, docId, retry: true }); }
 
   // Phase 1: the cloud.
   const outcomes = [];
@@ -388,7 +390,7 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     if (state.conflicts[key]) { tally.skipped++; continue; }
     const { type, docId } = keys.get(key);
     const localDoc = await local.getDocument(type, docId);
-    const item = { key, type, docId, localDoc, entry: state.documents[key], held: state.held[key] };
+    const item = { key, type, docId, localDoc, entry: state.documents[key], held: state.held[key], retry: keys.get(key).retry === true };
     // Refused before and unchanged since: wait for the hour to pass before trying the same write again.
     if (item.held?.reason === 'write_refused' && (localDoc?._rev ?? null) === (item.held.localRev ?? null) && now() - (item.held.refusedAt ?? 0) < REFUSED_RETRY_MS) { tally.skipped++; continue; }
     let outcome;
@@ -433,7 +435,13 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     }
     let localRev = outcome.localRev;
     if (!equal(authored(contentOf(current), type), outcome.content)) {
-      await local.write({ ...outcome.content, _id: docId, _type: type });
+      // Fenced on the rev just checked: fetching a picture first takes time (sync-media.js).
+      try { await local.write({ ...outcome.content, _id: docId, _type: type }, { ifLocalRev: current._rev }); } catch (error) {
+        if (error?.code !== 'sync_local_moved') throw error;
+        state.held[key] = { ...(state.held[key] || {}), type, docId, reason: 'local_changed' };
+        tally.busy++;
+        continue;
+      }
       const saved = await local.getDocument(type, docId);
       if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
       localRev = saved._rev;
