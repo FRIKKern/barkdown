@@ -22,7 +22,7 @@
 //   note's tab is `drafts.<id>`.
 // - Ids only: the status carries no content and never the token.
 
-// The paper id a tab shows for a synced document id: a draft's twin is the same paper.
+// Match tabs and synced documents by the same id, with the draft prefix set aside.
 export const paperId = docId => String(docId || '').replace(/^drafts\./, '');
 
 // `refreshLibrary()` reloads Pages. `openPapers()` lists the open paper tabs as

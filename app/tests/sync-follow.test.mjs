@@ -200,6 +200,41 @@ test('real sync service: a pulled cloud edit refreshes Pages and its open paper,
   assert.ok(!JSON.stringify(env.statuses).includes(SECRET), 'no status carries the token');
 });
 
+test('real sync service: a cloud deletion refreshes the open drafts. tab with its original id', async t => {
+  const id = 'drafts.alpha';
+  const env = await setup(t, [id, 'beta']);
+  env.cloudServer.put('note', id, { title: 'Alpha', blocks: [block('b1', 'One')] });
+  await env.run();
+  const before = structuredClone(env.seen);
+
+  env.cloudServer.remove('note', id);
+  await env.run();
+  assert.equal(env.localServer.get('note', id), null);
+  assert.deepEqual(env.service.status().runner.last.changed.documents, [{ ...note(id), deleted: true }]);
+  assert.deepEqual(env.seen, { library: before.library + 1, refreshed: [...before.refreshed, id] });
+});
+
+test('real sync service: a pull that fails after writing a page still refreshes Pages and its open paper', async t => {
+  const env = await setup(t, ['alpha']);
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha', blocks: [block('b1', 'One'), block('b2', 'Two')] });
+  await env.run();
+  const before = structuredClone(env.seen);
+
+  env.edit(env.cloudServer, 'alpha', 'Updated in the cloud');
+  env.cloudServer.refuseNext(503, 'unavailable', /\/query\/production\/paper$/);
+  await env.run();
+  const failedRun = env.service.status().runner;
+  assert.equal(failedRun.state, 'offline');
+  assert.equal(failedRun.error.status, 503);
+  assert.equal(env.localServer.get('note', 'alpha').blocks[1].text, 'Updated in the cloud');
+
+  await env.run();
+  assert.equal(env.service.status().runner.state, 'synced');
+  assert.deepEqual(env.service.status().runner.last.changed.documents, [], 'the saved page is not replayed');
+  assert.deepEqual(env.seen, { library: before.library + 1, refreshed: [...before.refreshed, 'alpha'] });
+  assert.deepEqual(failedRun.last.changed.documents, [note('alpha')]);
+});
+
 test('real sync service: a push that rebases brings the cloud’s blocks down and refreshes the paper; a pure push does not', async t => {
   const env = await setup(t, ['alpha']);
   env.cloudServer.put('note', 'alpha', { title: 'Alpha', blocks: [block('b1', 'One'), block('b2', 'Two')] });
