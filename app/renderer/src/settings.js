@@ -431,7 +431,7 @@ export function openSettings(onChange, options = {}) {
   const dismiss = openDialog(dialog, { onDismiss: () => cancel() });
   // Opened for one thing (the first-run toast's "Set up an assistant"): that section is at the top, not below the fold.
   if (section) q(`#settings-${section}`)?.scrollIntoView({ block: 'start' });
-  const close = () => { closed = true; loginDisposers.forEach(dispose => dispose()); stopUpdates(); unsubscribeLocal(); stopSync(); dismiss(); };
+  const close = () => { closed = true; profileSwitch.closed(); loginDisposers.forEach(dispose => dispose()); stopUpdates(); unsubscribeLocal(); stopSync(); dismiss(); };
   const cancel = () => { if (saving) return; onChange({ theme: original.theme, chatWidth: original.chatWidth }, true); close(); };
   q('[data-act="cancel"]').onclick = cancel;
   // The Browser pane: sources to import from, the last import, remembered site permissions.
