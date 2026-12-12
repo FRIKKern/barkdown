@@ -936,9 +936,12 @@ function wire() {
   window.addEventListener('beforeunload', () => { savePositions(); save.flush(); });
   // The network is back: an offline cloud sync tries at once instead of waiting for its next retry (P4, #7).
   window.addEventListener('online', () => { api.sync?.online().catch(() => {}); });
-  // What a sync run or a saved conflict choice changed on this computer: Pages and the open papers it names follow.
+  // What a sync run or a saved conflict choice changed on this computer: Pages and the open papers it names follow;
+  // an open paper the sync removed shows the removed state, with its unsaved words kept as a retained draft.
   const followSync = createSyncFollower({ refreshLibrary,
-    openPapers: () => [...controllers.values()].filter(c => c.type === 'doc' && c.tab.source === 'barkpark').map(c => ({ id: c.tab.path.at(-1), refresh: id => c.refresh?.(id) })) });
+    openPapers: () => [...controllers.values()].filter(c => c.type === 'doc' && c.tab.source === 'barkpark').map(c => ({
+      id: c.tab.path.at(-1), refresh: (id, options) => c.refresh?.(id, options), removed: id => c.removedBySync?.(id),
+    })) });
   api.sync?.onChanged?.(status => { try { followSync(status); } catch (error) { console.warn('Sync follow:', error.message); } });
   installQuitSettlement({ api, root, state, controllers, savePositions, save });
   wireSplitter();
