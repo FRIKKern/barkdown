@@ -12,13 +12,15 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { appDir, RECORD, readRecord } from './lib/screenshot-count.mjs';
 import { zeroProblem } from './lib/zero-read.mjs';
+import { chainFiles, FIRST, LAST } from './lib/test-chain.mjs';
 
 test('every chain script that takes pictures reported "screenshots checked: N" in this run, N above 0 unless all its pictures go through failureShot', () => {
-  const chain = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8')).scripts.test;
-  assert.match(chain, /^node tests\/lib\/screenshot-count\.mjs && /, 'the chain starts the record');
-  assert.match(chain, / && node --test tests\/screenshot-count\.test\.mjs$/, 'the chain ends with this row');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8')).scripts.test, 'node tests/lib/test-chain.mjs', 'npm test runs the chain');
+  const chain = chainFiles();
+  assert.equal(chain[0], FIRST, 'the chain starts the record');
+  assert.equal(chain.at(-1), LAST, 'the chain ends with this row');
   assert.ok(fs.existsSync(RECORD), 'this run has a record: run the whole chain (npm test)');
-  const scripts = [...new Set(chain.match(/tests\/[^\s"&|;]+/g))].filter(file => fs.existsSync(path.join(appDir, file)));
+  const scripts = [...new Set(chain)].filter(file => fs.existsSync(path.join(appDir, file)));
   // This row names pictures only as text, in the cases below; it loads no screenshot check and leaves no count.
   const self = path.relative(appDir, fileURLToPath(import.meta.url)).split(path.sep).join('/');
   const shooting = scripts.filter(file => file !== self && /\.screenshot\(|\bfailureShot\b/.test(fs.readFileSync(path.join(appDir, file), 'utf8')));
