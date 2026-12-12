@@ -287,17 +287,16 @@ test('the words for each state', () => {
   assert.equal(words({ state: 'offline', nextAttemptAt: 'x' }), 'Offline: the cloud library can’t be reached. Your edits are kept on this computer and sent when it can be reached (next try at 14:06).');
   assert.equal(words({ state: 'failed', error: { side: 'local' } }), 'Sync stopped: the library on this computer did not answer. Nothing was lost. Press Sync now to try again.');
   assert.equal(words({ state: 'failed', error: { status: 500 } }), 'Sync stopped: the cloud library answered with an error (500). Nothing was lost. Press Sync now to try again.');
-  // Pictures a run could not copy (main/sync-media.js) are named by how many notes hold them.
-  const skipped = docIds => ({ state: 'synced', last: { media: { uploaded: 0, downloaded: 0, skipped: docIds.length, documents: docIds.map(docId => ({ type: 'note', docId, direction: 'up', reason: 'missing', status: 404 })) } } });
-  assert.equal(words({ state: 'synced', last: { media: { uploaded: 2, downloaded: 1, skipped: 0, documents: [] } } }), 'Up to date with the cloud library.');
-  const yet = n => `Up to date with the cloud library, except pictures in ${n} that couldn’t be copied yet. Their words synced; every sync tries the pictures again.`;
-  assert.equal(words(skipped(['trip'])), yet('one note'));
-  assert.equal(words(skipped(['trip', 'trip', 'album'])), yet('2 notes'));
-  // Finding 7 (#231 review): a later run that skipped nothing new still names the notes whose pictures are missing,
-  // and a run where they all arrived is up to date again.
-  const still = { type: 'note', docId: 'trip', direction: 'down', reason: 'missing', status: 404 };
-  assert.equal(words({ state: 'synced', last: { media: { uploaded: 0, downloaded: 0, skipped: 0, documents: [], missing: 1, missingDocuments: [still] } } }), yet('one note'));
-  assert.equal(words({ state: 'synced', last: { media: { uploaded: 0, downloaded: 1, skipped: 0, documents: [], missing: 0, missingDocuments: [] } } }), 'Up to date with the cloud library.');
+  // Pictures a run could not move (main/sync-media.js) are named by file: a note held back here, or a cloud picture not copied.
+  const media = (held, documents = []) => ({ state: 'synced', last: { media: { uploaded: 0, downloaded: 0, held, skipped: documents.length, documents } } });
+  const down = picture => ({ type: 'note', docId: 'harbour', direction: 'down', picture, reason: 'refused', status: 403 });
+  assert.equal(words({ state: 'synced', last: { media: { uploaded: 2, downloaded: 1, held: [], skipped: 0, documents: [] } } }), 'Up to date with the cloud library.');
+  assert.equal(words(media([{ type: 'note', docId: 'trip', pictures: ['beach.png'] }])), 'Up to date with the cloud library, except one note waiting on this computer: the picture “beach.png” couldn’t be sent. Sync tries again each time.');
+  assert.equal(words(media([{ type: 'note', docId: 'trip', pictures: ['beach.png', 'dunes.png'] }, { type: 'note', docId: 'album', pictures: ['cat.png'] }])), 'Up to date with the cloud library, except 2 notes waiting on this computer: the picture “beach.png” and others couldn’t be sent. Sync tries again each time.');
+  assert.equal(words(media([], [down('boats.png')])), 'Up to date with the cloud library, except the picture “boats.png”, which couldn’t be copied from the cloud. Its note’s words synced.');
+  assert.equal(words(media([], [down('boats.png'), down('masts.png')])), 'Up to date with the cloud library, except the picture “boats.png” and others, which couldn’t be copied from the cloud. Their notes’ words synced.');
+  // A note held back is named first: its words have not gone up.
+  assert.equal(words(media([{ type: 'note', docId: 'trip', pictures: ['beach.png'] }], [down('boats.png')])), 'Up to date with the cloud library, except one note waiting on this computer: the picture “beach.png” couldn’t be sent. Sync tries again each time.');
   assert.equal(words({ state: 'synced' }, { unlocked: false }), 'This computer can’t unlock the saved token. Enter the token again to keep syncing; nothing is sent until then.');
   // A status from #212's handlers (configured, no `connected`) reads as connected.
   assert.equal(describeSync({ configured: true }).text, 'Connected. The first sync starts in a moment.');

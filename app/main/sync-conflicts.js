@@ -32,6 +32,7 @@ const { patchBody, internals: push } = require('./sync-push');
 const { loadState, baseStore, contentOf, fail, isObject, authored } = pull;
 const { idempotencyKey, writtenRev, equal } = push;
 const { PAPER, TAG } = require('./sync-paper');
+const { withMedia, localPictures } = require('./sync-media');
 
 const CHOICES = ['mine', 'theirs', 'both'];
 const MAX_TOKENS = 600;
@@ -240,6 +241,8 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   };
   const localMoved = moved(record.local, localDoc), cloudMoved = moved(record.cloud, remote);
   if (localMoved || cloudMoved) refresh(localMoved ? sideNow(localDoc, type) : null, cloudMoved ? sideNow(remote, type) : null);
+  // A picture here that could not be uploaded keeps its local address, which never goes to the cloud (sync-media.js).
+  if (choice !== 'theirs' && localDoc && localPictures(localDoc, cloud.scope.server).length) fail('picture_unsent', 'A picture in this note could not be sent to the cloud yet');
 
   const write = async (mutation, ifRev, id = docId) => {
     if (type === PAPER && !String(id).startsWith('drafts.') && !mutation.delete) return writePaper(mutation, ifRev, id);
@@ -317,19 +320,15 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
     if (content) bases.save(k, rev, content); else bases.drop(k);
     state.documents[k] = { type, docId: d, rev: content ? rev : null, localRev: content ? localRev : null, cursor: state.documents[k]?.cursor ?? null, deleted: !content };
   };
-  // `ifLocalRev`: the note here must still be the one the person was shown; fetching a picture first takes time (sync-media.js).
-  const writeLocal = async (id, content, ifLocalRev) => {
-    try { await local.write({ ...content, _id: id, _type: type }, ifLocalRev === undefined ? {} : { ifLocalRev }); } catch (error) {
-      if (error?.code === 'sync_local_moved') refresh(sideNow(await local.getDocument(type, id), type), null);
-      throw error;
-    }
+  const writeLocal = async (id, content) => {
+    await local.write({ ...content, _id: id, _type: type });
     const saved = await local.getDocument(type, id);
     if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
     return saved._rev;
   };
   if (choice === 'theirs') {
     if (!remote) { if (localDoc) await local.remove(type, docId); settle(key, docId, null, null, null); }
-    else { const theirs = authored(contentOf(remote), type); settle(key, docId, remote._rev, await writeLocal(docId, theirs, localDoc?._rev ?? null), theirs); }
+    else { const theirs = authored(contentOf(remote), type); settle(key, docId, remote._rev, await writeLocal(docId, theirs), theirs); }
   } else {
     if (sent.deleted) settle(key, docId, null, null, null);
     else settle(key, docId, sent.rev, localDoc._rev, authored(contentOf(localDoc), type));
@@ -364,7 +363,6 @@ function plainError(error) {
 function createSyncConflicts({ store, profileId, cloud, local, fetchImpl = globalThis.fetch, now = Date.now }) {
   const { cloudTarget } = require('./sync-push');
   const { localTarget } = require('./sync-pull');
-  const { withMedia } = require('./sync-media');
   const scoped = () => {
     const options = cloud();
     if (!options) return null;
@@ -379,7 +377,7 @@ function createSyncConflicts({ store, profileId, cloud, local, fetchImpl = globa
       const s = scoped();
       if (!s) return { ok: false, code: 'gone', message: 'Sync is not set up for this library.' };
       try {
-        // The conflict's versions hold cloud picture addresses; the note written here gets local ones (sync-media.js).
+        // The same picture bridge as a sync run: the cloud sees cloud addresses, this library local ones (sync-media.js).
         const here = withMedia(localTarget(local(), fetchImpl), s.target, { store: s.store, profileId: s.profileId });
         const result = await resolveConflict({ store: s.store, profileId: s.profileId, cloud: s.target, local: here, key: String(key), choice: String(choice), now });
         return { ok: true, result, status: syncStatus(s) };

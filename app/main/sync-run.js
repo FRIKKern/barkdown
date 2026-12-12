@@ -44,14 +44,13 @@ const plainError = error => ({ code: String(error?.code || 'sync_failed'), ...(e
 async function syncOnce({ store, profileId, cloud, local, now = Date.now, limit, maxPages, pulledChanges = [] }) {
   const extra = { ...(limit ? { limit } : {}), ...(maxPages ? { maxPages } : {}) };
   // The local runtime being down is not the cloud being out of reach: tag which side failed.
-  // Pictures cross in cloud addresses: uploaded before the note that shows them, fetched in before a note is written here (sync-media.js).
+  // Pictures cross in cloud addresses: a new one here is uploaded before the note that shows it,
+  // a cloud one is fetched in before the note is written here (sync-media.js).
   const media = newReport();
   const localSide = withMedia(sided(local, 'local'), cloud, { store, profileId, report: media });
   let pull = null, push = null;
   try {
     pull = await pullChanges({ store, profileId, cloud, local: localSide, now, ...extra, changed: pulledChanges });
-    // Pictures an earlier run could not fetch are tried again; a note rewritten here is a change the window follows.
-    if (typeof localSide.retryPictures === 'function') for (const doc of await localSide.retryPictures()) pull.changed.push(doc);
     push = await pushChanges({ store, profileId, cloud, local: localSide, now, ...extra });
   } catch (error) {
     if (!String(error?.code || '').startsWith('sync_')) throw error;
@@ -173,14 +172,13 @@ function changedDocuments(pull, push) {
   };
 }
 
-function mediaSummary(media) {
+// Pictures sent and fetched; notes held back because a picture in them could not be sent (`held`);
+// and each picture that could not cross this run. Ids, file names and a reason, never an address.
+function mediaSummary(media, push) {
   if (!media) return null;
-  const plain = s => ({ type: s.type, docId: s.docId, direction: s.direction, reason: s.reason, ...(s.status ? { status: s.status } : {}) });
-  const skipped = media.skipped.map(plain);
-  // `missing`: notes whose pictures have not crossed yet, from this run or an earlier one (sync-media.js keeps them).
-  const missing = (media.missing || []).map(plain);
-  const notes = new Set(missing.map(m => JSON.stringify([m.type, m.docId]))).size;
-  return { uploaded: media.uploaded, downloaded: media.downloaded, skipped: skipped.length, documents: skipped.slice(0, CHANGED_LIMIT), missing: notes, missingDocuments: missing.slice(0, CHANGED_LIMIT) };
+  const held = (push?.unsent || []).slice(0, CHANGED_LIMIT).map(({ type, docId, pictures }) => ({ type, docId, pictures }));
+  const documents = media.skipped.slice(0, CHANGED_LIMIT).map(s => ({ type: s.type, docId: s.docId, direction: s.direction, picture: s.picture, reason: s.reason, ...(s.status ? { status: s.status } : {}) }));
+  return { uploaded: media.uploaded, downloaded: media.downloaded, held, skipped: media.skipped.length, documents };
 }
 
 function summary(result, pulledChanges) {
@@ -192,8 +190,7 @@ function summary(result, pulledChanges) {
     changed: changedDocuments(pull ?? { changed: pulledChanges }, push),
     pulled: pull ? { written: pull.written, deleted: pull.deleted, held: pull.held.length } : null,
     pushed: push ? { pushed: push.pushed, created: push.created, deleted: push.deleted, rebased: push.rebased, conflicts: push.conflicts.length, refused: push.refused.length } : null,
-    // Pictures sent and fetched, and those left where they were (ids and a reason only).
-    media: mediaSummary(result.media),
+    media: mediaSummary(result.media, push),
   };
 }
 

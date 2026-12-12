@@ -144,49 +144,18 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
     // Papers and tags are refused by the exact-id route, so they take their own
     // writers (sync-paper.js, slice 5). `tagSource` reads a tag a paper names
     // that this runtime lacks, so it is registered as the cloud holds it.
-    // `ifLocalRev` (a rev, or null for none): the write lands only on that rev of the
-    // document here, checked by the runtime itself (a compare-and-swap): a create
-    // (409 when one appeared), a patch fenced with `ifRevisionID`, or a paper's own
-    // fence on the copy read here. A document that moved past it is `sync_local_moved`.
-    async write(doc, { tagSource, ifLocalRev } = {}) {
-      const fenced = ifLocalRev !== undefined;
-      const moved = () => fail('local_moved', 'The note changed on this computer while its pictures were copied');
-      const refused = (error, ...statuses) => error?.code === 'sync_http' && statuses.includes(error.status);
+    async write(doc, { tagSource } = {}) {
       if (doc._type === PAPER && !String(doc._id).startsWith('drafts.')) {
         const current = await target.getDocument(PAPER, doc._id);
-        if (fenced && (current?._rev ?? null) !== ifLocalRev) moved();
-        try {
-          if (current) await papers().edit(current, doc, null, { tagSource });
-          else await papers().create(doc._id, doc, { tagSource });
-        } catch (error) { if (fenced && refused(error, current ? 412 : 409)) moved(); throw error; }
-        return;
+        return current ? void await papers().edit(current, doc, null, { tagSource }) : papers().create(doc._id, doc, { tagSource });
       }
-      if (doc._type === TAG) {
-        if (fenced && ((await target.getDocument(TAG, doc._id))?._rev ?? null) !== ifLocalRev) moved();
-        await owned(); return void await requestJson(fetchImpl, scope, token, 'POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations: tagMutations(doc) });
-      }
-      const { _rev, ...body } = doc;
-      if (!fenced) return void await mutate([{ createOrReplace: body }]);
-      if (ifLocalRev === null) {
-        try { return void await mutate([{ create: body }]); } catch (error) {
-          if (refused(error, 409) && await target.getDocument(doc._type, doc._id)) moved();
-          throw error;
-        }
-      }
-      // The whole document, as a patch onto the rev checked: authored fields set, the others unset.
-      const current = await target.getDocument(doc._type, doc._id);
-      if (current?._rev !== ifLocalRev) moved();
-      const set = authored(contentOf(body), doc._type), unset = Object.keys(authored(contentOf(current), doc._type)).filter(k => !(k in set));
-      try { await mutate([{ patch: { id: doc._id, ifRevisionID: ifLocalRev, set, ...(unset.length ? { unset } : {}) } }]); } catch (error) {
-        if (refused(error, 412, 404)) moved();
-        throw error;
-      }
+      if (doc._type === TAG) { await owned(); return void await requestJson(fetchImpl, scope, token, 'POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations: tagMutations(doc) }); }
+      const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]);
     },
     async remove(type, id) { await mutate([{ delete: { id } }]); },
     // This library's pictures, read and added by sync-media.js through the flat v1 upload, so they keep
     // flat /media/files/ addresses as the editor's own do. Required here, not at the top: it requires this module.
-    // `mediaDir`: the runtime's media folder (BARKPARK_MEDIA_DIR), where sync stats a file it has hashed before.
-    media: (({ mediaClient, localUploadRoute }) => mediaClient({ server: scope.server, token, uploadRoute: localUploadRoute(scope), ...(options.maxMediaBytes ? { maxBytes: options.maxMediaBytes } : {}), ...(typeof options.mediaDir === 'string' && options.mediaDir ? { filesDir: options.mediaDir } : {}) }, fetchImpl, owned))(require('./sync-media')),
+    media: (({ mediaClient, localUploadRoute }) => mediaClient({ server: scope.server, token, uploadRoute: localUploadRoute(scope), ...(options.maxMediaBytes ? { maxBytes: options.maxMediaBytes } : {}) }, fetchImpl, owned))(require('./sync-media')),
   };
   return target;
 }
@@ -352,6 +321,9 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   // A real delete arrives as its own tombstone in a later change.
   if (!remote) return tally.skipped++;
   if (entry && !entry.deleted && entry.rev === remote._rev) return tally.skipped++;
+  // Pictures the cloud note names that this library lacks are fetched now, before the
+  // check below, so the write after it is this text sync's own (sync-media.js).
+  if (typeof local.prepare === 'function') await local.prepare(remote);
   const localDoc = await local.getDocument(change.type, change.doc_id);
   // Both sides already hold the same content (a tag each side registered for a
   // paper, a write whose ledger entry was lost): record it as synced, write nothing.
@@ -363,11 +335,7 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   }
   if (localDoc && !localIsOurs(localDoc)) return hold(entry && !entry.deleted ? 'local_changed' : 'local_only', { cloudRev: remote._rev ?? null });
   if (!localDoc && entry && !entry.deleted) return hold('local_deleted', { cloudRev: remote._rev ?? null });
-  // `ifLocalRev`: the note here must still be the one checked above when it is written; a
-  // picture fetched first can take a while (sync-media.js), and a Paper may save meanwhile.
-  let wrote;
-  try { wrote = await local.write(remote, { tagSource: id => cloud.getDocument(TAG, id), ifLocalRev: localDoc?._rev ?? null }); } catch (error) {
-    if (error?.code === 'sync_local_moved') return hold(entry && !entry.deleted ? 'local_changed' : 'local_only', { cloudRev: remote._rev ?? null });
+  try { await local.write(remote, { tagSource: id => cloud.getDocument(TAG, id) }); } catch (error) {
     if (!isRefusedWrite(error)) throw error;
     return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error) });
   }
@@ -375,9 +343,7 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   const saved = await local.getDocument(change.type, change.doc_id);
   if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
   if (typeof remote._rev === 'string') bases.save(key, remote._rev, remote);
-  // A note that kept a picture here the cloud note lacks (one waiting to go up, sync-media.js) is
-  // not in sync: no local rev is recorded for it, so the push sends it.
-  state.documents[key] = { type: change.type, docId: change.doc_id, rev: typeof remote._rev === 'string' ? remote._rev : change.rev ?? null, localRev: wrote?.keptHere ? null : saved._rev, cursor: change.cursor, deleted: false };
+  state.documents[key] = { type: change.type, docId: change.doc_id, rev: typeof remote._rev === 'string' ? remote._rev : change.rev ?? null, localRev: saved._rev, cursor: change.cursor, deleted: false };
   delete state.held[key];
   return tally.written++;
 }

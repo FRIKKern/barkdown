@@ -42,7 +42,7 @@
 const crypto = require('node:crypto');
 const { cloudSource, internals } = require('./sync-pull');
 const { paperWriter, PAPER, TAG } = require('./sync-paper');
-const { mediaClient, cloudUploadRoute } = require('./sync-media');
+const { mediaClient, cloudUploadRoute, localPictures, pictureName } = require('./sync-media');
 const { requestJson, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API } = internals;
 
 const MAX_REBASE = 3;
@@ -289,7 +289,11 @@ async function pushOne(item, ctx) {
   }
 
   const local = authored(contentOf(localDoc), type);
-  if (synced && localDoc._rev === entry.localRev && !held && !item.retry) return { kind: 'skip' };
+  if (synced && localDoc._rev === entry.localRev && !held) return { kind: 'skip' };
+  // A picture here that could not be uploaded keeps its local address (sync-media.js): the note
+  // is not sent this run, never with that address, and is held so the next run tries again.
+  const unsent = localPictures(local, cloud.scope.server);
+  if (unsent.length) return { kind: 'unsent', pictures: unsent.map(pictureName) };
   if (synced && held?.cloudDeleted) return conflict('cloud_deleted', { local: { rev: localDoc._rev, content: local }, cloud: { rev: held.cloudRev ?? null, deleted: true, content: null } });
 
   // A document the cloud has never had from this profile.
@@ -355,7 +359,8 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
   const push = isObject(state.push) && isCursor(state.push.cursor) ? state.push : { cursor: '0', syncedAt: 0, projectId: null };
   const bases = baseStore(store, profileId, cloud.scope);
   // `changed` names every local document the push rewrote (a rebase brings the cloud's blocks down).
-  const tally = { pages: 0, pushed: 0, created: 0, deleted: 0, rebased: 0, reconciled: 0, unchanged: 0, skipped: 0, busy: 0, conflicts: [], refused: [], changed: [], from: push.cursor, resynced: false, cursor: null, more: false };
+  // `unsent`: notes held back because a picture in them could not be sent yet (sync-media.js).
+  const tally = { pages: 0, pushed: 0, created: 0, deleted: 0, rebased: 0, reconciled: 0, unchanged: 0, skipped: 0, busy: 0, conflicts: [], refused: [], unsent: [], changed: [], from: push.cursor, resynced: false, cursor: null, more: false };
 
   // Which documents to look at: those the local runtime changed since the last
   // push, and those the pull held.
@@ -381,9 +386,6 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     for (const change of internals.unreportedPapers(state, await local.revs(PAPER), entry => entry.localRev, since)) keys.set(keyOf(change), { type: change.type, docId: change.doc_id });
   }
   for (const [key, held] of Object.entries(state.held)) keys.set(key, { type: held.type, docId: held.docId });
-  // Notes whose pictures could not be sent: offered again on every run, though they did not change (sync-media.js),
-  // also when the local feed names them for a write sync itself made (a pull keeping a picture that waits to go up).
-  for (const { type, docId } of typeof local.retryKeys === 'function' ? local.retryKeys() : []) { const key = keyOf({ type, doc_id: docId }); keys.set(key, { ...(keys.get(key) ?? { type, docId }), retry: true }); }
 
   // Phase 1: the cloud.
   const outcomes = [];
@@ -391,7 +393,7 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     if (state.conflicts[key]) { tally.skipped++; continue; }
     const { type, docId } = keys.get(key);
     const localDoc = await local.getDocument(type, docId);
-    const item = { key, type, docId, localDoc, entry: state.documents[key], held: state.held[key], retry: keys.get(key).retry === true };
+    const item = { key, type, docId, localDoc, entry: state.documents[key], held: state.held[key] };
     // Refused before and unchanged since: wait for the hour to pass before trying the same write again.
     if (item.held?.reason === 'write_refused' && (localDoc?._rev ?? null) === (item.held.localRev ?? null) && now() - (item.held.refusedAt ?? 0) < REFUSED_RETRY_MS) { tally.skipped++; continue; }
     let outcome;
@@ -407,6 +409,11 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     const { key, type, docId, entry } = item;
     if (outcome.kind === 'skip') { tally.skipped++; continue; }
     if (outcome.kind === 'busy') { tally.busy++; continue; }
+    if (outcome.kind === 'unsent') {
+      state.held[key] ??= { type, docId, reason: 'pictures_unsent' };
+      tally.unsent.push({ type, docId, pictures: outcome.pictures });
+      continue;
+    }
     if (outcome.kind === 'refused') {
       state.held[key] = { ...(state.held[key] || {}), type, docId, reason: 'write_refused', status: outcome.status, serverCode: outcome.serverCode, localRev: item.localDoc?._rev ?? null, refusedAt: now() };
       tally.refused.push({ type, docId, status: outcome.status, serverCode: outcome.serverCode });
@@ -426,7 +433,9 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
       outcome.reconciled ? tally.reconciled++ : tally.deleted++;
       continue;
     }
-    // Pushed: bring the local copy to what the cloud now holds.
+    // Pushed: bring the local copy to what the cloud now holds. As in the pull, the cloud's
+    // pictures in it are fetched before the check below (sync-media.js).
+    if (typeof local.prepare === 'function') await local.prepare({ ...outcome.content, _id: docId, _type: type });
     const current = await local.getDocument(type, docId);
     if (!current || current._rev !== outcome.localRev) {
       // Edited again while the push ran. Keep the old base: the next push rebases.
@@ -436,13 +445,7 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     }
     let localRev = outcome.localRev;
     if (!equal(authored(contentOf(current), type), outcome.content)) {
-      // Fenced on the rev just checked: fetching a picture first takes time (sync-media.js).
-      try { await local.write({ ...outcome.content, _id: docId, _type: type }, { ifLocalRev: current._rev }); } catch (error) {
-        if (error?.code !== 'sync_local_moved') throw error;
-        state.held[key] = { ...(state.held[key] || {}), type, docId, reason: 'local_changed' };
-        tally.busy++;
-        continue;
-      }
+      await local.write({ ...outcome.content, _id: docId, _type: type });
       const saved = await local.getDocument(type, docId);
       if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
       localRev = saved._rev;
