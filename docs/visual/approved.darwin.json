@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-12T10-10-39-687Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-12T10-10-39-687Z/comparison.json",
-  "manifestHash": "512a4be5010ad81c94f8f623aa0f2bbf1b5928e6f832059e2eba89fbb6ccef24",
-  "reportHash": "f7023546131613b9c586d99eed74a09046451a9af0c0766d6e60bd110a6ed847",
-  "reviewer": "implementation sub-agent (Opus) on the MacBook Air",
-  "note": "Darwin recapture for #229 (Cloud sync locked card; renderer change limited to sync-settings.js and the [aria-invalid]/placeholder rules in styles.css, which no tour frame shows). 47 frames, environment unchanged; 46 within tolerance. One review-required frame, workspace quick-open (0.25% of pixels): the palette list and its styling are identical, only the selected row differs (Website instead of Interaction notes). Palette selection follows pointermove (index.js:661); nothing in this PR touches quick-open or the capture harness, and an immediate recapture gave the same frame, so it is the pointer position on this host, not a code change. Status pictures and the 16 locked-card pictures were retaken separately (npm run shots, npm run shots:sync-locked).",
-  "reviewedAt": "2026-12-12T10:11:43.727Z",
-  "reviewPath": "docs/visual/reviews/approval-760ee6dab19ca2e78dc853ecc69e385fd3cf1182909828646bdc652fe8e82ed0.json",
-  "reviewHash": "760ee6dab19ca2e78dc853ecc69e385fd3cf1182909828646bdc652fe8e82ed0"
+  "manifest": "docs/visual/runs/2026-12-12T13-53-59-832Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-12T13-53-59-832Z/comparison.json",
+  "manifestHash": "8879f6eb0f4ba4a3d981ae47bdef923c7c5a62b2e6a580904683323b1791aa5f",
+  "reportHash": "befeb6bf1ace43283922cb3a3bf5c1243cd26b6a709beebab4eb8d98898b78e2",
+  "reviewer": "O3-lead",
+  "note": "quick-open highlighted-row differs (hover/selection nondeterminism in capture, same on #232); side-chat 2px AA; nothing from this PR. Backlog 140 makes capture deterministic.",
+  "reviewedAt": "2026-12-12T13:55:03.194Z",
+  "reviewPath": "docs/visual/reviews/approval-b60198c389e01877995ecf1ae9a76e221ace9b256c7ee59044e5e41515bb5aa0.json",
+  "reviewHash": "b60198c389e01877995ecf1ae9a76e221ace9b256c7ee59044e5e41515bb5aa0"
 }
