@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-12T13-53-59-832Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-12T13-53-59-832Z/comparison.json",
+  "manifestHash": "8879f6eb0f4ba4a3d981ae47bdef923c7c5a62b2e6a580904683323b1791aa5f",
+  "reportHash": "befeb6bf1ace43283922cb3a3bf5c1243cd26b6a709beebab4eb8d98898b78e2",
+  "reviewer": "O3-lead",
+  "note": "quick-open highlighted-row differs (hover/selection nondeterminism in capture, same on #232); side-chat 2px AA; nothing from this PR. Backlog 140 makes capture deterministic.",
+  "reviewedAt": "2026-12-12T13:55:03.194Z"
+}
