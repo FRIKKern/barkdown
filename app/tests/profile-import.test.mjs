@@ -14,7 +14,7 @@ const { createPaperEvidenceOwner } = require('../main/paper-evidence-owner');
 const { createStore } = require('../main/store');
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const OLD_OWNER = 'a'.repeat(64), OLD_PROFILE = '11111111-1111-4111-8111-111111111111';
-function exported(root, { upstream = 'pin' } = {}) {
+function exported(root, { upstream = 'pin', extra = {} } = {}) {
   const dir = path.join(root, 'export'); fs.mkdirSync(path.join(dir, 'profile', 'documents'), { recursive: true }); fs.mkdirSync(path.join(dir, 'profile', 'selection'), { recursive: true }); fs.mkdirSync(path.join(dir, 'media', 'files'), { recursive: true });
   const files = {
     'database.dump': 'dump-bytes', 'media/files/a.png': 'png-bytes',
@@ -23,8 +23,9 @@ function exported(root, { upstream = 'pin' } = {}) {
     'profile/selection/workspace-legacy.json': JSON.stringify({ version: 1, bytes: `{"profileId":"${OLD_PROFILE}"}` }),
     'profile/documents/note.json': JSON.stringify({ id: 'note', owner: OLD_PROFILE }),
     'profile/settings.json': JSON.stringify({ theme: 'dark', barkpark: { enabled: true, local: { enabled: true } } }),
+    ...extra,
   };
-  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+  for (const [name, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); }
   const entry = name => ({ path: name, bytes: Buffer.byteLength(files[name]), sha256: sha(files[name]) });
   const manifest = { version: 1, kind: 'barkdown-profile-export', exportedAt: '2026-09-29T00:00:00.000Z', profile: { id: OLD_PROFILE, name: 'Writing desk' }, upstream, navigation: { owner: OLD_OWNER }, counts: { papers: 3 },
     database: { ...entry('database.dump'), format: 'pg_dump custom' }, media: [entry('media/files/a.png')], store: Object.keys(files).filter(n => n.startsWith('profile/')).sort().map(entry), excluded: [] };
@@ -247,4 +248,26 @@ test('import inspection blocks unreadable paths and missing profile roots', t =>
   t.mock.restoreAll();
   fs.renameSync(dir, dir + '-retained');
   assert.deepEqual(f.importer.inspect(profile.id), { status: 'blocked' }, 'missing owned root is not an ordinary profile');
+});
+
+test('a profile that synced with a cloud arrives knowing that cloud, without a token, with its sync ledger re-owned', async () => {
+  const cloud = { version: 1, server: 'https://library.example', workspace: 'acme', project: 'notes', dataset: 'production', tokenEncrypted: 'enc:should-never-arrive', connectedAt: '2026-12-11T13:00:00.000Z' };
+  const ledger = { version: 2, profileId: OLD_PROFILE, scope: { server: cloud.server, workspace: 'acme', project: 'notes', dataset: 'production' }, projectId: 'p', cursor: 'c1.x', syncedAt: 1, documents: { '["note","alpha"]': { type: 'note', docId: 'alpha', rev: 'r1', localRev: 'l1', cursor: 'c1.a', deleted: false } }, held: {}, push: { cursor: 'c1.y', syncedAt: 1, projectId: 'local' } };
+  // Cloud content names the old profile id as text; base copies are data and arrive byte for byte.
+  const base = JSON.stringify({ rev: 'r1', content: { title: 'Alpha', body: `profileId ${OLD_PROFILE}` } });
+  const f = fixture({ extra: { 'profile/sync-cloud.json': JSON.stringify(cloud), 'profile/sync/pull/abc.json': JSON.stringify(ledger), 'profile/sync/base/abc/def.json': base } });
+  const result = await f.importer.importProfile(f.dir);
+  const store = createStore(result.storeDir, { create: false });
+  assert.deepEqual(store.readJson('sync-cloud.json', null), { ...cloud, tokenEncrypted: '' }, 'the cloud is named; the token is not');
+  const arrived = store.readJson('sync/pull/abc.json', null);
+  assert.equal(arrived.profileId, result.profileId);
+  assert.deepEqual({ ...arrived, profileId: OLD_PROFILE }, ledger, 'only the owner changes; the revisions synced are kept');
+  assert.equal(fs.readFileSync(path.join(result.storeDir, 'sync/base/abc/def.json'), 'utf8'), base);
+});
+
+test('a sync ledger that belongs to another profile is refused before a profile is created', async () => {
+  const ledger = { version: 2, profileId: '22222222-2222-4222-8222-222222222222', scope: {}, cursor: '0', documents: {}, held: {} };
+  const f = fixture({ extra: { 'profile/sync/pull/abc.json': JSON.stringify(ledger) } });
+  await assert.rejects(f.importer.importProfile(f.dir), { code: 'import_content', message: /record belongs to another profile/ });
+  assert.equal(f.registry.load(), null);
 });

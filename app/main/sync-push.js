@@ -60,7 +60,13 @@ const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 // The cloud as a write target: the pull's reads plus the history pull and
 // exact-id mutate (`v2021-06-07`, the route that writes exactly the id it names).
 function cloudTarget(options, fetchImpl = globalThis.fetch) {
-  const source = cloudSource(options, fetchImpl), scope = source.scope, token = options.token;
+  const disconnectSignal = options?.disconnectSignal;
+  const fetchCloud = (url, request) => {
+    // In-flight requests can finish, but a disconnected run cannot send another one.
+    disconnectSignal?.throwIfAborted();
+    return fetchImpl(url, request);
+  };
+  const source = cloudSource(options, fetchCloud), scope = source.scope, token = options.token;
   const base = `/w/${enc(scope.workspace)}/p/${enc(scope.project)}`;
   return {
     ...source,
@@ -69,7 +75,7 @@ function cloudTarget(options, fetchImpl = globalThis.fetch) {
       const revisions = [];
       let since = sinceRev;
       for (let page = 0; page < 100; page++) {
-        const data = await requestJson(fetchImpl, scope, token, 'GET', `${base}/v1/data/history/${enc(scope.dataset)}/${enc(type)}/${enc(id)}?sinceRev=${enc(since)}&limit=${limit}`);
+        const data = await requestJson(fetchCloud, scope, token, 'GET', `${base}/v1/data/history/${enc(scope.dataset)}/${enc(type)}/${enc(id)}?sinceRev=${enc(since)}&limit=${limit}`);
         if (!isObject(data) || !Array.isArray(data.revisions) || typeof data.has_more !== 'boolean' ||
             data.revisions.some(r => !isObject(r) || typeof r.id !== 'string' || typeof r.action !== 'string' || (r.rev != null && typeof r.rev !== 'string') || !isObject(r.content))) {
           fail('invalid_response', 'The history page does not match the contract');
@@ -82,11 +88,11 @@ function cloudTarget(options, fetchImpl = globalThis.fetch) {
       fail('invalid_response', 'The history did not end');
     },
     mutate(mutations, idempotencyKey) {
-      return requestJson(fetchImpl, scope, token, 'POST', `${base}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=true`, { mutations }, { 'idempotency-key': idempotencyKey });
+      return requestJson(fetchCloud, scope, token, 'POST', `${base}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=true`, { mutations }, { 'idempotency-key': idempotencyKey });
     },
     // Papers are written through Bulldocs, their other fields by one fenced patch,
     // and a new tag is registered (sync-paper.js).
-    papers: paperWriter({ fetchImpl, scope, token, getDocument: source.getDocument }),
+    papers: paperWriter({ fetchImpl: fetchCloud, scope, token, getDocument: source.getDocument }),
   };
 }
 

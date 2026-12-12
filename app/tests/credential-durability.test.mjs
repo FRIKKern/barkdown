@@ -37,6 +37,17 @@ test('malformed key, sync failure and unavailable encryption refuse readiness', 
   const unavailable = fixture({ safeStorage: { isEncryptionAvailable: () => false } }); unavailable.write();
   await assert.rejects(unavailable.gate.prepare(), /unavailable/);
 });
+test('cloud tokens require a Linux keyring instead of Electron’s basic_text backend', t => {
+  const encryptString = t.mock.fn(() => Buffer.from('ciphertext fixture'));
+  let backend = 'basic_text';
+  const safeStorage = { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => backend, encryptString };
+  const gate = createCredentialDurability({ safeStorage, platform: 'linux' });
+  assert.equal(gate.encryptSyncToken('test-token'), null);
+  assert.equal(encryptString.mock.callCount(), 0);
+  backend = 'gnome_libsecret';
+  assert.equal(gate.encryptSyncToken('test-token'), 'enc:' + Buffer.from('ciphertext fixture').toString('base64'));
+  assert.equal(encryptString.mock.callCount(), 1);
+});
 test('atomic replacement during flush must verify the current file on another pass', async () => {
   let replacements = 0, rounds = 0, f;
   f = fixture({ delay: async () => { rounds++; }, io: { ...fs, fsyncSync(fd) {

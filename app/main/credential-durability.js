@@ -37,6 +37,13 @@ function createCredentialDurability({ safeStorage, sessionData, platform = proce
   function assertReady() {
     if (platform === 'win32' && (!ready || !safeStorage.isEncryptionAvailable())) throw new Error('Secure credential storage is not ready; save again after initialization.');
   }
+  function encryptSyncToken(value) {
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    // Electron's Linux fallback encrypts with a hardcoded password.
+    if (platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') return null;
+    assertReady();
+    return 'enc:' + safeStorage.encryptString(value).toString('base64');
+  }
   async function prepare() {
     if (platform !== 'win32') return;
     if (preparing) return preparing;
@@ -52,6 +59,6 @@ function createCredentialDurability({ safeStorage, sessionData, platform = proce
     })();
     try { await preparing; } finally { preparing = null; }
   }
-  return Object.freeze({ prepare, assertReady });
+  return Object.freeze({ prepare, assertReady, encryptSyncToken });
 }
 module.exports = { createCredentialDurability };
