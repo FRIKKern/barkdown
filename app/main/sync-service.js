@@ -93,6 +93,8 @@ function createSyncService({
     return value && token ? { ...scopeOf(value), token, disconnectSignal: cloudAccess.signal } : null;
   };
   let runner = null;
+  // The last conflict choice that was saved: when, and which local documents it may have rewritten.
+  let settled = null, settledCount = 0;
   let connectionAttempt = 0;
   const publish = () => { try { onStatus(service.status()); } catch {} };
   const theRunner = () => (runner ??= createSyncRunner({ store, profileId, cloud, local, fetchImpl, now, onStatus: publish, ...runnerOptions }));
@@ -115,6 +117,7 @@ function createSyncService({
         connected: true, available: Boolean(local()), unlocked: Boolean(cloud()),
         cloud: scopeOf(value), connectedAt: value.connectedAt || null,
         runner: runnerStatus,
+        ...(settled ? { settled } : {}),
       };
     },
 
@@ -185,6 +188,15 @@ function createSyncService({
     conflicts: () => conflicts.conflicts(),
     async resolve(key, choice) {
       const result = await theRunner().exclusive(() => conflicts.resolve(key, choice));
+      // A saved choice that writes this computer's library ("Keep the cloud version" rewrites the note, "Keep
+      // both" adds the copy) names what it wrote the way a run does, so an open paper and Pages follow it too.
+      // "Keep my version" leaves this computer's note as it is.
+      const chosen = result?.ok ? result.result : null;
+      const documents = [
+        ...(chosen?.choice === 'theirs' && chosen.docId ? [{ type: chosen.type, docId: chosen.docId }] : []),
+        ...(chosen?.copy?.docId ? [{ type: chosen.type, docId: chosen.copy.docId }] : []),
+      ];
+      if (documents.length) settled = { seq: ++settledCount, at: new Date(now()).toISOString(), changed: { documents, more: false } };
       publish();
       return result;
     },

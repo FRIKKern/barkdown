@@ -18,7 +18,15 @@ export function describeSync(status, { time = at } = {}) {
   if (status.available === false || runner.state === 'off') return { text: 'Paused until the library on this computer has started. Nothing is lost meanwhile.', kind: '' };
   switch (runner.state) {
     case 'running': return { text: 'Syncing…', kind: '' };
-    case 'synced': return { text: 'Up to date with the cloud library.', kind: 'ok' };
+    case 'synced': {
+      // Pictures the last run could not move (main/sync-media.js), named by file: a note held back here
+      // because its new picture couldn't be sent, or a cloud picture not copied (its note's words synced).
+      const media = runner.last?.media || {};
+      const held = media.held || [], down = (media.documents || []).filter(d => d.direction === 'down');
+      if (held.length) return { text: `Up to date with the cloud library, except ${held.length === 1 ? 'one note' : `${held.length} notes`} waiting on this computer: the picture “${held[0].pictures?.[0] || 'a picture'}”${held.length > 1 || held[0].pictures?.length > 1 ? ' and others' : ''} couldn’t be sent. Sync tries again each time.`, kind: '' };
+      if (down.length) return { text: `Up to date with the cloud library, except the picture “${down[0].picture}”${down.length > 1 ? ' and others' : ''}, which couldn’t be copied from the cloud. ${down.length > 1 ? 'Their notes’' : 'Its note’s'} words synced.`, kind: '' };
+      return { text: 'Up to date with the cloud library.', kind: 'ok' };
+    }
     case 'offline': return { text: `Offline: the cloud library can’t be reached. Your edits are kept on this computer and sent when it can be reached${runner.nextAttemptAt ? ` (next try at ${time(runner.nextAttemptAt)})` : ''}.`, kind: '' };
     case 'refused': return { text: 'The cloud library no longer accepts the token. Nothing was lost. Disconnect, then connect again with a new token.', kind: 'error' };
     case 'failed': return runner.error?.side === 'local'

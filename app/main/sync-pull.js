@@ -153,6 +153,9 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
       const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]);
     },
     async remove(type, id) { await mutate([{ delete: { id } }]); },
+    // This library's pictures, read and added by sync-media.js through the flat v1 upload, so they keep
+    // flat /media/files/ addresses as the editor's own do. Required here, not at the top: it requires this module.
+    media: (({ mediaClient, localUploadRoute }) => mediaClient({ server: scope.server, token, uploadRoute: localUploadRoute(scope), ...(options.maxMediaBytes ? { maxBytes: options.maxMediaBytes } : {}) }, fetchImpl, owned))(require('./sync-media')),
   };
   return target;
 }
@@ -306,6 +309,7 @@ async function applyChange(change, state, cloud, local, tally, bases) {
       if (!isRefusedWrite(error)) throw error;
       return hold('write_refused', refusal(error));
     }
+    tally.changed.push({ type: change.type, docId: change.doc_id, deleted: true });
     bases.drop(key);
     state.documents[key] = { type: change.type, docId: change.doc_id, rev: change.rev ?? null, localRev: null, cursor: change.cursor, deleted: true };
     delete state.held[key];
@@ -317,6 +321,9 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   // A real delete arrives as its own tombstone in a later change.
   if (!remote) return tally.skipped++;
   if (entry && !entry.deleted && entry.rev === remote._rev) return tally.skipped++;
+  // Pictures the cloud note names that this library lacks are fetched now, before the
+  // check below, so the write after it is this text sync's own (sync-media.js).
+  if (typeof local.prepare === 'function') await local.prepare(remote);
   const localDoc = await local.getDocument(change.type, change.doc_id);
   // Both sides already hold the same content (a tag each side registered for a
   // paper, a write whose ledger entry was lost): record it as synced, write nothing.
@@ -332,6 +339,7 @@ async function applyChange(change, state, cloud, local, tally, bases) {
     if (!isRefusedWrite(error)) throw error;
     return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error) });
   }
+  tally.changed.push({ type: change.type, docId: change.doc_id });
   const saved = await local.getDocument(change.type, change.doc_id);
   if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
   if (typeof remote._rev === 'string') bases.save(key, remote._rev, remote);
@@ -343,13 +351,14 @@ async function applyChange(change, state, cloud, local, tally, bases) {
 // Pull every page waiting after the saved cursor. Returns a tally; throws with
 // the profile unchanged when the first page is refused (other than a stale
 // cursor, which starts over from `0`).
-async function pullChanges({ store, profileId, cloud, local, now = Date.now, limit = 100, maxPages = 100 }) {
+async function pullChanges({ store, profileId, cloud, local, now = Date.now, limit = 100, maxPages = 100, changed = [] }) {
   if (!store || typeof store.readJson !== 'function' || typeof store.writeJson !== 'function' || typeof store.remove !== 'function') fail('scope', 'A profile store is required');
   if (typeof profileId !== 'string' || !profileId) fail('scope', 'A profile id is required');
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) fail('scope', 'The page limit must be between 1 and 200');
   const { name, state } = loadState(store, profileId, cloud.scope);
   const bases = baseStore(store, profileId, cloud.scope);
-  const tally = { pages: 0, written: 0, deleted: 0, skipped: 0, held: [], from: state.cursor, resynced: false, cursor: null, more: false };
+  // The runner can keep this list even if a later request interrupts the pull.
+  const tally = { pages: 0, written: 0, deleted: 0, skipped: 0, held: [], changed, from: state.cursor, resynced: false, cursor: null, more: false };
   let since = tally.from;
   for (;;) {
     if (tally.pages >= maxPages) { tally.more = true; break; }

@@ -14,8 +14,8 @@
 //   about to move.
 // - Out of reach is not an error. A cloud that cannot be reached (no network,
 //   connection refused, a timeout) or answers 502/503/504 ends the run as
-//   `offline`. Pull and push already leave the profile unchanged when a call
-//   fails, so nothing is lost: the edits wait in the local runtime. The runner
+//   `offline`. Local edits still waiting to be pushed stay in the runtime, and
+//   changes already pulled are reported even if the run stops here. The runner
 //   tries again with a growing delay and, once a run gets through, reports
 //   `reconnected` on that run.
 // - A refusal is not retried on a timer. A 401 or 403 (sign-in or access gone)
@@ -25,6 +25,7 @@
 //   and the server's error code.
 const { pullChanges, localTarget } = require('./sync-pull');
 const { pushChanges, cloudTarget } = require('./sync-push');
+const { withMedia, newReport } = require('./sync-media');
 
 const UNAVAILABLE = new Set([502, 503, 504]);
 const DEFAULT_BACKOFF = [5_000, 15_000, 60_000, 300_000];
@@ -40,20 +41,23 @@ const plainError = error => ({ code: String(error?.code || 'sync_failed'), ...(e
 
 // One run: pull, then push. Never throws for an out-of-reach or refusing cloud;
 // returns { status: 'synced' | 'offline' | 'refused' | 'failed', pull, push, error }.
-async function syncOnce({ store, profileId, cloud, local, now = Date.now, limit, maxPages }) {
+async function syncOnce({ store, profileId, cloud, local, now = Date.now, limit, maxPages, pulledChanges = [] }) {
   const extra = { ...(limit ? { limit } : {}), ...(maxPages ? { maxPages } : {}) };
   // The local runtime being down is not the cloud being out of reach: tag which side failed.
-  const localSide = sided(local, 'local');
+  // Pictures cross in cloud addresses: a new one here is uploaded before the note that shows it,
+  // a cloud one is fetched in before the note is written here (sync-media.js).
+  const media = newReport();
+  const localSide = withMedia(sided(local, 'local'), cloud, { store, profileId, report: media });
   let pull = null, push = null;
   try {
-    pull = await pullChanges({ store, profileId, cloud, local: localSide, now, ...extra });
+    pull = await pullChanges({ store, profileId, cloud, local: localSide, now, ...extra, changed: pulledChanges });
     push = await pushChanges({ store, profileId, cloud, local: localSide, now, ...extra });
   } catch (error) {
     if (!String(error?.code || '').startsWith('sync_')) throw error;
-    return { status: error.side === 'local' ? 'failed' : classify(error), pull, push, error: { ...plainError(error), ...(error.side ? { side: error.side } : {}) } };
+    return { status: error.side === 'local' ? 'failed' : classify(error), pull, push, media, error: { ...plainError(error), ...(error.side ? { side: error.side } : {}) } };
   }
   return {
-    status: 'synced', pull, push,
+    status: 'synced', pull, push, media,
     // What a person would want to know about: notes that need a choice, and notes the server would not take.
     conflicts: push.conflicts,
     refused: [...pull.held.filter(h => h.reason === 'write_refused'), ...push.refused],
@@ -104,15 +108,16 @@ function createSyncRunner({
     if (!cloudOptions || !localOptions) { Object.assign(status, { state: 'off', error: null }); publish(); return { status: 'off' }; }
     status.state = 'running'; publish();
     const wasOffline = status.offlineSince !== null;
+    const pulledChanges = [];
     let result;
     try {
-      result = await syncOnce({ store: store(), profileId: profileId(), cloud: cloudTarget(cloudOptions, fetchImpl), local: localTarget(localOptions, fetchImpl), now });
+      result = await syncOnce({ store: store(), profileId: profileId(), cloud: cloudTarget(cloudOptions, fetchImpl), local: localTarget(localOptions, fetchImpl), now, pulledChanges });
     } catch (error) {
       result = { status: 'failed', error: plainError(error) };
     }
     const at = new Date(now()).toISOString();
     status.lastRunAt = at;
-    status.last = summary(result);
+    status.last = summary(result, pulledChanges);
     status.error = result.error || null;
     if (result.status === 'synced') {
       result.reconnected = wasOffline;
@@ -153,14 +158,40 @@ function createSyncRunner({
   };
 }
 
-function summary(result) {
+// The most documents one run names to the window; past that it says `more` and the window refreshes every open paper.
+const CHANGED_LIMIT = 200;
+
+// The local documents a run wrote or removed, once each (the push's rewrite after the pull's write), ids only.
+function changedDocuments(pull, push) {
+  const byKey = new Map();
+  for (const change of [...(pull?.changed || []), ...(push?.changed || [])]) byKey.set(JSON.stringify([change.type, change.docId]), change);
+  const all = [...byKey.values()];
+  return {
+    documents: all.slice(0, CHANGED_LIMIT).map(({ type, docId, deleted }) => ({ type, docId, ...(deleted ? { deleted: true } : {}) })),
+    more: all.length > CHANGED_LIMIT,
+  };
+}
+
+// Pictures sent and fetched; notes held back because a picture in them could not be sent (`held`);
+// and each picture that could not cross this run. Ids, file names and a reason, never an address.
+function mediaSummary(media, push) {
+  if (!media) return null;
+  const held = (push?.unsent || []).slice(0, CHANGED_LIMIT).map(({ type, docId, pictures }) => ({ type, docId, pictures }));
+  const documents = media.skipped.slice(0, CHANGED_LIMIT).map(s => ({ type: s.type, docId: s.docId, direction: s.direction, picture: s.picture, reason: s.reason, ...(s.status ? { status: s.status } : {}) }));
+  return { uploaded: media.uploaded, downloaded: media.downloaded, held, skipped: media.skipped.length, documents };
+}
+
+function summary(result, pulledChanges) {
   if (!result || result.status === 'off') return null;
   const pull = result.pull, push = result.push;
   return {
     status: result.status,
+    // What this run changed on this computer, so open papers and Pages can follow (renderer/src/sync-follow.js).
+    changed: changedDocuments(pull ?? { changed: pulledChanges }, push),
     pulled: pull ? { written: pull.written, deleted: pull.deleted, held: pull.held.length } : null,
     pushed: push ? { pushed: push.pushed, created: push.created, deleted: push.deleted, rebased: push.rebased, conflicts: push.conflicts.length, refused: push.refused.length } : null,
+    media: mediaSummary(result.media, push),
   };
 }
 
-module.exports = { syncOnce, createSyncRunner, classify, DEFAULT_BACKOFF, DEFAULT_INTERVAL };
+module.exports = { syncOnce, createSyncRunner, classify, changedDocuments, CHANGED_LIMIT, DEFAULT_BACKOFF, DEFAULT_INTERVAL };
