@@ -16,6 +16,7 @@ const TICK_MS = 60_001;
 const { cloudTarget } = require('../main/sync-push');
 const { createSyncService, checkInput, FILE } = require('../main/sync-service');
 const { createStore } = require('../main/store');
+const { createCredentialDurability } = require('../main/credential-durability');
 
 const PROFILE = '77777777-7777-4777-8777-777777777777';
 const block = (id, text) => ({ id, _type: 'block', style: 'normal', text });
@@ -25,7 +26,7 @@ const encrypt = value => 'enc:' + Buffer.from(value).toString('base64').split(''
 // Like main.js's decrypt: '' when the value can't be unlocked here.
 const decrypt = value => { if (!value?.startsWith('enc:')) return ''; const out = Buffer.from(value.slice(4).split('').reverse().join(''), 'base64').toString('utf8'); return encrypt(out) === value ? out : ''; };
 
-async function setup(t, { fetchImpl, prepareSecrets } = {}) {
+async function setup(t, { fetchImpl, prepareSecrets, encryptToken = encrypt } = {}) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-service-'));
   const cloudServer = await startFakeBarkpark({ workspace: 'acme', project: 'notes', token: SECRET, derive: true });
   const localServer = await startFakeBarkpark({ workspace: 'default', project: 'default', token: 'local-token', projectId: 'local', derive: true });
@@ -35,7 +36,7 @@ async function setup(t, { fetchImpl, prepareSecrets } = {}) {
   const localOptions = { server: localServer.url, token: localServer.token, workspace: 'default', project: 'default', dataset: 'production', assertOwned: async () => true };
   const service = createSyncService({
     store: () => store, profileId: () => PROFILE, local: () => (ready ? localOptions : null),
-    encrypt, decrypt, prepareSecrets, fetchImpl: fetchImpl || globalThis.fetch, now: () => clock,
+    encrypt: encryptToken, decrypt, prepareSecrets, fetchImpl: fetchImpl || globalThis.fetch, now: () => clock,
     onStatus: status => statuses.push(status),
     // No real timers: runs happen when asked, so the journey is deterministic.
     runnerOptions: { setTimer: () => ({}), clearTimer: () => {} },
@@ -44,6 +45,10 @@ async function setup(t, { fetchImpl, prepareSecrets } = {}) {
   const input = { server: cloudServer.url, workspace: 'acme', project: 'notes', dataset: 'production', token: SECRET };
   return {
     store, service, cloudServer, localServer, input, statuses, localOptions,
+    lock(tokenEncrypted = '') {
+      const { token, ...scope } = input;
+      store.writeJson(FILE, { version: 1, ...scope, tokenEncrypted });
+    },
     tick(ms = TICK_MS) { clock += ms; },
     setReady(value) { ready = value; },
     saved: () => store.readJson(FILE, null),
@@ -115,6 +120,47 @@ test('connecting saves the cloud with its token encrypted, starts the runner and
   assert.equal(env.localServer.get('note', 'alpha').blocks[0].text, 'From the cloud');
   noToken(status, 'the status');
   noToken(env.statuses, 'every pushed status');
+});
+
+test('a locked profile rejects the old plaintext fallback when the Keychain is unavailable', async t => {
+  const safeStorage = { isEncryptionAvailable: () => false };
+  const encryptToken = value => safeStorage.isEncryptionAvailable() ? encrypt(value) : 'plain:' + Buffer.from(value).toString('base64');
+  const env = await setup(t, { encryptToken });
+  env.lock();
+  env.localServer.put('note', 'local-edit', { title: 'Local edit', blocks: [block('a1', 'Keep this local')] });
+  const answer = await env.service.connect(env.input);
+  await env.service.runNow();
+
+  assert.equal(env.saved().tokenEncrypted === '', true, 'the unencrypted token was not written');
+  assert.deepEqual([answer.ok, answer.code, answer.field], [false, 'storage_unavailable', null]);
+  assert.match(answer.message, /secure storage.*Keychain.*try again/i);
+  assert.equal(env.service.status().unlocked, false);
+  assert.equal(env.cloudServer.requests.length, 1, 'only the connection probe reached the cloud');
+  noToken(answer, 'the answer');
+});
+
+test('an unavailable macOS Keychain leaves a fresh profile disconnected without a token file', async t => {
+  const encryptString = t.mock.fn();
+  const safeStorage = { isEncryptionAvailable: () => false, encryptString };
+  const credentials = createCredentialDurability({ safeStorage, platform: 'darwin' });
+  const env = await setup(t, { encryptToken: credentials.encryptSyncToken, prepareSecrets: credentials.prepare });
+  const answer = await env.service.connect(env.input);
+
+  assert.deepEqual([answer.ok, answer.code], [false, 'storage_unavailable']);
+  assert.equal(encryptString.mock.callCount(), 0);
+  assert.equal(fs.existsSync(env.store.filePath(FILE)), false);
+  assert.equal(env.service.status().connected, false);
+  assert.equal(env.service.resume(), null);
+  assert.equal(env.cloudServer.requests.length, 1);
+});
+
+test('a legacy plaintext token is removed and the cloud stays locked', async t => {
+  const env = await setup(t);
+  env.lock('plain:' + Buffer.from(SECRET).toString('base64'));
+  await env.service.runNow();
+  assert.equal(env.saved().tokenEncrypted === '', true, 'the old token is removed from the saved configuration');
+  assert.deepEqual([env.service.status().connected, env.service.status().unlocked], [true, false]);
+  assert.equal(env.cloudServer.requests.length, 0);
 });
 
 test('the runner waits while the profile’s runtime is not ready, and runs once it is', async t => {
@@ -222,8 +268,7 @@ for (const phase of ['cloud probe', 'credential preparation']) {
         return globalThis.fetch(...args);
       },
     } : { prepareSecrets: pause });
-    const { token, ...scope } = env.input;
-    env.store.writeJson(FILE, { version: 1, ...scope, tokenEncrypted: '' });
+    env.lock();
     env.localServer.put('note', 'local-edit', { title: 'Local edit', blocks: [block('a1', 'Keep this local')] });
 
     const connecting = env.service.connect(env.input);

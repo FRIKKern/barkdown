@@ -287,7 +287,7 @@ function syncService(profileId = profileService?.view().profileId) {
     syncServices.set(profileId, require('./sync-service').createSyncService({
       store: () => store.createStore(profileRegistry.storeFor(profileId).storeDir, { create: false }),
       profileId: () => profileId, local: () => syncLocal(profileId),
-      encrypt, decrypt, prepareSecrets: () => credentialDurability.prepare(),
+      encrypt: credentialDurability.encryptSyncToken, decrypt, prepareSecrets: credentialDurability.prepare,
       onStatus: status => { if (profileService?.view().profileId === profileId && win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('sync:changed', status); },
     }));
   }

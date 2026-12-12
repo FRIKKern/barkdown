@@ -82,8 +82,8 @@ async function wire(m) {
     const req = process.getBuiltinModule('module').createRequire(electronApp.getAppPath() + '/main/main.js');
     const { createSyncService } = req('./sync-service');
     const { createStore } = req('./store');
-    const encrypt = value => 'fixture:' + Buffer.from(value).toString('base64');
-    const decrypt = value => (typeof value === 'string' && value.startsWith('fixture:') ? Buffer.from(value.slice(8), 'base64').toString('utf8') : '');
+    const encrypt = value => 'enc:' + Buffer.from(value).reverse().toString('base64');
+    const decrypt = value => (typeof value === 'string' && value.startsWith('enc:') ? Buffer.from(value.slice(4), 'base64').reverse().toString('utf8') : '');
     globalThis.__lockedSync?.stop();
     const service = globalThis.__lockedSync = createSyncService({
       store: () => createStore(m.storeDir, { create: false }), profileId: () => m.profile,
@@ -194,7 +194,7 @@ try {
       assert.notEqual(await state.evaluate(e => e.classList.contains('err')), true, 'no error once connected again');
       const saved = m.saved();
       assert.deepEqual([saved.server, saved.workspace, saved.project, saved.dataset], [m.cloudServer.url, 'acme', 'notes', 'production'], 'the same cloud');
-      assert.equal(saved.tokenEncrypted, 'fixture:' + Buffer.from(m.cloudServer.token).toString('base64'), 'the token is saved, encrypted');
+      assert.equal(saved.tokenEncrypted, 'enc:' + Buffer.from(m.cloudServer.token).reverse().toString('base64'), 'the secure-storage stub was used');
       assert.ok(!(await page.content()).includes(m.cloudServer.token), 'the token is nowhere in the page');
 
       // Settings closes, so the next round draws Cloud sync afresh from its own moved profile.

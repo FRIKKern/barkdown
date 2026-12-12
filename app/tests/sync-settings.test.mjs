@@ -253,6 +253,29 @@ test('a late Connect again reply cannot undo Disconnect in Settings', async t =>
   assert.equal(document.activeElement, box.querySelector('[name="server"]'));
 });
 
+test('a locked card keeps the secure storage explanation visible', async t => {
+  const locked = connected({ state: 'off' }, { unlocked: false });
+  const message = 'Secure storage is unavailable. Unlock your Keychain and try again.';
+  let listener;
+  const sync = {
+    status: async () => locked, conflicts: async () => [],
+    connect: async () => ({ ok: false, code: 'storage_unavailable', field: null, message }),
+    onChanged: handler => { listener = handler; return () => {}; },
+  };
+  const { box, state, stop } = await mount(sync);
+  t.after(() => { stop(); box.remove(); });
+  const form = box.querySelector('.bw-sync-unlock');
+  const token = form.querySelector('[name="token"]');
+  token.value = TOKEN;
+  submit(form);
+  await tick();
+  listener(locked);
+
+  assert.equal(state().textContent, message);
+  assert.equal(token.hasAttribute('aria-invalid'), false);
+  assert.equal(document.activeElement, form.querySelector('[type="submit"]'));
+});
+
 test('the words for each state', () => {
   const time = () => '14:06';
   const words = (runner, over) => describeSync(connected(runner, over), { time }).text;

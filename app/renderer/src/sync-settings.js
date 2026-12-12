@@ -144,6 +144,8 @@ export async function renderSyncSettings(box, sync) {
   let lastState = status?.runner?.state ?? null;
   const unsubscribe = typeof sync.onChanged === 'function' ? sync.onChanged(next => {
     if (disposed || !connectedOf(next) || !box.querySelector('[data-act="sync-now"]')) return;
+    // The runner cannot change a locked card. Keep any feedback from Connect again visible.
+    if (next.unlocked === false && box.querySelector('.bw-sync-unlock')) return;
     const w = describeSync({ ...next, connected: true });
     say(w.text, w.kind);
     // The summary below reads the same status, so it never says "Not synced yet." under "Up to date".
