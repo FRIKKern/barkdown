@@ -294,8 +294,16 @@ export function mountControl(ctx) {
       if (!await ctx.beforeProfileSwitch()) throw fail('failed', 'There is unsaved work. Save it before switching profiles.');
       assertOwner(context);
       await api.profiles.select(profile.id);
-      setTimeout(() => window.location.reload(), 200); // after this answer has left
-      return { id: profile.id, name: profile.name, text: `Switched to "${profile.name}". The window is reloading.` };
+      // The select can take seconds, and typing meanwhile lives only in this window (project buffers are not
+      // saved on unload): ask again, without a word, right before the reload. Unsure counts as unsaved.
+      const unsaved = () => { try { return Boolean(ctx.unsavedWork?.()); } catch { return true; } };
+      const stay = () => ctx.toast?.(`“${profile.name}” is open. Save your files, then restart Barkdown to use it.`, 'error', 8000);
+      if (unsaved()) {
+        stay();
+        return { id: profile.id, name: profile.name, reloaded: false, reason: 'unsaved work: save files, then restart Barkdown', text: `Switched to "${profile.name}", but the window did not reload: there is unsaved work. Save the files, then restart Barkdown.` };
+      }
+      setTimeout(() => { if (unsaved()) stay(); else window.location.reload(); }, 200); // after this answer has left
+      return { id: profile.id, name: profile.name, reloaded: true, text: `Switched to "${profile.name}". The window is reloading.` };
     },
     'profile.export': async ({ folder }) => {
       if (Object.values(state.chats).some(busy)) throw fail('busy', 'A chat is still answering. Stop it or wait before exporting.');

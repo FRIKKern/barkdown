@@ -1084,7 +1084,10 @@ const beforeProfileSwitch = async () => {
   await api.state.save(serialise());
   return true;
 };
-if (api.control) mountControl({ api, state, controllers, DIRECT, currentChat, createChat, switchChat, deleteChat, openTarget, openDirect, focusTab, closeTab, renameTab, addPage, pageKey, openPalette, refreshLibrary, render, save, serialise, toast, providerFor, respondApproval, cancelRun, applySettings, beforeProfileSwitch,
+// Asked again right before the assistant's switch reloads the window: work typed while main was opening the other
+// profile lives only here. Can share profile-switch.js's check once #263 lands.
+const unsavedWork = () => dirtyCount() > 0 || [...controllers.values()].some(controller => controller.isDirty?.());
+if (api.control) mountControl({ api, state, controllers, DIRECT, currentChat, createChat, switchChat, deleteChat, openTarget, openDirect, focusTab, closeTab, renameTab, addPage, pageKey, openPalette, refreshLibrary, render, save, serialise, toast, providerFor, respondApproval, cancelRun, applySettings, beforeProfileSwitch, unsavedWork,
   send: (chat, text, images = []) => { const hooks = { render: () => { renderChatViews(chat); renderSidebar(); }, runChanged: () => { renderChat(); renderSidebar(); } }; return sendMessage(chat, text, hooks, images); },
   deletePaper, prepareProfile: () => profilePreparation.prepare(), preparationStatus: () => profilePreparation.status(), refreshManagedChats,
   openGoals: chat => { if (state.current !== chat.id) switchChat(chat.id); return openConversationGoals(); },
