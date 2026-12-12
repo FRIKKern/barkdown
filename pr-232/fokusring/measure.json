@@ -1,0 +1,802 @@
+{
+  "dark-desktop": {
+    "focused": true,
+    "focusVisible": true,
+    "ariaInvalid": "true",
+    "input": {
+      "left": 405,
+      "right": 1051,
+      "top": 962.84,
+      "bottom": 998.64,
+      "width": 646
+    },
+    "outline": "solid 2px rgb(184, 213, 149)",
+    "outlineOffset": "2px",
+    "borderLeft": "3px rgb(233, 162, 152)",
+    "ring": {
+      "left": 401,
+      "right": 1055,
+      "top": 958.84,
+      "bottom": 1002.64
+    },
+    "section": {
+      "left": 405,
+      "right": 1051,
+      "top": 796.46,
+      "bottom": 1087.31
+    },
+    "sectionCutsLeft": true,
+    "sectionCutsRight": true,
+    "clippingAncestors": [],
+    "chain": [
+      {
+        "el": "label.bw-sync-field",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 405,
+          "right": 1051
+        },
+        "innerBox": {
+          "left": 405,
+          "right": 1051
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div.bw-set.bw-set-stack",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 405,
+          "right": 1051
+        },
+        "innerBox": {
+          "left": 405,
+          "right": 1051
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "form.bw-sync-unlock",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 405,
+          "right": 1051
+        },
+        "innerBox": {
+          "left": 405,
+          "right": 1051
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div#bp-sync",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 405,
+          "right": 1051
+        },
+        "innerBox": {
+          "left": 405,
+          "right": 1051
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "section",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 405,
+          "right": 1051
+        },
+        "innerBox": {
+          "left": 405,
+          "right": 1051
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div.bw-settings-body",
+        "overflowX": "auto",
+        "overflowY": "auto",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "28px",
+        "paddingRight": "28px",
+        "rect": {
+          "left": 377,
+          "right": 1079
+        },
+        "innerBox": {
+          "left": 377,
+          "right": 1079
+        },
+        "clips": true,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div.bw-sheet.bw-settings",
+        "overflowX": "hidden",
+        "overflowY": "hidden",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 200,
+          "right": 1080
+        },
+        "innerBox": {
+          "left": 201,
+          "right": 1079
+        },
+        "clips": true,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div#bw-dialog.bw-dialog-backdrop",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 0,
+          "right": 1280
+        },
+        "innerBox": {
+          "left": 0,
+          "right": 1280
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      }
+    ]
+  },
+  "dark-390": {
+    "focused": true,
+    "focusVisible": true,
+    "ariaInvalid": "true",
+    "input": {
+      "left": 49,
+      "right": 341,
+      "top": 981.49,
+      "bottom": 1017.29,
+      "width": 292
+    },
+    "outline": "solid 2px rgb(184, 213, 149)",
+    "outlineOffset": "2px",
+    "borderLeft": "3px rgb(233, 162, 152)",
+    "ring": {
+      "left": 45,
+      "right": 345,
+      "top": 977.49,
+      "bottom": 1021.29
+    },
+    "section": {
+      "left": 49,
+      "right": 341,
+      "top": 736.72,
+      "bottom": 1125.84
+    },
+    "sectionCutsLeft": true,
+    "sectionCutsRight": true,
+    "clippingAncestors": [],
+    "chain": [
+      {
+        "el": "label.bw-sync-field",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 49,
+          "right": 341
+        },
+        "innerBox": {
+          "left": 49,
+          "right": 341
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div.bw-set.bw-set-stack",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 49,
+          "right": 341
+        },
+        "innerBox": {
+          "left": 49,
+          "right": 341
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "form.bw-sync-unlock",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 49,
+          "right": 341
+        },
+        "innerBox": {
+          "left": 49,
+          "right": 341
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div#bp-sync",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 49,
+          "right": 341
+        },
+        "innerBox": {
+          "left": 49,
+          "right": 341
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "section",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 49,
+          "right": 341
+        },
+        "innerBox": {
+          "left": 49,
+          "right": 341
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div.bw-settings-body",
+        "overflowX": "auto",
+        "overflowY": "auto",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "28px",
+        "paddingRight": "28px",
+        "rect": {
+          "left": 21,
+          "right": 369
+        },
+        "innerBox": {
+          "left": 21,
+          "right": 369
+        },
+        "clips": true,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div.bw-sheet.bw-settings",
+        "overflowX": "hidden",
+        "overflowY": "hidden",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 20,
+          "right": 370
+        },
+        "innerBox": {
+          "left": 21,
+          "right": 369
+        },
+        "clips": true,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div#bw-dialog.bw-dialog-backdrop",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 0,
+          "right": 390
+        },
+        "innerBox": {
+          "left": 0,
+          "right": 390
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      }
+    ]
+  },
+  "light-desktop": {
+    "focused": true,
+    "focusVisible": true,
+    "ariaInvalid": "true",
+    "input": {
+      "left": 405,
+      "right": 1051,
+      "top": 962.84,
+      "bottom": 998.64,
+      "width": 646
+    },
+    "outline": "solid 2px rgb(70, 102, 43)",
+    "outlineOffset": "2px",
+    "borderLeft": "3px rgb(139, 59, 50)",
+    "ring": {
+      "left": 401,
+      "right": 1055,
+      "top": 958.84,
+      "bottom": 1002.64
+    },
+    "section": {
+      "left": 405,
+      "right": 1051,
+      "top": 796.46,
+      "bottom": 1087.31
+    },
+    "sectionCutsLeft": true,
+    "sectionCutsRight": true,
+    "clippingAncestors": [],
+    "chain": [
+      {
+        "el": "label.bw-sync-field",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 405,
+          "right": 1051
+        },
+        "innerBox": {
+          "left": 405,
+          "right": 1051
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div.bw-set.bw-set-stack",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 405,
+          "right": 1051
+        },
+        "innerBox": {
+          "left": 405,
+          "right": 1051
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "form.bw-sync-unlock",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 405,
+          "right": 1051
+        },
+        "innerBox": {
+          "left": 405,
+          "right": 1051
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div#bp-sync",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 405,
+          "right": 1051
+        },
+        "innerBox": {
+          "left": 405,
+          "right": 1051
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "section",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 405,
+          "right": 1051
+        },
+        "innerBox": {
+          "left": 405,
+          "right": 1051
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div.bw-settings-body",
+        "overflowX": "auto",
+        "overflowY": "auto",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "28px",
+        "paddingRight": "28px",
+        "rect": {
+          "left": 377,
+          "right": 1079
+        },
+        "innerBox": {
+          "left": 377,
+          "right": 1079
+        },
+        "clips": true,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div.bw-sheet.bw-settings",
+        "overflowX": "hidden",
+        "overflowY": "hidden",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 200,
+          "right": 1080
+        },
+        "innerBox": {
+          "left": 201,
+          "right": 1079
+        },
+        "clips": true,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div#bw-dialog.bw-dialog-backdrop",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 0,
+          "right": 1280
+        },
+        "innerBox": {
+          "left": 0,
+          "right": 1280
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      }
+    ]
+  },
+  "light-390": {
+    "focused": true,
+    "focusVisible": true,
+    "ariaInvalid": "true",
+    "input": {
+      "left": 49,
+      "right": 341,
+      "top": 981.49,
+      "bottom": 1017.29,
+      "width": 292
+    },
+    "outline": "solid 2px rgb(70, 102, 43)",
+    "outlineOffset": "2px",
+    "borderLeft": "3px rgb(139, 59, 50)",
+    "ring": {
+      "left": 45,
+      "right": 345,
+      "top": 977.49,
+      "bottom": 1021.29
+    },
+    "section": {
+      "left": 49,
+      "right": 341,
+      "top": 736.72,
+      "bottom": 1125.84
+    },
+    "sectionCutsLeft": true,
+    "sectionCutsRight": true,
+    "clippingAncestors": [],
+    "chain": [
+      {
+        "el": "label.bw-sync-field",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 49,
+          "right": 341
+        },
+        "innerBox": {
+          "left": 49,
+          "right": 341
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div.bw-set.bw-set-stack",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 49,
+          "right": 341
+        },
+        "innerBox": {
+          "left": 49,
+          "right": 341
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "form.bw-sync-unlock",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 49,
+          "right": 341
+        },
+        "innerBox": {
+          "left": 49,
+          "right": 341
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div#bp-sync",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 49,
+          "right": 341
+        },
+        "innerBox": {
+          "left": 49,
+          "right": 341
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "section",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 49,
+          "right": 341
+        },
+        "innerBox": {
+          "left": 49,
+          "right": 341
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div.bw-settings-body",
+        "overflowX": "auto",
+        "overflowY": "auto",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "28px",
+        "paddingRight": "28px",
+        "rect": {
+          "left": 21,
+          "right": 369
+        },
+        "innerBox": {
+          "left": 21,
+          "right": 369
+        },
+        "clips": true,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div.bw-sheet.bw-settings",
+        "overflowX": "hidden",
+        "overflowY": "hidden",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 20,
+          "right": 370
+        },
+        "innerBox": {
+          "left": 21,
+          "right": 369
+        },
+        "clips": true,
+        "cutsLeft": false,
+        "cutsRight": false
+      },
+      {
+        "el": "div#bw-dialog.bw-dialog-backdrop",
+        "overflowX": "visible",
+        "overflowY": "visible",
+        "clip": "auto",
+        "clipPath": "none",
+        "contain": "none",
+        "paddingLeft": "0px",
+        "paddingRight": "0px",
+        "rect": {
+          "left": 0,
+          "right": 390
+        },
+        "innerBox": {
+          "left": 0,
+          "right": 390
+        },
+        "clips": false,
+        "cutsLeft": false,
+        "cutsRight": false
+      }
+    ]
+  }
+}
