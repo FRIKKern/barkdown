@@ -81,6 +81,16 @@ test('error: a refused token is said in plain words, the token field is marked a
   assert.equal(document.activeElement, token);
   assert.equal(button.disabled, false);
   assert.equal(box.querySelector('form').hasAttribute('aria-busy'), false);
+  // Changing another field leaves the token marked; changing the token takes its mark back.
+  const input = el => el.dispatchEvent(new Event('input', { bubbles: true }));
+  input(box.querySelector('[name="server"]'));
+  assert.equal(token.getAttribute('aria-invalid'), 'true', 'only the field that changed loses its mark');
+  token.value = TOKEN + '4';
+  input(token);
+  assert.equal(token.hasAttribute('aria-invalid'), false, 'editing the token clears its invalid mark');
+  assert.equal(cascaded(token, 'border-inline-start-width', 390), '', 'and its error border');
+  assert.ok(state().classList.contains('err'), 'the status line still says what went wrong');
+  token.setAttribute('aria-invalid', 'true');
   // Fixing it and trying again clears the mark.
   sync.connect = async () => ({ ok: false, code: 'offline', field: 'server', message: 'The cloud library could not be reached at that address. Check the address and your connection. Nothing was saved.' });
   submit(box.querySelector('form'));
@@ -213,7 +223,13 @@ test('locked (a profile moved here): the cloud is named and only the token is as
   assert.equal(document.activeElement, token);
   assert.equal(cascaded(token, 'border-color', 390), 'var(--bw-delete)');
   assert.equal(cascaded(token, 'border-inline-start-width', 390), '3px');
-  assert.equal(cascaded(token, 'outline-offset', 390), '2px');
+  assert.equal(cascaded(token, 'outline-offset', 390), '2px', 'the focus ring sits outside the error border');
+  assert.equal(cascaded(token, 'outline', 390, ':focus-visible'), '2px solid var(--bw-accent)', 'the focus ring still shows on the marked field');
+  // Typing a new token takes the mark back; the status line keeps the error until Connect again.
+  token.dispatchEvent(new Event('input', { bubbles: true }));
+  assert.equal(token.hasAttribute('aria-invalid'), false, 'typing a new token clears the invalid marker');
+  assert.equal(cascaded(token, 'border-inline-start-width', 390), '');
+  assert.equal(state().textContent, 'The cloud library did not accept this token. Nothing was saved.');
   submit(form);
   assert.equal(token.hasAttribute('aria-invalid'), false, 'retrying clears the invalid marker');
   await tick();
@@ -340,35 +356,59 @@ function cascaded(el, prop, width, pseudo = '') {
   return best?.value ?? '';
 }
 
+// A stylesheet colour for one theme: `var(--x)` is looked up on :root, `light-dark(a, b)` picks a side.
+const themeColor = (value, theme, width) => {
+  const variable = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+  if (variable) value = cascaded(document.documentElement, variable, width);
+  const pair = /^light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)$/i.exec(value);
+  return pair ? pair[theme === 'light' ? 1 : 2] : value;
+};
+const luminance = hex => {
+  assert.match(hex, /^#[0-9a-f]{6}$/i);
+  const [r, g, b] = hex.slice(1).match(/../g).map(byte => {
+    const srgb = Number.parseInt(byte, 16) / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
 test('the locked token placeholder meets 4.5:1 contrast in both themes at 390 px', async t => {
   const { box, stop } = await mount({ status: async () => connected({ state: 'off' }, { unlocked: false }), conflicts: async () => [] });
   t.after(() => { stop(); box.remove(); });
   const input = box.querySelector('.bw-sync-unlock [name="token"]');
   assert.ok(input.placeholder);
   const width = 390;
-  const color = (value, theme) => {
-    const variable = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
-    if (variable) value = cascaded(document.documentElement, variable, width);
-    const pair = /^light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)$/i.exec(value);
-    return pair ? pair[theme === 'light' ? 1 : 2] : value;
-  };
-  const luminance = hex => {
-    assert.match(hex, /^#[0-9a-f]{6}$/i);
-    const [r, g, b] = hex.slice(1).match(/../g).map(byte => {
-      const srgb = Number.parseInt(byte, 16) / 255;
-      return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
   // Chromium uses #757575 when the author does not set a placeholder color.
   const foreground = cascaded(input, 'color', width, '::placeholder') || '#757575';
   const background = cascaded(input, 'background', width);
   for (const theme of ['dark', 'light']) {
-    const fg = luminance(color(foreground, theme)), bg = luminance(color(background, theme));
-    const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+    const ratio = contrast(themeColor(foreground, theme, width), themeColor(background, theme, width));
     assert.ok(ratio >= 4.5, `${theme} placeholder contrast is ${ratio.toFixed(2)}:1`);
   }
   assert.equal(cascaded(input, 'opacity', width, '::placeholder'), '1');
+});
+
+test('a refused token field: its error border and its focus ring both reach 3:1 in both themes, at 390 px and wide', async t => {
+  const { box, stop } = await mount({ status: async () => connected({ state: 'off' }, { unlocked: false }), conflicts: async () => [] });
+  t.after(() => { stop(); box.remove(); });
+  const input = box.querySelector('.bw-sync-unlock [name="token"]');
+  input.setAttribute('aria-invalid', 'true');
+  for (const width of [390, 1280]) {
+    // Not colour alone: the leading edge is three times as thick as the rest.
+    assert.equal(cascaded(input, 'border-inline-start-width', width), '3px');
+    const border = cascaded(input, 'border-color', width), ring = /var\(--[\w-]+\)/.exec(cascaded(input, 'outline', width, ':focus-visible'))?.[0];
+    assert.ok(ring, 'a focus ring colour');
+    // The field sits on its own background inside the Settings sheet.
+    for (const background of [cascaded(input, 'background', width), 'var(--bw-bg)', 'var(--bw-side)']) {
+      for (const theme of ['dark', 'light']) {
+        const edge = contrast(themeColor(border, theme, width), themeColor(background, theme, width));
+        assert.ok(edge >= 3, `${theme} error border is ${edge.toFixed(2)}:1 against ${background} at ${width} px`);
+        const focus = contrast(themeColor(ring, theme, width), themeColor(background, theme, width));
+        assert.ok(focus >= 3, `${theme} focus ring is ${focus.toFixed(2)}:1 against ${background} at ${width} px`);
+      }
+    }
+  }
 });
 
 // jsdom keeps `flex` as written; its basis is the third part (`none` and `auto` mean auto).
