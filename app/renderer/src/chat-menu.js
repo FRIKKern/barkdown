@@ -11,6 +11,15 @@
 //   after a profile or library switch is dropped. A request main refuses for good is dropped with the reason;
 //   an unconfirmed one shows in Pages with Retry and Discard. The note's Markdown is capped (shared/chat-menu.js).
 // - Export as Markdown asks main for the save dialog; main writes only the file the person picked.
+// - Delete… goes through chat-delete.js: one delete per chat, the row says "deleting" until main answers, and an
+//   answer that may have landed is checked before anything is said. While a chat is being deleted its menu items
+//   are off.
+//
+// From the keyboard each row is a button: Up, Down, Home and End go between chats, F2 renames, Delete deletes
+// (after the same question), and Shift+F10 or the menu key opens the menu. A redraw keeps focus on the same row.
+// After Rename, Pin or Delete focus goes back to that row (after a delete, to the next one), but only while
+// focus is still in the list, in its menu, or nowhere: a person who moved on while main answered stays where
+// they went.
 import { el, esc, iconHtml, toast, errorMessage, basename, relativeTime } from './ui.js';
 import { toggleMenu, hideMenus } from './menus.js';
 import { askText, askConfirm } from './dialogs.js';
@@ -22,17 +31,22 @@ const REASONS = {
   empty: ['No messages', 'This chat has no messages to save yet.'],
   running: ['Replying…', 'Save or export once the reply has finished.'],
   library: ['Library off', 'Saving a chat as a note needs this profile’s local library. Turn it on in Settings › Barkpark.'],
+  deleting: ['Deleting…', 'This chat is being deleted.'],
 };
+const KEYS_HELP = 'Up and Down go between chats. F2 renames, Delete deletes, Shift+F10 opens chat actions.';
 
-// deps: state, api, serialise, render, refresh (library), pages, place(note), openNote(note, chatId), deleteChat(id), switchChat(id).
+// deps: state, api, serialise, render, refresh (library), pages, place(note), openNote(note, chatId), deleteChat(id) (a
+// promise of 'deleted' or another outcome), deleting(id), switchChat(id).
 export function createChatMenu(deps) {
   const { state, api } = deps;
-  let menu = null, rendered = '';
+  let menu = null, rendered = '', listHost = null;
+  const deleting = id => Boolean(deps.deleting?.(id));
   const parentTitle = chat => state.chats[chat.parent]?.title || chat.parentTitle || null;
   const sideChatsOf = chat => chat.parent ? [] : Object.values(state.chats).filter(other => other && other.parent === chat.id);
   const markdown = (chat, target, sideChats = []) => chatMarkdown(chat, { target, parentTitle: parentTitle(chat), sideChats });
   const libraryReady = () => Boolean(state.profileId && state.settings?.barkpark?.local?.enabled);
   const blocked = (chat, act) => {
+    if (deleting(chat.id)) return 'deleting';
     if (act !== 'note' && act !== 'export' && act !== 'export-sides') return null;
     if (!chat.messages?.length) return 'empty';
     if (chat.runId || (act === 'export-sides' && sideChatsOf(chat).some(side => side.runId))) return 'running';
@@ -55,10 +69,21 @@ export function createChatMenu(deps) {
       : `Saved this chat’s earlier note, which was not confirmed: ${note.title || intent.title}.`),
     report: message => toast(message, 'error', 8000) });
 
+  // Focus is free to move back to the list only while it is in the list, in the chat menu, or nowhere (the body,
+  // or a node a redraw took away). Anywhere else, the person went there.
+  const focusFree = () => {
+    const active = document.activeElement;
+    return !active || active === document.body || !active.isConnected || Boolean(listHost?.contains(active)) || Boolean(menu?.contains(active));
+  };
+  const rowButtons = () => listHost ? [...listHost.querySelectorAll('[data-context]')] : [];
+  const rowOf = id => rowButtons().find(button => button.dataset.context === id) || null;
+  const focusRow = id => { const row = id && rowOf(id); if (row && focusFree()) row.focus({ preventScroll: false }); };
+
   async function rename(chat) {
     const title = await askText({ title: 'Rename chat', value: chat.title, confirm: 'Rename' });
-    if (title === null || state.chats[chat.id] !== chat) return;
-    if (!title) { toast('A chat needs a name. The old name is kept.', 'error'); return; }
+    if (state.chats[chat.id] !== chat) return;
+    if (title === null) { focusRow(chat.id); return; }
+    if (!title) { toast('A chat needs a name. The old name is kept.', 'error'); focusRow(chat.id); return; }
     chat.title = title.slice(0, 120);
     chat.named = true;
     for (const other of Object.values(state.chats)) if (other.parent === chat.id) other.parentTitle = chat.title;
@@ -67,11 +92,13 @@ export function createChatMenu(deps) {
       if (favorite.target?.kind === 'chat' && favorite.target.id === chat.id) favorite.label = chat.title;
     }
     deps.render();
+    focusRow(chat.id);
   }
 
   function togglePin(chat) {
     chat.pinnedAt = chat.pinnedAt ? null : new Date().toISOString();
     deps.render();
+    focusRow(chat.id);
   }
 
   async function exportFile(chat, withSides = false) {
@@ -81,13 +108,28 @@ export function createChatMenu(deps) {
     } catch (error) { toast('Could not export: ' + errorMessage(error), 'error'); }
   }
 
+  // The chat after this one in the list takes focus once it is deleted (the one before, for the last row).
   async function remove(chat) {
-    if (await askConfirm(`Delete chat "${chat.title}"?`, { title: 'Delete chat?', confirm: 'Delete', danger: true })) deps.deleteChat(chat.id);
+    const confirmed = await askConfirm(`Delete chat "${chat.title}"?`, { title: 'Delete chat?', confirm: 'Delete', danger: true });
+    if (state.chats[chat.id] !== chat) return;
+    if (!confirmed) { focusRow(chat.id); return; }
+    const outcome = await deps.deleteChat(chat.id);
+    const place = neighbour(chat.id);
+    places.delete(chat.id);
+    if (outcome === 'stale' || outcome === 'missing') return;
+    if (outcome !== 'deleted') { if (state.chats[chat.id] === chat) focusRow(chat.id); return; }
+    const ids = rowButtons().map(button => button.dataset.context);
+    focusRow(ids.length ? ids[Math.min(place, ids.length - 1)] : null);
   }
+  // Where the deleted chat stood among the rows when Delete was pressed: the row now at that place is the next one.
+  const places = new Map();
+  const neighbour = id => places.get(id) ?? 0;
 
   function run(chat, act) {
     const reason = blocked(chat, act);
+    if (reason === 'deleting') return undefined;
     if (reason) return toast(REASONS[reason][1], 'error');
+    if (act === 'delete') places.set(chat.id, Math.max(0, rowButtons().findIndex(button => button.dataset.context === chat.id)));
     if (act === 'rename') return rename(chat);
     if (act === 'pin') return togglePin(chat);
     if (act === 'note') return saveNote(async () => ({ title: chat.title, markdown: markdown(chat, 'paper') }), chat.id);
@@ -122,18 +164,42 @@ export function createChatMenu(deps) {
   // The rows. The list is redrawn only when it changed, so an open menu keeps its anchor; when it did change
   // under an open menu, the menu closes rather than point at a row that is gone.
   function renderList(host) {
+    listHost = host;
     const html = sidebarOrder(state.order, state.chats).slice(0, LIMIT).map(chat => {
-      const where = `${chat.parent ? '↳ ' + esc(parentTitle(chat) || 'deleted conversation') + ' · ' : ''}${esc(chat.folder ? basename(chat.folder) : 'no folder')}${chat.runId ? ' · working' : ''} · ${esc(relativeTime(chat.updatedAt))}`;
+      const where = `${chat.parent ? '↳ ' + esc(parentTitle(chat) || 'deleted conversation') + ' · ' : ''}${esc(chat.folder ? basename(chat.folder) : 'no folder')}${deleting(chat.id) ? ' · deleting…' : chat.runId ? ' · working' : ''} · ${esc(relativeTime(chat.updatedAt))}`;
       const pin = chat.pinnedAt ? `<span class="bw-chat-pin" title="Pinned" aria-label="Pinned">${iconHtml('pin', 11)}</span>` : '';
-      return `<div class="bw-chat-row${chat.pinnedAt ? ' pinned' : ''}"><button class="bw-nav ${chat.id === state.current && state.mode === 'chat' ? 'selected' : ''}" data-context="${esc(chat.id)}"><span>${esc(chat.title)}<small>${where}</small></span>${pin}</button><button type="button" class="bw-chat-more" data-chat-menu="${esc(chat.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for ${esc(chat.title)}" title="Chat actions">${iconHtml('ellipsis', 13)}</button></div>`;
-    }).join('');
+      return `<div class="bw-chat-row${chat.pinnedAt ? ' pinned' : ''}"><button class="bw-nav ${chat.id === state.current && state.mode === 'chat' ? 'selected' : ''}" data-context="${esc(chat.id)}" aria-describedby="bw-chat-keys-help"${deleting(chat.id) ? ' aria-busy="true"' : ''}><span>${esc(chat.title)}<small>${where}</small></span>${pin}</button><button type="button" class="bw-chat-more" data-chat-menu="${esc(chat.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for ${esc(chat.title)}" title="Chat actions">${iconHtml('ellipsis', 13)}</button></div>`;
+    }).join('') + `<span class="bw-page-move-copy" id="bw-chat-keys-help">${esc(KEYS_HELP)}</span>`;
     if (html === rendered && host.childElementCount) return;
     if (menu && !menu.hidden) hideMenus();
+    // A redraw (a reply's "working", the minute in "2 min ago", a rename) must not drop keyboard focus on the body.
+    const active = document.activeElement;
+    const mark = host.contains(active) && (active.dataset.context || active.dataset.chatMenu)
+      ? { id: active.dataset.context || active.dataset.chatMenu, more: Boolean(active.dataset.chatMenu), at: rowButtons().indexOf(active.closest('.bw-chat-row')?.querySelector('[data-context]')) } : null;
     rendered = html;
     host.innerHTML = html;
+    if (mark) {
+      const rows = rowButtons();
+      const row = rows.find(button => button.dataset.context === mark.id) || rows[Math.min(Math.max(mark.at, 0), rows.length - 1)];
+      const target = mark.more && row?.dataset.context === mark.id ? row.parentElement.querySelector('[data-chat-menu]') : row;
+      target?.focus({ preventScroll: true });
+    }
     host.querySelectorAll('[data-context]').forEach(row => {
       row.onclick = () => deps.switchChat(row.dataset.context);
       row.oncontextmenu = event => { event.preventDefault(); open(row.dataset.context, row.parentElement.querySelector('[data-chat-menu]'), { reopen: true }); };
+      row.onkeydown = event => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        const id = row.dataset.context, chat = state.chats[id];
+        if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') { event.preventDefault(); open(id, row.parentElement.querySelector('[data-chat-menu]'), { reopen: true }); return; }
+        if (event.shiftKey || !chat) return;
+        if (event.key === 'F2') { event.preventDefault(); run(chat, 'rename'); return; }
+        if (event.key === 'Delete') { event.preventDefault(); run(chat, 'delete'); return; }
+        const rows = rowButtons(), at = rows.indexOf(row);
+        const target = { ArrowDown: rows[at + 1], ArrowUp: rows[at - 1], Home: rows[0], End: rows.at(-1) }[event.key];
+        if (!(event.key in { ArrowDown: 1, ArrowUp: 1, Home: 1, End: 1 })) return;
+        event.preventDefault();
+        target?.focus();
+      };
     });
     host.querySelectorAll('[data-chat-menu]').forEach(button => { button.onclick = () => open(button.dataset.chatMenu, button); });
   }

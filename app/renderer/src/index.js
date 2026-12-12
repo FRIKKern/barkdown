@@ -9,6 +9,7 @@ import { createMarkdownImport } from './markdown-import.js';
 import { createClipAction } from './clip-note.js';
 import { createDailyNotes, dayNav, dayKey, shiftDay, dailyUnavailable } from './daily-note.js';
 import { createChatMenu } from './chat-menu.js';
+import { createChatDeletion } from './chat-delete.js';
 import { openProviderLogin } from './provider-login.js';
 import { restoreFailedMessage } from './submission-state.js';
 import { openGoalView } from './goals.js';
@@ -452,16 +453,12 @@ function renderSidebar() {
 
 function isOpenDoc(id) { const chat = workspaceChat(); const tab = activeTab(chat); return tab?.type === 'doc' && tab.path.at(-1) === id; }
 
-async function deleteChat(id) {
+// Deleting a chat (chat-delete.js): one delete per chat, main first, a lost answer checked before anything is said,
+// and a late answer after a profile switch dropped. removeChatHere takes a chat main has deleted out of this window.
+function deleteChat(id) { return chatDeletion.deleteChat(id); }
+function removeChatHere(id) {
   const chat = state.chats[id];
   if (!chat) return;
-  if (chat.tabs.some(t => controllers.get(t.id)?.canClose?.() === false)) return;
-  if (state.profileId) {
-    try {
-      const latest = await api.state.load();
-      await api.state.command({ type: 'delete-chat', chatId: id, expectedRevision: latest.ownership.revision });
-    } catch (error) { toast(error.message, 'error'); return; }
-  }
   for (const t of chat.tabs) unmountTab(t.id);
   for (const owner of Object.values(state.chats)) {
     const removed = owner.tabs.filter(t => t.type === 'chat' && t.sideChatId === id);
@@ -721,8 +718,10 @@ function openDay(day) {
     else openDocTab(currentChat(), note.id, 'barkpark', note.paperOwner);
   } });
 }
+const chatDeletion = createChatDeletion({ state, api, toast, render: () => render(), removeLocal: removeChatHere,
+  canDelete: chat => !chat.tabs.some(t => controllers.get(t.id)?.canClose?.() === false) });
 // The chat list and each chat's menu (chat-menu.js). A chat saved as a note opens beside that chat.
-const chatMenu = createChatMenu({ state, api, serialise, render: () => render(), refresh: refreshLibrary, pages: ensurePages, deleteChat, switchChat,
+const chatMenu = createChatMenu({ state, api, serialise, render: () => render(), refresh: refreshLibrary, pages: ensurePages, deleteChat, deleting: chatDeletion.deleting, switchChat,
   place: note => addPage(pageKey(note.id, 'barkpark', note.paperOwner)),
   openNote: (note, chatId) => { const chat = state.chats[chatId]; if (chat) openConversationTarget({ kind: 'doc', id: note.id, source: 'barkpark', paperOwner: note.paperOwner, title: note.title }, chat, true); } });
 function saveClip(capture, from) { return clipAction(capture, from); }
