@@ -20,6 +20,7 @@ import { _electron as electron } from './lib/playwright.mjs';
 import { failureShot } from './lib/failure-shot.mjs';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
 import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
@@ -27,7 +28,7 @@ const require = createRequire(import.meta.url);
 const { createStore } = require('../main/store');
 const { transformContent } = require('../main/profile-import-content');
 
-const appDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.resolve(process.env.SYNC_SETTINGS_SHOTS || path.join(appDir, 'test-results', 'sync-settings-locked'));
 fs.mkdirSync(out, { recursive: true });
 const OLD_PROFILE = '55555555-5555-4555-8555-555555555555', PROFILE = '66666666-6666-4666-8666-666666666666';
