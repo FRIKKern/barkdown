@@ -1,13 +1,22 @@
 // Acknowledged goal snapshots. Worker destinations remain ordinary full conversations.
 import { el, esc } from './ui.js';
-import { openDialog } from './dialogs.js';
+import { openDialog, reuseDialog, dismissDialog } from './dialogs.js';
 import { openProviderLogin } from './provider-login.js';
 const states = { planned:'Ready to start', active:'In progress', paused:'Paused', cancelled:'Cancelled', expired:'Time window ended', review:'Ready for review', completed:'Completed' };
 const tasks = { pending:'Waiting', running:'Running', interrupted:'Needs reconciliation', failed:'Failed', cancelled:'Stopped', review:'Result to review', completed:'Reviewed' };
 
+const views = new WeakMap();
 export function openGoalView({ owner, service, openChat, openAuthentication, onSaved = () => {} }) {
+  // Goals already open for this chat are shown again, not stacked; open for another chat (the control API switched
+  // chats under them), they close first.
+  const key = JSON.stringify([owner.profileId, owner.generation, owner.chatId]);
+  const same = reuseDialog('.bw-goals', node => node.dataset.owner === key);
+  if (same) return views.get(same);
+  const stale = reuseDialog('.bw-goals');
+  if (stale) dismissDialog(stale);
   const captured = Object.freeze({ ...owner }), previousFocus = document.activeElement;
   const node = el(`<section class="bw-sheet bw-goals" role="dialog" aria-modal="true" aria-label="Conversation goals"><header><div><h2>Conversation goals</h2><p>Bounded work, with each worker in a full side chat.</p></div><button data-close aria-label="Close goals">×</button></header><div class="bw-goal-error" role="alert" hidden></div><main data-content><p>Loading goals…</p></main><footer><span>Work continues while Barkdown is open and the computer is awake. Deadlines use the clock.</span><button data-refresh>Refresh</button></footer></section>`);
+  node.dataset.owner = key;
   let disposed = false, busy = false, revision = 0, goals = [], unsubscribe;
   const q = selector => node.querySelector(selector);
   const closeDialog = openDialog(node, { onDismiss: () => close() });
@@ -71,5 +80,7 @@ export function openGoalView({ owner, service, openChat, openAuthentication, onS
   if(service.subscribe) unsubscribe=service.subscribe(captured,refresh);
   refresh(); q('[data-close]').focus();
   node.addEventListener('keydown',event=>{ if(event.key!=='Tab') return; const controls=[...node.querySelectorAll('button,input,textarea,select,summary')].filter(e=>!e.disabled&&e.getClientRects().length); if(!controls.length)return; if(event.shiftKey&&document.activeElement===controls[0]){event.preventDefault();controls.at(-1).focus();}else if(!event.shiftKey&&document.activeElement===controls.at(-1)){event.preventDefault();controls[0].focus();} });
-  return {close,refresh};
+  const view = {close,refresh};
+  views.set(node, view);
+  return view;
 }

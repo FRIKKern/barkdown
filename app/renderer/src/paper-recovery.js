@@ -1,11 +1,16 @@
 import { el, esc, toast, errorMessage, relativeTime } from './ui.js';
-import { openDialog } from './dialogs.js';
+import { openDialog, reuseDialog, dismissDialog } from './dialogs.js';
 import { libraryScope } from './library-refresh.js';
 import { state } from './state.js';
 
 export async function openDeletedNotes({ refresh, openPaper }) {
   const scope = libraryScope(state), api = window.barkdown;
+  // Open for this library: shown again, not stacked. Open for a library that has since changed: closed first.
+  if (reuseDialog('.bw-paper-recovery', open => open.dataset.scope === scope)) return;
+  const stale = reuseDialog('.bw-paper-recovery');
+  if (stale) dismissDialog(stale);
   const node = el(`<section class="bw-sheet bw-paper-recovery" role="dialog" aria-label="Deleted notes"><h2>Deleted notes</h2><p class="bw-sheet-hint">Recover a separate copy. Existing links and page placement stay with the original note.</p><div class="bw-recovery-list" aria-live="polite">Loading…</div><div class="bw-sheet-actions"><button data-close>Close</button></div></section>`);
+  node.dataset.scope = scope;
   const close = openDialog(node);
   node.querySelector('[data-close]').onclick = close;
   const current = () => node.isConnected && scope === libraryScope(state);
