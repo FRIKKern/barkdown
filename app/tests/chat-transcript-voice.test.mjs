@@ -3,8 +3,10 @@
 // renderer/src/composer.js), run against the real index.html with a fake app API:
 //  - a reply, each step, a failed step, a question and the reply's end are said once each, in a polite region;
 //    streamed words are not said one by one; a chat brought on screen says nothing about what it already holds;
-//  - the end is short: no code blocks (said once as "… (code not read)"), about 300 characters cut between words,
-//    the first sentence of why it stopped, and "could not confirm" when the send may have started;
+//  - the end is short: no code blocks (said once as "… (code not read)"), about 300 characters cut between words
+//    (at the limit when the last space is before 60% of it, never inside an emoji), the first sentence of why it
+//    stopped, and "could not confirm" when the send may have started;
+//  - a question asked while the main chat is hidden (document or editor mode) is said once on return to chat;
 //  - a side chat speaks the same way, only while it is shown; a chat in the main transcript and a side chat at once
 //    is said once; a hidden side chat says nothing, and a closed one writes nothing;
 //  - a redraw puts focus back on the same control; a control that is gone gives focus to the transcript;
@@ -160,6 +162,35 @@ test('(d) the end leaves code blocks out, said once, and is cut between words at
   assert.ok(body.length <= REPLY_LIMIT && body.length > REPLY_LIMIT - 10, `${body.length} characters`);
   assert.match(body, /^word0 .* word\d+$/, 'cut between words');
   assert.ok(words.startsWith(`${body} `));
+});
+
+async function replyEnd(text) {
+  const chat = freshChat(); quiet();
+  await send(chat);
+  event(chat, { type: 'text_delta', text });
+  event(chat, { type: 'done', provider: 'api' });
+  const end = heard()[1];
+  assert.ok(end.startsWith('Barkdown replied: ') && end.endsWith('… The rest is in the conversation.'), end);
+  return end.slice('Barkdown replied: '.length, -'… The rest is in the conversation.'.length);
+}
+test('(d) a short first word before text without spaces is not all that is said: the cut is at the limit', async () => {
+  const cjk = '这是一个很长的回答没有空格'.repeat(30).slice(0, 300);
+  const body = await replyEnd(`OK ${cjk}`);
+  assert.ok(body.length > REPLY_LIMIT - 10, `${body.length} characters: ${body}`);
+  assert.ok(`OK ${cjk}`.startsWith(body));
+  // A space past about 60% of the limit is still where it is cut.
+  const late = await replyEnd(`${'a'.repeat(250)} ${'b'.repeat(100)}`);
+  assert.equal(late, 'a'.repeat(250));
+});
+
+test('(d) an emoji at the limit is kept whole, never split', async () => {
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  const smile = await replyEnd(`${'x'.repeat(REPLY_LIMIT - 1)}😀${'y'.repeat(20)}`);
+  assert.doesNotMatch(smile, lone, 'no half of a surrogate pair');
+  assert.equal(smile, `${'x'.repeat(REPLY_LIMIT - 1)}😀`);
+  const family = '👨‍👩‍👧';
+  const whole = await replyEnd(`${'x'.repeat(REPLY_LIMIT - 1)}${family}${'y'.repeat(20)}`);
+  assert.equal(whole, `${'x'.repeat(REPLY_LIMIT - 1)}${family}`, 'the family emoji is one character');
 });
 
 test('(d) why a reply stopped is its first sentence, at most about 160 characters', async () => {
@@ -366,6 +397,29 @@ test('(c) the main chat hidden by document mode says nothing, and nothing it gai
   } finally { $('#app').dataset.mode = 'chat'; }
   renderChat();
   assert.deepEqual(heard(), []);
+});
+
+test('(c)(d) a question asked in document mode is said once on return to chat; one already heard is not said again', async () => {
+  const chat = freshChat();
+  await send(chat); quiet();
+  $('#app').dataset.mode = 'document';
+  try {
+    event(chat, { type: 'approval', approvalId: 'ap-doc', runId: 'run-1', request: { kind: 'command', command: 'ls' } });
+    assert.deepEqual(heard(), [], 'hidden: silent');
+  } finally { $('#app').dataset.mode = 'chat'; }
+  renderChat(); renderChat();
+  const question = 'Barkdown needs your answer: Allow running a command? Allow and Decline are in the conversation.';
+  assert.deepEqual(heard(), [question], 'said once on return');
+
+  const asked = freshChat();
+  await send(asked);
+  event(asked, { type: 'approval', approvalId: 'ap-chat', runId: 'run-1', request: { kind: 'command', command: 'pwd' } });
+  assert.deepEqual(heard().slice(-1), [question]);
+  quiet();
+  $('#app').dataset.mode = 'editor';
+  try { renderChat(); } finally { $('#app').dataset.mode = 'chat'; }
+  renderChat();
+  assert.deepEqual(heard(), [], 'heard in chat mode: not said again');
 });
 
 test('(c) a closed side chat writes nothing to its tab or the chat, and a closed voice says nothing', async () => {

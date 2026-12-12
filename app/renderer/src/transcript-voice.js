@@ -12,7 +12,9 @@
 // nothing about what it already holds, so switching chats never reads old replies or a reply that ended elsewhere.
 // The main transcript and each side chat have a voice of their own. Only a voice on screen speaks: a side chat tab
 // not shown, or closed, says nothing, and one shown again says nothing it gained while hidden. A chat on screen
-// twice (main and side) is said once: the voices share what each chat has said.
+// twice (main and side) is said once: the voices share what each chat has said. One thing gained while hidden is
+// said when the transcript is shown again (back from document or editor mode, or the side chat tab shown again): a
+// question still waiting for Allow or Decline that no voice has said.
 //
 // The end of a reply is kept short: its words without code blocks (said once as "… (code not read)"), about
 // REPLY_LIMIT characters cut between words; or the first sentence of why it stopped, about REASON_LIMIT characters.
@@ -39,11 +41,26 @@ function plainText(markdown) {
   box.content.querySelectorAll('pre').forEach((pre, n) => pre.replaceWith(n ? ' ' : ` ${CODE} `));
   return (box.content.textContent || '').replace(/\s+/g, ' ').trim();
 }
-// At most `limit` characters, cut between words (inside a word only when the first word is longer than the limit).
+// What a person sees as one character (an emoji, a letter with its accents), with where it starts in the text.
+// Without Intl.Segmenter, a code point: a cut never splits a surrogate pair.
+const graphemes = typeof Intl === 'object' && typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+function* characters(text) {
+  if (graphemes) { yield* graphemes.segment(text); return; }
+  let index = 0;
+  for (const segment of text) { yield { segment, index }; index += segment.length; }
+}
+// At most `limit` characters, never inside one. Cut at the last space when it lies past 60% of the limit, else at
+// the limit: a short first word followed by text without spaces (Chinese, Japanese) is not cut down to that word.
 function cut(text, limit) {
   if (text.length <= limit) return { text, cut: false };
-  const space = text.lastIndexOf(' ', limit);
-  return { text: (space > 0 ? text.slice(0, space) : text.slice(0, limit)).trim(), cut: true };
+  let n = 0, end = -1, space = -1;
+  for (const { segment, index } of characters(text)) {
+    if (n === limit) end = index;
+    if (segment === ' ' && n > limit * 0.6) space = index;
+    if (n++ === limit) break;
+  }
+  if (end < 0) return { text, cut: false };
+  return { text: text.slice(0, space >= 0 ? space : end).trim(), cut: true };
 }
 // A cut that left the code out still says it was there, once.
 function replied(words) {
@@ -76,7 +93,8 @@ function replyKey(m, index) {
   return keys.get(m);
 }
 
-// Every sayable thing the chat holds, in order, as [key, words()]. A key is said at most once per chat on screen.
+// Every sayable thing the chat holds, in order, as [key, words(), waiting]: waiting is a question still waiting for
+// an answer. A key is said at most once per chat on screen.
 // The words are made only for a key not yet said: this runs on every streamed word, over the whole chat.
 function* sayings(chat) {
   const messages = chat?.messages || [];
@@ -92,7 +110,7 @@ function* sayings(chat) {
       if (m.streaming) yield [`${step}:run`, () => runningLabel(t)];
       if (t.ok === false) yield [`${step}:failed`, () => `Step failed: ${describeTool(t)}.`];
     }
-    for (const a of m.approvals || []) if (a.status === 'pending') yield [`${base}:ask:${a.approvalId}`, () => `Barkdown needs your answer: ${approvalQuestion(a)} Allow and Decline are in the conversation.`];
+    for (const a of m.approvals || []) if (a.status === 'pending') yield [`${base}:ask:${a.approvalId}`, () => `Barkdown needs your answer: ${approvalQuestion(a)} Allow and Decline are in the conversation.`, true];
     if (!m.streaming) {
       yield [`${base}:end`, () => {
         if (m.error) return `${sendUnconfirmed(m) ? 'Barkdown could not confirm the reply' : 'Barkdown stopped'}: ${reason(m.error)}`;
@@ -117,6 +135,8 @@ export function createTranscriptVoice(region, { keep = 3, visible = () => true }
   // The chat this voice last saw on screen, and what it held then or has gained since. null after the transcript
   // was hidden or closed: whatever the chat holds when it is next on screen is known, not said.
   let chatId = null;
+  // The chat that was on screen while the transcript was hidden (document or editor mode, another work tab).
+  let away = null;
   const known = new Set();
   function say(words) {
     const line = document.createElement('p');
@@ -129,13 +149,18 @@ export function createTranscriptVoice(region, { keep = 3, visible = () => true }
     // Called after each redraw with the chat on screen.
     follow(chat) {
       if (!chat) return;
-      if (!onScreen()) { chatId = null; return; }
+      if (!onScreen()) { chatId = null; away = chat.id; return; }
+      const said = spoken(chat.id);
       if (chat.id !== chatId) {
-        chatId = chat.id; known.clear(); region.replaceChildren();
-        for (const [key] of sayings(chat)) known.add(key);
+        const back = chat.id === away;
+        chatId = chat.id; away = null; known.clear(); region.replaceChildren();
+        for (const [key, words, waiting] of sayings(chat)) {
+          known.add(key);
+          // Back on screen: a question asked while hidden that still waits, and no voice has said, is said now.
+          if (back && waiting && !said.has(key)) { said.add(key); say(words()); }
+        }
         return;
       }
-      const said = spoken(chat.id);
       for (const [key, words] of sayings(chat)) {
         if (known.has(key)) continue;
         known.add(key);
