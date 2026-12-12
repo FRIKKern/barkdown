@@ -31,13 +31,15 @@
 ## News
 
 <!-- news:start -->
+**Friday 11 December.** 14 pull requests merged in Barkdown, and ten of them build cloud sync: a profile can now be connected to a cloud Barkpark library in Settings, edits go both ways, and when both sides changed the same thing a card shows the two versions and lets you choose. The two-way test now runs in CI against two real Barkpark servers, on Barkpark’s current main. All of it is merged, not yet in a build. Nightly releases now run only at night, at most one a night. [The full day](docs/news/2026-12-11.md)
+- **Cloud sync:** Pull cloud changes into a profile, push local edits back fenced on the last seen version, keep working offline, and sync papers with their description, tags and style. ([#210](https://github.com/FRIKKern/barkdown/pull/210), [#211](https://github.com/FRIKKern/barkdown/pull/211), [#217](https://github.com/FRIKKern/barkdown/pull/217), [#218](https://github.com/FRIKKern/barkdown/pull/218), [#222](https://github.com/FRIKKern/barkdown/pull/222), [#223](https://github.com/FRIKKern/barkdown/pull/223))
+- **Sync in Settings:** Connect a profile to a cloud library in Settings, see its sync state in plain words, and settle a conflict from a card that shows both versions. ([#219](https://github.com/FRIKKern/barkdown/pull/219), [#212](https://github.com/FRIKKern/barkdown/pull/212), [#220](https://github.com/FRIKKern/barkdown/pull/220))
+- **Checks, releases and news:** Run the two-way sync test in CI, cut nightlies at night only, refuse browser tests on a machine marked no-browser, and read Thursday’s recap. ([#221](https://github.com/FRIKKern/barkdown/pull/221), [#215](https://github.com/FRIKKern/barkdown/pull/215), [#213](https://github.com/FRIKKern/barkdown/pull/213), [#216](https://github.com/FRIKKern/barkdown/pull/216), [#214](https://github.com/FRIKKern/barkdown/pull/214))
+
 **Thursday 10 December.** Five pull requests merged in Barkdown, all in tests, checks and records; none changed the app. Editor parity checks now run on pull requests that touch the editor, and each check row has a floor it cannot drop below. A new catalog lists 725 places in Barkpark’s code that can write media files, a step before media cleanup can be switched on. [The full day](docs/news/2026-12-10.md)
 - **Editor checks:** Run the parity rows on editor pull requests, keep each row above its floor, and assert the paragraph Backspace makes at a quote’s start. ([#207](https://github.com/FRIKKern/barkdown/pull/207), [#205](https://github.com/FRIKKern/barkdown/pull/205))
 - **Media cleanup groundwork:** Find every Barkpark call site that can write media files in one catalog, and close the Windows media custody cycle. ([#206](https://github.com/FRIKKern/barkdown/pull/206))
 - **Guides and news:** Follow the agent guide to the plan instead of a stale status line, and read Wednesday’s recap. ([#208](https://github.com/FRIKKern/barkdown/pull/208), [#209](https://github.com/FRIKKern/barkdown/pull/209))
-
-**Wednesday 9 December.** Barkdown merged two news updates, for Tuesday 8 December and Monday 30 November. The README and dated pages give readers a route back to the original Papers, Markdown and packaging work. [The full day](docs/news/2026-12-09.md)
-- **Documentation:** Find Tuesday’s recap and the archived Monday edition. ([#202](https://github.com/FRIKKern/barkdown/pull/202), [#184](https://github.com/FRIKKern/barkdown/pull/184))
 <!-- news:end -->
 
 ## Where we are
@@ -61,7 +63,7 @@ The recording uses the real app and scripted agent responses. The still shows li
 <details>
 <summary>Still view</summary>
 
-![Barkdown: a conversation beside a Paper document in dark mode.](docs/images/status/paper-dark.421c7bfc.png)
+![Barkdown: a conversation beside a Paper document in dark mode.](docs/images/status/paper-dark.83adf49b.png)
 
 </details>
 

@@ -86,7 +86,10 @@ test('error: a refused token is said in plain words, the token field is marked a
   submit(box.querySelector('form'));
   await tick();
   assert.equal(token.hasAttribute('aria-invalid'), false);
-  assert.equal(document.activeElement, box.querySelector('[name="server"]'));
+  const server = box.querySelector('[name="server"]');
+  assert.equal(document.activeElement, server);
+  assert.equal(server.getAttribute('aria-invalid'), 'true');
+  assert.equal(cascaded(server, 'border-inline-start-width', 390), '3px');
   box.remove();
 });
 
@@ -172,6 +175,107 @@ test('error: Sync now or Disconnect failing says so, and nothing else changes', 
   box.remove();
 });
 
+test('locked (a profile moved here): the cloud is named and only the token is asked for; a refused token says why, then it connects again', async () => {
+  const locked = connected({ state: 'off' }, { unlocked: false });
+  const calls = [];
+  let answers = [
+    { ok: false, code: 'offline', field: 'server', message: 'The cloud library could not be reached at that address. Check the address and your connection. Nothing was saved.' },
+    { ok: false, code: 'refused', field: 'token', message: 'The cloud library did not accept this token. Nothing was saved.' },
+    { ok: true, status: connected({ state: 'running' }) },
+  ];
+  const sync = { status: async () => locked, conflicts: async () => [], runNow: async () => locked, disconnect: async () => ({ ok: true, status: notConnected }), connect: async value => { calls.push(value); return answers.shift(); } };
+  const { box, state } = await mount(sync);
+  await tick();
+  assert.equal(state().textContent, 'This computer can’t unlock the saved token. Enter the token again to keep syncing; nothing is sent until then.');
+  assert.ok(state().classList.contains('err'));
+  assert.match(box.querySelector('small').textContent, /library\.example · acme \/ notes \/ production/, 'the cloud it syncs with is named');
+  const form = box.querySelector('form.bw-sync-unlock');
+  assert.ok(form, 'a token field to connect again');
+  assert.deepEqual([...form.querySelectorAll('input')].map(i => i.name), ['token'], 'only the token is asked for');
+  const token = form.querySelector('[name="token"]');
+  assert.equal(token.type, 'password');
+  assert.equal(labelOf(token), 'Token');
+  assert.equal(form.querySelector('[type="submit"]').textContent, 'Connect again');
+  token.value = TOKEN;
+  submit(form);
+  assert.equal(state().textContent, 'Checking the cloud library…');
+  await tick();
+  assert.match(state().textContent, /could not be reached/);
+  assert.equal(token.hasAttribute('aria-invalid'), false, 'an unreachable cloud is not the token’s fault');
+  assert.equal(cascaded(token, 'border-inline-start-width', 390), '');
+  assert.equal(document.activeElement, form.querySelector('[type="submit"]'));
+  submit(form);
+  await tick();
+  assert.equal(state().textContent, 'The cloud library did not accept this token. Nothing was saved.');
+  assert.equal(token.getAttribute('aria-invalid'), 'true');
+  const descriptions = token.getAttribute('aria-describedby')?.split(/\s+/).map(id => document.getElementById(id));
+  assert.ok(descriptions?.includes(state()), 'the invalid token field references the status line containing the error');
+  assert.equal(document.activeElement, token);
+  assert.equal(cascaded(token, 'border-color', 390), 'var(--bw-delete)');
+  assert.equal(cascaded(token, 'border-inline-start-width', 390), '3px');
+  assert.equal(cascaded(token, 'outline-offset', 390), '2px');
+  submit(form);
+  assert.equal(token.hasAttribute('aria-invalid'), false, 'retrying clears the invalid marker');
+  await tick();
+  assert.deepEqual(calls, Array(3).fill({ ...CLOUD, token: TOKEN }), 'the saved cloud with the token typed, nothing else');
+  assert.equal(state().textContent, 'Connected again. Sync has started.');
+  assert.equal(document.activeElement, state());
+  assert.equal(box.querySelector('form.bw-sync-unlock'), null, 'the token field is gone once unlocked');
+  assert.ok(!box.innerHTML.includes(TOKEN), 'the token is nowhere in the page');
+  box.remove();
+});
+
+test('unlocked: no token field next to Sync now and Disconnect', async () => {
+  const { box } = await mount({ status: async () => connected(), conflicts: async () => [] });
+  assert.equal(box.querySelector('form.bw-sync-unlock'), null);
+  box.remove();
+});
+
+test('a late Connect again reply cannot undo Disconnect in Settings', async t => {
+  const reply = Promise.withResolvers();
+  const sync = {
+    status: async () => connected({ state: 'off' }, { unlocked: false }), conflicts: async () => [],
+    connect: () => reply.promise, disconnect: async () => ({ ok: true, status: notConnected }),
+  };
+  const { box, state, stop } = await mount(sync);
+  t.after(() => { stop(); box.remove(); });
+  const form = box.querySelector('form.bw-sync-unlock');
+  form.querySelector('[name="token"]').value = TOKEN;
+  submit(form);
+  assert.equal(form.getAttribute('aria-busy'), 'true');
+  box.querySelector('[data-act="sync-disconnect"]').click();
+  await tick();
+  assert.match(state().textContent, /^Disconnected\./);
+
+  reply.resolve({ ok: true, status: connected() });
+  await tick();
+  assert.match(state().textContent, /^Disconnected\./);
+  assert.equal(document.activeElement, box.querySelector('[name="server"]'));
+});
+
+test('a locked card keeps the secure storage explanation visible', async t => {
+  const locked = connected({ state: 'off' }, { unlocked: false });
+  const message = 'Secure storage is unavailable. Unlock your Keychain and try again.';
+  let listener;
+  const sync = {
+    status: async () => locked, conflicts: async () => [],
+    connect: async () => ({ ok: false, code: 'storage_unavailable', field: null, message }),
+    onChanged: handler => { listener = handler; return () => {}; },
+  };
+  const { box, state, stop } = await mount(sync);
+  t.after(() => { stop(); box.remove(); });
+  const form = box.querySelector('.bw-sync-unlock');
+  const token = form.querySelector('[name="token"]');
+  token.value = TOKEN;
+  submit(form);
+  await tick();
+  listener(locked);
+
+  assert.equal(state().textContent, message);
+  assert.equal(token.hasAttribute('aria-invalid'), false);
+  assert.equal(document.activeElement, form.querySelector('[type="submit"]'));
+});
+
 test('the words for each state', () => {
   const time = () => '14:06';
   const words = (runner, over) => describeSync(connected(runner, over), { time }).text;
@@ -183,7 +287,7 @@ test('the words for each state', () => {
   assert.equal(words({ state: 'offline', nextAttemptAt: 'x' }), 'Offline: the cloud library can’t be reached. Your edits are kept on this computer and sent when it can be reached (next try at 14:06).');
   assert.equal(words({ state: 'failed', error: { side: 'local' } }), 'Sync stopped: the library on this computer did not answer. Nothing was lost. Press Sync now to try again.');
   assert.equal(words({ state: 'failed', error: { status: 500 } }), 'Sync stopped: the cloud library answered with an error (500). Nothing was lost. Press Sync now to try again.');
-  assert.equal(words({ state: 'synced' }, { unlocked: false }), 'This computer can’t unlock the saved token. Disconnect, then connect again with the token.');
+  assert.equal(words({ state: 'synced' }, { unlocked: false }), 'This computer can’t unlock the saved token. Enter the token again to keep syncing; nothing is sent until then.');
   // A status from #212's handlers (configured, no `connected`) reads as connected.
   assert.equal(describeSync({ configured: true }).text, 'Connected. The first sync starts in a moment.');
 });
@@ -216,7 +320,7 @@ const selectorList = text => {
 };
 const specificity = sel => [/#[\w-]+/g, /\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g, /(^|[\s>+~(])[a-z][\w-]*/gi].map(re => (sel.match(re) || []).length);
 const heavier = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return true; };
-function cascaded(el, prop, width) {
+function cascaded(el, prop, width, pseudo = '') {
   let best = null;
   const visit = (rules, fits) => {
     for (const rule of rules) {
@@ -224,8 +328,9 @@ function cascaded(el, prop, width) {
       const value = fits && rule.selectorText ? rule.style.getPropertyValue(prop) : '';
       if (!value) continue;
       for (const sel of selectorList(rule.selectorText)) {
+        if (pseudo && !sel.endsWith(pseudo)) continue;
         let hit = false;
-        try { hit = el.matches(sel); } catch { hit = false; }
+        try { hit = el.matches(pseudo ? sel.slice(0, -pseudo.length) : sel); } catch { hit = false; }
         const weight = specificity(sel);
         if (hit && (!best || heavier(weight, best.weight))) best = { weight, value: value.trim() };
       }
@@ -234,6 +339,38 @@ function cascaded(el, prop, width) {
   visit(SHEET.cssRules, true);
   return best?.value ?? '';
 }
+
+test('the locked token placeholder meets 4.5:1 contrast in both themes at 390 px', async t => {
+  const { box, stop } = await mount({ status: async () => connected({ state: 'off' }, { unlocked: false }), conflicts: async () => [] });
+  t.after(() => { stop(); box.remove(); });
+  const input = box.querySelector('.bw-sync-unlock [name="token"]');
+  assert.ok(input.placeholder);
+  const width = 390;
+  const color = (value, theme) => {
+    const variable = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+    if (variable) value = cascaded(document.documentElement, variable, width);
+    const pair = /^light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)$/i.exec(value);
+    return pair ? pair[theme === 'light' ? 1 : 2] : value;
+  };
+  const luminance = hex => {
+    assert.match(hex, /^#[0-9a-f]{6}$/i);
+    const [r, g, b] = hex.slice(1).match(/../g).map(byte => {
+      const srgb = Number.parseInt(byte, 16) / 255;
+      return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  // Chromium uses #757575 when the author does not set a placeholder color.
+  const foreground = cascaded(input, 'color', width, '::placeholder') || '#757575';
+  const background = cascaded(input, 'background', width);
+  for (const theme of ['dark', 'light']) {
+    const fg = luminance(color(foreground, theme)), bg = luminance(color(background, theme));
+    const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+    assert.ok(ratio >= 4.5, `${theme} placeholder contrast is ${ratio.toFixed(2)}:1`);
+  }
+  assert.equal(cascaded(input, 'opacity', width, '::placeholder'), '1');
+});
+
 // jsdom keeps `flex` as written; its basis is the third part (`none` and `auto` mean auto).
 const basisOf = flex => (flex === 'none' || flex === 'auto' ? 'auto' : flex.split(/\s+/)[2] ?? '');
 

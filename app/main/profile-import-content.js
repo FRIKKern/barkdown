@@ -14,7 +14,8 @@ function importIdentity(manifest) {
   }
   return { profileId: manifest.profile.id, owner: manifest.navigation?.owner || null };
 }
-const verbatim = file => ['documents/', 'attachments/', 'selection/'].some(prefix => file.startsWith(prefix));
+// sync/base holds the cloud's copy of each synced document: data, like the retained originals.
+const verbatim = file => ['documents/', 'attachments/', 'selection/', 'sync/base/'].some(prefix => file.startsWith(prefix));
 function transformContent(file, input, from, to) {
   let value;
   try { value = JSON.parse(input); } catch { fail('content', 'Unreadable JSON in the export: ' + file); }
@@ -87,6 +88,17 @@ function transformContent(file, input, from, to) {
       check(file === key(previousOwner), 'edit receipt filename does not match its identity');
       file = key(value.paperOwner);
     }
+  } else if (file === 'sync-cloud.json') {
+    // The cloud travels; its token never does (OS-encrypted on the exporting machine). An empty token is
+    // the "locked" state: Settings names the cloud and asks for the token again, and nothing syncs until then.
+    check(value.version === 1 && typeof value.server === 'string', 'unsupported sync connection');
+    for (const key of ['workspace', 'project', 'dataset']) check(typeof value[key] === 'string', 'invalid sync ' + key);
+    value.tokenEncrypted = '';
+  } else if (file.startsWith('sync/pull/')) {
+    // The sync ledger (sync-pull.js): what was last synced, by cloud and local revision. The restored
+    // database keeps the local revisions, so only its owner changes.
+    check(Number.isInteger(value.version) && object(value.scope) && object(value.documents) && object(value.held), 'invalid sync state');
+    check(Object.hasOwn(value, 'profileId'), 'sync state without a profile'); profile(value);
   } else if (file !== 'settings.json') fail('content', 'Unsupported imported JSON: ' + file);
   return { file, value };
 }

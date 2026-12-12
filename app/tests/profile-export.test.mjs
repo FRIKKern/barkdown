@@ -58,6 +58,34 @@ test('export copies the dump, the media and the profile files while held, and le
   assert.throws(() => f.exporter.verifyExport(f.out), { code: 'export_changed' });
 });
 
+test('cloud sync travels without its token: the cloud it names, the sync ledger and its base copies', async () => {
+  const f = fixture();
+  const write = (name, value) => { fs.mkdirSync(path.dirname(path.join(f.storeDir, name)), { recursive: true }); fs.writeFileSync(path.join(f.storeDir, name), typeof value === 'string' ? value : JSON.stringify(value)); };
+  write('sync-cloud.json', { version: 1, server: 'https://library.example', workspace: 'acme', project: 'notes', dataset: 'production', tokenEncrypted: 'enc:cloud-secret', connectedAt: '2026-12-11T13:00:00.000Z', extra: 'not a sync field' });
+  write('sync/pull/abc.json', { version: 2, profileId: 'p1', scope: {}, cursor: 'c1.x', documents: {}, held: {} });
+  write('sync/pull/abc.json.tmp', '{"half":');
+  write('sync/base/abc/def.json', { rev: 'r1', content: { title: 'Alpha' } });
+  const { manifest } = await f.exporter.exportProfile(f.profileId, f.out);
+  const paths = manifest.store.map(s => s.path);
+  for (const name of ['profile/sync-cloud.json', 'profile/sync/pull/abc.json', 'profile/sync/base/abc/def.json']) assert.ok(paths.includes(name), name + ' travels');
+  assert.ok(!paths.includes('profile/sync/pull/abc.json.tmp') && !fs.existsSync(path.join(f.out, 'profile/sync/pull/abc.json.tmp')), 'an interrupted write does not travel');
+  const cloud = fs.readFileSync(path.join(f.out, 'profile/sync-cloud.json'), 'utf8');
+  assert.ok(!cloud.includes('cloud-secret'), 'the token never leaves this computer');
+  assert.deepEqual(JSON.parse(cloud), { version: 1, server: 'https://library.example', workspace: 'acme', project: 'notes', dataset: 'production', tokenEncrypted: '', connectedAt: '2026-12-11T13:00:00.000Z' });
+  assert.equal(manifest.store.find(s => s.path === 'profile/sync-cloud.json').sanitized, true);
+  assert.ok(manifest.excluded.some(e => e.path === 'sync-cloud.json: tokenEncrypted'), 'the manifest says the token stayed behind');
+  assert.equal(fs.readFileSync(path.join(f.out, 'profile/sync/base/abc/def.json'), 'utf8'), fs.readFileSync(path.join(f.storeDir, 'sync/base/abc/def.json'), 'utf8'));
+  assert.equal(f.exporter.verifyExport(f.out).files, 9);
+});
+
+test('an unreadable sync connection refuses the export and releases its hold', async () => {
+  const f = fixture();
+  fs.writeFileSync(path.join(f.storeDir, 'sync-cloud.json'), '{"server":');
+  await assert.rejects(f.exporter.exportProfile(f.profileId, f.out), { code: 'export_settings', message: /disconnect cloud sync/ });
+  assert.ok(!fs.existsSync(path.join(f.out, 'manifest.json')));
+  assert.deepEqual(f.events.slice(-2), ['reopen', 'release']);
+});
+
 test('a linked export subtree root refuses rather than copying outside-profile bytes', async () => {
   const f = fixture({ linkedRoot: true });
   await assert.rejects(f.exporter.exportProfile(f.profileId, f.out), { code: 'export_link' });

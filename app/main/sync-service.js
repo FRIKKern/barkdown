@@ -3,9 +3,8 @@
 //
 // Invariants:
 // - One cloud per profile, saved in the profile's own store (`sync-cloud.json`).
-//   The token is kept encrypted the way Settings keeps the Barkpark token, and it
-//   never leaves this module: statuses name the server, workspace, project and
-//   dataset only.
+//   The token is saved only with secure encryption. Statuses name the server,
+//   workspace, project and dataset only.
 // - Connecting proves the cloud first. One read of the changes feed must answer;
 //   a server that can't be reached, refuses the token or has no such project is
 //   not saved, and the answer says which field to fix.
@@ -30,6 +29,9 @@ const DEFAULTS = { workspace: 'default', project: 'default', dataset: 'productio
 
 const origin = value => String(value || '').trim().replace(/\/+$/, '');
 const answer = (code, field, message) => ({ ok: false, code, field, message });
+const cancelledConnection = () => answer('cancelled', null, 'The connection attempt was cancelled.');
+const unavailableStorage = () => answer('storage_unavailable', null, 'Barkdown couldn’t connect because this computer’s secure storage is unavailable. Check that your Keychain or system credential store is unlocked, then try again.');
+const isEncrypted = token => typeof token === 'string' && token.startsWith('enc:') && token.length > 4;
 // The later of two ISO times, or null when neither is a time.
 const latest = (...values) => {
   const times = values.map(value => Date.parse(value)).filter(Number.isFinite);
@@ -73,19 +75,27 @@ function createSyncService({
   fetchImpl = globalThis.fetch, now = Date.now, onStatus = () => {}, runnerOptions = {},
 } = {}) {
   const saved = () => {
-    const value = store().readJson(FILE, null);
-    return value?.version === VERSION && typeof value.server === 'string' && typeof value.tokenEncrypted === 'string' ? value : null;
+    const profileStore = store();
+    const value = profileStore.readJson(FILE, null);
+    if (value?.version !== VERSION || typeof value.server !== 'string' || typeof value.tokenEncrypted !== 'string') return null;
+    if (!value.tokenEncrypted.startsWith('plain:')) return value;
+    // Keep the library binding and discard any token written by the old fallback.
+    const locked = { ...value, tokenEncrypted: '' };
+    try { profileStore.writeJson(FILE, locked); } catch { /* Keep sync locked even when the file is read-only. */ }
+    return locked;
   };
   const scopeOf = value => ({ server: value.server, workspace: value.workspace, project: value.project, dataset: value.dataset });
+  let cloudAccess = new AbortController();
   // The cloud the runner and the card use: null until connected, or when the token can't be unlocked here.
   const cloud = () => {
     const value = saved();
-    const token = value ? decrypt(value.tokenEncrypted) : '';
-    return value && token ? { ...scopeOf(value), token } : null;
+    const token = isEncrypted(value?.tokenEncrypted) ? decrypt(value.tokenEncrypted) : '';
+    return value && token ? { ...scopeOf(value), token, disconnectSignal: cloudAccess.signal } : null;
   };
   let runner = null;
   // The last conflict choice that was saved: when, and which local documents it may have rewritten.
   let settled = null, settledCount = 0;
+  let connectionAttempt = 0;
   const publish = () => { try { onStatus(service.status()); } catch {} };
   const theRunner = () => (runner ??= createSyncRunner({ store, profileId, cloud, local, fetchImpl, now, onStatus: publish, ...runnerOptions }));
   const conflicts = createSyncConflicts({ store, profileId, cloud, local, fetchImpl, now });
@@ -116,25 +126,42 @@ function createSyncService({
       if (problem) return problem;
       const here = local();
       if (here && origin(here.server) === value.server) return answer('invalid', 'server', 'That is the library on this computer. Enter the address of the cloud library instead.');
+      const attempt = ++connectionAttempt;
       try {
         internals.scopeOf(value, 'The cloud');
         await cloudSource(value, fetchImpl).changes(0, 1);
       } catch (error) {
+        if (attempt !== connectionAttempt) return cancelledConnection();
         if (error?.code === 'sync_scope') return answer('invalid', 'server', error.message + '.');
         return probeAnswer(error);
       }
-      await prepareSecrets();
-      const record = { version: VERSION, ...scopeOf(value), tokenEncrypted: encrypt(value.token), connectedAt: new Date(now()).toISOString() };
-      // Wait for a run in progress (against an earlier cloud) before the cloud changes under it.
-      await theRunner().exclusive(() => store().writeJson(FILE, record));
-      service.resume();
-      return { ok: true, status: service.status() };
+      if (attempt !== connectionAttempt) return cancelledConnection();
+      try { await prepareSecrets(); } catch {
+        return attempt === connectionAttempt ? unavailableStorage() : cancelledConnection();
+      }
+      return theRunner().exclusive(() => {
+        // Disconnect or a newer connection can arrive while we wait for the runner.
+        if (attempt !== connectionAttempt) return cancelledConnection();
+        let tokenEncrypted;
+        try { tokenEncrypted = encrypt(value.token); } catch { return unavailableStorage(); }
+        if (!isEncrypted(tokenEncrypted)) return unavailableStorage();
+        const record = { version: VERSION, ...scopeOf(value), tokenEncrypted, connectedAt: new Date(now()).toISOString() };
+        store().writeJson(FILE, record);
+        service.resume();
+        return { ok: true, status: service.status() };
+      });
     },
 
     async disconnect() {
+      connectionAttempt++;
       if (!saved()) return { ok: true, status: service.status() };
-      theRunner().stop();
-      await theRunner().exclusive(() => store().remove(FILE));
+      const activeRunner = theRunner();
+      activeRunner.stop();
+      // Revoke the saved connection before any queued run looks up its cloud.
+      store().remove(FILE);
+      cloudAccess.abort();
+      cloudAccess = new AbortController();
+      await activeRunner.exclusive(() => {});
       publish();
       return { ok: true, status: service.status() };
     },
