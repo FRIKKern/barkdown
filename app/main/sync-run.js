@@ -25,7 +25,7 @@
 //   and the server's error code.
 const { pullChanges, localTarget } = require('./sync-pull');
 const { pushChanges, cloudTarget } = require('./sync-push');
-const { withMedia, newReport } = require('./sync-media');
+const { withMedia, newReport, LASTING } = require('./sync-media');
 
 const UNAVAILABLE = new Set([502, 503, 504]);
 const DEFAULT_BACKOFF = [5_000, 15_000, 60_000, 300_000];
@@ -173,11 +173,19 @@ function changedDocuments(pull, push) {
 }
 
 // Pictures sent and fetched; notes held back because a picture in them could not be sent (`held`);
-// and each picture that could not cross this run. Ids, file names and a reason, never an address.
+// and each picture that could not cross this run. Ids, the note's title, file names and a reason,
+// never an address. `lasting`: no later run changes the reason (too large, not a picture, no file),
+// so the person has to remove the picture or add it again; otherwise sync tries again.
 function mediaSummary(media, push) {
   if (!media) return null;
-  const held = (push?.unsent || []).slice(0, CHANGED_LIMIT).map(({ type, docId, pictures }) => ({ type, docId, pictures }));
-  const documents = media.skipped.slice(0, CHANGED_LIMIT).map(s => ({ type: s.type, docId: s.docId, direction: s.direction, picture: s.picture, reason: s.reason, ...(s.status ? { status: s.status } : {}) }));
+  const why = s => ({ reason: s?.reason ?? 'unreadable', ...(s?.status ? { status: s.status } : {}), lasting: LASTING.has(s?.reason) });
+  const held = (push?.unsent || []).slice(0, CHANGED_LIMIT).map(({ type, docId, pictures }) => {
+    // The note is named by the picture that needs the person most: a lasting reason first.
+    const mine = media.skipped.filter(s => s.direction === 'up' && s.type === type && s.docId === docId && pictures.includes(s.picture));
+    const first = mine.find(s => LASTING.has(s.reason)) || mine[0];
+    return { type, docId, ...(first?.title ? { title: first.title } : {}), pictures, picture: first?.picture ?? pictures[0], ...why(first) };
+  });
+  const documents = media.skipped.slice(0, CHANGED_LIMIT).map(s => ({ type: s.type, docId: s.docId, ...(s.title ? { title: s.title } : {}), direction: s.direction, picture: s.picture, ...why(s) }));
   return { uploaded: media.uploaded, downloaded: media.downloaded, held, skipped: media.skipped.length, documents };
 }
 

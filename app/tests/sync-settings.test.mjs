@@ -276,6 +276,50 @@ test('a locked card keeps the secure storage explanation visible', async t => {
   assert.equal(document.activeElement, form.querySelector('[type="submit"]'));
 });
 
+test('a picture that still can’t cross is said once, not every run, and focus stays where the person is', async t => {
+  let listener = null;
+  const held = { uploaded: 0, downloaded: 0, held: [{ type: 'note', docId: 'trip', title: 'Trip', pictures: ['huge.png'], picture: 'huge.png', reason: 'too_large', status: 413, lasting: true }], skipped: 1, documents: [] };
+  const run = media => connected({ state: 'synced', lastSyncedAt: '2026-12-11T13:00:00Z', last: { media } });
+  const sync = {
+    status: async () => connected(), conflicts: async () => [],
+    onChanged: handler => { listener = handler; return () => { listener = null; }; },
+    runNow: async () => run(held),
+  };
+  const { box, state, stop } = await mount(sync);
+  t.after(() => { stop(); box.remove(); });
+  await tick();
+  const now = box.querySelector('[data-act="sync-now"]');
+  now.focus();
+  // What the live region is given: each write of its text, as it happens.
+  const said = [];
+  const watch = new window.MutationObserver(() => {});
+  watch.observe(state(), { childList: true, characterData: true, subtree: true });
+  const heard = () => { if (watch.takeRecords().length) said.push(state().textContent); };
+  // Automatic runs: the first names the picture; the next ones, with the same picture, say nothing new.
+  for (let i = 0; i < 3; i++) {
+    listener(connected({ state: 'running', lastSyncedAt: '2026-12-11T13:00:00Z' }));
+    heard();
+    listener(run(held));
+    heard();
+    await tick();
+  }
+  watch.disconnect();
+  assert.deepEqual(said, ['Syncing…', state().textContent], 'one message for the picture, then nothing while it stays the same');
+  assert.match(state().textContent, /“Trip”.*“huge\.png”.*too large to sync\. Remove the picture or add a smaller one\.$/);
+  assert.ok(state().classList.contains('err'), 'a picture the person has to act on reads as needing them');
+  assert.equal(document.activeElement, now, 'the status line never takes focus');
+  // The picture went up: the line says so once.
+  listener(connected({ state: 'running', lastSyncedAt: '2026-12-11T13:00:00Z' }));
+  listener(run({ uploaded: 1, downloaded: 0, held: [], skipped: 0, documents: [] }));
+  assert.equal(state().textContent, 'Up to date with the cloud library.');
+  assert.ok(!state().classList.contains('err'));
+  // Sync now, pressed by the person: the line answers, and focus comes back to the button.
+  now.click();
+  await tick();
+  assert.match(state().textContent, /“huge\.png”/);
+  assert.equal(document.activeElement, now);
+});
+
 test('the words for each state', () => {
   const time = () => '14:06';
   const words = (runner, over) => describeSync(connected(runner, over), { time }).text;
@@ -287,16 +331,32 @@ test('the words for each state', () => {
   assert.equal(words({ state: 'offline', nextAttemptAt: 'x' }), 'Offline: the cloud library can’t be reached. Your edits are kept on this computer and sent when it can be reached (next try at 14:06).');
   assert.equal(words({ state: 'failed', error: { side: 'local' } }), 'Sync stopped: the library on this computer did not answer. Nothing was lost. Press Sync now to try again.');
   assert.equal(words({ state: 'failed', error: { status: 500 } }), 'Sync stopped: the cloud library answered with an error (500). Nothing was lost. Press Sync now to try again.');
-  // Pictures a run could not move (main/sync-media.js) are named by file: a note held back here, or a cloud picture not copied.
+  // Pictures a run could not move (main/sync-media.js): the note's title, the picture, why, and what happens next.
+  // Lasting (too large, not a picture, no file): the person acts, and the line reads as needing them. Otherwise sync tries again.
   const media = (held, documents = []) => ({ state: 'synced', last: { media: { uploaded: 0, downloaded: 0, held, skipped: documents.length, documents } } });
-  const down = picture => ({ type: 'note', docId: 'harbour', direction: 'down', picture, reason: 'refused', status: 403 });
+  const kindOf = (held, documents) => describeSync(connected(media(held, documents)), { time }).kind;
+  const up = (picture, reason, lasting, more = {}) => ({ type: 'note', docId: 'trip', title: 'Trip', pictures: [picture], picture, reason, lasting, ...more });
+  const down = (picture, reason = 'refused', lasting = false, more = {}) => ({ type: 'note', docId: 'harbour', title: 'Harbour', direction: 'down', picture, reason, ...(reason === 'refused' ? { status: 403 } : {}), lasting, ...more });
   assert.equal(words({ state: 'synced', last: { media: { uploaded: 2, downloaded: 1, held: [], skipped: 0, documents: [] } } }), 'Up to date with the cloud library.');
-  assert.equal(words(media([{ type: 'note', docId: 'trip', pictures: ['beach.png'] }])), 'Up to date with the cloud library, except one note waiting on this computer: the picture “beach.png” couldn’t be sent. Sync tries again each time.');
-  assert.equal(words(media([{ type: 'note', docId: 'trip', pictures: ['beach.png', 'dunes.png'] }, { type: 'note', docId: 'album', pictures: ['cat.png'] }])), 'Up to date with the cloud library, except 2 notes waiting on this computer: the picture “beach.png” and others couldn’t be sent. Sync tries again each time.');
-  assert.equal(words(media([], [down('boats.png')])), 'Up to date with the cloud library, except the picture “boats.png”, which couldn’t be copied from the cloud. Its note’s words synced.');
-  assert.equal(words(media([], [down('boats.png'), down('masts.png')])), 'Up to date with the cloud library, except the picture “boats.png” and others, which couldn’t be copied from the cloud. Their notes’ words synced.');
+  // Temporary: the cloud refused it, or the file couldn't be read now. Sync tries again; not an error.
+  assert.equal(words(media([up('beach.png', 'refused', false, { status: 403 })])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “beach.png” couldn’t be sent: the cloud library didn’t accept it (403). Sync tries again each time.');
+  assert.equal(kindOf([up('beach.png', 'refused', false)]), '');
+  assert.equal(words(media([up('beach.png', 'unreadable', false)])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “beach.png” couldn’t be sent: its file couldn’t be read. Sync tries again each time.');
+  // Lasting: no later run changes it.
+  assert.equal(words(media([up('beach.png', 'missing', true, { status: 404 })])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “beach.png” couldn’t be sent: its file isn’t on this computer. Remove the picture or add it again.');
+  assert.equal(kindOf([up('beach.png', 'missing', true)]), 'error');
+  assert.equal(words(media([up('huge.png', 'too_large', true, { status: 413 })])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “huge.png” couldn’t be sent: it’s too large to sync. Remove the picture or add a smaller one.');
+  assert.equal(words(media([up('page.png', 'not_image', true)])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “page.png” couldn’t be sent: its file isn’t a picture. Remove the picture or add it again.');
+  // Several notes, several pictures: one line, the note the person has to act on named first.
+  assert.equal(words(media([up('cat.png', 'refused', false, { docId: 'album', title: 'Album' }), up('beach.png', 'missing', true, { pictures: ['beach.png', 'dunes.png'] })])), 'Up to date with the cloud library, except 2 notes waiting on this computer. In the note “Trip”, the picture “beach.png” (and 1 more) couldn’t be sent: its file isn’t on this computer. Remove the picture or add it again.');
+  assert.equal(words(media([up('beach.png', 'refused', false, { title: undefined })])), 'Up to date with the cloud library, except a note without a title, which waits on this computer. Its picture “beach.png” couldn’t be sent: the cloud library didn’t accept it. Sync tries again each time.');
+  // A cloud picture not copied: its note's words synced.
+  assert.equal(words(media([], [down('boats.png')])), 'Up to date with the cloud library, except the picture “boats.png” in the note “Harbour”, which couldn’t be copied from the cloud: the cloud library didn’t let this computer copy it (403). The note’s words synced. Sync tries again when the note changes.');
+  assert.equal(words(media([], [down('boats.png', 'missing', true)])), 'Up to date with the cloud library, except the picture “boats.png” in the note “Harbour”, which couldn’t be copied from the cloud: the cloud library no longer has it. The note’s words synced. Remove the picture or add it again.');
+  assert.equal(kindOf([], [down('boats.png', 'missing', true)]), 'error');
+  assert.equal(words(media([], [down('boats.png'), down('masts.png', 'too_large', true)])), 'Up to date with the cloud library, except 2 pictures that couldn’t be copied from the cloud; their notes’ words synced. The picture “masts.png” in the note “Harbour”: it’s too large to sync. Remove the picture or add a smaller one.');
   // A note held back is named first: its words have not gone up.
-  assert.equal(words(media([{ type: 'note', docId: 'trip', pictures: ['beach.png'] }], [down('boats.png')])), 'Up to date with the cloud library, except one note waiting on this computer: the picture “beach.png” couldn’t be sent. Sync tries again each time.');
+  assert.equal(words(media([up('beach.png', 'refused', false)], [down('boats.png', 'missing', true)])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “beach.png” couldn’t be sent: the cloud library didn’t accept it. Sync tries again each time.');
   assert.equal(words({ state: 'synced' }, { unlocked: false }), 'This computer can’t unlock the saved token. Enter the token again to keep syncing; nothing is sent until then.');
   // A status from #212's handlers (configured, no `connected`) reads as connected.
   assert.equal(describeSync({ configured: true }).text, 'Connected. The first sync starts in a moment.');
