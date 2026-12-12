@@ -22,6 +22,19 @@ export function dirtyCount(root) {
   return n;
 }
 
+// Why the file explorer could not list the working folder, in plain words, and what to do next. The error reaches
+// the window as a message only: main's "[CODE] ENOENT: … stat '/full/path'", sometimes behind Electron's
+// "Error invoking remote method '…': Error: ". The folder is named by its last part, as in the explorer header.
+export function treeFailureText(error, folder) {
+  const name = basename(String(folder || '').replace(/[\\/]+$/, '')) || 'The working folder';
+  const message = String(error?.message ?? error ?? '').replace(/^Error invoking remote method '[^']*': /, '').replace(/^(?:Error: )+/, '');
+  const code = error?.code || /^\[([\w-]+)[^\]]*\]/.exec(message)?.[1] || /\b(ENOENT|ENOTDIR|EACCES|EPERM)\b/.exec(message)?.[1] || (/not a directory/i.test(message) ? 'ENOTDIR' : null);
+  if (code === 'ENOENT' || code === 'ENOTDIR') return `${name} is no longer where it was: it was moved, renamed or deleted. Put it back and press Try again, or pick another working folder in the composer.`;
+  if (code === 'EACCES' || code === 'EPERM') return `Barkdown is not allowed to read ${name}. Allow it in your computer's privacy or file settings, then press Try again.`;
+  const reason = message.replace(/^\[[^\]]*\]\s*/, '').trim().replace(/[.\s]+$/, '') || 'Barkdown did not say why';
+  return `The files in ${name} could not be listed: ${reason}. Press Try again.`;
+}
+
 function languageFor(file) {
   const ext = (file.split('.').pop() || '').toLowerCase();
   if (['js', 'mjs', 'cjs', 'jsx'].includes(ext)) return javascript({ jsx: true });
@@ -73,6 +86,30 @@ export function mountProject(tab, host, ctx) {
     q('[data-act="folder-chat"]').onclick = () => ctx.startFolderChat(folder ? `${root}/${folder}` : root);
   }
 
+  // Folders the person opened or closed, kept across redraws (every save and file opened redraws the tree).
+  const folderOpen = new Map();
+  let folderRoot = null;
+  const treeHead = name => `<header>${iconHtml('folder-open')}<span title="${esc(root)}">${esc(name)}</span><span class="bw-spacer"></span><button type="button" data-act="close-tree" aria-label="Close file explorer">×</button></header>`;
+
+  // Redraw the explorer without dropping the person's place in it: a focused file, folder or button gets focus
+  // back on its new copy, or else the open file or the first item.
+  function drawTree(host, html) {
+    const active = document.activeElement, inside = Boolean(active && active !== host && host.contains(active));
+    const was = !inside ? null : active.dataset?.file !== undefined ? { file: active.dataset.file }
+      : active.tagName === 'SUMMARY' ? { dir: active.parentElement?.dataset.dir } : { act: active.dataset?.act };
+    host.innerHTML = html;
+    host.querySelector('[data-act="close-tree"]').onclick = () => { tab.treeOpen = false; ctx.tabChanged(tab); renderHead(); q('[data-act="tree"]').focus(); };
+    host.querySelectorAll('[data-file]').forEach(b => { b.onclick = () => openFile(b.dataset.file); });
+    host.querySelector('[data-act="retry-tree"]')?.addEventListener('click', () => loadTree());
+    if (!was) return;
+    const find = (sel, test) => [...host.querySelectorAll(sel)].find(test);
+    const target = (was.file !== undefined && find('[data-file]', b => b.dataset.file === was.file))
+      || (was.dir !== undefined && find('details[data-dir]', d => d.dataset.dir === was.dir)?.querySelector(':scope > summary'))
+      || (was.act && host.querySelector(`[data-act="${was.act}"]`))
+      || host.querySelector('.bw-tree-file.selected, [data-file], summary, [data-act="retry-tree"], [data-act="close-tree"]');
+    target?.focus();
+  }
+
   async function loadTree() {
     const host = q('#tree'), request = ++treeGeneration;
     if (!root) { host.innerHTML = '<p class="bw-small bw-muted" style="padding:10px">Pick a working folder from the composer.</p>'; return; }
@@ -82,15 +119,18 @@ export function mountProject(tab, host, ctx) {
       if (destroyed || root !== requestedRoot || treeGeneration !== request) return;
       tree = result;
     } catch (error) {
-      if (!destroyed && root === requestedRoot && treeGeneration === request) host.innerHTML = `<p class="bw-error">${esc(error.message)}</p>`;
+      // Say why and what to do, as an alert, with a way to try again; the header keeps its close button.
+      if (!destroyed && root === requestedRoot && treeGeneration === request) drawTree(host, `${treeHead(basename(requestedRoot))}<div class="bw-tree-error" role="alert"><p>${esc(treeFailureText(error, requestedRoot))}</p><button type="button" data-act="retry-tree">Try again</button></div>`);
       return;
     }
+    // Read which folders are open now, before the new tree is drawn; another working folder starts afresh.
+    if (folderRoot !== requestedRoot) { folderOpen.clear(); folderRoot = requestedRoot; }
+    else for (const details of host.querySelectorAll('details[data-dir]')) folderOpen.set(details.dataset.dir, details.open);
+    const dirty = path => { const b = buffers.get(bufferKey(root, path)); return Boolean(b && b.draft != null && b.draft !== b.saved); };
     const render = (nodes, depth = 0) => nodes.map(n => n.type === 'dir'
-      ? `<details ${depth === 0 || tab.file && tab.file.startsWith(n.path + '/') ? 'open' : ''}><summary>${esc(n.name)}</summary>${render(n.children, depth + 1)}</details>`
-      : `<button class="bw-tree-file ${n.path === tab.file ? 'selected' : ''}" data-file="${esc(n.path)}">${iconHtml('file-code', 12)}<span>${esc(n.name)}</span>${(buffers.get(bufferKey(root, n.path))?.draft ?? null) !== null && buffers.get(bufferKey(root, n.path)).draft !== buffers.get(bufferKey(root, n.path)).saved ? '<span class="dirty">●</span>' : ''}</button>`).join('');
-    host.innerHTML = `<header>${iconHtml('folder-open')}<span title="${esc(root)}">${esc(tree.name)}</span><span class="bw-spacer"></span><button data-act="close-tree" aria-label="Close file explorer">×</button></header>${render(tree.children)}${tree.truncated ? '<p class="bw-small bw-muted">Tree truncated</p>' : ''}`;
-    host.querySelector('[data-act="close-tree"]').onclick = () => { tab.treeOpen = false; ctx.tabChanged(tab); renderHead(); };
-    host.querySelectorAll('[data-file]').forEach(b => { b.onclick = () => openFile(b.dataset.file); });
+      ? `<details data-dir="${esc(n.path)}" ${tab.file && tab.file.startsWith(n.path + '/') || (folderOpen.get(n.path) ?? depth === 0) ? 'open' : ''}><summary>${esc(n.name)}</summary>${render(n.children, depth + 1)}</details>`
+      : `<button type="button" class="bw-tree-file ${n.path === tab.file ? 'selected' : ''}" data-file="${esc(n.path)}"${n.path === tab.file ? ' aria-current="true"' : ''}>${iconHtml('file-code', 12)}<span>${esc(n.name)}</span>${dirty(n.path) ? '<span class="dirty" aria-hidden="true">●</span><span class="bw-tree-sr">, unsaved</span>' : ''}</button>`).join('');
+    drawTree(host, `${treeHead(tree.name)}${render(tree.children)}${tree.truncated ? '<p class="bw-small bw-muted">Tree truncated</p>' : ''}`);
   }
 
   function unavailable(message) {
