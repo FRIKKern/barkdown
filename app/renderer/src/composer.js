@@ -143,7 +143,11 @@ function renderProjectMenu() {
 
   function renderControls() { const chat = currentChat(); if (!chat) return;
   q('#bw-prompt').value = chat.draft || '';
-  q('#bw-send').disabled = isSubmitting(chat);
+  // Send is disabled while a message is sent and Stop is hidden when the run ends. Focus on either would fall to
+  // the page, so it goes to the message box, where the next message is typed. Focus elsewhere is left alone.
+  const busy = isSubmitting(chat), focused = form.ownerDocument.activeElement;
+  if ((busy && focused === q('#bw-send')) || (!chat.runId && focused === q('#bw-stop'))) q('#bw-prompt').focus();
+  q('#bw-send').disabled = busy;
   renderAttachments(chat);
   q('#bw-folder-label').textContent = chat.folder ? basename(chat.folder) : 'No working folder';
   q('#bw-folder-context').title = chat.folder || 'Choose an agent working folder for this chat';

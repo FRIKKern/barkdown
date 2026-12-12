@@ -24,7 +24,8 @@
   </aside>
   <button id="bw-sidebar-resizer" class="bw-sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Sidebar width" aria-controls="bw-sidebar" aria-valuemin="160" aria-valuemax="420" aria-valuenow="200" title="Drag to resize sidebar · double-click to reset"></button>
   <section class="bw-chat" aria-label="Main conversation">
-    <div class="bw-transcript" id="bw-transcript"></div>
+    <div class="bw-transcript" id="bw-transcript" tabindex="0" role="region" aria-label="Messages"></div>
+    <div class="bw-sr-only" id="bw-transcript-voice" aria-live="polite" aria-atomic="false" aria-relevant="additions"></div>
     <form class="bw-composer" id="bw-compose">
       <div class="bw-attachments" id="bw-attachments" hidden></div>
       <textarea id="bw-prompt" aria-label="Message the assistant" placeholder="Ask, create, or change something… (Enter to send, Shift+Enter for a new line)" rows="3"></textarea>
