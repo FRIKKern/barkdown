@@ -23,6 +23,8 @@ on:
       - 'scripts/demo-names.cjs'
       - 'scripts/record-validation.cjs'
       - 'docs/migration/**'
+      - 'docs/editor-consumption-audit.json'   # editor-vendor.test.mjs reads it
+      - 'docs/third-party/paper-editor/**'   # editor-vendor.test.mjs reads the manifest and its notices
       - '.github/workflows/**'
   schedule:
     - cron: '17 3 * * 0'
