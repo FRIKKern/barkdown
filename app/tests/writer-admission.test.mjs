@@ -1,20 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createStore } = require('../main/store');
 const { controller, writerForStore } = require('../main/writer-admission');
 const { createDocuments } = require('../main/documents');
 const { createAgentEdits } = require('../main/agent-edits');
 const { captureScope } = require('../main/providers/run-scope');
-const fixture = () => { const store = createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-writer-'))); return { store, control: controller(store) }; };
+const fixture = () => { const store = createStore(tempFolder('bd-writer-')); return { store, control: controller(store) }; };
 
 const apfsFixture = { skip: process.platform === 'win32' };
 const apfsUuid = '10000000-0000-4000-8000-000000000001';
@@ -231,7 +231,7 @@ test('persisted transcript writers refuse after restart without rebinding an old
   const { createProfileRegistry } = require('../main/profile-registry');
   const { createWorkspaceRepository } = require('../main/workspace-repository');
   const { captureChatContext } = require('../main/chat-context');
-  const registry = createProfileRegistry(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-writer-workspace-')));
+  const registry = createProfileRegistry(tempFolder('bd-writer-workspace-'));
   const a = registry.createProfile({ name: 'A' }), b = registry.createProfile({ name: 'B' });
   const repo = createWorkspaceRepository({ registry });
   const snapshot = title => ({ version: 1, chats: { same: { id: 'same', title, messages: [], tabs: [], draft: title + ' draft', folder: null } }, order: ['same'] });
@@ -282,7 +282,7 @@ test('independent processes racing quiescence retain admitted receipts and rejec
 });
 
 test('a write the server answered is settled; a write without an answer stays uncertain', async () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-writer-answered-'))), store = createStore(root);
+  const root = tempFolder('bd-writer-answered-'), store = createStore(root);
   const control = controller(store), token = control.capture();
   const refused = Object.assign(new Error('The library is held'), { status: 503, code: 'storage_unavailable' });
   await assert.rejects(control.run(token, 'barkpark:createNote', async () => { throw refused; }), /held/);
@@ -292,7 +292,7 @@ test('a write the server answered is settled; a write without an answer stays un
   assert.equal(control.inspect().pending.length, 1); assert.equal(control.inspect().pending[0].status, 'uncertain');
 });
 test('writes of a departed host are settled for runtime operations only, never for a live host', async () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-writer-departed-'))), store = createStore(root);
+  const root = tempFolder('bd-writer-departed-'), store = createStore(root);
   const control = controller(store), token = control.capture();
   await assert.rejects(control.run(token, 'barkpark:applyOps', async () => { throw new Error('timeout'); }));
   await assert.rejects(control.run(token, 'docs:update', async () => { throw new Error('disk'); }));

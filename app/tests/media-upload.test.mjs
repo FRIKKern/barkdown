@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { uploadMedia } = require('../main/barkpark');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-upload-shapes-'));
+const root = tempFolder('barkdown-upload-shapes-');
 const file = path.join(root, 'fixture.png'); fs.writeFileSync(file, 'fixture');
 const originalFetch = global.fetch;
 try {

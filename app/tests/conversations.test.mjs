@@ -2,6 +2,7 @@
 // workspace.json shaped like the renderer writes it.
 import { createRequire } from 'module';
 import fs from 'fs'; import os from 'os'; import path from 'path';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 const require = createRequire(import.meta.url);
 const store = require('../main/store.js');
@@ -9,7 +10,7 @@ const conversations = require('../main/conversations.js');
 const agent = require('../main/agent.js');
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-conv-'));
+const dir = tempFolder('bd-conv-');
 store.init(dir);
 const now = Date.now();
 const iso = minutesAgo => new Date(now - minutesAgo * 60000).toISOString();

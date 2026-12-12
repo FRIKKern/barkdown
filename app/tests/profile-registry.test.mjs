@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProfileRegistry } = require('../main/profile-registry');
 const { createStore } = require('../main/store');
 const { writerForStore, controller, controlFiles } = require('../main/writer-admission');
 const modulePath = require.resolve('../main/profile-registry');
-const suiteRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-profile-registry-'));
+const suiteRoot = tempFolder('barkdown-profile-registry-');
 let checks = 0;
 function test(name, run) { run(); checks++; console.log(`PASS ${name}`); }
 function fixture(name) {

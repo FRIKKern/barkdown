@@ -4,10 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(new URL('../main/main.js', import.meta.url));
 const { createProfileRegistry } = require('./profile-registry');
 const { createProfileService } = require('./profile-service');
@@ -16,7 +16,7 @@ const agent = require('./agent'), runs = require('./providers/runs');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve; const promise=new Promise(r=>resolve=r);return {promise,resolve}; };
 function fixture() {
- const root=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-quit-backend-'));
+ const root=tempFolder('barkdown-quit-backend-');
  const registry=createProfileRegistry(path.join(root,'registry')), p=registry.createProfile({name:'Disposable backend'});registry.selectProfile(p.id);
  const profiles=createProfileService({registry,settingsFor:()=>({apiKey:'fixture-key',forceOnline:true})});
  const owner={...profiles.view(),chatId:'main'};

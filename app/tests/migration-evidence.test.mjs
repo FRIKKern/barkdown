@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {createRequire} from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require=createRequire(import.meta.url);
 const {createStore}=require('../main/store'),{createDocuments}=require('../main/documents'),{createAgentEdits}=require('../main/agent-edits');
 const {prepareMigration}=require('../main/migration-preflight'),{readRetainedDocument}=require('../main/migration-evidence');
 const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
 const body=text=>({type:'doc',content:[{type:'paragraph',content:[{type:'text',text}]}]});
 async function fixture({undo=false,laterHuman=true}={}) {
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-retained-evidence-')),profileId=crypto.randomUUID(),sourceDir=path.join(root,profileId);
+  const root=tempFolder('bd-retained-evidence-'),profileId=crypto.randomUUID(),sourceDir=path.join(root,profileId);
   const store=createStore(sourceDir),docs=createDocuments(store);docs.loadAll({seed:false});
   const note=docs.create({title:'Original note',markdown:'Original æ 🌲 wording.'});
   docs.save({id:note.id,baseRev:1,content:body('A human second revision.'),actor:'you',summary:'Human revision'});

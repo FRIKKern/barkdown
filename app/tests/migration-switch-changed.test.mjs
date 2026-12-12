@@ -2,13 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createMigrationSwitch } = require('../main/migration-switch');
 function fixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-changed-')), profileId = 'p1';
+  const root = tempFolder('bd-changed-'), profileId = 'p1';
   const backup = path.join(root, 'migration-backups', profileId); fs.mkdirSync(path.join(backup, 'staging'), { recursive: true });
   fs.writeFileSync(path.join(backup, 'staging', 'plan.json'), JSON.stringify({ version: 1, documents: [{ id: 'note', targetId: 'local-abc', payload: { title: 'Orchard', blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Staged sentence.' }] }] } }] }));
   fs.writeFileSync(path.join(backup, 'comparison-baseline.json'), JSON.stringify({ version: 1, rows: [{ _id: 'existing-1', title: 'Existing', blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Baseline sentence.' }] }] }] }));

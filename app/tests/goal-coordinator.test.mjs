@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { parsePlan, parseReview, reviewPrompt, summaryPrompt } = require('../main/goal-coordinator');
 const { createProfileRegistry } = require('../main/profile-registry');
@@ -28,7 +28,7 @@ async function until(read, predicate, label) {
   }
 }
 function setup(t, respond, options = {}) {
-  const registry = createProfileRegistry(fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-coordinator-')));
+  const registry = createProfileRegistry(tempFolder('barkdown-coordinator-'));
   const profile = registry.createProfile({ name: 'Coordinator fixture' }); registry.selectProfile(profile.id);
   const profiles = createProfileService({ registry, settingsFor: () => ({ apiKey: 'fixture-key', forceOnline: true }) });
   const owner = { ...profiles.view(), chatId: 'main' };

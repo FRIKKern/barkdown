@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require=createRequire(import.meta.url);
 require('./helpers/provider-tool-fixture.cjs');
 const {createProviderAuthentication}=require('../main/provider-authentication');
@@ -30,7 +30,7 @@ test('device authentication is allowed without opt-in, missing auth is a positiv
   await assert.rejects(unknown('claude'),e=>!e.authProvider&&e.code==='BARKDOWN_SEND_NOT_STARTED');
 });
 test('actual API adapter uses its owned key before the captured device fallback; no B-to-A borrowing',async()=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-auth-api-')),used=[];
+  const root=tempFolder('bd-auth-api-'),used=[];
   const old=process.env.ANTHROPIC_API_KEY;process.env.ANTHROPIC_API_KEY='synthetic-device';
   agent.setClientFactory(options=>{used.push(options);return {messages:{stream(){return {on(){return this;},async finalMessage(){return {stop_reason:'end_turn',content:[{type:'text',text:'synthetic completion'}],usage:{}};}};}}};});
   try {
@@ -44,7 +44,7 @@ test('actual API adapter uses its owned key before the captured device fallback;
   } finally {agent.setClientFactory(null);if(old===undefined)delete process.env.ANTHROPIC_API_KEY;else process.env.ANTHROPIC_API_KEY=old;}
 });
 function fixture(assertAuthentication) {
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-auth-owner-')),registry=createProfileRegistry(root),a=registry.createProfile({name:'A'}),b=registry.createProfile({name:'B'});registry.selectProfile(a.id);
+  const root=tempFolder('bd-auth-owner-'),registry=createProfileRegistry(root),a=registry.createProfile({name:'A'}),b=registry.createProfile({name:'B'});registry.selectProfile(a.id);
   const dispatched=[];const driver={...runs,async start(options){dispatched.push(options);return {runId:'unexpected'};}};
   const service=createProfileService({registry,agent:driver,assertAuthentication});
   const ws={version:1,chats:{main:{id:'main',title:'Main',provider:'codex',folder:null,draft:'Keep this',draftImages:[],messages:[],tabs:[]},side:{id:'side',title:'Side',parent:'main',provider:'codex',folder:null,draft:'Keep side',messages:[],tabs:[]}},order:['main','side'],current:'main'};
@@ -64,7 +64,7 @@ test('context changed while checking authentication refuses before ordinary or g
 test('actual CLI adapters retain captured device authentication through delayed SDK loading',async()=>{
   const {captureScope}=require('../main/providers/run-scope');
   for(const provider of ['claude','codex']) {
-    const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-auth-cli-')),profileId=crypto.randomUUID();require('../main/store').createStore(root);
+    const root=tempFolder('bd-auth-cli-'),profileId=crypto.randomUUID();require('../main/store').createStore(root);
     const base=captureScope({profileId,storeDir:root,context:{chatId:'side',folder:null},connection:{enabled:false}});
     const env=Object.freeze({...base.env,ANTHROPIC_API_KEY:'synthetic-device-A',ANTHROPIC_AUTH_TOKEN:'synthetic-token-A',CODEX_API_KEY:'synthetic-codex-A',CODEX_HOME:path.join(root,'codex'),CLAUDE_CONFIG_DIR:path.join(root,'claude')});
     const scope=Object.freeze({...base,env}),transport=require('../main/providers/'+provider),gate=deferred(),events=[];let observed;
@@ -84,7 +84,7 @@ test('production child worker protocol preserves A/B credentials through native 
   const {captureScope}=require('../main/providers/run-scope'),{createGoalWorkerAgent}=require('../main/goal-worker-agent');
   const script=path.join(import.meta.dirname,'fixtures/goal-auth-worker.cjs');
   for(const provider of ['api','claude','codex']) for(const label of ['A','B']) {
-    const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-auth-child-')),profileId=crypto.randomUUID();require('../main/store').createStore(root);
+    const root=tempFolder('bd-auth-child-'),profileId=crypto.randomUUID();require('../main/store').createStore(root);
     const base=captureScope({profileId,storeDir:root,context:{chatId:'worker',folder:null},connection:{enabled:false}});
     const expected=label==='A'?'synthetic-owned-A':'synthetic-shared-device';
     const scope=Object.freeze({...base,env:Object.freeze({...base.env,ANTHROPIC_API_KEY:'synthetic-shared-device',ANTHROPIC_AUTH_TOKEN:'',CLAUDE_CODE_OAUTH_TOKEN:'synthetic-captured-oauth',CODEX_API_KEY:'synthetic-captured-codex',BARKDOWN_FIXTURE_EXPECTED_API:expected})});
@@ -100,7 +100,7 @@ test('production child worker protocol preserves A/B credentials through native 
 test('actual CLI failures preserve captured owner and only authentication failures offer recovery',async()=>{
   const {captureScope}=require('../main/providers/run-scope');
   for(const provider of ['claude','codex']) for(const authentication of [true,false]) {
-    const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-expired-')),profileId=crypto.randomUUID();require('../main/store').createStore(root);
+    const root=tempFolder('bd-expired-'),profileId=crypto.randomUUID();require('../main/store').createStore(root);
     const scope=captureScope({profileId,storeDir:root,context:{chatId:'saved-side',folder:null},connection:{enabled:false}}),events=[];
     const transport=require('../main/providers/'+provider);
     transport.setSdkLoader(async()=>provider==='claude'?{query(){return(async function*(){yield{type:'assistant',error:authentication?'authentication_failed':'rate_limit',message:{content:[]}};yield{type:'result',subtype:'error_during_execution',usage:{}};})();}}:{Codex:class{startThread(){return{id:'expired-thread',async runStreamed(){return{events:(async function*(){yield{type:'turn.failed',error:{status:authentication?401:429,message:authentication?'private provider detail':'Rate limited'}};})()};}};}}});
@@ -117,7 +117,7 @@ test('actual CLI failures preserve captured owner and only authentication failur
 test('a Claude Code run that hits its turn limit says so in plain words',async()=>{
   const {captureScope}=require('../main/providers/run-scope'),transport=require('../main/providers/claude');
   for(const [subtype,expected] of [['error_max_turns',/after 60 turns/],['error_during_execution',/^Claude Code stopped with an error\.$/],['error_new_kind',/^Claude Code stopped: error_new_kind$/]]) {
-    const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-turns-')),profileId=crypto.randomUUID();require('../main/store').createStore(root);
+    const root=tempFolder('bd-turns-'),profileId=crypto.randomUUID();require('../main/store').createStore(root);
     const scope=captureScope({profileId,storeDir:root,context:{chatId:'turns',folder:null},connection:{enabled:false}}),events=[];
     transport.setSdkLoader(async()=>({query(){return(async function*(){yield{type:'result',subtype,usage:{}};})();}}));
     try {

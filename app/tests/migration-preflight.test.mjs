@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { cases } from '../../docs/migration/corpus.mjs';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const modulePath = require.resolve('../main/migration-preflight');
 const { inspectContent, inventoryProfile, prepareMigration } = require(modulePath);
 const profileId = '11111111-1111-4111-8111-111111111111';
 const plain = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Keep Unicode: æ 🌲' }] }] };
 function fixture(id = profileId) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-migration-'));
+  const root = tempFolder('barkdown-migration-');
   const sourceDir = path.join(root, id), destinationDir = path.join(root, 'backup');
   fs.mkdirSync(path.join(sourceDir, 'documents'), { recursive: true });
   fs.mkdirSync(path.join(sourceDir, 'attachments'));

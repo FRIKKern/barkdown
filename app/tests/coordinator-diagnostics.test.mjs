@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { coordinatorDiagnostics, descendants } from './helpers/coordinator-diagnostics.mjs';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 test('diagnostics retain only the fixture process family, in arbitrary enumeration order', () => {
   const rows = [{ ProcessId: 3, ParentProcessId: 2 }, { ProcessId: 9, ParentProcessId: 8 }, { ProcessId: 2, ParentProcessId: 1 }, { ProcessId: 1, ParentProcessId: 8 }];
@@ -11,7 +11,7 @@ test('diagnostics retain only the fixture process family, in arbitrary enumerati
 });
 
 test('startup failure distinguishes launches, corrupt receipts, absent directories and failed process enumeration', async () => {
-  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-coordinator-diagnostics-'));
+  const store = tempFolder('bd-coordinator-diagnostics-');
   const missing = await coordinatorDiagnostics({ store, rootPid: 1, stderr: [], platform: 'win32', readProcesses: async () => { throw new Error('fixture query unavailable'); } });
   assert.match(missing.filesError, /ENOENT/); assert.match(missing.processesError, /fixture query unavailable/);
   fs.mkdirSync(path.join(store, 'goal-processes'));

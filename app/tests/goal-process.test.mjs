@@ -1,24 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { launchOwnedWorker, verifyOwnedWorker } = require('../main/goal-process');
 const script = fileURLToPath(new URL('./fixtures/goal-process-tree.cjs', import.meta.url));
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const alive = pid => { try { process.kill(pid, 0); return true; } catch(e) { if(e.code === 'ESRCH')return false; throw e; } };
 test('invalid pre-dispatch owner reports positively that no new process was launched', {}, async () => {
-  const storeDir=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-pre-dispatch-'));
+  const storeDir=tempFolder('barkdown-pre-dispatch-');
   await assert.rejects(launchOwnedWorker({storeDir,profileId:'invalid',attemptId:randomUUID(),script}), error => error.ownedProcessNotDispatched === true && /identity/.test(error.message));
   assert.deepEqual(fs.readdirSync(storeDir), []);
 });
 test('a cut-off receipt file reads as an invalid receipt, not a JSON error', {}, async () => {
-  const storeDir=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-cut-receipt-'));
+  const storeDir=tempFolder('barkdown-cut-receipt-');
   const owner={storeDir,profileId:randomUUID(),attemptId:randomUUID()},nonce=randomUUID();
   const dir=path.join(fs.realpathSync(storeDir),'goal-processes');fs.mkdirSync(dir,{recursive:true});
   fs.writeFileSync(path.join(dir,`${owner.attemptId}.launch.json`),JSON.stringify({version:1,profileId:owner.profileId,attemptId:owner.attemptId,nonce,jobName:`Local\\BarkdownGoal-${nonce}`}));
@@ -43,7 +43,7 @@ function identities(pids) {
   return output ? [JSON.parse(output)].flat() : [];
 }
 async function fixture(t, prefix = 'barkdown-owned-goal-', selectedStoreDir) {
-  const storeDir = selectedStoreDir || fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const storeDir = selectedStoreDir || tempFolder(prefix);
   const owner = { storeDir, profileId: randomUUID(), attemptId: randomUUID() }, marker = path.join(storeDir, 'effects.txt');
   let treeResolve; const tree = new Promise(resolve => { treeResolve = resolve; });
   const worker = await launchOwnedWorker({ ...owner, script, args: [marker], onMessage: message => { if(message.type === 'tree') treeResolve(message); } });
@@ -68,7 +68,7 @@ test('owned cancellation stops a real child/grandchild tree before acknowledging
 });
 
 test('Unicode owned worker paths retain exact UTF8 receipt and child/grandchild containment', { timeout: 30000 }, async t => {
-  const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'Barkdown owned Chø 中文 '));
+  const storeDir = tempFolder('Barkdown owned Chø 中文 ');
   const report = { status: 'running', platform: process.platform, storeDir, receipts: [] };
   // This native regression's nonsecret diagnostics join the existing CI upload.
   t.after(() => {
@@ -96,7 +96,7 @@ test('normal worker exit drains descendants and duplicate attempt launch is refu
   f.worker.send({ type: 'finish' }); await stopped(f);
 });
 test('abrupt main host exit closes its control pipe and restart verifies descendant shutdown', { timeout: 30000 }, async () => {
-  const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goal-host-crash-'));
+  const storeDir = tempFolder('barkdown-goal-host-crash-');
   const owner = { storeDir, profileId: randomUUID(), attemptId: randomUUID() };
   const host = spawn(process.execPath, [fileURLToPath(new URL('./fixtures/goal-host-crash.cjs', import.meta.url)), JSON.stringify(owner)], { windowsHide: true, stdio: ['ignore','pipe','pipe'] });
   let diagnostic='';host.stderr.on('data',b=>diagnostic+=b);

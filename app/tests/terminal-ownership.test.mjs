@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createTerminalService, shellSpec } = require('../main/terminal');
 const { createProfileIpcGate } = require('../main/profile-ipc');
@@ -24,7 +24,7 @@ const owner = () => ({
   profileId: randomUUID(),
   chatId: 'same-chat',
   id: 'same-tab',
-  storeDir: fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-terminal-owned-')),
+  storeDir: tempFolder('barkdown-terminal-owned-'),
 });
 const script = fileURLToPath(new URL('./fixtures/terminal-descendants.cjs', import.meta.url));
 const POSIX = process.platform !== 'win32';
@@ -39,7 +39,7 @@ test('Windows PowerShell fallback resolves the OS tool without a PATH search', {
       assert.deepEqual(shellSpec(), { command: builtIn, args: ['-NoLogo'], label: 'PowerShell', echoes: false });
     }
     // The optional user-installed shell keeps its existing preference.
-    const candidate = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-pwsh-choice-'));
+    const candidate = tempFolder('barkdown-pwsh-choice-');
     fs.writeFileSync(path.join(candidate, 'pwsh.exe'), 'shell selection fixture');
     process.env.PATH = candidate;
     assert.equal(shellSpec().command, path.join(candidate, 'pwsh.exe'));

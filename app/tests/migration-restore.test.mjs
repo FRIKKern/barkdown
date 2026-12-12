@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require=createRequire(import.meta.url);
 const {prepareMigration}=require('../main/migration-preflight');
 const {restoreMigrationBackup,validateBackup}=require('../main/migration-restore');
@@ -14,7 +14,7 @@ const {createDocuments}=require('../main/documents');
 const modulePath=require.resolve('../main/migration-restore');
 
 function fixture() {
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-migration-restore-')),profileId=crypto.randomUUID();
+  const root=tempFolder('bd-migration-restore-'),profileId=crypto.randomUUID();
   const sourceDir=path.join(root,'source',profileId),backupDir=path.join(root,'backup'),parent=path.join(root,'restored');
   fs.mkdirSync(sourceDir,{recursive:true});fs.mkdirSync(parent);
   const store=createStore(sourceDir),docs=createDocuments(store);docs.loadAll({seed:false});

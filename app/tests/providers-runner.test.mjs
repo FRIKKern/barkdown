@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ownedServer } from './lib/bp-runner.mjs';
+import { tempFolder } from './lib/temp-folder.mjs';
 ownedServer(); // the server this run started (its runtime record), or a refusal before any request
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = path.dirname(here);
@@ -14,7 +14,7 @@ const cases = ['error', 'nonzero', 'no-effect', 'empty', 'incomplete', 'cancelle
 // the edit succeeds need a runtime and run under the isolated harness; without one they are skipped here.
 const needsPaper = new Set(['approval', 'success', 'delayed-finish']);
 for (const scenario of cases) test(`actual live runner classifies ${scenario}`, { skip: needsPaper.has(scenario) && !process.env.BARKDOWN_SHOTS_SERVER && 'needs a Paper runtime since the legacy retirement; run under the isolated harness' }, () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-provider-runner-'));
+  const root = tempFolder('barkdown-provider-runner-');
   const trace = path.join(root, 'trace.txt');
   const child = spawnSync(process.execPath, ['--require', path.join(here, 'fixtures/provider-truth-transport.cjs'), path.join(here, 'providers.live.mjs'), scenario === 'invalid-provider' ? 'typo' : 'claude', `--timeout-ms=${process.env.BARKDOWN_SHOTS_SERVER ? 4000 : 250}`, '--cleanup-ms=150'], {
     cwd: app, encoding: 'utf8', timeout: process.env.BARKDOWN_SHOTS_SERVER ? 60000 : 10000,

@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProfileRegistry } = require('../main/profile-registry');
 const { createProfileRuntimePool } = require('../main/profile-runtime');
 let checks = 0;
 const test = async (name, fn) => { await fn(); checks++; console.log('PASS ' + name); };
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-profile-runtime-'));
+const root = tempFolder('barkdown-profile-runtime-');
 function fixture(name, hooks = {}) {
   const registry = createProfileRegistry(path.join(root, name));
   const a = registry.createProfile({ name: 'A' }), b = registry.createProfile({ name: 'B' });

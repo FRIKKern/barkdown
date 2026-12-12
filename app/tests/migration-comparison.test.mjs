@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProfileRegistry } = require('../main/profile-registry');
 const { createProfileService } = require('../main/profile-service');
@@ -17,7 +17,7 @@ const { createMigrationComparison } = require('../main/migration-comparison');
 const { PNG } = require('pngjs');
 
 async function fixture(t, count = 2, { unplaced = false } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-comparison-'));
+  const root = tempFolder('bd-comparison-');
   const registry = createProfileRegistry(root), profile = registry.createProfile({ name: 'Comparison' });
   const profiles = createProfileService({ registry }), goals = createGoalService({ registry, profiles, heartbeatMs: 0 });
   t.after(() => goals.close());

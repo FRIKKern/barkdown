@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { planImport, readNote, noteBlocks, resolveImage, titleAndBody } = require('../main/markdown-import.js');
 const { importOne, readJournal, writeJournal, assignRequests } = require('../main/markdown-import-ipc.js');
@@ -28,7 +28,7 @@ for (const markdown of ['-   \n  x\n', '- \n  x\n']) {
 const HEX = '0123456789abcdef0123456789abcdef';
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
 function fixture() {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-import-')), root = path.join(base, 'Vault');
+  const base = tempFolder('bd-md-import-'), root = path.join(base, 'Vault');
   const write = (rel, body) => { const file = path.join(root, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
   write('a.md', '---\ntitle: Alpha note\ntags: [x]\n---\n# Alpha note\n\nSee ![a pic](img/a.png) and [[Bee|the bee]].\n\n![[missing.png]]\n\n![](../../etc/passwd.png)\n\n- one\n  - nested\n');
   write('img/a.png', PNG);
@@ -120,7 +120,7 @@ test('a second run with a journal that marks two files done creates only the res
 test('a note the server refused fails alone: the rerun reports it and still creates the notes after it', async () => {
   const { createDraftNotes } = require('../main/draft-notes.js');
   const PROFILE = '00000000-0000-4000-8000-0000000000aa';
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-refused-')), root = path.join(base, 'Vault');
+  const base = tempFolder('bd-md-refused-'), root = path.join(base, 'Vault');
   fs.mkdirSync(root); for (const name of ['a', 'b', 'c']) fs.writeFileSync(path.join(root, name + '.md'), `# ${name.toUpperCase()}`);
   const store = createStore(fs.mkdtempSync(path.join(base, 'profile-'))), plan = planImport([root]), rows = new Map(), refuse = new Set(['B']);
   let quitAfterB = false;
@@ -160,7 +160,7 @@ function harness(files, answer, uploadMedia = async () => assert.fail('no pictur
   const { createDraftNotes } = require('../main/draft-notes.js');
   const { registerMarkdownImportIpc } = require('../main/markdown-import-ipc.js');
   const PROFILE = '00000000-0000-4000-8000-0000000000bb';
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-run-')), root = path.join(base, 'Vault');
+  const base = tempFolder('bd-md-run-'), root = path.join(base, 'Vault');
   fs.mkdirSync(root); for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(root, name), body);
   const store = createStore(fs.mkdtempSync(path.join(base, 'profile-'))), rows = new Map(), posts = [];
   const request = async (_c, method, route, body) => {
@@ -395,7 +395,7 @@ test('the importer and the converter agree on which fence-like lines hold code',
 });
 
 test('a code block holding ~~~ lines around a picture is stored whole, and a picture in prose still splits', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-pic-'));
+  const root = tempFolder('bd-md-pic-');
   fs.mkdirSync(path.join(root, 'img')); fs.writeFileSync(path.join(root, 'img', 'p.png'), PNG);
   const code = '~~~\n![p](img/p.png)\n~~~';
   fs.writeFileSync(path.join(root, 'a.md'), `# A\n\n\`\`\`\n${code}\n\`\`\`\n\nAfter ![q](img/p.png) here.`);
@@ -410,7 +410,7 @@ test('a code block holding ~~~ lines around a picture is stored whole, and a pic
 
 test('a ``` block holding an unclosed ~~~, a picture and a wiki link is one code block: nothing in it is uploaded or linked', () => {
   // A picture written in code is code: the note shows it as text, so uploading it would leave media no block uses.
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-pic2-'));
+  const root = tempFolder('bd-md-pic2-');
   fs.writeFileSync(path.join(root, 'p.png'), PNG); fs.writeFileSync(path.join(root, 'b.md'), '# B');
   const code = '~~~\n![p](p.png)\n[[B]] in code';
   fs.writeFileSync(path.join(root, 'a.md'), `# A\n\n\`\`\`\n${code}\n\`\`\`\n\nAfter [[B]].`);
@@ -426,7 +426,7 @@ test('a ``` block holding an unclosed ~~~, a picture and a wiki link is one code
 });
 
 test('a code line that looks like "# Title" is never taken as the title', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-title-'));
+  const root = tempFolder('bd-md-title-');
   fs.writeFileSync(path.join(root, 'notes.md'), '```\n~~~\n# Fake title\n~~~\n```\n\nBody.');
   const plan = planImport([root], { fileBytes: 1024, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 });
   const note = plan.notes.find(n => n.relPath.endsWith('notes.md'));
@@ -436,7 +436,7 @@ test('a code line that looks like "# Title" is never taken as the title', () => 
 });
 
 test('the same file gives the same blocks in a fresh process', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-same-'));
+  const root = tempFolder('bd-md-same-');
   fs.writeFileSync(path.join(root, 'a.md'), '# A\n\nSee [[Missing note]] and [[B]].\n\n```\n[[B]]\n```');
   fs.writeFileSync(path.join(root, 'b.md'), '# B');
   const blocksOnce = () => {
@@ -449,7 +449,7 @@ test('the same file gives the same blocks in a fresh process', () => {
 
 test('a create that landed but whose reply was lost is linked up again after a restart', () => {
   const { execFileSync } = require('node:child_process');
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-restart-')), root = path.join(base, 'Vault');
+  const base = tempFolder('bd-md-restart-'), root = path.join(base, 'Vault');
   fs.mkdirSync(root); fs.mkdirSync(path.join(base, 'profile'));
   fs.writeFileSync(path.join(root, 'a.md'), '# A\n\nWrite wiki links like this:\n\n```\n[[Other note]]\n```\n\nor `[c](b.md)`.');
   fs.writeFileSync(path.join(base, 'rows.json'), '{}');
@@ -483,7 +483,7 @@ test('legacy markdownToDoc keeps barkdown-doc link', () => {
 });
 
 test('an Obsidian note embed ![[b]] imports as a wiki link to that note, not a missing picture', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-embed-'));
+  const root = tempFolder('bd-md-embed-');
   fs.writeFileSync(path.join(root, 'a.md'), '# A\n\n![[b]]\n\nAlso ![[Elsewhere|the other]].');
   fs.writeFileSync(path.join(root, 'b.md'), '# B');
   const plan = planImport([root], { fileBytes: 1024, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 }), a = plan.notes.find(n => n.title === 'A');
@@ -500,7 +500,7 @@ test('a quoted front matter title reads the way YAML does', () => {
 });
 
 test('a wiki link to a front matter alias points at the aliased note; a title equal to the alias wins', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-alias-'));
+  const root = tempFolder('bd-md-alias-');
   fs.writeFileSync(path.join(root, 'a.md'), '# A\n\nSee [[Roadmap]], [[plan|the plan]], [[Later]] and [[Kept]].');
   fs.writeFileSync(path.join(root, 'b.md'), '---\naliases: [Roadmap, "Plan", Kept]\n---\n# B');
   fs.writeFileSync(path.join(root, 'c.md'), '---\nalias:\n  - Later\n---\n# C');
@@ -521,7 +521,7 @@ test('a heading indented by up to three spaces is the note title', () => {
 });
 
 test('a Notion database .csv imports as a table note and its _all twin is skipped', () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-csv-')), root = path.join(base, 'Export');
+  const base = tempFolder('bd-md-csv-'), root = path.join(base, 'Export');
   const write = (rel, body) => { const file = path.join(root, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
   const csv = '﻿Name,Notes,Tags\r\nAlpha,"one, two",x\r\n"Say ""hi""","line one\r\nline two"\r\n';
   write(`Tasks ${HEX}.csv`, csv);
@@ -545,7 +545,7 @@ test('a Notion database .csv imports as a table note and its _all twin is skippe
 });
 
 test('an Obsidian [!warning] callout imports as a callout with its title and body', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-md-callout-'));
+  const root = tempFolder('bd-md-callout-');
   fs.writeFileSync(path.join(root, 'a.md'), '# A\n\n> [!warning] Mind the gap\n> Keep a **copy** first.\n>\n> Then [[B]].\n\n'
     + '> [!NOTE]\n> GitHub style.\n\n> [!tip]- Folded\n> Hidden.\n\n> [!custom] Odd\n\n> A plain quote.\n\n```\n> [!note] Code\n```\n');
   fs.writeFileSync(path.join(root, 'b.md'), '# B');

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { tempFolder } from './lib/temp-folder.mjs';
 import {
   PARAGRAPH_SINCE, bootedBarkpark, assertParagraphBackend, canvasRuns, serverRuns, assertRichRuns,
   expectedQuoteBackspace, assertQuoteBackspace, assertServerQuoteBackspace,
@@ -39,7 +40,7 @@ const serverParagraph = serverBefore.map(block => block.id === 'quote' ? { ...bl
 
 // A throwaway history: root -> since -> after, and root -> older (a branch without `since`).
 function history() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-quote-history-'));
+  const dir = tempFolder('bd-quote-history-');
   const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main');
   const commit = message => { git('commit', '-q', '--allow-empty', '-m', message); return git('rev-parse', 'HEAD'); };
@@ -66,7 +67,7 @@ test('the guard refuses a Barkpark whose history does not show the paragraph beh
 });
 
 test('the guard reads the booted checkout from the runtime record and fails loudly without one', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-quote-record-'));
+  const dir = tempFolder('bd-quote-record-');
   const file = path.join(dir, 'owned-runtime.json');
   fs.writeFileSync(file, JSON.stringify({ server: 'http://127.0.0.1:4000', barkpark: { source: '/checkout', commit: 'a'.repeat(40) } }));
   assert.deepEqual(bootedBarkpark({ BARKDOWN_OWNED_RUNTIME: file }), { source: '/checkout', commit: 'a'.repeat(40) });

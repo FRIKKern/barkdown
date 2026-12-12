@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require=createRequire(import.meta.url);
 // The legacy editor (Tiptap 3, retired in C087) persisted these attribute defaults; libraries written by it still hold them.
 const {markdownToDoc}=require('../shared/markdown'),{pmDocToBlocks}=require('../shared/portabledoc'),{inspectContent,prepareMigration}=require('../main/migration-preflight'),{stageMigration}=require('../main/migration-staging');
@@ -24,7 +24,7 @@ function native(content){
 }
 const markdown='# Native defaults\n\n[A link](https://example.org) and **rich** text.\n\n1. First\n2. Second\n\n> A quote\n\n| Header | Value |\n| --- | --- |\n| Cell | More |\n\n- [x] Done\n\n```js\nconst value=1;\n```';
 function fixture(content){
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-native-source-')),profileId=crypto.randomUUID(),sourceDir=path.join(root,profileId),destinationDir=path.join(root,'backup');fs.mkdirSync(path.join(sourceDir,'documents'),{recursive:true});
+  const root=tempFolder('bd-native-source-'),profileId=crypto.randomUUID(),sourceDir=path.join(root,profileId),destinationDir=path.join(root,'backup');fs.mkdirSync(path.join(sourceDir,'documents'),{recursive:true});
   const doc={id:'note',title:'Native defaults',rev:3,content};fs.writeFileSync(path.join(sourceDir,'documents/note.json'),JSON.stringify(doc));fs.writeFileSync(path.join(sourceDir,'workspace.json'),JSON.stringify({version:1,chats:{main:{draft:'Do not alter'}},pages:{roots:['note']}}));
   return {profileId,sourceDir,destinationDir,quiesced:true,metadata:{note:{description:'Native persisted defaults proof preserves semantic content and exact source bytes',tags:[{tag:'nativeproof',strength:95}]}}};
 }

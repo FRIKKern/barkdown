@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 import { JSDOM } from 'jsdom';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { clipPage, clipMarkdown } = require('../shared/clip');
 const { markdownToBlocks } = require('../shared/portabledoc');
@@ -201,7 +202,7 @@ test('a 422 with the server’s own code keeps that code all the way to the wind
   // as main's IPC envelope and preload put it across the bridge (shared/error-code.js wireMessage).
   const fsm = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
   const { createDraftNotes } = require('../main/draft-notes'), { createStore } = require('../main/store'), { wireMessage, errorCode } = require('../shared/error-code');
-  const store = createStore(fsm.mkdtempSync(path.join(os.tmpdir(), 'bd-clip-refused-')));
+  const store = createStore(tempFolder('bd-clip-refused-'));
   const server = async (_c, method) => { if (method === 'POST') throw Object.assign(new Error('Block 3 is not valid.'), { status: 422, code: 'validation_failed' }); throw Object.assign(new Error('Missing'), { status: 404 }); };
   const notes = createDraftNotes({ store, profileId: '44444444-4444-4444-8444-444444444444', paperOwner: 'a'.repeat(64), config: { enabled: true, writes: true, server: 'http://fixture', dataset: 'test' }, assertOwned: () => {}, request: server });
   const f = fixture(), seen = [];

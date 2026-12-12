@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { GoalScheduler, openJournal } = require('../main/goals');
 const { GoalAdmission } = require('../main/goal-admission');
@@ -13,7 +13,7 @@ const A = randomUUID(), B = randomUUID();
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function fixture(t, adapter) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-'));
+  const root = tempFolder('barkdown-goals-');
   let now = 1000;
   const calls = [];
   const controlled = { execute(request, hooks) { return new Promise(resolve => calls.push({ request, hooks, resolve })); } };
@@ -110,7 +110,7 @@ test('cancel before adapter microtask prevents provider launch', async t => {
 test('reopen interrupts reserved attempts and requires explicit reconciliation', async t => {
   const f = fixture(t); const g = f.create(); f.scheduler.start(A, g.id); await flush();
   // Simulate abrupt death by copying only acknowledged on-disk journal to a fresh isolated process root.
-  const recoveredRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-restart-'));
+  const recoveredRoot = tempFolder('barkdown-goals-restart-');
   fs.copyFileSync(path.join(f.root, 'goals.json'), path.join(recoveredRoot, 'goals.json'));
   const calls = [];
   const recovered = new GoalScheduler({ journal: openJournal(recoveredRoot), adapter: { execute(r) { calls.push(r); } }, now: () => 2000 });
@@ -139,7 +139,7 @@ test('offline and failed runs cannot satisfy dependencies', async t => {
 });
 
 test('corrupt journal fails closed without replacing original data', t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-corrupt-'));
+  const root = tempFolder('barkdown-goals-corrupt-');
   const file = path.join(root, 'goals.json'); fs.writeFileSync(file, '{truncated');
   assert.throws(() => openJournal(root), /Unreadable goal journal; inspect before recovery/);
   assert.equal(fs.readFileSync(file, 'utf8'), '{truncated');
@@ -203,7 +203,7 @@ test('another process cannot acquire the journal while its owner lives', async t
 });
 
 test('dead journal owner is recovered with lease evidence retained', async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-dead-'));
+  const root = tempFolder('barkdown-goals-dead-');
   await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['-e', 'require(process.argv[1]).openJournal(process.argv[2]);process.exit(0)', require.resolve('../main/goals'), root], { windowsHide: true });
     child.on('error', reject); child.on('close', code => code === 0 ? resolve() : reject(new Error(`exit ${code}`)));
@@ -213,14 +213,14 @@ test('dead journal owner is recovered with lease evidence retained', async t => 
 });
 
 test('unparseable journal lease asks for inspection and releases the guard', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-badlease-'));
+  const root = tempFolder('barkdown-goals-badlease-');
   fs.writeFileSync(path.join(root, 'goals.lease'), '');
   assert.throws(() => openJournal(root), /Invalid journal lease; inspect before recovery/);
   assert.equal(fs.existsSync(path.join(root, 'goals.lease-guard')), false);
 });
 
 test('empty goal journal asks for inspection and leaves no lease', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-empty-'));
+  const root = tempFolder('barkdown-goals-empty-');
   fs.writeFileSync(path.join(root, 'goals.json'), '');
   assert.throws(() => openJournal(root), error => /Unreadable goal journal; inspect before recovery/.test(error.message) && !/JSON/.test(error.message));
   assert.equal(fs.existsSync(path.join(root, 'goals.lease')), false);
@@ -268,7 +268,7 @@ test('assignment attachments are captured independently and survive restart', as
 });
 
 test('abrupt process death after an external effect never replays the reserved attempt', async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goals-crash-'));
+  const root = tempFolder('barkdown-goals-crash-');
   const script = `const fs=require('fs'),path=require('path');const {GoalScheduler,openJournal}=require(process.argv[1]);
     const root=process.argv[2],profileId=process.argv[3];const scheduler=new GoalScheduler({journal:openJournal(root),adapter:{async execute(){fs.appendFileSync(path.join(root,'effect.log'),'one effect\\n');process.exit(42)}}});
     const goal=scheduler.create({profileId,chatId:'main',objective:'Crash test',deadline:Date.now()+60000,tasks:[{id:'t',chatId:'worker',prompt:'One effect',context:{provider:'api'}}]});scheduler.start(profileId,goal.id);`;
@@ -288,7 +288,7 @@ test('abrupt process death after an external effect never replays the reserved a
 test('shared admission caps profile-local schedulers at three and holds uncertain termination', async t => {
   const admission = new GoalAdmission(); const calls = []; const schedulers = [];
   for (const profileId of [A,B]) {
-    const root=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-goals-admission-'));
+    const root=tempFolder('barkdown-goals-admission-');
     const scheduler=new GoalScheduler({journal:openJournal(root),admission,adapter:{execute(request,hooks){return new Promise(resolve=>calls.push({request,hooks,resolve}));}}});
     const goal=scheduler.create({profileId,chatId:'main',objective:'Owned work',deadline:Date.now()+60000,tasks:[1,2,3].map(i=>({id:`t${i}`,chatId:`same-${i}`,prompt:'Bounded',context:{provider:'api'}}))});
     schedulers.push({scheduler,goal,root});scheduler.start(profileId,goal.id);
@@ -305,7 +305,7 @@ test('shared admission caps profile-local schedulers at three and holds uncertai
 });
 
 test('failed reservation and cancelled-before-launch release shared admission exactly once', async t => {
-  const admission=new GoalAdmission();const root=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-goals-admission-fail-'));
+  const admission=new GoalAdmission();const root=tempFolder('barkdown-goals-admission-fail-');
   const journal=openJournal(root);let dispatched=0;
   const scheduler=new GoalScheduler({journal,admission,adapter:{execute(){dispatched++;return {status:'succeeded'};}}});
   t.after(()=>scheduler.close());const goal=scheduler.create({profileId:A,chatId:'main',objective:'Reservation failure',deadline:Date.now()+60000,tasks:[{id:'t',chatId:'worker',prompt:'work',context:{provider:'api'}}]});

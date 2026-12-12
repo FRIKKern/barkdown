@@ -4,11 +4,12 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import fs from 'fs'; import os from 'os'; import path from 'path';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
-const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-mcp-'));
+const storeDir = tempFolder('barkdown-mcp-');
 // The legacy launch seeds a brand-new library; the MCP server never does (C087, C088): the fixture is seeded here.
 require('../main/documents').createDocuments(require('../main/store').createStore(storeDir)).loadAll();
 

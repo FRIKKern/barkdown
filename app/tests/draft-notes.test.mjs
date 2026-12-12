@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createDraftNotes, withoutTitleHeading } = require('../main/draft-notes');
 const { createStore } = require('../main/store');
 
 function fixture() {
-  const store = createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-note-intent-')));
+  const store = createStore(tempFolder('bd-note-intent-'));
   const requestId = crypto.randomUUID(), profileId = crypto.randomUUID(), paperOwner = 'a'.repeat(64);
   const requests = [], rows = new Map(); let drop = false, offline = false, refusal = null, refusalCode = null, owned = true;
   const options = { store, profileId, paperOwner, config: { enabled: true, writes: true, server: 'http://fixture', dataset: 'test' },

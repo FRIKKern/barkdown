@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProfileRegistry } = require('../main/profile-registry');
 const { createProfileService } = require('../main/profile-service');
@@ -14,7 +14,7 @@ const runs = require('../main/providers/runs');
 const snapshot = { version: 1, chats: { same: { id: 'same', title: 'Same', provider: 'api', folder: null, messages: [], tabs: [] } }, order: ['same'], current: 'same' };
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 function setup(options = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-launch-admission-'));
+  const root = tempFolder('barkdown-launch-admission-');
   const registry = createProfileRegistry(root), a = registry.createProfile({ name: 'A' }), b = registry.createProfile({ name: 'B' });
   registry.selectProfile(a.id);
   const profiles = createProfileService({ registry, ...options });
@@ -424,7 +424,7 @@ test('native goal drain stops all three owned trees, settles their journal and l
 });
 
 test('native restart goal drain reconciles the crashed journal once for concurrent callers', { timeout: 30000 }, async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goal-drain-crash-'));
+  const root = tempFolder('barkdown-goal-drain-crash-');
   const child = require('node:child_process').spawnSync(process.execPath, [require.resolve('./fixtures/goal-service-crash.cjs'), root], {
     windowsHide: true, encoding: 'utf8', timeout: 20000,
   });

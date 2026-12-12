@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {createRequire} from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require=createRequire(import.meta.url);
 const {createStore}=require('../main/store'),{createDocuments}=require('../main/documents'),{createAgentEdits}=require('../main/agent-edits'),{createPaperEvidenceOwner}=require('../main/paper-evidence-owner'),{paperToolConnection}=require('../main/paper-tool-connection'),barkpark=require('../main/barkpark');
 const base={enabled:true,writes:true,server:'https://a.example',dataset:'production',token:'private fixture credential'};
 let count=0;
 const check=async(name,fn)=>{await fn();count++;console.log('PASS',name);};
-const fixture=()=>{const store=createStore(fs.mkdtempSync(path.join(os.tmpdir(),'bd-evidence-owner-'))),documents=createDocuments(store);return {store,documents,edits:createAgentEdits({store,documents,retiredLegacyWrites:true}),owner:createPaperEvidenceOwner(store)};};
+const fixture=()=>{const store=createStore(tempFolder('bd-evidence-owner-')),documents=createDocuments(store);return {store,documents,edits:createAgentEdits({store,documents,retiredLegacyWrites:true}),owner:createPaperEvidenceOwner(store)};};
 await check('opaque owner persists across instances and excludes raw credential',()=>{const f=fixture(),a=f.owner.identify(base,{create:true});assert.match(a,/^[a-f0-9]{64}$/);assert.equal(createPaperEvidenceOwner(f.store).identify(base),a);assert(!fs.readFileSync(f.store.filePath('agent-edits/paper-owner-key.json'),'utf8').includes(base.token));});
 await check('connection dimensions and profile stores separate identities',()=>{const f=fixture(),a=f.owner.identify(base,{create:true});for(const patch of [{server:'https://b.example'},{dataset:'other'},{token:'other'}])assert.notEqual(f.owner.identify({...base,...patch}),a);assert.notEqual(fixture().owner.identify(base,{create:true}),a);assert.equal(f.owner.identify({...base,writes:false,enabled:false,server:base.server+'/'}),a);});
 await check('corrupt ownership key refuses without overwriting',()=>{const f=fixture();f.owner.identify(base,{create:true});f.store.writeJson('agent-edits/paper-owner-key.json',{version:99,key:'broken'});const before=fs.readFileSync(f.store.filePath('agent-edits/paper-owner-key.json'));assert.throws(()=>f.owner.identify(base,{create:true}),/retained/);assert.deepEqual(fs.readFileSync(f.store.filePath('agent-edits/paper-owner-key.json')),before);});

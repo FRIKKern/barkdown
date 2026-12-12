@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createMigrationSelection } = require('../main/migration-selection');
 const { createStore } = require('../main/store');
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 
 function fixture({ compareError = null, projectionIssue = null, drain = 0, onCheckpoint = null } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-selection-'));
+  const root = tempFolder('barkdown-selection-');
   const profileId = '11111111-1111-4111-8111-111111111111', sourceDir = path.join(root, 'profile');
   fs.mkdirSync(sourceDir, { recursive: true });
   createStore(sourceDir);

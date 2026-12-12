@@ -3,15 +3,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { ensureRuntime, folderName, readyRuntime, runtimeFolder } from '../scripts/source-runtime.mjs';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 const pin = '1482fb675d14b7cce477100a6baf705ca14a9214', platform = 'darwin', arch = 'arm64';
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-source-runtime-'));
+const tmp = () => tempFolder('barkdown-source-runtime-');
 function standIn(parent, upstream = pin) {
   const folder = path.join(parent, folderName(pin, platform, arch));
   fs.mkdirSync(path.join(folder, 'bin'), { recursive: true }); fs.mkdirSync(path.join(folder, 'releases'));

@@ -4,14 +4,14 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 const require = createRequire(import.meta.url);
 const git = require('../main/git.js');
 
 test('status lists a rename by its new path and keeps a quoted untracked name unescaped', async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-git-status-'));
+  const root = tempFolder('barkdown-git-status-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const run = args => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
   run(['init', '-q']);
@@ -38,7 +38,7 @@ test('status lists a rename by its new path and keeps a quoted untracked name un
 });
 
 test('diff keeps accented names readable and one file lists only its own untracked entry', async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-git-diff-'));
+  const root = tempFolder('barkdown-git-diff-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const run = args => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
   run(['init', '-q']);

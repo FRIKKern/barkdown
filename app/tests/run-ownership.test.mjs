@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const store = require('../main/store');
 const documents = require('../main/documents');
 const { runs, cancel, captureScope, createRun, finish, waitForRunFinish, activityForTool, mcpServerSpec } = require('../main/providers/runs');
 const agent = require('../main/agent');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-run-owners-'));
+const root = tempFolder('barkdown-run-owners-');
 const rootA = path.join(root, 'a'), rootB = path.join(root, 'b');
 // Fixture tools (C088 S4): a provider finds and checks its tool before the SDK; these answer like the real ones.
 const toolsDir = path.join(root, 'tools'); fs.mkdirSync(toolsDir, { recursive: true });

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require=createRequire(import.meta.url), edits=require('../main/agent-edits'), barkpark=require('../main/barkpark'), store=require('../main/store');
-store.init(fs.mkdtempSync(path.join(os.tmpdir(),'bd-table-unit-')));
+store.init(tempFolder('bd-table-unit-'));
 const t=value=>[{type:'text',value}];
 const original=[{id:'intro',type:'paragraph',content:t('Keep prose')},{id:'table',type:'table',caption:'Keep caption',cols:[{width:130},{width:180}],headCol:true,rows:[{note:'Keep row metadata',cells:[{content:[{type:'strong',children:t('First\nSecond')}],align:'right',note:'Keep cell metadata'},t('Human target')]}]},{id:'tail',type:'paragraph',content:t('Keep tail')}];
 let paper={id:'fixture',rev:7,blocks:structuredClone(original)},writes=[];

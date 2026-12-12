@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProfileRegistry } = require('../main/profile-registry');
 const { createProfileService } = require('../main/profile-service');
 const runs = require('../main/providers/runs');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-folder-preflight-'));
+const root = tempFolder('bd-folder-preflight-');
 const valid = path.join(root, 'valid'), missing = path.join(root, 'missing'), file = path.join(root, 'file');
 fs.mkdirSync(valid); fs.writeFileSync(file, 'not a directory');
 function setup(provider, folder) {

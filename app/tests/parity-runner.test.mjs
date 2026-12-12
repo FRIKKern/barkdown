@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 const runner = fileURLToPath(new URL('./parity.mjs', import.meta.url));
 const shippedFloors = JSON.parse(fs.readFileSync(new URL('./parity-floors.json', import.meta.url), 'utf8')).floors;
 // Fixture floors: every shipped row at 1 unless a case sets one, so the cases below test the evidence rules alone.
 const noFloors = Object.fromEntries(Object.keys(shippedFloors).map(name => [name, 1]));
 function fixture(floors = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-parity-runner-'));
+  const root = tempFolder('bd-parity-runner-');
   fs.mkdirSync(path.join(root, 'tests'));
   fs.copyFileSync(runner, path.join(root, 'tests/parity.mjs'));
   fs.writeFileSync(path.join(root, 'tests/parity-floors.json'), JSON.stringify({ floors: { ...noFloors, ...floors } }));

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { acquireFileLease } = require('../main/file-lease');
 const modulePath = require.resolve('../main/file-lease');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-file-lease-'));
+const root = tempFolder('barkdown-file-lease-');
 const file = path.join(root, 'owner.json');
 const waitFor = async condition => { const until = Date.now() + 10000; while (!condition()) { assert.ok(Date.now() < until, 'child fixture timed out'); await new Promise(r => setTimeout(r, 10)); } };
 fs.writeFileSync(file, JSON.stringify({ pid: 2147483647 }));

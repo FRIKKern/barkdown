@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 require('./helpers/provider-tool-fixture.cjs');
 const { createStreamEmitter } = require('../main/providers/stream-emitter');
@@ -59,7 +59,7 @@ test('real run sequencing persists combined text before forwarding and survives 
   const { createWorkspaceRepository } = require('../main/workspace-repository');
   const { captureScope } = require('../main/providers/run-scope');
   const { captureChatContext } = require('../main/chat-context');
-  const registry = createProfileRegistry(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-stream-durable-')));
+  const registry = createProfileRegistry(tempFolder('bd-stream-durable-'));
   const profile = registry.createProfile({ name: 'Stream' }), repo = createWorkspaceRepository({ registry });
   repo.saveView(profile.id, { version: 1, chats: { chat: { id: 'chat', title: 'Chat', messages: [], tabs: [], draft: '', folder: null } }, order: ['chat'] });
   const scope = captureScope({ profileId: profile.id, storeDir: registry.storeFor(profile.id).storeDir, connection: { enabled: false } });
@@ -81,7 +81,7 @@ test('real run sequencing persists combined text before forwarding and survives 
 
 test('cancel and completion flush each owned run separately before releasing it', async () => {
   const { captureScope } = require('../main/providers/run-scope');
-  const scope = captureScope({ storeDir: fs.mkdtempSync(path.join(os.tmpdir(), 'bd-stream-lifecycle-')), connection: { enabled: false } });
+  const scope = captureScope({ storeDir: tempFolder('bd-stream-lifecycle-'), connection: { enabled: false } });
   const output = [];
   const a = runs.createRun({ chatId: 'a', provider: 'api', scope, batchText: true, send: e => output.push(e), onFinish() { assert.ok(output.some(e => e.chatId === 'a' && e.text === 'A')); } });
   const b = runs.createRun({ chatId: 'b', provider: 'api', scope, batchText: true, send: e => output.push(e) });
@@ -94,7 +94,7 @@ test('cancel and completion flush each owned run separately before releasing it'
 
 test('failed buffered persistence cannot become a successful terminal acknowledgement', async () => {
   const { captureScope } = require('../main/providers/run-scope');
-  const scope = captureScope({ storeDir: fs.mkdtempSync(path.join(os.tmpdir(), 'bd-stream-fault-')), connection: { enabled: false } });
+  const scope = captureScope({ storeDir: tempFolder('bd-stream-fault-'), connection: { enabled: false } });
   let released = 0, calls = 0;
   const run = runs.createRun({ chatId: 'fault', provider: 'api', scope, batchText: true,
     send() { if (++calls > 1) throw new Error('Persistence unavailable'); }, onFinish() { released++; } });
@@ -111,7 +111,7 @@ test('quiescence before a buffered chunk is admitted refuses it without forwardi
   const { createStore } = require('../main/store');
   const { captureScope } = require('../main/providers/run-scope');
   const { controller } = require('../main/writer-admission');
-  const store = createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-stream-quiescent-')));
+  const store = createStore(tempFolder('bd-stream-quiescent-'));
   const scope = captureScope({ storeDir: store.dir(), connection: { enabled: false } });
   const visible = [];
   const run = runs.createRun({ chatId: 'old', provider: 'api', scope, batchText: true,
@@ -155,7 +155,7 @@ for (const provider of ['api', 'claude', 'codex']) {
       } }));
       t.after(() => { agent.setClientFactory(null); transport?.setSdkLoader(null); });
       let calls = 0, released = 0; const visible = [];
-      const started = await agent.start({ provider, chatId: 'refusal', prompt: 'test', messages: [{ role: 'user', content: 'test' }], context: { folder: null }, settings: { forceOnline: true, apiKey: 'fixture' }, connection: { enabled: false }, storeDir: fs.mkdtempSync(path.join(os.tmpdir(), 'bd-driver-refusal-')), onFinish() { released++; }, send(event) {
+      const started = await agent.start({ provider, chatId: 'refusal', prompt: 'test', messages: [{ role: 'user', content: 'test' }], context: { folder: null }, settings: { forceOnline: true, apiKey: 'fixture' }, connection: { enabled: false }, storeDir: tempFolder('bd-driver-refusal-'), onFinish() { released++; }, send(event) {
         calls++; if ((failure === 'buffered-text' && calls > 1) || event.type === 'error') throw Error('Durable sink refused');
         visible.push(event);
       } });

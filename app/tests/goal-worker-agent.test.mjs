@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require=createRequire(import.meta.url);
 const {createGoalWorkerAgent}=require('../main/goal-worker-agent');
 const {captureScope}=require('../main/providers/run-scope');
 const {verifyOwnedWorker}=require('../main/goal-process');
 const script=fileURLToPath(new URL('./fixtures/goal-worker-protocol.cjs',import.meta.url));
 test('verified settled completion retention is bounded without dropping unresolved proof', async () => {
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-worker-retention-')),profileId=randomUUID();
+  const root=tempFolder('barkdown-worker-retention-'),profileId=randomUUID();
   const scope=captureScope({profileId,storeDir:root,context:{chatId:'worker'},connection:{enabled:false}});
   let calls=0;
   const runtime=createGoalWorkerAgent({launch:async ({onMessage})=>{
@@ -31,7 +31,7 @@ test('verified settled completion retention is bounded without dropping unresolv
   assert.equal(await runtime.verifyTermination({request:{profileId,storeDir:root,attemptId:unresolvedOptions.attemptId},runId:uncertain.runId}),true);
 });
 test('real job-owned worker bridges exact owner, approvals, sessions and finalization', {timeout:30000}, async()=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-worker-bridge-')),profileId=randomUUID(),attemptId=randomUUID();
+  const root=tempFolder('barkdown-worker-bridge-'),profileId=randomUUID(),attemptId=randomUUID();
   const scope=captureScope({profileId,storeDir:root,context:{chatId:'worker',folder:null},connection:{enabled:false}});
   const runtime=createGoalWorkerAgent({script});const events=[];let released=0,approvalReady;
   const approval=new Promise(r=>approvalReady=r);
@@ -46,7 +46,7 @@ test('real job-owned worker bridges exact owner, approvals, sessions and finaliz
   assert.equal(await verifyOwnedWorker({storeDir:root,profileId,attemptId}),true);
 });
 test('cancelling an approval-held real worker waits for job drain and releases lease once', {timeout:30000}, async()=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-worker-cancel-')),profileId=randomUUID();
+  const root=tempFolder('barkdown-worker-cancel-'),profileId=randomUUID();
   const scope=captureScope({profileId,storeDir:root,context:{chatId:'worker',folder:null},connection:{enabled:false}});
   const runtime=createGoalWorkerAgent({script});let ready, released=0;
   const approval=new Promise(r=>ready=r);
@@ -55,7 +55,7 @@ test('cancelling an approval-held real worker waits for job drain and releases l
   const finished=await runtime.waitForRunFinish(started.runId);assert.equal(finished.cancelled,true);assert.equal(released,1);
 });
 test('20MiB image descriptor and6MiB history cross the real bridge in both directions without truncation', {timeout:30000},async()=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-worker-large-')),profileId=randomUUID(),imagePath=path.join(root,'attachment.png');
+  const root=tempFolder('barkdown-worker-large-'),profileId=randomUUID(),imagePath=path.join(root,'attachment.png');
   fs.writeFileSync(imagePath,Buffer.alloc(20*1024*1024));
   const scope=captureScope({profileId,storeDir:root,context:{chatId:'worker',folder:null},connection:{enabled:false}});
   const runtime=createGoalWorkerAgent({script}),events=[],history='x'.repeat(6*1024*1024);
@@ -66,7 +66,7 @@ test('20MiB image descriptor and6MiB history cross the real bridge in both direc
   assert.equal(events.find(e=>e.type==='done').history[0].content,history);
 });
 test('malformed post-handshake message overrides an earlier success and persists failed completion', {timeout:30000},async()=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-worker-protocol-')),profileId=randomUUID();
+  const root=tempFolder('barkdown-worker-protocol-'),profileId=randomUUID();
   const scope=captureScope({profileId,storeDir:root,context:{chatId:'worker',folder:null},connection:{enabled:false}});
   const runtime=createGoalWorkerAgent({script}),events=[];
   const started=await runtime.start({profileId,chatId:'worker',provider:'codex',scope,goalAttemptId:randomUUID(),settings:{},images:[],messages:[],prompt:'malformed-after-completion',send:e=>events.push(e)});

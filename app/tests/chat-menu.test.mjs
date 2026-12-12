@@ -4,9 +4,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { chatMarkdown, sidebarOrder, mayAutoTitle, NOTE_MAX_BYTES } = require('../shared/chat-menu');
 const { chatNoteBlocks, exportChatMarkdown } = require('../main/chat-export');
@@ -147,7 +147,7 @@ test('every cut note stays at or under 524,288 bytes: multi-byte replies at the 
 });
 
 test('Export as Markdown writes only the file the person chose; Cancel writes nothing', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-chat-export-'));
+  const dir = tempFolder('bd-chat-export-');
   const file = path.join(dir, 'chosen.md');
   let asked;
   const result = await exportChatMarkdown({ title: 'Fix: a/b', markdown: '# Fix\n', chooseFile: async options => { asked = options; return file; } });

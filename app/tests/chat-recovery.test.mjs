@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { captureChatContext } = require('../main/chat-context');
 const { createProfileRegistry } = require('../main/profile-registry');
 const { createProfileService } = require('../main/profile-service');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-chat-recovery-unit-'));
+const root = tempFolder('bd-chat-recovery-unit-');
 const registry = createProfileRegistry(root), a = registry.createProfile({ name: 'A' }), b = registry.createProfile({ name: 'B' });
 registry.selectProfile(a.id);
 let verified = false, dispatches = 0, checked;

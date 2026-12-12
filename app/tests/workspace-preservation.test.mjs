@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const registryModule = require.resolve('../main/profile-registry');
 const repositoryModule = require.resolve('../main/workspace-repository');
 const { createProfileRegistry } = require(registryModule);
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-workspace-preservation-'));
+const root = tempFolder('barkdown-workspace-preservation-');
 const registry = createProfileRegistry(path.join(root, 'registry'));
 const a = registry.createProfile({ name: 'A' }), b = registry.createProfile({ name: 'B' });
 function workspace(label) { return { version: 1, chats: { same: { id: 'same', messages: [], draft: label + ' unsent', tabs: [{ type: 'doc', id: 'same' }], events: [] } }, order: ['same'], current: 'same', favorites: [{ id: 'same', title: label }], pages: { roots: ['same'] } }; }

@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { extractZip } = require('../main/zip-read.js');
 const { planImport } = require('../main/markdown-import.js');
@@ -32,7 +32,7 @@ function zip(files, { flags = 0 } = {}) {
   return Buffer.concat([...locals, directory, end]);
 }
 function archive(files, options) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-zip-read-')), file = path.join(base, 'Export.zip');
+  const base = tempFolder('bd-zip-read-'), file = path.join(base, 'Export.zip');
   fs.writeFileSync(file, zip(files, options));
   return { file, dest: path.join(base, 'out', 'Export') };
 }

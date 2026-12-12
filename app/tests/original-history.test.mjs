@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createStore } = require('../main/store');
 const { createDocuments } = require('../main/documents');
@@ -13,7 +13,7 @@ const { prepareMigration } = require('../main/migration-preflight');
 const { createOriginalHistory } = require('../main/original-history');
 
 async function fixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-original-history-'));
+  const root = tempFolder('bd-original-history-');
   const profileId = crypto.randomUUID(), sourceDir = path.join(root, profileId), backupDir = path.join(root, 'backup');
   const store = createStore(sourceDir), docs = createDocuments(store); docs.loadAll({ seed: false });
   const doc = docs.create({ title: 'Retained original', markdown: 'Before the agent.' });
@@ -92,7 +92,7 @@ test('unrecognized source and document paths never become filesystem paths', asy
 });
 
 test('a folder without a manifest is plainly not a migration backup', async () => {
-  const f = await fixture(), empty = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-not-backup-'));
+  const f = await fixture(), empty = tempFolder('bd-not-backup-');
   assert.throws(() => f.service.add(empty), e => e.code === 'backup_commit' && e.message === 'This folder is not a migration backup.' && !e.message.includes('ENOENT'));
   assert.deepEqual(f.service.list(), []);
 });

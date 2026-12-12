@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { createCoordinatorFixture } from './fixtures/coordinator-http.mjs';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProfileRegistry } = require('../main/profile-registry');
 const { createProfileService } = require('../main/profile-service');
@@ -19,7 +19,7 @@ async function until(read, predicate, label) {
   throw new Error(`${label}: ${JSON.stringify(read())}`);
 }
 for (const role of ['review', 'summary']) test(`native host death during coordinator ${role} requires shutdown and explicit retry without replaying workers`, { timeout: 120000 }, async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), `bd-coordinator-native-${role}-`));
+  const root = tempFolder(`bd-coordinator-native-${role}-`);
   const transport = await createCoordinatorFixture({ allowRetries: true, holdRoles: [role] });
   let releaseAll = false;
   const release = setInterval(() => { for (const [key, gate] of transport.gates) if (releaseAll || !key.startsWith(role)) gate.release(); }, 20);

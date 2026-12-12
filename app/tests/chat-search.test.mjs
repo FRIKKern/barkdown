@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'module';
 import fs from 'fs'; import os from 'os'; import path from 'path';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 const require = createRequire(import.meta.url);
 const { createStore } = require('../main/store.js');
@@ -13,7 +14,7 @@ const iso = minutesAgo => new Date(Date.now() - minutesAgo * 60000).toISOString(
 // Every message carries an id (shared/message-id.js); fixtures name theirs <chat>-<n>.
 function profile(chats) {
   for (const chat of Object.values(chats)) chat.messages.forEach((m, n) => { m.id ??= `${chat.id}-${n}`; });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-chatsearch-'));
+  const dir = tempFolder('bd-chatsearch-');
   const store = createStore(dir);
   fs.writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify({ version: 1, order: Object.keys(chats), chats }));
   return { dir, store };
@@ -92,7 +93,7 @@ test('read only, caps results, and sees a rewritten workspace once the kept copy
 
 test('a missing or broken workspace finds nothing instead of throwing', async () => {
   const { search } = createChatSearch();
-  const empty = createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-chatsearch-')));
+  const empty = createStore(tempFolder('bd-chatsearch-'));
   assert.deepEqual(await search(empty, 'anything'), []);
   fs.writeFileSync(empty.filePath('workspace.json'), '{ not json');
   assert.deepEqual(await search(empty, 'anything'), []);

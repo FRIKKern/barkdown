@@ -3,19 +3,19 @@
 // makes a real request there, so a listener counts what actually arrives. This file never spells the
 // command's name (it builds it as CLI), so the tree scan holds for it too.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { endTree } from './process-tree.mjs';
+import { tempFolder } from './temp-folder.mjs';
 export const CLI = ['b', 'p'].join('');
 export const ROUTING_ENV = /^(BARKPARK_|BP_)/i;
 export const OUTSIDE = 'http://barkpark-outside.invalid:4000';
 export const ESCAPE = ['BARKDOWN', 'ALLOW', 'REMOTE', 'FIXTURE'].join('_'); // the removed override
 
-export const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-stub-'));
+export const stubDir = tempFolder('cli-stub-');
 // The stub hands every argument to node after the stub script, so a leading -s reaches the stub rather than
 // node's own option parser. On POSIX it is a shell script. Windows needs an .exe (no shell starts the CLI):
 // there it is cli-stub-launcher.cs, compiled with the C# compiler that ships with Windows' .NET Framework.
@@ -53,7 +53,7 @@ export const stubCommand = stubCli;
 // An environment as a person's machine has it: a saved config and every routing variable naming `ambient`
 // (an outside host by default), with the stub first on PATH and no runtime record.
 export function stub(ambient = OUTSIDE) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-stub-case-'));
+  const dir = tempFolder('cli-stub-case-');
   const hits = path.join(dir, 'hits.jsonl');
   const savedConfig = path.join(dir, 'saved-config');
   fs.mkdirSync(path.join(savedConfig, 'barkpark'), { recursive: true });
@@ -114,7 +114,7 @@ export function endAll() { for (const child of children) if (process.platform !=
 // Runs `code` (the body of an async function; `barkpark()`, `canvas()` and execFileSync are in scope) in a fresh
 // node process with `env` and extra argv. The result is { ok } or { error } from the code, plus stdout/stderr.
 export function route(code, env, argv = []) {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-fence-route-')), 'route.cjs');
+  const file = path.join(tempFolder('cli-fence-route-'), 'route.cjs');
   fs.writeFileSync(file, `const barkpark = () => require(${JSON.stringify(barkparkJs)});\nconst canvas = () => require(${JSON.stringify(canvasJs)});\n` +
     `const APP = ${JSON.stringify(appDir)};\nconst { execFileSync } = require('child_process');\n` +
     `(async () => { let out; try { out = { ok: await (async () => { ${code} })() }; } catch (e) { out = { error: String(e.message) }; } console.log(JSON.stringify(out)); })();\n`);

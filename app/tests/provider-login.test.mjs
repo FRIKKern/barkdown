@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProviderLogin } = require('../main/provider-login');
 const { resolveProviderCli, commandArgs, authenticated, statusState } = require('../main/provider-cli');
@@ -30,7 +31,7 @@ test('fixed commands and strict successful status avoid shell input and malforme
   assert.equal(statusState('claude',1,'{"loggedIn":false}'),'signed-out');
 });
 test('resolver ignores relative PATH and Windows shell wrappers', () => {
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-login-cli-'));
+  const root=tempFolder('bd-login-cli-');
   fs.writeFileSync(path.join(root,'claude.cmd'),'not a native executable');
   const options={platform:'win32',env:{PATH:'.'+path.delimiter+root},home:root};
   assert.equal(resolveProviderCli('claude',options),null);
@@ -95,7 +96,7 @@ test('startup known not dispatched permits retry, uncertain startup remains bloc
 
 test('POSIX authentication host verifies its own process group stopped', {skip:process.platform==='win32',timeout:10000},async()=>{
   const {launchLoginProcess}=require('../main/provider-login-process');
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-auth-posix-')),script=path.join(root,'worker.cjs');
+  const root=tempFolder('bd-auth-posix-'),script=path.join(root,'worker.cjs');
   fs.writeFileSync(script,"process.send({type:'hello'});process.on('message',()=>process.send({type:'result',state:'signed-in'}));setInterval(()=>{},1000);\n");
   const result=deferred();const host=await launchLoginProcess({script,onMessage:message=>result.resolve(message)});
   try{await host.ready;host.send({type:'start'});assert.equal((await result.promise).state,'signed-in');}finally{host.stop();await host.finished;}
@@ -104,7 +105,7 @@ test('POSIX authentication host verifies its own process group stopped', {skip:p
 
 test('Windows Codex npm and pnpm shims resolve native files without executing wrapper commands', () => {
   for (const prefix of ['%~dp0', '%dp0%']) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-codex-shim-'));
+    const root = tempFolder('bd-codex-shim-');
     const packageDir = path.join(root, 'global', '5', 'node_modules', '@openai', 'codex');
     fs.mkdirSync(path.join(packageDir, 'bin'), { recursive: true });
     fs.writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: '@openai/codex' }));

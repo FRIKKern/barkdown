@@ -1,19 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { stageMigration } = require('../main/migration-staging');
 const modulePath = require.resolve('../main/migration-staging');
 const { prepareMigration } = require('../main/migration-preflight');
 
 async function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-staging-'));
+  const root = tempFolder('barkdown-staging-');
   const profileId = crypto.randomUUID(), sourceDir = path.join(root, profileId), destinationDir = path.join(root, 'backup');
   fs.mkdirSync(path.join(sourceDir, 'documents'), { recursive: true });
   const document = { id: 'note', title: 'Orchard field notes', rev: 1, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Keep every blossom count and the original page organization.' }] }] } };

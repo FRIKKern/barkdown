@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { startEditorAssetProxy, refusedEditorAssets } from './helpers/editor-asset-proxy.mjs';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 test('refuses only editor assets; forwards real API/media bytes, auth and status', async () => {
   const seen = [];
@@ -50,7 +50,7 @@ test('actual resolver selects existing vendor through refused assets with an emp
   const upstream = http.createServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"version":"owned-transport-fixture"}'); });
   await new Promise(done => upstream.listen(0, '127.0.0.1', done));
   const proxy = await startEditorAssetProxy(`http://127.0.0.1:${upstream.address().port}`);
-  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-fallback-transport-'));
+  const cacheDir = tempFolder('bd-fallback-transport-');
   const vendorDir = path.resolve(import.meta.dirname, '../renderer/vendor');
   try {
     const selected = await resolve({ config: { server: proxy.url, viaCli: false, enabled: true }, cacheDir, vendorDir });

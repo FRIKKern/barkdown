@@ -4,10 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { JSDOM } from 'jsdom';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 
 test('one scheme: <role>-<turn>, and old messages get one once', () => {
@@ -26,7 +26,7 @@ test('one scheme: <role>-<turn>, and old messages get one once', () => {
 test('loading a profile gives old messages ids and saves them, so they stay the same', () => {
   const { createProfileRegistry } = require('../main/profile-registry');
   const { createWorkspaceRepository } = require('../main/workspace-repository');
-  const registry = createProfileRegistry(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-message-ids-')), 'registry'));
+  const registry = createProfileRegistry(path.join(tempFolder('bd-message-ids-'), 'registry'));
   const profile = registry.createProfile({ name: 'A' }), repo = createWorkspaceRepository({ registry });
   repo.saveView(profile.id, { version: 1, chats: { old: { id: 'old', title: 'Old', messages: [], tabs: [] } }, order: ['old'], current: 'old' });
   const file = path.join(registry.storeFor(profile.id).storeDir, 'workspace.json'), ws = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -52,7 +52,7 @@ test('a hit chosen after a message above it was deleted highlights its own messa
     { id: 'user-1', role: 'user', text: 'First question.' }, { id: 'assistant-1', role: 'assistant', text: 'First answer.' },
     { id: 'user-2', role: 'user', text: 'Second question about herons.' }, { id: 'assistant-2', role: 'assistant', text: 'Herons wade.' },
   ] };
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-reveal-'));
+  const dir = tempFolder('bd-reveal-');
   fs.writeFileSync(path.join(dir, 'workspace.json'), JSON.stringify({ version: 1, order: ['c'], chats: { c: chat } }));
   const [hit] = await createChatSearch().search(createStore(dir), 'herons about');
   chat.messages.splice(0, 1); // deleted since the search: every later message moves up one place
@@ -72,7 +72,7 @@ test('a load while the library is preparing gives no ids and writes nothing; the
   const { createWorkspaceRepository } = require('../main/workspace-repository');
   const { controller } = require('../main/writer-admission');
   const { createStore } = require('../main/store');
-  const registry = createProfileRegistry(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-message-ids-')), 'registry'));
+  const registry = createProfileRegistry(path.join(tempFolder('bd-message-ids-'), 'registry'));
   const profile = registry.createProfile({ name: 'A' });
   createWorkspaceRepository({ registry }).saveView(profile.id, { version: 1, chats: { old: { id: 'old', title: 'Old', messages: [], tabs: [] } }, order: ['old'], current: 'old' });
   const file = path.join(registry.storeFor(profile.id).storeDir, 'workspace.json'), ws = JSON.parse(fs.readFileSync(file, 'utf8'));
