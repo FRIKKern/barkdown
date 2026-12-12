@@ -25,7 +25,7 @@ const encrypt = value => 'enc:' + Buffer.from(value).toString('base64').split(''
 // Like main.js's decrypt: '' when the value can't be unlocked here.
 const decrypt = value => { if (!value?.startsWith('enc:')) return ''; const out = Buffer.from(value.slice(4).split('').reverse().join(''), 'base64').toString('utf8'); return encrypt(out) === value ? out : ''; };
 
-async function setup(t, { fetchImpl } = {}) {
+async function setup(t, { fetchImpl, prepareSecrets } = {}) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-service-'));
   const cloudServer = await startFakeBarkpark({ workspace: 'acme', project: 'notes', token: SECRET, derive: true });
   const localServer = await startFakeBarkpark({ workspace: 'default', project: 'default', token: 'local-token', projectId: 'local', derive: true });
@@ -35,7 +35,7 @@ async function setup(t, { fetchImpl } = {}) {
   const localOptions = { server: localServer.url, token: localServer.token, workspace: 'default', project: 'default', dataset: 'production', assertOwned: async () => true };
   const service = createSyncService({
     store: () => store, profileId: () => PROFILE, local: () => (ready ? localOptions : null),
-    encrypt, decrypt, fetchImpl: fetchImpl || globalThis.fetch, now: () => clock,
+    encrypt, decrypt, prepareSecrets, fetchImpl: fetchImpl || globalThis.fetch, now: () => clock,
     onStatus: status => statuses.push(status),
     // No real timers: runs happen when asked, so the journey is deterministic.
     runnerOptions: { setTimer: () => ({}), clearTimer: () => {} },
@@ -210,6 +210,45 @@ test('disconnecting stops the runner and forgets the cloud and its token; the sy
   await env.service.runNow();
   assert.equal(env.cloudServer.requests.length, requests, 'nothing reaches the cloud after disconnecting');
 });
+
+for (const phase of ['cloud probe', 'credential preparation']) {
+  test(`Disconnect cancels a reconnect waiting on ${phase}`, { timeout: 5000 }, async t => {
+    const entered = Promise.withResolvers(), released = Promise.withResolvers();
+    const pause = async () => { entered.resolve(); await released.promise; };
+    let firstRequest = true;
+    const env = await setup(t, phase === 'cloud probe' ? {
+      fetchImpl: async (...args) => {
+        if (firstRequest) { firstRequest = false; await pause(); }
+        return globalThis.fetch(...args);
+      },
+    } : { prepareSecrets: pause });
+    const { token, ...scope } = env.input;
+    env.store.writeJson(FILE, { version: 1, ...scope, tokenEncrypted: '' });
+    env.localServer.put('note', 'local-edit', { title: 'Local edit', blocks: [block('a1', 'Keep this local')] });
+
+    const connecting = env.service.connect(env.input);
+    try {
+      await entered.promise;
+      const disconnected = await env.service.disconnect();
+      assert.equal(disconnected.status.connected, false);
+    } finally {
+      released.resolve();
+    }
+    const result = await connecting;
+    await env.service.runNow();
+
+    assert.equal(env.cloudServer.requests.filter(request => request.method === 'POST').length, 0, 'a late reconnect must never upload');
+    assert.equal(env.saved(), null, 'the connection and token stay removed');
+    assert.equal(env.service.status().connected, false);
+    assert.deepEqual([result.ok, result.code], [false, 'cancelled']);
+    assert.ok(env.localServer.get('note', 'local-edit'));
+
+    const reconnect = await env.service.connect(env.input);
+    assert.equal(reconnect.ok, true, 'a deliberate new connection can still start sync');
+    await env.service.runNow();
+    assert.ok(env.cloudServer.get('note', 'local-edit'));
+  });
+}
 
 test('a saved token this computer cannot unlock: connected but locked, and nothing runs', async t => {
   const env = await setup(t);

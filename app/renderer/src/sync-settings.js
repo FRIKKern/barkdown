@@ -62,7 +62,7 @@ export async function renderSyncSettings(box, sync) {
       now.disabled = true; say('Syncing…');
       let next = null;
       try { next = await sync.runNow(); } catch { next = null; }
-      if (disposed) return;
+      if (disposed || !box.contains(now) || off.disabled) return;
       now.disabled = false;
       if (next && connectedOf(next)) { const w = describeSync({ ...next, connected: true }); say(w.text, w.kind); conflicts(); }
       else say('Sync could not be started. Nothing was changed. Try again in a moment.', 'error');
@@ -81,14 +81,16 @@ export async function renderSyncSettings(box, sync) {
     if (unlock) unlock.onsubmit = async event => {
       event.preventDefault();
       const input = unlock.querySelector('[name="token"]'), button = unlock.querySelector('[type="submit"]');
+      if (button.disabled || off.disabled) return;
       input.removeAttribute('aria-invalid');
       button.disabled = true; unlock.setAttribute('aria-busy', 'true');
       say('Checking the cloud library…');
       // The cloud is the one already saved; only the token is new. Connect checks it before anything is saved.
       let answer;
       try { answer = await sync.connect({ ...cloud, token: input.value }); } catch { answer = { ok: false, field: null, message: 'Barkdown could not connect. Nothing was saved. Try again in a moment.' }; }
-      if (disposed) return;
+      if (disposed || !box.contains(unlock)) return;
       unlock.removeAttribute('aria-busy'); button.disabled = false;
+      if (off.disabled) return;
       if (answer?.ok) {
         status = answer.status;
         drawConnected(status, { text: 'Connected again. Sync has started.', kind: 'ok' });

@@ -30,6 +30,7 @@ const DEFAULTS = { workspace: 'default', project: 'default', dataset: 'productio
 
 const origin = value => String(value || '').trim().replace(/\/+$/, '');
 const answer = (code, field, message) => ({ ok: false, code, field, message });
+const cancelledConnection = () => answer('cancelled', null, 'The connection attempt was cancelled.');
 // The later of two ISO times, or null when neither is a time.
 const latest = (...values) => {
   const times = values.map(value => Date.parse(value)).filter(Number.isFinite);
@@ -84,6 +85,7 @@ function createSyncService({
     return value && token ? { ...scopeOf(value), token } : null;
   };
   let runner = null;
+  let connectionAttempt = 0;
   const publish = () => { try { onStatus(service.status()); } catch {} };
   const theRunner = () => (runner ??= createSyncRunner({ store, profileId, cloud, local, fetchImpl, now, onStatus: publish, ...runnerOptions }));
   const conflicts = createSyncConflicts({ store, profileId, cloud, local, fetchImpl, now });
@@ -113,25 +115,35 @@ function createSyncService({
       if (problem) return problem;
       const here = local();
       if (here && origin(here.server) === value.server) return answer('invalid', 'server', 'That is the library on this computer. Enter the address of the cloud library instead.');
+      const attempt = ++connectionAttempt;
       try {
         internals.scopeOf(value, 'The cloud');
         await cloudSource(value, fetchImpl).changes(0, 1);
       } catch (error) {
+        if (attempt !== connectionAttempt) return cancelledConnection();
         if (error?.code === 'sync_scope') return answer('invalid', 'server', error.message + '.');
         return probeAnswer(error);
       }
+      if (attempt !== connectionAttempt) return cancelledConnection();
       await prepareSecrets();
-      const record = { version: VERSION, ...scopeOf(value), tokenEncrypted: encrypt(value.token), connectedAt: new Date(now()).toISOString() };
-      // Wait for a run in progress (against an earlier cloud) before the cloud changes under it.
-      await theRunner().exclusive(() => store().writeJson(FILE, record));
-      service.resume();
-      return { ok: true, status: service.status() };
+      return theRunner().exclusive(() => {
+        // Disconnect or a newer connection can arrive while we wait for the runner.
+        if (attempt !== connectionAttempt) return cancelledConnection();
+        const record = { version: VERSION, ...scopeOf(value), tokenEncrypted: encrypt(value.token), connectedAt: new Date(now()).toISOString() };
+        store().writeJson(FILE, record);
+        service.resume();
+        return { ok: true, status: service.status() };
+      });
     },
 
     async disconnect() {
+      connectionAttempt++;
       if (!saved()) return { ok: true, status: service.status() };
-      theRunner().stop();
-      await theRunner().exclusive(() => store().remove(FILE));
+      const activeRunner = theRunner();
+      activeRunner.stop();
+      // Revoke the saved connection before any queued run looks up its cloud.
+      store().remove(FILE);
+      await activeRunner.exclusive(() => {});
       publish();
       return { ok: true, status: service.status() };
     },

@@ -231,6 +231,28 @@ test('unlocked: no token field next to Sync now and Disconnect', async () => {
   box.remove();
 });
 
+test('a late Connect again reply cannot undo Disconnect in Settings', async t => {
+  const reply = Promise.withResolvers();
+  const sync = {
+    status: async () => connected({ state: 'off' }, { unlocked: false }), conflicts: async () => [],
+    connect: () => reply.promise, disconnect: async () => ({ ok: true, status: notConnected }),
+  };
+  const { box, state, stop } = await mount(sync);
+  t.after(() => { stop(); box.remove(); });
+  const form = box.querySelector('form.bw-sync-unlock');
+  form.querySelector('[name="token"]').value = TOKEN;
+  submit(form);
+  assert.equal(form.getAttribute('aria-busy'), 'true');
+  box.querySelector('[data-act="sync-disconnect"]').click();
+  await tick();
+  assert.match(state().textContent, /^Disconnected\./);
+
+  reply.resolve({ ok: true, status: connected() });
+  await tick();
+  assert.match(state().textContent, /^Disconnected\./);
+  assert.equal(document.activeElement, box.querySelector('[name="server"]'));
+});
+
 test('the words for each state', () => {
   const time = () => '14:06';
   const words = (runner, over) => describeSync(connected(runner, over), { time }).text;
