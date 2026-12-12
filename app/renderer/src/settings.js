@@ -12,6 +12,7 @@ import { modelsFor, defaultModelLabel } from './models.js';
 import { openDialog, askConfirm } from './dialogs.js';
 import { ensureCanvasBundle, describeCanvasBundle, refreshCanvasBundleAfterSettings } from './canvas-bundle.js';
 import { renderSyncSettings } from './sync-settings.js';
+import { createProfileSwitch } from './profile-switch.js';
 
 const api = window.barkdown;
 
@@ -321,12 +322,14 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
   const stopProgress = api.portable?.onProgress?.(event => { const n = q(event.action === 'export' ? '#profile-export-status' : '#profile-import-status'); if (n && phases[event.phase]) n.textContent = phases[event.phase]; else if (!n) stopProgress?.(); });
   // Refusal reasons are read by a person: the internal code stays in the log.
   const plain = withoutCode;
-  const loadProfiles = () => api.profiles.status().then(showProfiles);
+  const profileSwitch = createProfileSwitch({ api, beforeSwitch: beforeProfileSwitch, reload: () => window.location.reload(), toast, plain, isOpen: () => !closed,
+    blocked: () => dirty ? 'Save or cancel Settings changes before switching profiles.' : null });
+  const loadProfiles = () => profileSwitch.load(showProfiles);
   const showProfiles = status => {
     if (!status.enabled) return;
     const unfinished = status.profiles.filter(profile => profile.interruptedImport);
     const box = q('#profile-settings'); box.hidden = false;
-    box.innerHTML = setting('Library profile', 'Each profile keeps its own pages, conversations, drafts and connections. Working folders still belong to individual chats.',
+    box.innerHTML = setting('Library profile', 'Each profile keeps its own pages, conversations, drafts and connections. Working folders still belong to individual chats.<span class="bw-status bw-set-note" id="profile-switch-status" role="status"></span>',
       `${selectHtml('profile-choice', status.profiles.map(profile => `<option value="${esc(profile.id)}" ${profile.id === status.profileId ? 'selected' : ''} ${profile.interruptedImport ? 'disabled' : ''}>${esc(profile.name)}${profile.interruptedImport ? ' (import did not finish)' : ''}</option>`).join(''))}<button type="button" class="bw-btn" id="profile-switch">Switch</button>`) +
       setting('New profile', 'Start with an empty library. Your existing profiles stay available.', '<input type="text" id="profile-name" aria-label="New profile name" placeholder="Profile name"><button type="button" class="bw-btn" id="profile-create">Create</button>') +
       setting('Export this profile', 'Writes the library, its pictures, conversations and retained originals to a new folder you choose. Agent turns stop and editing pauses while it runs; Barkdown restarts afterwards. Keys and passwords stay on this machine.<span class="bw-status bw-set-note" id="profile-export-status" role="status"></span>', `<button type="button" class="bw-btn" id="profile-export">${iconHtml('folder-output', 13)}Export…</button>`) +
@@ -373,15 +376,7 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
       } catch (error) { note.textContent = plain(error); note.className = 'bw-status bw-set-note err'; toast(plain(error), 'error'); }
       finally { busy(false); }
     };
-    q('#profile-switch').onclick = async () => {
-      try {
-        if (q('#profile-choice').value === status.profileId) return;
-        if (dirty) { toast('Save or cancel Settings changes before switching profiles.', 'error'); return; }
-        if (!await beforeProfileSwitch()) return;
-        await api.profiles.select(q('#profile-choice').value);
-        window.location.reload();
-      } catch (error) { toast(plain(error), 'error'); }
-    };
+    profileSwitch.attach({ select: q('#profile-choice'), button: q('#profile-switch'), status: q('#profile-switch-status'), currentId: status.profileId, profiles: status.profiles });
     q('#profile-create').onclick = async () => {
       try {
         const profile = await api.profiles.create(q('#profile-name').value.trim());
@@ -390,20 +385,20 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
       } catch (error) { toast(plain(error), 'error'); }
     };
   };
-  api.profiles?.status().then(showProfiles).catch(error => toast(error.message, 'error'));
+  if (api.profiles) loadProfiles().catch(error => toast(error.message, 'error'));
   api.app.info?.().then(info => {
     q('#about-version').textContent = `Version ${info.version} · ${info.platform} ${info.arch}`;
     q('#about-runtime').innerHTML = [['Electron', info.electron], ['Chromium', info.chrome], ['Node', info.node]].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('');
   }).catch(() => { q('#about-version').textContent = ''; });
 
   // dirty tracking and close
-  let dirty = false, saving = false;
+  let dirty = false, saving = false, closed = false;
   function markDirty() { dirty = true; q('#dirty').hidden = false; }
   qa('input[type=text], input[type=password], input[type=checkbox], select').forEach(n => n.addEventListener('input', markDirty));
   const dismiss = openDialog(dialog, { onDismiss: () => cancel() });
   // Opened for one thing (the first-run toast's "Set up an assistant"): that section is at the top, not below the fold.
   if (section) q(`#settings-${section}`)?.scrollIntoView({ block: 'start' });
-  const close = () => { loginDisposers.forEach(dispose => dispose()); stopUpdates(); unsubscribeLocal(); stopSync(); dismiss(); };
+  const close = () => { closed = true; loginDisposers.forEach(dispose => dispose()); stopUpdates(); unsubscribeLocal(); stopSync(); dismiss(); };
   const cancel = () => { if (saving) return; onChange({ theme: original.theme, chatWidth: original.chatWidth }, true); close(); };
   q('[data-act="cancel"]').onclick = cancel;
   // The Browser pane: sources to import from, the last import, remembered site permissions.
