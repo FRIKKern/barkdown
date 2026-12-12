@@ -6,6 +6,7 @@ import { blocksToMarkdown, blocksToText, markdownToBlocks } from '../../shared/p
 import { outlineRows, countWords, readingMinutes, outlineSummary } from './note-outline-model.js';
 import { isSubmitting } from './submission-state.js';
 import { libraryScope } from './library-refresh.js';
+import { showSwitchHold, holdText } from './switch-hold.js';
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -317,7 +318,10 @@ export function mountControl(ctx) {
       // state:save) are refused as a stale view, and project buffers live only in memory. So nothing may turn
       // unsaved from here on: the app is inert from just before the select until the reload, including the moment
       // between this answer and the reload. A failed select gives the app back, focus where it was.
-      const thaw = holdInert(ctx.root || globalThis.document?.getElementById('app'));
+      const appRoot = ctx.root || globalThis.document?.getElementById('app');
+      // No sheet says it here: the line over the window speaks from the start (switch-hold.js).
+      const inert = holdInert(appRoot), banner = showSwitchHold(appRoot?.ownerDocument || globalThis.document, holdText.opening(profile.name));
+      const thaw = () => { inert(); banner.end(); };
       try { await api.profiles.select(profile.id); }
       catch (error) { thaw(); throw error; }
       // A second guard, asked without a word right before the reload. Unsure counts as unsaved. Should it fire,
@@ -329,6 +333,7 @@ export function mountControl(ctx) {
         return { id: profile.id, name: profile.name, reloaded: false, reason: 'unsaved text from the previous profile: copy it somewhere safe, then restart Barkdown',
           text: `Switched to "${profile.name}", but the window did not reload: it still shows unsaved text from the previous profile that can no longer be saved here. Copy it somewhere safe, then restart Barkdown.` };
       }
+      banner.say(holdText.reloading(profile.name));
       setTimeout(() => { if (unsaved()) stay(); else window.location.reload(); }, 200); // after this answer has left; still inert
       return { id: profile.id, name: profile.name, reloaded: true, text: `Switched to "${profile.name}". The window is reloading.` };
     },

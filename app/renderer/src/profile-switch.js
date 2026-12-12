@@ -15,8 +15,13 @@
 // capture, the workspace is inert from just before the select until the reload: the main panes, sidebar and tab
 // strip, but not the dialog host (#bw-dialog), where the Settings sheet keeps Switch focused and usable. A failed
 // select gives the workspace back. unsaved() stays as a second guard; if it ever fires, it says what is true.
+//
+// While the workspace is held, a line over it says so (switch-hold.js): quiet while the sheet's status line says
+// the same, spoken once the sheet closes mid-switch (closed()), gone when the workspace is given back.
+import { showSwitchHold, holdText } from './switch-hold.js';
+
 export function createProfileSwitch({ api, beforeSwitch, blocked = () => null, unsaved = () => false, reload, toast, plain, isOpen, workspace = () => [] }) {
-  let nodes = null, busy = null, said = { text: '', kind: '' }, loads = 0, thaw = null;
+  let nodes = null, busy = null, said = { text: '', kind: '' }, loads = 0, thaw = null, banner = null;
 
   const paint = () => {
     if (!nodes) return;
@@ -71,11 +76,14 @@ export function createProfileSwitch({ api, beforeSwitch, blocked = () => null, u
     // Nothing has been asked of main yet: a sheet closed meanwhile is a switch let go of.
     if (!isOpen()) return settle('Not switched: Settings was closed before the switch began.', 'err');
     say(`Opening “${name}”… Barkdown reloads when it is ready.`);
-    thaw = holdInert(workspace());
+    const inert = holdInert(workspace()), shown = showSwitchHold(document, holdText.opening(name), { voiced: !isOpen() });
+    banner = shown;
+    thaw = () => { inert(); shown.end(); if (banner === shown) banner = null; };
     try { await api.profiles.select(id); }
     catch (error) {
       // The answer is lost, not the switch: main may have moved the foreground before it failed.
       say(`Checking whether “${name}” opened…`);
+      shown.say(holdText.checking(name));
       let open;
       try { open = (await api.profiles.status())?.profileId; } catch { open = undefined; }
       if (open === id) return land(name);
@@ -93,6 +101,8 @@ export function createProfileSwitch({ api, beforeSwitch, blocked = () => null, u
       paint();
     },
     run,
+    // Settings closed: a switch still holding the workspace is said by its line over the workspace from now on.
+    closed() { banner?.voice(); },
     // The profile list, newest request's answer only: an earlier answer arriving late does not redraw.
     load(show) {
       const mine = ++loads;
