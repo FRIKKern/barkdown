@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProfileRegistry } = require('../main/profile-registry');
 const { openJournal } = require('../main/goals');
@@ -16,7 +16,7 @@ const { openJournal } = require('../main/goals');
 // Each fixture is disposable and retained. No external effects or library content.
 for (const kind of ['workspace', 'journal']) {
   test(`${kind}: transient reader releases after first refused replacement`, { skip: process.platform !== 'win32' }, () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-atomic-retry-'));
+    const root = tempFolder('bd-atomic-retry-');
     let file, write, read, close = () => {};
     if (kind === 'workspace') {
       const registry = createProfileRegistry(root), profile = registry.createProfile({ name: 'Retry fixture' });
@@ -50,7 +50,7 @@ for (const kind of ['workspace', 'journal']) {
 }
 
 function adapter(kind) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-atomic-guard-'));
+  const root = tempFolder('bd-atomic-guard-');
   if (kind === 'journal') {
     const journal = openJournal(root); journal.write({ goals: [] });
     return { root, file: path.join(root, 'goals.json'), lease: path.join(root, 'goals.lease'), write: () => journal.write({ goals: [] }), read: () => journal.read(), close: () => journal.close() };
@@ -156,7 +156,7 @@ for (const kind of ['workspace', 'journal']) {
 test('atomic writer refuses newly created or same-byte replaced target', { skip: process.platform !== 'win32' }, () => {
   const { atomicWrite } = require('../main/atomic-write');
   for (const existed of [false, true]) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-atomic-identity-')), file = path.join(root, 'target.json');
+    const root = tempFolder('bd-atomic-identity-'), file = path.join(root, 'target.json');
     if (existed) fs.writeFileSync(file, 'old');
     const rename = fs.renameSync; let calls = 0;
     fs.renameSync = (source, destination) => {
@@ -170,7 +170,7 @@ test('atomic writer refuses newly created or same-byte replaced target', { skip:
 test('a rename that fails after the target was replaced reports the change, even with no retry left', () => {
   const { atomicWrite } = require('../main/atomic-write');
   for (const existed of [false, true]) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-atomic-giveup-')), file = path.join(root, 'target.json');
+    const root = tempFolder('bd-atomic-giveup-'), file = path.join(root, 'target.json');
     if (existed) fs.writeFileSync(file, 'old');
     const rename = fs.renameSync; let calls = 0;
     // EACCES is never retried, so this is the give-up path on every platform (a slow Windows runner reaches it through the 120 ms budget).

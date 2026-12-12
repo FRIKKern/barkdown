@@ -1,8 +1,8 @@
 // Unit checks for the agent loop with a fake Claude client: tool execution, proposals, approval gating, cancellation.
 import { createRequire } from 'module';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 const require = createRequire(import.meta.url);
 const store = require('../main/store.js');
@@ -11,10 +11,10 @@ const agent = require('../main/agent.js');
 const { markdownToDoc, docToMarkdown } = require('../shared/markdown.js');
 
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-'));
+const tmp = tempFolder('barkdown-agent-');
 store.init(tmp);
 documents.loadAll();
-const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-repo-'));
+const repo = tempFolder('barkdown-agent-repo-');
 fs.writeFileSync(path.join(repo, 'notes.txt'), 'hello\n');
 const browserOwners = [];
 agent.useBrowser((chatId, scope) => { browserOwners.push({ chatId, profileId: scope.profileId, storeDir: scope.storeDir }); return null; });
@@ -227,13 +227,13 @@ console.log('unknown tool ok: reported as a tool error');
 
 // list_files and git_diff say when they were cut short, so a cut answer does not read as the whole.
 {
-  const many = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-many-'));
+  const many = tempFolder('barkdown-agent-many-');
   for (let i = 0; i < 700; i++) fs.writeFileSync(path.join(many, `f${String(i).padStart(3, '0')}.txt`), '');
   await runScenario([
     { stop_reason: 'tool_use', content: [use('lc', 'list_files', {})] },
     params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && /\(listing cut at 600 entries; name a dir to see more\)$/.test(result.content), 'list_files cut line: ' + String(result.content).slice(-200)); return { stop_reason: 'end_turn', content: [text('Listed.')] }; },
   ], { context: { folder: many } });
-  const big = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-diff-'));
+  const big = tempFolder('barkdown-agent-diff-');
   const gitIn = (...args) => require('child_process').execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: big });
   gitIn('init', '-q'); fs.writeFileSync(path.join(big, 'big.txt'), 'start\n'); gitIn('add', 'big.txt'); gitIn('commit', '-q', '-m', 'start');
   fs.writeFileSync(path.join(big, 'big.txt'), ('x'.repeat(99) + '\n').repeat(500));
@@ -247,7 +247,7 @@ console.log('unknown tool ok: reported as a tool error');
 
 // git_log lists recent commits of a temp repository and refuses outside one.
 {
-  const history = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-log-'));
+  const history = tempFolder('barkdown-agent-log-');
   const gitIn = (...args) => require('child_process').execFileSync('git', ['-c', 'user.name=Test Author', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: history });
   gitIn('init', '-q');
   for (const [file, subject] of [['a.txt', 'Add a'], ['b.txt', 'Add b'], ['a.txt', 'Change a']]) { fs.appendFileSync(path.join(history, file), subject + '\n'); gitIn('add', file); gitIn('commit', '-q', '-m', subject); }
@@ -259,7 +259,7 @@ console.log('unknown tool ok: reported as a tool error');
     params => { const result = params.messages.at(-1).content[0]; const got = lines(result); assert(!result.is_error && got.length === 2 && got.every(l => /: (Add|Change) a$/.test(l)), 'git_log filters by path: ' + result.content); return { stop_reason: 'tool_use', content: [use('gl4', 'git_log', { path: '--output=x' })] }; },
     params => { const result = params.messages.at(-1).content[0]; assert(!fs.existsSync(path.join(history, 'x')) && !String(result.content).includes('Add'), 'git_log reads a dashed path as a path: ' + result.content); return { stop_reason: 'end_turn', content: [text('Logged.')] }; },
   ], { context: { folder: history } });
-  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-agent-nolog-'));
+  const plain = tempFolder('barkdown-agent-nolog-');
   await runScenario([
     { stop_reason: 'tool_use', content: [use('gl5', 'git_log', {})] },
     params => { const result = params.messages.at(-1).content[0]; assert(!result.is_error && result.content === 'The working folder is not a git repository.', 'git_log outside a repository: ' + result.content); return { stop_reason: 'end_turn', content: [text('No history.')] }; },

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 require('./helpers/provider-tool-fixture.cjs');
 const { createGoalProvider } = require('../main/goal-provider');
@@ -15,7 +15,7 @@ const flush = () => new Promise(r => setImmediate(r));
 const deferred = () => { let resolve; const promise = new Promise(r => resolve = r); return { promise, resolve }; };
 
 function setup({ release } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goal-provider-'));
+  const root = tempFolder('barkdown-goal-provider-');
   const profileId = randomUUID(), goalId = randomUUID();
   const store = createStore(root);
   const record = [];

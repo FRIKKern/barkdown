@@ -4,10 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const files = require('../main/files');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-files-'));
+const root = tempFolder('bd-files-');
 fs.mkdirSync(path.join(root, 'notes'));
 fs.writeFileSync(path.join(root, 'notes', 'keep.md'), 'unchanged\n');
 fs.writeFileSync(path.join(root, 'readme.md'), 'plain text\n');

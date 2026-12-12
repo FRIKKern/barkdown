@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createStore } = require('../main/store');
 const { createPaperDraftStore } = require('../main/paper-draft-store');
 const { controller } = require('../main/writer-admission');
 const owner = 'a'.repeat(64), otherOwner = 'b'.repeat(64);
 function fixture(profileId = 'A') {
-  const store = createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-paper-drafts-')));
+  const store = createStore(tempFolder('bd-paper-drafts-'));
   const drafts = createPaperDraftStore({ store, profileId });
   const token = drafts.open({ id: 'same-slug', paperOwner: owner });
   return { store, drafts, token, restart: () => createPaperDraftStore({ store, profileId }) };

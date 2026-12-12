@@ -4,11 +4,11 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { walkSuites, trackedSuites, isSuite, NOT_SUITES } from './lib/suite-scan.mjs';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 const appDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const LIMIT = { timeout: 20_000, killSignal: 'SIGKILL' };
@@ -28,7 +28,7 @@ function shellEnv(extra) {
   for (const [name, value] of Object.entries(process.env)) if (!/^(BARKPARK_|BP_|BARKDOWN_OWNED_RUNTIME$|BARKDOWN_SHOTS_|NODE_TEST_CONTEXT$)/i.test(name)) env[name] = value;
   return { ...env, ...extra };
 }
-const records = fs.mkdtempSync(path.join(os.tmpdir(), 'live-owned-records-'));
+const records = tempFolder('live-owned-records-');
 after(() => fs.rmSync(records, { recursive: true, force: true }));
 let recordCount = 0;
 const recordFile = fields => { const file = path.join(records, `owned-runtime-${++recordCount}.json`); fs.writeFileSync(file, JSON.stringify({ token: 'recorded-token', dataset: 'production', ...fields })); return file; };
@@ -67,7 +67,7 @@ function runSuite(suite, cwd, env) {
 const listing = dir => fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
 
 test('a live suite pointed at a server this run did not start sends nothing to it', { timeout: 60_000 }, async () => {
-  const listener = await stray(), scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'live-owned-suites-'));
+  const listener = await stray(), scratch = tempFolder('live-owned-suites-');
   const repoEvidence = path.join(appDir, '../docs/cycles/evidence/C045'), before = listing(repoEvidence);
   try {
     for (const suite of SUITES) {
@@ -113,7 +113,7 @@ const READS_SERVER = 'const server = process.env.BARKDOWN_SHOTS_SERVER;\nawait f
 const READS_TOKEN = "const token = process.env.BARKPARK_API_TOKEN;\nawait fetch('http://127.0.0.1:9', { headers: { authorization: 'Bearer ' + token } });\n";
 const GUARDED = body => "import { ownedServer } from './lib/bp-runner.mjs';\nownedServer();\n" + body;
 function plantedScan(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-owned-plant-'));
+  const dir = tempFolder('live-owned-plant-');
   try {
     for (const [name, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), body); }
     return walkSuites(dir);

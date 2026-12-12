@@ -2,11 +2,11 @@ import test from "node:test";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { randomUUID, createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { tempFolder } from "./lib/temp-folder.mjs";
 const require = createRequire(import.meta.url);
 const {
   assertProfileNativeStopped,
@@ -33,9 +33,7 @@ const alive = (pid) => {
   }
 };
 function fixture() {
-  const storeDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "bd-native-preflight-"),
-    ),
+  const storeDir = tempFolder("bd-native-preflight-"),
     profileId = randomUUID();
   fs.writeFileSync(
     path.join(storeDir, "workspace.json"),
@@ -176,9 +174,7 @@ for (const crash of [false, true])
     `actual native ${crash ? "crashed" : "stopped"} tree blocks before rollback phase, then allows retained retirement`,
     { skip: process.platform !== "win32", timeout: 45000 },
     async (t) => {
-      const userData = fs.mkdtempSync(
-          path.join(os.tmpdir(), "bd-native-rollback-"),
-        ),
+      const userData = tempFolder("bd-native-rollback-"),
         source = path.join(userData, "barkdown");
       fs.mkdirSync(source);
       const original = JSON.stringify({

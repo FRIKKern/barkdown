@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProfileRegistry } = require('../main/profile-registry');
 const { createProfileService } = require('../main/profile-service');
@@ -14,7 +14,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 const snapshot = label => ({ version: 1, chats: { main: { id: 'main', title: label, provider: 'api', folder: null, draft: label + ' draft', messages: [], tabs: [] } }, order: ['main'], current: 'main' });
 const plan = { objective: 'Prove three independent results', durationMinutes: 60, assignments: [1,2,3].map(i => ({ title: `Worker ${i}`, prompt: `Return result ${i}` })) };
 function setup(t, options = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goal-service-'));
+  const root = tempFolder('barkdown-goal-service-');
   const registry = createProfileRegistry(root), a = registry.createProfile({ name: 'A' }), b = registry.createProfile({ name: 'B' });
   registry.selectProfile(a.id);
   const profiles = createProfileService({ registry, settingsFor: () => ({ apiKey: 'fixture-key', forceOnline: true }), ...options.profile });

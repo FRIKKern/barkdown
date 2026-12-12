@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createControl } = require('../main/control');
 const { findInstance, listInstances, call, resolveUserData } = require('../main/control-client');
@@ -27,7 +28,7 @@ function exec(file, argv, env = process.env) {
   return new Promise(resolve => { const child = spawn(file, argv, { env }); let out = '', err = ''; child.stdout.on('data', d => { out += d; }); child.stderr.on('data', d => { err += d; }); child.on('close', code => resolve({ code, out, err })); child.stdin.end('from stdin\n'); });
 }
 function setup() {
-  const userDataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-control-'))), pointerDir = path.join(userDataDir, 'pointers');
+  const userDataDir = tempFolder('bd-control-'), pointerDir = path.join(userDataDir, 'pointers');
   const seen = []; const state = { yolo: true };
   const control = createControl({ userDataDir, pointerDir, appVersion: 'test', execPath: process.execPath, fullYolo: () => state.yolo,
     mainHandlers: { status: () => ({ app: 'Barkdown', fullYolo: state.yolo }), 'settings.get': ({ key }) => ({ theme: 'dark' })[key] ?? { theme: 'dark' }, 'profile.list': () => [], 'library.status': () => ({}), 'provider.status': () => ({}), 'updates.status': () => ({}) },
@@ -296,7 +297,7 @@ test('barkdown --csv prints a header and escaped rows and refuses --json with it
 
 test('barkdown help all lists every catalogue command with its usage and example', async () => {
   // No app is running for this folder: the reference is the catalogue's.
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-help-all-'));
+  const userDataDir = tempFolder('bd-help-all-');
   const r = await exec(process.execPath, [cli, '--user-data', userDataDir, 'help', 'all']);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^# barkdown command reference\n/);
@@ -313,7 +314,7 @@ test('barkdown help all lists every catalogue command with its usage and example
 });
 
 test('barkdown wait exits 0 when an app appears and 3 when none does in time', async () => {
-  const userDataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-wait-'))), pointerDir = path.join(userDataDir, 'pointers');
+  const userDataDir = tempFolder('bd-wait-'), pointerDir = path.join(userDataDir, 'pointers');
   const run = (...argv) => exec(process.execPath, [cli, '--user-data', userDataDir, ...argv]);
   let r = await run('wait', 'abc'); assert.equal(r.code, 2); assert.match(r.err, /wait needs a positive number of seconds.*barkdown wait \[seconds\]/);
   r = await run('wait', '0'); assert.equal(r.code, 2);
@@ -331,7 +332,7 @@ test('barkdown wait exits 0 when an app appears and 3 when none does in time', a
 });
 
 test('the app writes a runnable launcher in the bin folder beside the pointer folder', async () => {
-  const userDataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-bin-'))), home = path.join(userDataDir, 'home'), pointerDir = path.join(home, '.barkdown', 'control');
+  const userDataDir = tempFolder('bd-bin-'), home = path.join(userDataDir, 'home'), pointerDir = path.join(home, '.barkdown', 'control');
   const control = createControl({ userDataDir, pointerDir, appVersion: 'test', execPath: process.execPath, fullYolo: () => true, mainHandlers: { status: () => ({ app: 'Barkdown' }) }, toWindow: async () => ({}) });
   try {
     assert.equal(control.stableBinDir, path.join(home, '.barkdown', 'bin'));
@@ -346,7 +347,7 @@ test('the app writes a runnable launcher in the bin folder beside the pointer fo
 });
 
 test('barkdown instances lists live apps and marks a stale pointer', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-instances-'))), pointerDir = path.join(root, 'pointers');
+  const root = tempFolder('bd-instances-'), pointerDir = path.join(root, 'pointers');
   assert.deepEqual(listInstances({ pointerDir }), [], 'no pointer folder is no app, not an error');
   fs.mkdirSync(pointerDir);
   const socket = path.join(root, 'live.sock'); fs.writeFileSync(socket, '');

@@ -6,12 +6,13 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require=createRequire(import.meta.url);
 const { systemRoot, systemTool, powershell, nativePath }=require('../main/windows-system-tools');
 const {externalResource}=require('../main/external-resource');
 test('Windows system tools and contained batch execution do not require developer PATH', {skip:process.platform!=='win32',timeout:300000},async()=>{
   assert.ok(path.isAbsolute(powershell()));assert.ok(fs.existsSync(powershell()));
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'Barkdown wrapper Chø '));
+  const root=tempFolder('Barkdown wrapper Chø ');
   const bin=path.join(root,'owned batch.cmd');fs.writeFileSync(bin,'@echo off\r\necho owned-wrapper-marker\r\nexit /b 7\r\n');
   const env={SystemRoot:systemRoot(),WINDIR:systemRoot(),ComSpec:systemTool('cmd.exe'),PATH:[systemTool(''),systemRoot()].join(';'),PATHEXT:'.COM;.EXE;.BAT;.CMD',TEMP:root,TMP:root,BARKDOWN_RELEASE_MODE:'migrate',BARKDOWN_RELEASE_BIN:bin};
   const diagnostics={host:process.platform,os:os.release(),cases:[],scope:'Disposable batch and actual contained launcher; no environment values or credentials recorded.'};

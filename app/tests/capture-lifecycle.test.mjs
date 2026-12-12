@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { tempFolder } from './lib/temp-folder.mjs';
 const app = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const scenarios = ['normal', 'append-only-evidence', 'dirty-runtime', 'dirty-host', 'signal-start', 'signal-capture', 'signal-cleanup', 'child-and-cleanup', 'stale-pid', 'report-failure', 'source-mutation', 'host-start-mutation', 'host-capture-mutation', 'host-commit-change', 'status-output', 'readme-body-change', 'coverage-change'];
 function git(root, ...args) { return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); }
 for (const scenario of scenarios) test(`actual isolated wrapper: ${scenario}`, () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-capture-control-'));
+  const root = tempFolder('barkdown-capture-control-');
   const host = path.join(root, 'host'), runtimeSource = path.join(root, 'source');
   for (const dir of [host, runtimeSource]) fs.mkdirSync(dir);
   const harness = path.join(host, 'app');

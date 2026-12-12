@@ -3,12 +3,13 @@
 import { createRequire } from 'module';
 import fs from 'fs'; import os from 'os'; import path from 'path';
 import { tinyPng } from './png.mjs';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 const require = createRequire(import.meta.url);
 const agent = require('../main/agent.js');
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-att-'));
+const dir = tempFolder('bd-att-');
 const file = path.join(dir, 'red.png');
 fs.writeFileSync(file, tinyPng(8, 8, [220, 30, 30]));
 

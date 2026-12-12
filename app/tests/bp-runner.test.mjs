@@ -156,7 +156,7 @@ const ALLOWED = [
   ['app/tests/paper-host.live.mjs', 'c0618d695d682687', GUARDED], // line 25
   ['app/tests/paper-html-table-paste.live.mjs', 'b34daec4803e5417', GUARDED], // line 25
   ['app/tests/paper-markdown-paste.live.mjs', 'b34daec4803e5417', GUARDED], // line 25
-  ['app/tests/paper-navigation.test.mjs', 'e1738041fb906208', UNIT], // line 12
+  ['app/tests/paper-navigation.test.mjs', '274b17e7cea180b8', UNIT], // line 13
   ['app/tests/paper-origin.test.mjs', 'e741c5e572e3ac2a', UNIT], // line 12
   ['app/tests/paper-rich-clipboard.live.mjs', 'b34daec4803e5417', GUARDED], // line 31
   ['app/tests/paper-rich-takeover.live.mjs', 'b34daec4803e5417', GUARDED], // line 41

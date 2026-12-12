@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProfileRegistry } = require('../main/profile-registry');
 const { createRuntimeAdoption } = require('../main/profile-runtime-adoption');
 const { createProfileRuntimePool } = require('../main/profile-runtime');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-cold-adoption-'));
+const root = tempFolder('barkdown-cold-adoption-');
 function fixture(name) {
   const base = path.join(root, name), source = path.join(base, 'legacy'), data = path.join(source, 'local-barkpark/default');
   fs.mkdirSync(path.join(data, 'pgdata/pg_tblspc'), { recursive: true });

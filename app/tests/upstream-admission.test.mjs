@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { admissionEnv, createUpstreamAdmission, route } = require('../main/upstream-admission');
 
 test('admissionEnv names the journal beside the runtime and initialises only a missing one', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-admission-'));
+  const dir = tempFolder('barkdown-admission-');
   const first = admissionEnv(dir, 'profile-1');
   assert.equal(first.BARKPARK_WRITE_ADMISSION_INSTANCE, 'profile-1');
   assert.equal(first.BARKPARK_WRITE_ADMISSION_JOURNAL, path.join(dir, 'write-admission.dets'));

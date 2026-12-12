@@ -8,6 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require=createRequire(new URL('../main/main.js',import.meta.url));
 const {createProfileRegistry}=require('./profile-registry');
 const {createProfileService}=require('./profile-service');
@@ -21,7 +22,7 @@ const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {
 async function until(predicate){const deadline=Date.now()+5000;while(!predicate()){assert(Date.now()<deadline,'Controlled checkpoint timed out');await tick();}}
 
 for(const mode of ['environment-remote','environment-local','device-login']) await test(mode,async()=>{
- const root=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-quit-admission-'));
+ const root=tempFolder('barkdown-quit-admission-');
  const registry=createProfileRegistry(root),profile=registry.createProfile({name:'Disposable admission'});registry.selectProfile(profile.id);
  const gate=deferred(),terminalGate=deferred(),loginFinished=deferred();
  let hydrationStarted=false,loginStarted=false,loginStops=0,loginMessage,runtimeStops=0,quit=0,shutdownEntered=false;
@@ -79,7 +80,7 @@ for(const mode of ['environment-remote','environment-local','device-login']) awa
 });
 
 for (const mode of ['runtime-acquire', 'dispatch-identity', 'cleanup-failure']) await test(`profile close waits for ${mode}`, async()=>{
- const root=fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-close-ticket-'));
+ const root=tempFolder('barkdown-close-ticket-');
  const registry=createProfileRegistry(root),p=registry.createProfile({name:'Disposable ticket'});registry.selectProfile(p.id);
  const gate=deferred(),cleanup=deferred();let entered=false,released=0,closed=false,run;
  const agent={...runs,async start(options){entered=true;await gate.promise;run=runs.createRun(options);run.onCancel=()=>{runs.finish(run);};return {runId:run.id};}};

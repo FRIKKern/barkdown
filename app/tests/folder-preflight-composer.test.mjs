@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createRequire } from 'node:module'; import { JSDOM } from 'jsdom';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProfileRegistry } = require('../main/profile-registry'), { createProfileService } = require('../main/profile-service');
 const runs = require('../main/providers/runs');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-folder-composer-'));
+const root = tempFolder('bd-folder-composer-');
 const registry = createProfileRegistry(path.join(root, 'registry')), profile = registry.createProfile({ name: 'B' });
 const dispatched = []; const service = createProfileService({ registry, agent: { ...runs, async start(options) {
   dispatched.push(options); const run = runs.createRun(options); run.emit({ type: 'done' }); await runs.finish(run); return { runId: run.id };

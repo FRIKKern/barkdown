@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { LocalBarkpark } = require('../main/local-barkpark');
 const { SourceDriver } = require('../main/local-barkpark-source');
@@ -72,7 +72,7 @@ function driver() {
   await assert.rejects(r.start(), /deadline/); assert.equal(d.up, false); assert.equal(d.acquired, false);
 }
 {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-sidecar-log-'));
+  const data = tempFolder('bd-sidecar-log-');
   const d = Object.assign(Object.create(SourceDriver.prototype), { child: { exitCode: null }, pgLog: path.join(data, 'pg.log'), logOffset: 0 });
   fs.writeFileSync(d.pgLog, 'database system is ready\n'); await d.checkFailure();
   fs.appendFileSync(d.pgLog, 'could not reserve shared memory region: error 487\n');
@@ -81,7 +81,7 @@ function driver() {
 }
 {
   // A data folder from another Postgres major is refused in plain words before anything starts.
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-pg-major-')); const pgBin = path.join(data, 'bin'); fs.mkdirSync(pgBin);
+  const data = tempFolder('bd-pg-major-'); const pgBin = path.join(data, 'bin'); fs.mkdirSync(pgBin);
   const childProcess = require('node:child_process'), originalExec = childProcess.execFileSync;
   childProcess.execFileSync = (file, args, options) => {
     assert.equal(file, path.join(pgBin, 'pg_ctl')); assert.deepEqual(args, ['--version']);

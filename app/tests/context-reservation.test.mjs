@@ -1,9 +1,10 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProfileRegistry } = require('../main/profile-registry'), { createProfileService } = require('../main/profile-service'), { createGoalProvider } = require('../main/goal-provider');
 function fixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-context-reservation-')), registry = createProfileRegistry(root), profile = registry.createProfile({ name: 'Fixture' });
+  const root = tempFolder('bd-context-reservation-'), registry = createProfileRegistry(root), profile = registry.createProfile({ name: 'Fixture' });
   let unblock, options, dispatches = 0, releases = 0;
   const agent = { async start(value) { dispatches++; options = value; return { runId: 'fixture-run' }; }, async waitForRunFinish() {
     options.send({ type: 'done', profileId: profile.id, chatId: 'worker', runId: 'fixture-run', provider: 'api', sequence: 1, session: 'CAPTURED-A-SESSION' });

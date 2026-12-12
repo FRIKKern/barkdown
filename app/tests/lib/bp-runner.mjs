@@ -24,10 +24,10 @@
 //   * refuses a call whose argument list holds a routing flag (ROUTING_FLAGS) or anything starting with one.
 // Every `bp` started from here, and every Electron app a test launches afterwards, inherits the pin.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
+import { tempFolder } from './temp-folder.mjs';
 
 const { cliSpawn } = createRequire(import.meta.url)('../../main/cli-spawn.js');
 
@@ -50,7 +50,7 @@ function alive(pid) {
 const madeFolders = new Set();
 function madeConfigFolder(prefix) {
   if (!madeFolders.size) process.once('exit', () => { for (const folder of madeFolders) fs.rmSync(folder, { recursive: true, force: true }); });
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const folder = tempFolder(prefix);
   madeFolders.add(folder);
   return folder;
 }

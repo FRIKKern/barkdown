@@ -1,9 +1,9 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { ownedServer } from './lib/bp-runner.mjs';
+import { tempFolder } from './lib/temp-folder.mjs';
 ownedServer(); // the server this run started (its runtime record), or a refusal before any request
 
 // Explicitly spends the selected installed provider's quota. No authentication
@@ -49,7 +49,7 @@ async function paperHttp(method, route, body) {
 }
 const readPaper = async slug => { const r = await paperHttp('GET', `/v1/data/doc/production/paper/${slug}?perspective=raw`); return r.document || r; };
 const blockText = block => (block?.content || []).map(node => node.value ?? node.text ?? '').join('');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-provider-proof-'));
+const root = tempFolder('barkdown-provider-proof-');
 const report = { version: 1, root, fixture: paperServer ? 'a Paper on the isolated runtime' : 'a legacy document (edits are refused since C087 R4)', authentication: 'Existing device provider login; no profile-authentication-isolation claim', results: [] };
 const reportPath = path.join(root, 'report.json');
 const persist = () => fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n');

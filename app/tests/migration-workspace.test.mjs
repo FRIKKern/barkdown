@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { projectWorkspace, projectOwnedWorkspace } = require('../main/migration-workspace');
 const { inventoryProfile, prepareMigration } = require('../main/migration-preflight');
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 function fixture() {
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-workspace-projection-')),profileId=crypto.randomUUID(),sourceDir=path.join(root,profileId);
+  const root=tempFolder('bd-workspace-projection-'),profileId=crypto.randomUUID(),sourceDir=path.join(root,profileId);
   fs.mkdirSync(path.join(sourceDir,'documents'),{recursive:true});
   for(const id of ['alpha','beta']) fs.writeFileSync(path.join(sourceDir,'documents',id+'.json'),JSON.stringify({id,title:id.toUpperCase(),rev:4,content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Owned '+id}]}]},history:[{rev:2,actor:'human'}]}));
   const chat=(id,extra={})=>({id,title:id,messages:[{role:'assistant',text:'alpha is still literal text',events:[{target:{kind:'doc',id:'alpha',source:'local'},revision:4}]}],events:[{target:{kind:'doc',id:'beta',source:'local'},revision:4}],tabs:[],active:null,closedTargets:['web:example.org'],runId:null,draft:'barkdown://doc/alpha must stay literal',draftImages:[{id:'image-1',path:'C:/retained/alpha.png'}],folder:'C:/writing',...extra});

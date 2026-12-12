@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createCredentialDurability } = require('../main/credential-durability');
 function fixture(options = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-key-gate-'));
+  const root = tempFolder('bd-key-gate-');
   const file = path.join(root, 'Local State');
   const write = () => fs.writeFileSync(file, JSON.stringify({ os_crypt: { encrypted_key: Buffer.concat([Buffer.from('DPAPI'), Buffer.alloc(32)]).toString('base64') } }));
   const gate = createCredentialDurability({ safeStorage: { isEncryptionAvailable: () => true }, sessionData: () => root, platform: 'win32', ...options });

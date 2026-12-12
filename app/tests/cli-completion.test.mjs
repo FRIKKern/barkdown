@@ -2,16 +2,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { COMMANDS } = require('../shared/control-commands');
 const cli = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'main', 'cli', 'barkdown.js');
 // An empty user data folder: no pointer, so no app can answer.
-const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-completion-'));
+const userData = tempFolder('bd-completion-');
 const run = (...argv) => spawnSync(process.execPath, [cli, '--user-data', userData, ...argv], { encoding: 'utf8' });
 const groups = [...new Set(COMMANDS.flatMap(command => [command.name, ...(command.aliases || [])]).map(name => name.split('.')[0]))];
 

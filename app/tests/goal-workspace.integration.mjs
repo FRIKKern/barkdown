@@ -2,17 +2,17 @@
 // This is not authenticated model or Electron-profile-switch evidence.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createProfileRegistry } = require('../main/profile-registry');
 const { createProfileService } = require('../main/profile-service');
 const { createWorkspaceRepository } = require('../main/workspace-repository');
 const { createGoalProvider } = require('../main/goal-provider');
 const agent = require('../main/agent');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-goal-workspace-'));
+const root = tempFolder('barkdown-goal-workspace-');
 const registry = createProfileRegistry(path.join(root, 'registry'));
 const a = registry.createProfile({ name: 'A' }), b = registry.createProfile({ name: 'B' });
 const workspaces = createWorkspaceRepository({ registry });

@@ -4,9 +4,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { exportNote, exportTree, toMarkdown, toHtml, htmlDocument, pdfOptions, fileName } = require('../main/note-export');
 const { markdownToDoc } = require('../shared/markdown');
@@ -27,7 +27,7 @@ const note = () => ({ title: 'Trip plan', blocks: [
   { id: 'x', type: 'paragraph', content: [t('<script>alert(1)</script> [click](javascript:alert(2)) <img src=x onerror=alert(4)>'), { type: 'link', href: 'javascript:alert(3)', children: [t('bad link')] }, t(' '), { type: 'link', href: 'mailto:sam@example.com', children: [t('mail')] }] },
 ] });
 
-function scratch() { return fs.mkdtempSync(path.join(os.tmpdir(), 'bd-note-export-')); }
+function scratch() { return tempFolder('bd-note-export-'); }
 function deps(dir, name, extra = {}) {
   const seen = [];
   return { seen, server, token: 'secret-token', chooseFile: async () => path.join(dir, name),

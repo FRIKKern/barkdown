@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {createRequire} from 'node:module';import {JSDOM} from 'jsdom';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require=createRequire(import.meta.url),{createProfileRegistry}=require('../main/profile-registry'),{createProfileService}=require('../main/profile-service');
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-send-preserve-')),registry=createProfileRegistry(root),profile=registry.createProfile({name:'B'});let dispatches=0;
+const root=tempFolder('bd-send-preserve-'),registry=createProfileRegistry(root),profile=registry.createProfile({name:'B'});let dispatches=0;
 const service=createProfileService({registry,agent:{start(){dispatches++;throw Error('unexpected dispatch');}}}),owner=service.view();
 const dom=new JSDOM(fs.readFileSync(new URL('../renderer/index.html',import.meta.url),'utf8'),{url:'http://localhost'});for(const k of ['window','document','HTMLElement','Node','CustomEvent'])globalThis[k]=dom.window[k];
 const api={state:{save:s=>Promise.resolve(service.save(owner,s))},agent:{start:(chatId,messages,context,provider,session,prompt,images,options)=>service.start(owner,{chatId,provider,prompt,images,attemptId:options?.attemptId})}};window.barkdown=api;

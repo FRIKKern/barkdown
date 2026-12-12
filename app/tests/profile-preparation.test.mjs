@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createStore } = require('../main/store');
 const { createProfileRegistry } = require('../main/profile-registry');
@@ -22,7 +22,7 @@ function restart(f, t, options = {}) {
 }
 
 function fixture(t, options = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-profile-preparation-'));
+  const root = tempFolder('bd-profile-preparation-');
   const registry = createProfileRegistry(root), a = registry.createProfile({ name: 'A' }), b = registry.createProfile({ name: 'B' });
   const profiles = createProfileService({ registry, ...options.profiles });
   const goals = createGoalService({ registry, profiles, heartbeatMs: 0 }); t.after(() => goals.close());
@@ -270,7 +270,7 @@ test('native coordinator drains A ordinary and three goal trees while B continue
 
 for (const boundary of ['after-collecting', 'after-draining', 'after-quiescing', 'after-writer-closure', 'after-prepared', 'after-reopening', 'after-reopened-writer', 'after-aborted', 'after-reopened-launches']) {
   test(`abrupt process death ${boundary} recovers its retained lease and exact generation`, async t => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-preparation-crash-'));
+    const root = tempFolder('bd-preparation-crash-');
     const mode = ['after-reopening', 'after-reopened-writer', 'after-aborted', 'after-reopened-launches'].includes(boundary) ? 'abort' : 'prepare';
     const child = require('node:child_process').spawnSync(process.execPath, [require.resolve('./fixtures/profile-preparation-crash.cjs'), root, boundary, mode], {
       windowsHide: true, encoding: 'utf8', timeout: 20000,

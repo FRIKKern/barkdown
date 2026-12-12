@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createStore } = require('../main/store');
 const { createDocuments } = require('../main/documents');
@@ -12,7 +12,7 @@ const { canonical } = require('../main/migration-journal');
 const { selectionStatus } = require('../main/migration-selection');
 
 function fixture() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-docs-selection-'));
+  const dir = tempFolder('barkdown-docs-selection-');
   const store = createStore(dir), documents = createDocuments(store);
   const note = documents.create({ title: 'Legacy note', markdown: 'Kept.' });
   const journal = phase => {

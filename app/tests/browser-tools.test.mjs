@@ -3,6 +3,7 @@
 // DevTools key events, tabs are the chat's own, and every tool name the models know is served.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { PNG } = require('pngjs');
 const screenshotFixture = PNG.sync.write({ width: 3, height: 1, data: Buffer.from([0,0,0,0, 0,0,0,128, 10,20,30,255]) }).toString('base64');
@@ -279,7 +280,7 @@ assert.equal(siteAllowed({ mode: 'list', list: ['*.example.com'] }, 'https://exa
 // file_upload asks first, sets the files on a file input and refuses a ref that is not one
 {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-upload-')), report = path.join(dir, 'report.pdf'); fs.writeFileSync(report, 'pdf');
+  const dir = tempFolder('barkdown-upload-'), report = path.join(dir, 'report.pdf'); fs.writeFileSync(report, 'pdf');
   const asked = []; let answer = false;
   const c = fakeContents(401, 'https://forms.example/apply');
   const tools = createBrowserTools({ webContentsFromId: id => (id === 401 ? c : null), send: () => {}, sleep: async () => {}, ask: async request => { asked.push(request); return answer; }, policy: () => ({ mode: 'auto', sites: { mode: 'all', list: [] } }) });

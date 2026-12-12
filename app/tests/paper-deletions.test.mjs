@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { createStore } = require('../main/store');
 const { createPaperDeletions } = require('../main/paper-deletions');
 
 function fixture() {
-  const store = createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'paper-deletions-')));
+  const store = createStore(tempFolder('paper-deletions-'));
   const id = 'drafts.ordinary', revision = 'first-opaque', profileId = crypto.randomUUID(), paperOwner = 'a'.repeat(64);
   const snapshot = { _id:id, _type:'paper', _draft:true, _publishedId:'ordinary', _rev:revision, rev:2,
     title:'Original', style:'article', description:'Keep metadata', blocks:[

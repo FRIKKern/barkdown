@@ -1,5 +1,6 @@
 // PortableDoc conversions: markdown -> blocks -> markdown, inline mark nesting, ops builders, HTML fallback.
 import { createRequire } from 'module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const pd = require('../shared/portabledoc.js');
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
@@ -64,7 +65,7 @@ for (const bad of [
 console.log('Rich mixed PortableDoc conversion and fail-closed nested checks passed.');
 
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-require('../main/store').init(fs.mkdtempSync(path.join(os.tmpdir(),'barkdown-rich-conversion-')));
+require('../main/store').init(tempFolder('barkdown-rich-conversion-'));
 const barkpark = require('../main/barkpark'), edits = require('../main/agent-edits');
 const originalGet=barkpark.cliGetPaper,originalApply=barkpark.cliApplyOps;
 const calls=[];

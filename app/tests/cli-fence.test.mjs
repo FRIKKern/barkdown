@@ -9,11 +9,11 @@
 import test, { after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { CLI, listener, record, stubDir, stubPreload, stubCommand, REFUSED, SWITCH, appDir, ambient, route, endAll, LIMIT } from './lib/cli-stub.mjs';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 afterEach(endAll); after(endAll); // every child a row started, with all it started, even when the row failed or timed out
 const ROW = { timeout: 60_000 };
@@ -34,7 +34,7 @@ test('only the two tracked group starts in the fence tests make a new process gr
 });
 
 test('the stub receives exactly the arguments the product sent', ROW, () => {
-  const hits = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-stub-args-')), 'hits.jsonl');
+  const hits = path.join(tempFolder('cli-stub-args-'), 'hits.jsonl');
   const sent = ['-s', '--server', '-d', '--', 'two words', 'say "hi"', 'a\\"b', 'a\\\\"b', 'C:\\dir with space\\', 'tail\\\\', '\\', '"', '', 'line one\nline two', '& | ^ % < >', '%PATH%', '-d'];
   const run = spawnSync(stubCommand, sent, { env: { ...process.env, STUB_HITS: hits, BARKPARK_API_URL: '' }, encoding: 'utf8', shell: false, windowsHide: true, ...LIMIT });
   assert.deepEqual(JSON.parse(fs.readFileSync(hits, 'utf8').trim().split('\n').pop()).argv, sent);
@@ -79,7 +79,7 @@ test('the UI routes reach the CLI only through the module functions the rows abo
 
 test('an app started with an environment it built itself (no record, nothing inherited) still refuses', ROW, async () => {
   const near = await listener();
-  const hits = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-fence-bare-')), 'hits.jsonl');
+  const hits = path.join(tempFolder('cli-fence-bare-'), 'hits.jsonl');
   // Only what node and the stub need, written here: the stub first on PATH and every routing name at the listener.
   const env = { PATH: [stubDir, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), HOME: path.dirname(hits), NODE_OPTIONS: stubPreload, STUB_HITS: hits,
     BARKPARK_API_URL: near.url, BARKPARK_API_TOKEN: 'ambient-token', BARKPARK_DATASET: 'production', AMBIENT: near.url,
@@ -98,7 +98,7 @@ test('a record this run owns lets the CLI start, towards that server only, with 
   const { near, env, started } = await ambient();
   const own = await listener();
   try {
-    const file = record(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-fence-own-')), { server: own.url, pid: process.pid });
+    const file = record(tempFolder('cli-fence-own-'), { server: own.url, pid: process.pid });
     const run = await route(`return barkpark().importFromCli();`, { ...env, BARKDOWN_OWNED_RUNTIME: file });
     assert.equal(near.connections(), 0);
     assert.ok(own.connections() > 0, run.stderr);
@@ -120,7 +120,7 @@ test('with a record, only the verbs Barkdown issues run, and no argument may nam
   const own = await listener(), stray = await listener();
   const port = new URL(stray.url).port;
   try {
-    const file = record(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-fence-verbs-')), { server: own.url, pid: process.pid });
+    const file = record(tempFolder('cli-fence-verbs-'), { server: own.url, pid: process.pid });
     const start = args => route(`const s = barkpark().cliSpawn(${JSON.stringify(args)}); return execFileSync(s.command, s.args, { ...s.options, encoding: 'utf8', ...${JSON.stringify(LIMIT)} });`, { ...env, BARKDOWN_OWNED_RUNTIME: file });
     const refused = [
       ['cloud', 'login'], ['doc', 'delete', 'paper', 'x'], ['--manifest', 'm.json', 'whoami'], ['--no-cache', 'whoami'], ['whoami', '--token', 't'], ['whoami', '--session=s'],

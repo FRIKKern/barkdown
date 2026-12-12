@@ -5,14 +5,14 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { tempFolder } from './lib/temp-folder.mjs';
 
 const require = createRequire(import.meta.url);
 const git = require('../main/git.js');
 
 function repo(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-git-revert-'));
+  const root = tempFolder('barkdown-git-revert-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const run = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
   run(['init', '-q']);

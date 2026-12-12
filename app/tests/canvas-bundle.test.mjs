@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import http from 'node:http';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require=createRequire(import.meta.url), {resolve,sha1}=require('../main/canvas-bundle');
 const files=['bp-paper-editor.bundle.js','bp-paper-editor.css'];
-function fixture(){const root=fs.mkdtempSync(path.join(os.tmpdir(),'bd-cache-check-')),vendor=path.join(root,'vendor');fs.mkdirSync(vendor);files.forEach((f,i)=>fs.writeFileSync(path.join(vendor,f),'vendor '+i));return {root,vendor,cache:path.join(root,'A','canvas-bundle')};}
+function fixture(){const root=tempFolder('bd-cache-check-'),vendor=path.join(root,'vendor');fs.mkdirSync(vendor);files.forEach((f,i)=>fs.writeFileSync(path.join(vendor,f),'vendor '+i));return {root,vendor,cache:path.join(root,'A','canvas-bundle')};}
 function seed(dir,server='http://A.invalid',js='A js',css='A css'){fs.mkdirSync(dir,{recursive:true});const meta={source:'server',server,sha:sha1(js),cssSha:sha1(css),version:'fixture',fetchedAt:new Date().toISOString()};const folder=path.join(dir,meta.sha.slice(0,8));fs.mkdirSync(folder,{recursive:true});files.forEach((f,i)=>fs.writeFileSync(path.join(folder,f),[js,css][i]));fs.writeFileSync(path.join(dir,'current.json'),JSON.stringify(meta));return {meta,folder};}
 const offline=(f,cache=f.cache,server)=>resolve({config:{enabled:false,server},cacheDir:cache,vendorDir:f.vendor});
 async function server(t){const state={js:'server js',css:'server css',fail:false};const s=http.createServer((q,r)=>{if(state.fail){r.writeHead(503);r.end('offline');return;}r.end(q.url==='/status.json'?JSON.stringify({version:'fixture'}):q.url.endsWith('.js')?state.js:state.css);});await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>s.close(r)));return {...state,state,url:'http://127.0.0.1:'+s.address().port};}

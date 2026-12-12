@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { PNG } = require('pngjs');
 const { stageMigration } = require('../main/migration-staging');
@@ -15,7 +15,7 @@ const { prepareMigration } = require('../main/migration-preflight');
 const modulePath = require.resolve('../main/migration-staging');
 
 async function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-media-migration-'));
+  const root = tempFolder('bd-media-migration-');
   const profileId = crypto.randomUUID(), sourceDir = path.join(root,profileId), destinationDir = path.join(root,'backup');
   fs.mkdirSync(path.join(sourceDir,'documents'),{recursive:true}); fs.mkdirSync(path.join(sourceDir,'attachments'));
   const png = new PNG({width:96,height:64});
@@ -177,7 +177,7 @@ test('two-file partial upload resumes only the interrupted attempt and preserves
 
 test('asynchronous source refusal is awaited before media lookup or intent', async () => {
   const { stageMedia } = require('../main/migration-media');
-  const store = require('../main/store').createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-media-async-')));
+  const store = require('../main/store').createStore(tempFolder('bd-media-async-'));
   let requests = 0;
   await assert.rejects(stageMedia({ manifest: { sourceHash: 'fixture', documents: [{ images: [{ path: 'attachments/test.png', bytes: 1, sha256: 'a'.repeat(64) }] }] }, store,
     captured: { binding: { profileId: 'fixture' }, fetch: async () => { requests++; throw Error('Unexpected network'); } }, checkpoint: async () => {}, beforeNetwork: () => {},

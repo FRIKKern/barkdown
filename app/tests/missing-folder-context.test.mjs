@@ -2,15 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 require('./helpers/provider-tool-fixture.cjs');
 const { createProfileRegistry } = require('../main/profile-registry');
 const { createProfileService } = require('../main/profile-service');
 const agent = require('../main/agent');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-missing-folder-'));
+const root = tempFolder('bd-missing-folder-');
 const registryRoot = path.join(root, 'registry');
 const registry = createProfileRegistry(registryRoot);
 const a = registry.createProfile({ name: 'A' }), b = registry.createProfile({ name: 'B' });
