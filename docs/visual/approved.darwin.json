@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-12T10-13-48-332Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-12T10-13-48-332Z/comparison.json",
-  "manifestHash": "ae16357522bd4e614f4ebf39942bceb60dd5ecec592a5a4f848056210dd134ea",
-  "reportHash": "a3585f7a8080f6eb06093f2590d0fa3fd557356a991c8cbe2e5c23233b76d13d",
+  "manifest": "docs/visual/runs/2026-12-12T10-16-23-694Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-12T10-16-23-694Z/comparison.json",
+  "manifestHash": "3e0057822366ea60ff44f11f54b0c5d7ac1b0aa0f71a820df2a272d44886957d",
+  "reportHash": "5fbcc7ebddae4263efcb9cf4d6d56b75330295023e5eaf1e346cf043f0c302ed",
   "reviewer": "implementation sub-agent (Opus) on the MacBook Air",
-  "note": "Darwin recapture for #224 (sync-follow.js and a 5-line hook in index.js; no tour frame shows a sync-followed Paper). 47 frames, environment unchanged; 45 within tolerance, side-chat open differs by one pixel. One review-required frame, workspace quick-open (0.25%): the palette list and its styling are identical, only the selected row differs (Website instead of Interaction notes). Palette selection follows pointermove (index.js:661); this PR does not touch quick-open or the capture harness, and the same frame came out in both #229 captures on this host minutes earlier, so it is the host's pointer, not this change. Status pictures were retaken separately with npm run shots.",
-  "reviewedAt": "2026-12-12T10:14:41.103Z",
-  "reviewPath": "docs/visual/reviews/approval-ae6808e973e061146674cec6c9918bf91cd38356ca7d2a819156e96137d80691.json",
-  "reviewHash": "ae6808e973e061146674cec6c9918bf91cd38356ca7d2a819156e96137d80691"
+  "note": "Darwin recapture for #225 on top of #224 (removed-note state in tabs/paper.js and sync-follow.js; no tour frame shows a Paper whose note a sync removed). 47 frames, environment unchanged, compared with the #224 approval run; 45 within tolerance, side-chat draft differs by one pixel. The review-required frame, workspace quick-open (0.25%), is the palette's selected row only: here the default Interaction notes is selected, where the #224 and #229 captures had Website. #225 contains all of #224's code, so that row depends on the host's pointer (selection follows pointermove, index.js:661), not on either change. Status pictures were retaken separately with npm run shots.",
+  "reviewedAt": "2026-12-12T10:17:15.724Z",
+  "reviewPath": "docs/visual/reviews/approval-7ece50a5cd50b03864c9d75c0032e4ab5565df9da5202b5a35913c7c91257b93.json",
+  "reviewHash": "7ece50a5cd50b03864c9d75c0032e4ab5565df9da5202b5a35913c7c91257b93"
 }
