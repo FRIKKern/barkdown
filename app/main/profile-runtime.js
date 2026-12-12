@@ -160,7 +160,7 @@ function createProfileRuntimePool({ registry, readSecrets, onStatus = () => {}, 
           const entry = entries.get(profileId);
           if (path.resolve(options.source) !== entry.descriptor.source) throw new Error('Cannot rebind a running profile source');
         }
-        return Object.freeze({ profileId, storeDir: foreground.storeDir, connection: foreground.connection });
+        return Object.freeze({ profileId, storeDir: foreground.storeDir, connection: foreground.connection, mediaDir: foreground.data?.mediaDir ?? null });
       }
       const next = await acquire(profileId, { ...options, ownerId: 'foreground:' + crypto.randomUUID() });
       try { registry.selectProfile(profileId); } catch (error) { await next.release(); throw error; }
@@ -169,7 +169,8 @@ function createProfileRuntimePool({ registry, readSecrets, onStatus = () => {}, 
       // selection (which could leave the renderer displaying A while routing B).
       let cleanupWarning = null;
       try { await previous?.release(); } catch (error) { cleanupWarning = error.message; }
-      return Object.freeze({ profileId, storeDir: next.storeDir, connection: next.connection, cleanupWarning });
+      // `mediaDir`: the runtime's own media folder, where cloud sync stats the pictures it has hashed (sync-media.js).
+      return Object.freeze({ profileId, storeDir: next.storeDir, connection: next.connection, mediaDir: next.data?.mediaDir ?? null, cleanupWarning });
     });
     selection = operation;
     return operation;

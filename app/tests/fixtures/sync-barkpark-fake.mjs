@@ -39,8 +39,10 @@
 // - `POST /v1/media/<dataset>/upload` (flat: the Default workspace and project) and
 //   `POST /w/<ws>/p/<proj>/v1/media/<dataset>/upload` (that workspace and project),
 //   multipart `file` and optional `sourceId`. Dedupe is always on: a file in the same
-//   workspace and dataset with this `sourceId`, or with the same bytes, answers
-//   200 `{ result, existing: true }` and stores nothing; else 201 `{ result }`.
+//   workspace, project and dataset (Barkpark matches the dataset's id, which belongs to
+//   one project) with this `sourceId`, or with the same bytes, answers
+//   200 `{ result, existing: true }` and stores nothing, even when that file's bytes are
+//   gone (`loseMediaBlob`: Barkpark dedupes on the row, not the blob); else 201 `{ result }`.
 //   `result.url` is `/media/files/<path>`, under `/w/<ws>/p/<proj>` on the scoped
 //   route. A `sourceId` outside `[A-Za-z0-9][A-Za-z0-9._:-]{0,199}` is a 422
 //   `validation_failed` (`MediaFile.valid_source_id?/1`), not ignored.
@@ -51,15 +53,22 @@
 //   bytes with their content type. `forbidMedia(path)` answers 403 for one file, as
 //   Barkpark's per-file access check does; `streamMedia` serves without a length;
 //   `failMedia` answers an error with a large body; `onMediaRead` runs before a file
-//   is served. `mediaSent` counts the bytes each file actually put on the wire.
+//   is served. `mediaSent` counts the bytes each file actually put on the wire, and
+//   `mediaBytesServed` all of them. `redirectMedia(path, location)` answers 302 to a
+//   signed address elsewhere, as Barkpark does for a file kept in object storage.
+//   `loseMediaBlob(path)` keeps the row and loses the bytes: GET answers 404.
+//   With `mediaDir`, every file is also kept on disk at `<mediaDir>/<path>` and served
+//   from there, as a local Barkpark's BARKPARK_MEDIA_DIR does.
 // Every upload is kept in `uploads` with the route and the fields it sent.
 import http from 'node:http';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import nodePath from 'node:path';
 
 // What Barkpark derives on a paper write; a client never sends these.
 const PAPER_DERIVED = ['body', 'body_html', 'body_html_sv', 'preview', 'main_tag', 'rev'];
 
-export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false } = {}) {
+export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false, mediaDir = null } = {}) {
   const docs = new Map(); // `${type}\u0000${id}` -> doc
   const events = []; // { id, doc_id, type, mutation, rev, previous_rev, committed, inserted_at }
   const hiddenDocs = new Set(); // keys the caller cannot read
@@ -105,13 +114,21 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     revisions.push({ id: 'rv-' + String(revisions.length + 1).padStart(6, '0'), key: key(type, id), action: mutation, rev: doc?._rev ?? last?.rev ?? null, content: structuredClone(snapshot ?? last?.content ?? {}), timestamp: event.inserted_at });
     return event;
   }
+  // With `mediaDir`, a file's bytes are also on disk, where the server reads them.
+  const onDisk = filePath => nodePath.join(mediaDir, ...filePath.split('/'));
+  const keepOnDisk = (filePath, bytes) => { if (!mediaDir) return; fs.mkdirSync(nodePath.dirname(onDisk(filePath)), { recursive: true }); fs.writeFileSync(onDisk(filePath), bytes); };
   const api = {
-    url: null, token, workspace, project, dataset, requests, uploads, media, mediaSent,
+    url: null, token, workspace, project, dataset, requests, uploads, media, mediaSent, mediaDir, mediaBytesServed: 0,
     // A file already in this library, in this fake's own workspace and project. Its address is flat unless `scoped`.
     putMedia(path, bytes, mime = 'image/png', { scoped = false } = {}) {
       media.set(path, { bytes: Buffer.from(bytes), mime, sha1: crypto.createHash('sha1').update(bytes).digest('hex'), sourceId: null, workspace, project, dataset });
+      keepOnDisk(path, bytes);
       return `${api.url}${scoped ? `/w/${workspace}/p/${project}` : ''}/media/files/${path}`;
     },
+    // A file kept in object storage: GET answers 302 to `location`.
+    redirectMedia(path, location) { media.set(path, { bytes: Buffer.alloc(0), mime: 'image/png', sha1: null, sourceId: null, workspace, project, dataset, redirect: location }); return `${api.url}/media/files/${path}`; },
+    // The row stays (an upload of the same bytes still dedupes to it); the bytes are gone.
+    loseMediaBlob(path) { media.get(path).lost = true; if (mediaDir) fs.rmSync(onDisk(path), { force: true }); },
     // Serve `size` bytes of a picture without a length, as a chunked answer.
     streamMedia(path, size, mime = 'image/png') { media.set(path, { bytes: Buffer.alloc(0), mime, sha1: null, sourceId: null, workspace, project, dataset, stream: size }); return `${api.url}/media/files/${path}`; },
     // Answer `status` with a `size`-byte body for this file.
@@ -201,6 +218,10 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       // The scoped serve route finds a file only in its own workspace and project.
       if (!file || (ws && (ws !== file.workspace || proj !== file.project))) return send(404, { error: { code: 'not_found' } });
       if (forbidden.has(filePath)) return send(403, { error: { code: 'forbidden', message: 'original access is restricted for this asset' } });
+      if (file.redirect) { res.writeHead(302, { location: file.redirect, 'cache-control': 'private, max-age=0, must-revalidate' }); return res.end(); }
+      // As Barkpark's honest missing-blob 404: the row outlived its bytes.
+      const stored = file.lost ? null : mediaDir && !file.fail && !file.stream ? (() => { try { return fs.readFileSync(onDisk(filePath)); } catch { return null; } })() : file.bytes;
+      if (!stored) return send(404, { error: { code: 'not_found', message: 'media blob missing' } });
       if (api.onMediaRead) await api.onMediaRead(filePath);
       // A large answer is written in chunks and stops when the reader goes away; `mediaSent` keeps what got out.
       const pour = async (status, headers, size, chunk) => {
@@ -211,6 +232,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
           const piece = chunk.subarray(0, Math.min(chunk.length, size - sent));
           const more = res.write(piece);
           sent += piece.length;
+          api.mediaBytesServed += piece.length;
           mediaSent.set(filePath, sent);
           if (!more) await new Promise(resolve => { res.once('drain', resolve); res.once('close', resolve); });
         }
@@ -218,9 +240,10 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       };
       if (file.fail) return pour(file.fail.status, { 'content-type': 'text/plain' }, file.fail.size, Buffer.alloc(64 * 1024, 'x'));
       if (file.stream) return pour(200, { 'content-type': file.mime }, file.stream, Buffer.alloc(64 * 1024, 7));
-      mediaSent.set(filePath, file.bytes.length);
-      res.writeHead(200, { 'content-type': file.mime, 'content-length': file.bytes.length });
-      return res.end(file.bytes);
+      mediaSent.set(filePath, stored.length);
+      api.mediaBytesServed += stored.length;
+      res.writeHead(200, { 'content-type': file.mime, 'content-length': stored.length });
+      return res.end(stored);
     }
     if (req.method === 'POST' && mediaUpload) {
       const form = await new Response(raw, { headers: { 'content-type': req.headers['content-type'] || '' } }).formData().catch(() => null);
@@ -238,11 +261,12 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       const hash = crypto.createHash('sha1').update(bytes).digest('hex');
       const prefix = !plain && mediaUpload.workspace ? `/w/${mediaUpload.workspace}/p/${mediaUpload.project}` : '';
       const render = (filePath, f) => ({ id: 'mf-' + filePath, mediaFileId: 'mf-' + filePath, dataset: f.dataset, path: filePath, url: `${prefix}/media/files/${filePath}`, originalUrl: `${prefix}/media/files/${filePath}`, mimeType: f.mime, size: f.bytes.length });
-      // v1: dedupe is always on, by sourceId or by bytes, within the workspace and dataset. The plain route never dedupes.
-      const found = plain ? null : [...media.entries()].find(([, f]) => f.workspace === where.workspace && f.dataset === where.dataset && ((sourceId && f.sourceId === sourceId) || f.sha1 === hash));
+      // v1: dedupe is always on, by sourceId or by bytes, within the workspace, project and dataset (the row, not its bytes). The plain route never dedupes.
+      const found = plain ? null : [...media.entries()].find(([, f]) => f.workspace === where.workspace && f.project === where.project && f.dataset === where.dataset && ((sourceId && f.sourceId === sourceId) || f.sha1 === hash));
       if (found) return send(200, { result: render(found[0], found[1]), existing: true });
       const filePath = `${media.size + 1}-${String(file.name || 'file').replace(/[^\w.-]+/g, '_')}`;
       media.set(filePath, { bytes, mime: file.type || 'application/octet-stream', sha1: hash, sourceId, ...where });
+      keepOnDisk(filePath, bytes);
       return send(201, plain ? { url: `/media/files/${filePath}`, assetDocId: 'image-' + filePath } : { result: render(filePath, media.get(filePath)) });
     }
     if (req.method === 'POST' && (m = url.pathname.match(/^\/v1\/plugins\/bulldocs\/papers\/([^/]+)\/(create|ops)$/))) return bulldocs(decodeURIComponent(m[1]), m[2], JSON.parse(body || '{}'), (status, data) => { if (dropReply && status < 300) { dropReply = false; return req.socket.destroy(); } send(status, data); });

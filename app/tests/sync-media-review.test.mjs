@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -32,13 +33,14 @@ const LOOPBACK = /127\.0\.0\.1|localhost/;
 // Any media upload route: the plain one or v1, flat or scoped.
 const UPLOAD = /\/media\/(?:.*\/)?upload$/;
 
-async function computer(t, cloudServer, name, extra = {}) {
+// `onDisk`: the local runtime keeps its pictures in a folder sync is told about (BARKPARK_MEDIA_DIR).
+async function computer(t, cloudServer, name, extra = {}, { onDisk = false } = {}) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), `bd-sync-review-${name}-`));
-  const localServer = await startFakeBarkpark({ workspace: 'default', project: 'default', token: `local-token-${name}`, projectId: 'local', derive: true });
+  const localServer = await startFakeBarkpark({ workspace: 'default', project: 'default', token: `local-token-${name}`, projectId: 'local', derive: true, ...(onDisk ? { mediaDir: path.join(root, 'media') } : {}) });
   t.after(async () => { await localServer.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const store = createStore(path.join(root, 'profile'));
   const cloudOptions = { server: cloudServer.url, token: cloudServer.token, workspace: 'acme', project: 'notes', dataset: 'production', ...extra };
-  const localOptions = { server: localServer.url, token: localServer.token, workspace: 'default', project: 'default', dataset: 'production', assertOwned: async () => true, ...extra };
+  const localOptions = { server: localServer.url, token: localServer.token, workspace: 'default', project: 'default', dataset: 'production', assertOwned: async () => true, ...extra, ...(onDisk ? { mediaDir: localServer.mediaDir } : {}) };
   let clock = 1_000_000;
   return {
     store, localServer, cloudOptions, localOptions,
@@ -48,10 +50,10 @@ async function computer(t, cloudServer, name, extra = {}) {
     mediaFile: () => store.filePath(mediaName(PROFILE, cloudTarget(cloudOptions).scope)),
   };
 }
-async function setup(t, extra) {
+async function setup(t, extra, fake) {
   const cloudServer = await startFakeBarkpark({ workspace: 'acme', project: 'notes', token: 'cloud-token', derive: true });
   t.after(() => cloudServer.close());
-  return { cloudServer, laptop: await computer(t, cloudServer, 'laptop', extra) };
+  return { cloudServer, laptop: await computer(t, cloudServer, 'laptop', extra, fake) };
 }
 // The bytes behind a picture address on a fake (flat or scoped).
 const bytesAt = (server, src) => { const m = new URL(src).pathname.match(/\/media\/files\/(.+)$/); return m ? server.media.get(decodeURIComponent(m[1]))?.bytes ?? null : null; };
@@ -327,4 +329,231 @@ test('finding 7: a picture here the cloud refused once is sent by the next run, 
   const src = cloudServer.get('note', 'trip').blocks[0].src;
   assert.ok(bytesAt(cloudServer, src)?.equals(PICTURE), src);
   assert.equal(runner.status().last.media.missing, 0);
+});
+
+// ---- Cross-review 2 of #231 ------------------------------------------------------
+// One test per finding. Each fails on deec3b3f and passes with the fix.
+
+const para = (id, value) => ({ id, type: 'paragraph', content: [{ type: 'text', value }] });
+const SPINE = { title: 'Road trip', description: 'A plan for the family trip north.', style: 'article', tags: [{ tag: 'planning', strength: 80, rationale: 'the trip is part of household planning' }] };
+const paperFields = doc => { const { _id, _type, _rev, _updatedAt, body, body_html, body_html_sv, preview, main_tag, rev, ...rest } = doc; return structuredClone(rest); };
+// A local runtime whose reads of one note are watched: `after(response)` runs once a read has
+// been answered, before the caller sees it, so a save lands between that check and the write.
+const watching = (onRead) => async (url, init) => {
+  const response = await fetch(url, init);
+  if ((init?.method || 'GET') === 'GET' && /\/v1\/data\/doc\//.test(new URL(url).pathname)) await onRead(new URL(url).pathname);
+  return response;
+};
+
+for (const kind of ['paper', 'note']) {
+  test(`review 2, finding 1: a ${kind} saved here between the check and the write is never overwritten by the pull`, async t => {
+    const { cloudServer, laptop } = await setup(t);
+    const start = kind === 'paper' ? { ...SPINE, blocks: [para('p1', 'Pack')] } : { title: 'Trip', blocks: [para('p1', 'Pack')] };
+    const strip = kind === 'paper' ? paperFields : fields;
+    if (kind === 'paper') cloudServer.put('tag', 'planning', { title: 'planning' });
+    cloudServer.put(kind, 'trip', start);
+    assert.equal((await laptop.sync()).status, 'synced');
+    assert.equal(laptop.localServer.get(kind, 'trip').blocks[0].content[0].value, 'Pack');
+    laptop.tick();
+    cloudServer.put(kind, 'trip', { ...strip(cloudServer.get(kind, 'trip')), blocks: [para('p1', 'Pack'), image('i1', cloudServer.putMedia('coat.png', OTHER))] });
+    // The picture arrives; then the first read of the note here is answered, and the Paper saves right after it.
+    let downloaded = false, saved = false;
+    cloudServer.onMediaRead = () => { cloudServer.onMediaRead = null; downloaded = true; };
+    const local = localTarget(laptop.localOptions, watching(async pathname => {
+      if (!downloaded || saved || !pathname.endsWith(`/${kind}/trip`)) return;
+      saved = true;
+      laptop.localServer.put(kind, 'trip', { ...strip(laptop.localServer.get(kind, 'trip')), blocks: [para('p1', 'Pack light')] });
+    }));
+    const run = await syncOnce({ store: laptop.store, profileId: PROFILE, cloud: cloudTarget(laptop.cloudOptions), local, now: laptop.now });
+    assert.equal(run.status, 'synced', JSON.stringify(run.error));
+    assert.ok(saved, 'the save landed between the check and the write');
+    assert.equal(laptop.localServer.get(kind, 'trip').blocks[0].content[0].value, 'Pack light', 'the edit saved here is still here');
+    assert.ok(run.pull.held.some(h => h.docId === 'trip' && h.reason === 'local_changed'), JSON.stringify(run.pull.held));
+  });
+}
+
+test('review 2, finding 2: a replacement picture the cloud refuses keeps the working picture in the cloud note', async t => {
+  const { cloudServer, laptop } = await setup(t);
+  laptop.localServer.put('note', 'trip', { title: 'Trip', blocks: [text('b1', 'Beach'), image('i1', laptop.localServer.putMedia('beach.png', PICTURE))] });
+  assert.equal((await laptop.sync()).status, 'synced');
+  const had = cloudServer.get('note', 'trip').blocks[1].src;
+  assert.ok(bytesAt(cloudServer, had)?.equals(PICTURE));
+  laptop.tick();
+  // The same block now shows another file here; the cloud refuses it.
+  const sunset = laptop.localServer.putMedia('sunset.png', OTHER);
+  laptop.localServer.put('note', 'trip', { ...fields(laptop.localServer.get('note', 'trip')), blocks: [text('b1', 'Beach, at sunset'), image('i1', sunset)] });
+  cloudServer.refuseNext(422, 'validation_failed', UPLOAD);
+  const run = await laptop.sync();
+  assert.equal(run.status, 'synced');
+  assert.deepEqual(run.media.skipped, [{ type: 'note', docId: 'trip', direction: 'up', reason: 'refused', status: 422 }]);
+  assert.equal(cloudServer.get('note', 'trip').blocks[0].text, 'Beach, at sunset');
+  assert.equal(cloudServer.get('note', 'trip').blocks[1].src, had, 'the cloud note still shows the picture that works');
+  assert.equal(laptop.localServer.get('note', 'trip').blocks[1].src, sunset, 'the note here keeps the new file');
+  // The next run sends the new file.
+  laptop.tick();
+  assert.equal((await laptop.sync()).status, 'synced');
+  assert.ok(bytesAt(cloudServer, cloudServer.get('note', 'trip').blocks[1].src)?.equals(OTHER));
+});
+
+test('review 2, finding 3: a picture waiting to go up keeps its place here through a text edit from another computer', async t => {
+  const { cloudServer, laptop } = await setup(t);
+  const desktop = await computer(t, cloudServer, 'desktop');
+  const src = laptop.localServer.putMedia('beach.png', PICTURE);
+  laptop.localServer.put('note', 'trip', { title: 'Trip', blocks: [text('b1', 'Beach'), image('i1', src)] });
+  cloudServer.refuseNext(422, 'validation_failed', UPLOAD);
+  assert.equal((await laptop.sync()).status, 'synced');
+  assert.equal(cloudServer.get('note', 'trip').blocks[1].src, '');
+  // The desktop takes the note without its picture and edits the text only.
+  assert.equal((await desktop.sync()).status, 'synced');
+  desktop.tick();
+  desktop.localServer.put('note', 'trip', { ...fields(desktop.localServer.get('note', 'trip')), blocks: [text('b1', 'Beach, from the desk'), desktop.localServer.get('note', 'trip').blocks[1]] });
+  assert.equal((await desktop.sync()).status, 'synced');
+  // The laptop's next run: the pull brings the text, the picture stays, and the upload goes through.
+  laptop.tick();
+  const run = await laptop.sync();
+  assert.equal(run.status, 'synced');
+  const here = laptop.localServer.get('note', 'trip');
+  assert.equal(here.blocks[0].text, 'Beach, from the desk');
+  assert.equal(here.blocks[1].src, src, 'the picture waiting to go up is still in the note here');
+  const cloudNote = cloudServer.get('note', 'trip');
+  assert.equal(cloudNote.blocks[0].text, 'Beach, from the desk');
+  assert.ok(bytesAt(cloudServer, cloudNote.blocks[1].src)?.equals(PICTURE), 'and it reached the cloud');
+  assert.deepEqual(run.media.missing, []);
+  desktop.tick();
+  assert.equal((await desktop.sync()).status, 'synced');
+  assert.ok(bytesAt(desktop.localServer, desktop.localServer.get('note', 'trip').blocks[1].src)?.equals(PICTURE), 'the desktop gets it too');
+});
+
+test('review 2, finding 4: a picture Barkpark redirects to object storage (302) is fetched there without the token, within the same limits', async t => {
+  const { cloudServer, laptop } = await setup(t, { maxMediaBytes: 1 * MiB });
+  // The signed address: another server on 127.0.0.1, as an S3 bucket would be.
+  const asked = [];
+  const bucket = http.createServer((req, res) => {
+    asked.push({ path: req.url, authorization: req.headers.authorization ?? null });
+    if (req.url.startsWith('/huge.png')) { res.writeHead(200, { 'content-type': 'image/png', 'content-length': 2 * MiB }); return res.end(Buffer.alloc(2 * MiB, 1)); }
+    res.writeHead(200, { 'content-type': 'image/png', 'content-length': PICTURE.length });
+    res.end(PICTURE);
+  });
+  await new Promise(resolve => bucket.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { bucket.closeAllConnections?.(); bucket.close(() => resolve()); }));
+  const base = `http://127.0.0.1:${bucket.address().port}`;
+  cloudServer.put('note', 'a-photo', { title: 'Photo', blocks: [image('i1', cloudServer.redirectMedia('s3.png', `${base}/s3.png?X-Amz-Signature=abc`)), image('i2', cloudServer.redirectMedia('huge.png', `${base}/huge.png?X-Amz-Signature=def`))] });
+  cloudServer.put('note', 'b-plain', { title: 'Plain', blocks: [text('b1', 'Words')] });
+  const run = await laptop.sync();
+  assert.equal(run.status, 'synced', JSON.stringify(run.error));
+  const here = laptop.localServer.get('note', 'a-photo');
+  assert.ok(bytesAt(laptop.localServer, here.blocks[0].src)?.equals(PICTURE), here.blocks[0].src);
+  assert.deepEqual(run.media.skipped, [{ type: 'note', docId: 'a-photo', direction: 'down', reason: 'too_large' }], 'the size limit holds behind the redirect');
+  assert.equal(laptop.localServer.get('note', 'b-plain').blocks[0].text, 'Words', 'the next note arrived');
+  assert.ok(asked.length >= 2);
+  assert.ok(asked.every(a => a.authorization === null), 'the Barkpark token never goes to the bucket');
+});
+
+test('review 2, finding 5: a library file whose bytes are gone here is not reported as fetched while it still answers 404', async t => {
+  const { cloudServer, laptop } = await setup(t);
+  const cloudSrc = cloudServer.putMedia('harbour.png', PICTURE);
+  cloudServer.put('note', 'harbour', { title: 'Harbour', blocks: [text('b1', 'Boats'), image('i1', cloudSrc)] });
+  assert.equal((await laptop.sync()).status, 'synced');
+  const localSrc = laptop.localServer.get('note', 'harbour').blocks[1].src;
+  // The row stays and the bytes are gone: an upload of the same bytes dedupes to the broken file.
+  laptop.localServer.loseMediaBlob(pathOf(localSrc));
+  laptop.tick();
+  cloudServer.put('note', 'harbour', { ...fields(cloudServer.get('note', 'harbour')), blocks: [text('b1', 'Boats at dusk'), cloudServer.get('note', 'harbour').blocks[1]] });
+  const run = await laptop.sync();
+  assert.equal(run.status, 'synced');
+  assert.equal(laptop.localServer.get('note', 'harbour').blocks[0].text, 'Boats at dusk');
+  assert.equal(run.media.downloaded, 0, 'nothing is reported as fetched');
+  assert.deepEqual(run.media.skipped, [{ type: 'note', docId: 'harbour', direction: 'down', reason: 'missing', status: 404 }]);
+  assert.equal(run.media.missing.length, 1, 'the note is still missing its picture');
+  assert.notEqual(laptop.localServer.get('note', 'harbour').blocks[1].src, localSrc, 'the note does not point at the file that answers 404');
+});
+
+test('review 2, finding 6: two cloud files with the same bytes in one note keep their own address after a text edit here', async t => {
+  const { cloudServer, laptop } = await setup(t);
+  const first = cloudServer.putMedia('first.png', PICTURE), second = cloudServer.putMedia('second.png', PICTURE);
+  cloudServer.put('note', 'a', { title: 'A', blocks: [text('b1', 'One'), image('i1', first), image('i2', second)] });
+  assert.equal((await laptop.sync()).status, 'synced');
+  laptop.tick();
+  const here = laptop.localServer.get('note', 'a');
+  laptop.localServer.put('note', 'a', { ...fields(here), blocks: [text('b1', 'One, edited'), here.blocks[1], here.blocks[2]] });
+  assert.equal((await laptop.sync()).status, 'synced');
+  const cloudA = cloudServer.get('note', 'a');
+  assert.equal(cloudA.blocks[0].text, 'One, edited');
+  assert.deepEqual(cloudA.blocks.slice(1).map(b => b.src), [first, second], 'each block keeps its own cloud file');
+});
+
+test('review 2, finding 7: a save here during a picture retry keeps the picture in the queue until the note is written with it', async t => {
+  const { cloudServer, laptop } = await setup(t);
+  const later = `${cloudServer.url}/media/files/later.png`;
+  cloudServer.put('note', 'harbour', { title: 'Harbour', blocks: [image('i1', later), text('b1', 'Boats')] });
+  const runner = laptop.runner();
+  assert.equal((await runner.run()).status, 'synced');
+  assert.equal(runner.status().last.media.missing, 1);
+  // The picture appears; the retry fetches it, and the note is saved here meanwhile.
+  cloudServer.putMedia('later.png', PICTURE);
+  cloudServer.onMediaRead = () => {
+    cloudServer.onMediaRead = null;
+    const now = laptop.localServer.get('note', 'harbour');
+    laptop.localServer.put('note', 'harbour', { ...fields(now), blocks: [now.blocks[0], text('b1', 'Boats at dawn')] });
+  };
+  laptop.tick();
+  assert.equal((await runner.run()).status, 'synced');
+  assert.equal(laptop.localServer.get('note', 'harbour').blocks[1].text, 'Boats at dawn', 'the save is kept');
+  assert.equal(runner.status().last.media.missing, 1, 'the picture is still waiting');
+  // A quiet run writes the note here with the picture.
+  laptop.tick();
+  assert.equal((await runner.run()).status, 'synced');
+  const here = laptop.localServer.get('note', 'harbour');
+  assert.ok(here.blocks[0].src.startsWith(laptop.localServer.url + '/media/files/'), here.blocks[0].src);
+  assert.ok(bytesAt(laptop.localServer, here.blocks[0].src)?.equals(PICTURE));
+  assert.equal(here.blocks[1].text, 'Boats at dawn');
+  assert.equal(runner.status().last.media.missing, 0);
+});
+
+test('review 2, finding 8: the fake dedupes within one workspace, project and dataset, as Barkpark does', async t => {
+  const server = await startFakeBarkpark({ workspace: 'default', project: 'notes', token: 'tok' });
+  t.after(() => server.close());
+  const post = async route => {
+    const form = new FormData();
+    form.append('file', new Blob([PICTURE], { type: 'image/png' }), 'a.png');
+    form.append('sourceId', sourceIdOf(sha1(PICTURE)));
+    const response = await fetch(server.url + route, { method: 'POST', headers: { authorization: 'Bearer tok' }, body: form });
+    return { status: response.status, data: await response.json() };
+  };
+  const flat = await post('/v1/media/production/upload');
+  assert.equal(flat.status, 201);
+  assert.deepEqual(server.mediaScope(flat.data.result.path), { workspace: 'default', project: 'default', dataset: 'production' });
+  // Same workspace and dataset name, another project: another library.
+  const scoped = await post('/w/default/p/notes/v1/media/production/upload');
+  assert.equal(scoped.status, 201, JSON.stringify(scoped.data));
+  const got = await fetch(server.url + scoped.data.result.url, { headers: { authorization: 'Bearer tok' } });
+  assert.equal(got.status, 200);
+  assert.ok(Buffer.from(await got.arrayBuffer()).equals(PICTURE));
+  assert.equal((await post('/w/default/p/notes/v1/media/production/upload')).status, 200, 'and within that project it dedupes');
+});
+
+test('review 2, cost: a text edit in a note with eight 4 MiB pictures reads none of them again; a picture changed on disk is read and sent', async t => {
+  const { cloudServer, laptop } = await setup(t, {}, { onDisk: true });
+  const pictures = Array.from({ length: 8 }, (_, i) => { const bytes = Buffer.alloc(4 * MiB, i + 1); bytes.write('\x89PNG\r\n\x1a\n'); return bytes; });
+  const blocks = [text('b1', 'Album'), ...pictures.map((bytes, i) => image(`i${i}`, laptop.localServer.putMedia(`p${i}.png`, bytes)))];
+  laptop.localServer.put('note', 'album', { title: 'Album', blocks });
+  assert.equal((await laptop.sync()).status, 'synced');
+  assert.equal(cloudServer.uploads.length, 8);
+  laptop.tick();
+  laptop.localServer.put('note', 'album', { ...fields(laptop.localServer.get('note', 'album')), blocks: [text('b1', 'Album, captioned'), ...laptop.localServer.get('note', 'album').blocks.slice(1)] });
+  const before = laptop.localServer.mediaBytesServed;
+  assert.equal((await laptop.sync()).status, 'synced');
+  const read = laptop.localServer.mediaBytesServed - before;
+  t.diagnostic(`bytes read from the local library for a text edit: ${read}`);
+  assert.equal(read, 0, `read ${read} bytes`);
+  assert.equal(cloudServer.get('note', 'album').blocks[0].text, 'Album, captioned');
+  // One picture's bytes change on disk at the same path: its stat changes, so it is read and sent again.
+  laptop.tick();
+  const changed = Buffer.from(pictures[3]); changed.write('retouched', 100);
+  fs.writeFileSync(path.join(laptop.localServer.mediaDir, 'p3.png'), changed);
+  laptop.localServer.put('note', 'album', { ...fields(laptop.localServer.get('note', 'album')), blocks: [text('b1', 'Album, retouched'), ...laptop.localServer.get('note', 'album').blocks.slice(1)] });
+  const again = laptop.localServer.mediaBytesServed;
+  assert.equal((await laptop.sync()).status, 'synced');
+  assert.ok(laptop.localServer.mediaBytesServed - again <= 2 * 4 * MiB, 'only the changed picture is read');
+  assert.ok(bytesAt(cloudServer, cloudServer.get('note', 'album').blocks[4].src)?.equals(changed), 'and the cloud shows its new bytes');
 });

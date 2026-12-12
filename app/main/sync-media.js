@@ -12,9 +12,15 @@
 //   shows it.
 // - Writing a note here (`write`) fetches each cloud picture it names into the
 //   local runtime's own library and writes the note with the local address. The
-//   fetch comes first; then the note here is read again, and if it changed since
-//   the caller checked it (`ifLocalRev`), nothing is written (`sync_local_moved`):
-//   a note saved while its picture downloads is never overwritten.
+//   fetch comes first; the write itself is then fenced on the rev the caller
+//   checked (`ifLocalRev`, sync-pull.js `localTarget.write`: a compare-and-swap on
+//   the local runtime), so a note saved while its picture downloads, or right
+//   before the write, is never overwritten (`sync_local_moved`; the next run tries again).
+// - A picture is found by its place in the note (field path, blocks by id). Where the
+//   cloud did not change the picture in a place since the last sync (the base copy,
+//   sync-pull.js) and the note here shows another local file there (one not sent yet),
+//   a write here keeps the file here; and a picture here that can't be sent keeps the
+//   cloud picture its place showed. Sync never removes a picture that works, on either side.
 // - Uploads use Barkpark's v1 media upload: multipart `file` and
 //   `sourceId=barkdown-sha1:<sha1>`. Dedupe is always on there, so the same bytes
 //   are one file however often they are sent. The cloud upload names the
@@ -24,7 +30,14 @@
 //   as its editor uploads do (media-origins.js redirects them after a move).
 // - A media answer is streamed into a temporary file and hashed on the way, never
 //   held whole in memory: over the size limit, or not a picture, it is refused
-//   as it arrives. Error bodies are not read.
+//   as it arrives. Error bodies are not read. A redirect (Barkpark sends a file kept
+//   in object storage to a signed address) is followed, a few hops at most, with the
+//   same limits; the token goes to Barkpark's own origin only.
+// - A file in this computer's library that is only checked is hashed as it streams,
+//   with no temporary file, and its hash is kept with the file's stat on disk (size,
+//   mtime, inode) when the runtime's media folder is known: an unchanged file is not
+//   read again. A deduped local upload (`existing`) is read back before the note is
+//   pointed at it, as Barkpark dedupes on the row even when its bytes are gone.
 // - Both sides of every picture are remembered in the profile's sync state (by
 //   path, never by port: the runtime's port changes), and which cloud file each
 //   note showed. A remembered picture is checked once per run (its bytes here
@@ -47,7 +60,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { stateName, internals } = require('./sync-pull');
+const { stateName, baseName, internals } = require('./sync-pull');
 const { isObject, fail } = internals;
 
 const VERSION = 2;
@@ -59,6 +72,8 @@ const SLUG = '[A-Za-z0-9][A-Za-z0-9_-]*';
 const MEDIA_PATH = new RegExp(`^(?:/w/${SLUG}/p/${SLUG})?/media/files/[^?#]+$`);
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
 const PICTURE_TYPE = /^image\/[a-z0-9.+-]+$/;
+const REDIRECT = new Set([301, 302, 303, 307, 308]);
+const MAX_HOPS = 3;
 // Barkpark's source id: [A-Za-z0-9][A-Za-z0-9._:-]{0,199} (MediaFile.valid_source_id?/1). The bytes name the picture on every computer.
 const sourceIdOf = hash => `barkdown-sha1:${hash}`;
 const enc = encodeURIComponent;
@@ -81,25 +96,35 @@ function cloudRef(src, server) {
 
 // Every picture address in a document's own fields: blocks of type `image`, and
 // any nested `{ type: 'image', src }` (a callout's media). Derived renderings are
-// strings and are left alone; the server derives them again on write.
-async function mapPictures(value, fn) {
-  if (Array.isArray(value)) { const out = []; for (const item of value) out.push(await mapPictures(item, fn)); return out; }
+// strings and are left alone; the server derives them again on write. `fn(src, place)`:
+// `place` names where the picture sits (its field path, a block by its id), the same
+// on every computer and in the base copy.
+const step = (item, index) => { const id = isObject(item) ? item.id ?? item._key : null; return typeof id === 'string' && id ? '#' + id : index; };
+async function mapPictures(value, fn, at) {
+  if (Array.isArray(value)) { const out = []; for (const [i, item] of value.entries()) out.push(await mapPictures(item, fn, [...at, step(item, i)])); return out; }
   if (!isObject(value)) return value;
   const out = {};
-  for (const [key, item] of Object.entries(value)) out[key] = await mapPictures(item, fn);
-  if (out.type === 'image' && typeof out.src === 'string' && out.src) out.src = await fn(out.src);
+  for (const [key, item] of Object.entries(value)) out[key] = await mapPictures(item, fn, [...at, key]);
+  if (out.type === 'image' && typeof out.src === 'string') out.src = await fn(out.src, JSON.stringify(at));
   return out;
 }
 async function mapDocument(doc, fn) {
   if (!isObject(doc)) return doc;
   const out = {};
-  for (const [key, value] of Object.entries(doc)) out[key] = key.startsWith('_') ? value : await mapPictures(value, fn);
+  for (const [key, value] of Object.entries(doc)) out[key] = key.startsWith('_') ? value : await mapPictures(value, fn, [key]);
+  return out;
+}
+// The picture in each place of a document (or of a base copy's content): place -> src.
+async function placesOf(doc) {
+  const out = new Map();
+  await mapDocument(doc, (src, place) => { out.set(place, src); return src; });
   return out;
 }
 
 // Stops the run: the other side is out of reach, failing, or refuses this token.
-// A 403 is about one file (Barkpark's per-file access check), so it skips that picture only.
-const stopsRun = error => error?.code === 'sync_transport' || (error?.code === 'sync_http' && (error.status === 401 || error.status >= 500));
+// A 403 is about one file (Barkpark's per-file access check), so it skips that picture only;
+// so does any answer from the storage a redirect led to (`elsewhere`), which is not Barkpark.
+const stopsRun = error => error?.code === 'sync_transport' || (error?.code === 'sync_http' && !error.elsewhere && (error.status === 401 || error.status >= 500));
 
 // An answer's body is let go unread.
 function discard(response) { try { response.body?.cancel().catch(() => {}); } catch {} }
@@ -146,31 +171,71 @@ function uploadedPath(data, origin, filesPrefix) {
 }
 
 // Media requests against one Barkpark: read a file's bytes into a temporary file, upload one.
-// `uploadRoute` is the v1 upload this library takes pictures through.
-function mediaClient({ server, token, uploadRoute, maxBytes = MAX_BYTES }, fetchImpl, before = async () => {}) {
+// `uploadRoute` is the v1 upload this library takes pictures through. `filesDir`: the
+// runtime's own media folder (BARKPARK_MEDIA_DIR), for a local runtime whose files sync may stat.
+function mediaClient({ server, token, uploadRoute, maxBytes = MAX_BYTES, filesDir = null }, fetchImpl, before = async () => {}) {
   const origin = parse(server).origin;
   const filesPrefix = (String(uploadRoute).match(/^(\/w\/[^/]+\/p\/[^/]+)\//) || [])[1] || '';
   const request = async (url, init) => {
     try { return await fetchImpl(url, init); } catch (error) { fail('transport', 'Barkpark could not be reached', { cause: error?.name }); }
   };
+  // A GET that follows redirects itself: the token only to Barkpark's origin, and what
+  // answers elsewhere (a signed object-storage address) is about this picture only.
+  async function get(pathname, signal) {
+    let url = new URL(origin + pathname), elsewhere = false;
+    let response = await request(url.href, { method: 'GET', redirect: 'manual', headers: { authorization: 'Bearer ' + token }, signal });
+    for (let hops = 0; REDIRECT.has(response.status); hops++) {
+      let next = null;
+      try { next = new URL(response.headers.get('location') || '', url); } catch {}
+      discard(response);
+      if (hops >= MAX_HOPS || !next || !/^https?:$/.test(next.protocol)) fail('http', `Barkpark answered ${response.status}`, { status: response.status, elsewhere });
+      url = next; elsewhere = url.origin !== origin;
+      try { response = await fetchImpl(url.href, { method: 'GET', redirect: 'manual', headers: elsewhere ? {} : { authorization: 'Bearer ' + token }, signal }); } catch (error) {
+        if (!elsewhere) fail('transport', 'Barkpark could not be reached', { cause: error?.name });
+        fail('media_unreachable', 'The storage the picture is kept in could not be reached', { cause: error?.name });
+      }
+    }
+    if (!response.ok) { discard(response); fail('http', `${elsewhere ? 'The picture storage' : 'Barkpark'} answered ${response.status}`, { status: response.status, ...(elsewhere ? { elsewhere } : {}) }); }
+    return { response, elsewhere };
+  }
   return {
     origin,
+    // The file behind a flat library address on this computer's disk, or null.
+    fileOf(pathname) {
+      const m = filesDir ? /^\/media\/files\/(.+)$/.exec(pathname) : null;
+      let rel = null;
+      try { rel = m ? decodeURIComponent(m[1]) : null; } catch {}
+      if (!rel || rel.includes('\\') || rel.split('/').some(part => !part || part === '.' || part === '..')) return null;
+      return path.join(filesDir, ...rel.split('/'));
+    },
     // `{ file, sha1, size, mime, dispose }`: the bytes are on disk, hashed on the way in.
-    async read(pathname) {
+    // `keep: false` only hashes them: no temporary file (`file` is null).
+    async read(pathname, { keep = true } = {}) {
       await before();
-      const response = await request(origin + pathname, { method: 'GET', redirect: 'error', headers: { authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(60000) });
-      if (!response.ok) { discard(response); fail('http', `Barkpark answered ${response.status}`, { status: response.status }); }
+      const { response, elsewhere } = await get(pathname, AbortSignal.timeout(60000));
       const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
       if (!PICTURE_TYPE.test(mime)) { discard(response); fail('media_type', 'The file is not a picture'); }
       if (Number(response.headers.get('content-length')) > maxBytes) { discard(response); fail('media_too_large', 'The picture is too large to sync'); }
+      const hash = crypto.createHash('sha1');
+      let size = 0, whole;
+      // A storage elsewhere that drops the answer is about this picture, not the run.
+      const body = async onChunk => {
+        try { return await readBody(response, maxBytes, onChunk); } catch (error) {
+          if (elsewhere && error?.code === 'sync_transport') fail('media_unreachable', 'The storage the picture is kept in could not be reached', { cause: error.cause });
+          throw error;
+        }
+      };
+      if (!keep) {
+        whole = await body(chunk => { hash.update(chunk); size += chunk.byteLength; });
+        if (!whole) fail('media_too_large', 'The picture is too large to sync');
+        return { file: null, sha1: hash.digest('hex'), size, mime, dispose: () => {} };
+      }
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-sync-media-'));
       const dispose = () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
       const file = path.join(dir, 'picture');
-      const hash = crypto.createHash('sha1');
-      let size = 0, whole;
       const handle = await fs.promises.open(file, 'w');
       try {
-        whole = await readBody(response, maxBytes, async chunk => { hash.update(chunk); size += chunk.byteLength; await handle.write(chunk); });
+        whole = await body(async chunk => { hash.update(chunk); size += chunk.byteLength; await handle.write(chunk); });
       } catch (error) { await handle.close().catch(() => {}); dispose(); throw error; }
       await handle.close();
       if (!whole) { dispose(); fail('media_too_large', 'The picture is too large to sync'); }
@@ -187,7 +252,8 @@ function mediaClient({ server, token, uploadRoute, maxBytes = MAX_BYTES }, fetch
         const code = isObject(data?.error) && typeof data.error.code === 'string' && /^[a-z_]+$/.test(data.error.code) ? data.error.code : null;
         fail('http', `Barkpark answered ${response.status}${code ? ' (' + code + ')' : ''}`, { status: response.status, serverCode: code });
       }
-      return uploadedPath(data, origin, filesPrefix);
+      // `existing`: the library already had these bytes (or this sourceId) and stored nothing.
+      return { path: uploadedPath(data, origin, filesPrefix), existing: data?.existing === true };
     },
   };
 }
@@ -197,7 +263,14 @@ const cloudUploadRoute = scope => `/w/${enc(scope.workspace)}/p/${enc(scope.proj
 const localUploadRoute = scope => `/v1/media/${enc(scope.dataset)}/upload`;
 
 const docKey = doc => JSON.stringify([doc._type, doc._id]);
-const fresh = () => ({ version: VERSION, local: {}, cloud: {}, docs: {}, missing: {} });
+// `hashes`: path here -> { stat, sha1 }, the hash of a file taken while its stat on disk was `stat`.
+const fresh = () => ({ version: VERSION, local: {}, cloud: {}, docs: {}, missing: {}, hashes: {} });
+
+// A file's size, mtime and inode, or null when it is not a file this computer can stat.
+async function statOf(file) {
+  if (!file) return null;
+  try { const s = await fs.promises.stat(file, { bigint: true }); return s.isFile() ? { key: `${s.size}:${s.mtimeNs}:${s.ino}`, size: Number(s.size) } : null; } catch { return null; }
+}
 
 // The local runtime as sync sees it, with pictures in cloud addresses. `local`
 // is a local target (sync-pull.js), `cloud` a cloud target (sync-push.js); each
@@ -208,7 +281,7 @@ function withMedia(local, cloud, { store, profileId, report = newReport() }) {
   const load = () => {
     const saved = store.readJson(name, null);
     if (!isObject(saved) || !isObject(saved.local) || !isObject(saved.cloud)) return fresh();
-    if (saved.version === VERSION && isObject(saved.docs) && isObject(saved.missing)) return saved;
+    if (saved.version === VERSION && isObject(saved.docs) && isObject(saved.missing)) return { ...saved, hashes: isObject(saved.hashes) ? saved.hashes : {} };
     // Version 1 kept both sides only; every entry is checked again before it is used.
     if (saved.version === 1) return { ...fresh(), local: saved.local, cloud: saved.cloud };
     return fresh();
@@ -234,20 +307,34 @@ function withMedia(local, cloud, { store, profileId, report = newReport() }) {
   };
 
   // Each run reads a remembered file here once: `{ sha1 }`, or `{ error }` when it can't be read.
+  // A file whose stat on disk is the one its hash was taken with is not read at all.
   const checked = new Map();
   async function readHere(pathname) {
     if (checked.has(pathname)) return checked.get(pathname);
+    const disk = await statOf(local.media.fileOf?.(pathname));
+    const cached = state.hashes[pathname];
+    if (disk && cached?.stat === disk.key) { checked.set(pathname, { sha1: cached.sha1 }); return checked.get(pathname); }
     let file = null;
-    try { file = await local.media.read(pathname); } catch (error) {
+    try { file = await local.media.read(pathname, { keep: false }); } catch (error) {
       if (error?.code === 'sync_transport' || error?.code === 'sync_target_owner' || stopsRun(error)) throw localSide(error);
+      if (cached) { delete state.hashes[pathname]; save(); }
       checked.set(pathname, { sha1: null, error });
       return checked.get(pathname);
     }
-    file.dispose();
+    // Kept only when the file on disk is the one that was served (its size); else read each run, as before.
+    if (disk && disk.size === file.size) { state.hashes[pathname] = { stat: disk.key, sha1: file.sha1 }; save(); }
+    else if (cached) { delete state.hashes[pathname]; save(); }
     checked.set(pathname, { sha1: file.sha1 });
     return checked.get(pathname);
   }
   const hashHere = async pathname => (await readHere(pathname)).sha1;
+
+  // What the cloud note showed in each place when it was last synced: its base copy
+  // (sync-pull.js), read once per note and pass. place -> src, empty for a note never synced.
+  const shownIn = doc => {
+    let places = null;
+    return async place => (places ??= await placesOf(store.readJson(baseName(profileId, cloud.scope, docKey(doc)), null)?.content ?? null)).get(place);
+  };
 
   // Pictures that failed in this run are not tried again for every note that names them.
   const failed = new Map();
@@ -289,8 +376,9 @@ function withMedia(local, cloud, { store, profileId, report = newReport() }) {
 
   // A local picture, as the cloud holds it. Uploads it when the cloud lacks these bytes.
   // Never returns a local address: a picture that can't be sent keeps the cloud file the
-  // note showed before, or goes up as an empty address.
-  async function toCloud(doc, src, pass) {
+  // note showed for it, else the cloud picture its place showed (a picture being replaced),
+  // else goes up as an empty address. `shownAt(place)`: the cloud note's picture there (shownIn).
+  async function toCloud(doc, src, pass, place, shownAt) {
     // A cloud address stays as it is, even for a cloud on this machine (a picture whose fetch was skipped).
     const pathname = cloudRef(src, cloud.media.origin) ? null : localPath(src);
     if (!pathname) return src;
@@ -299,14 +387,20 @@ function withMedia(local, cloud, { store, profileId, report = newReport() }) {
     if (state.docs[docKey(doc)]?.foreign.includes(src)) return src;
     const pinned = state.docs[docKey(doc)]?.pins[pathname] ?? null;
     const previous = pinned ?? state.local[pathname]?.ref ?? null;
-    if (skippedBefore(doc, 'up', src, pass)) return previous ?? '';
+    const shown = async () => { const there = await shownAt(place); return cloudRef(there, cloud.media.origin) ? there : null; };
+    const kept = async () => previous ?? await shown() ?? '';
+    if (skippedBefore(doc, 'up', src, pass)) return kept();
     const { sha1: current, error: unreadable } = await readHere(pathname);
     if (unreadable) {
       // Gone or unreadable here: the cloud keeps the picture this note showed, or none.
       if (previous) return pin(doc, pathname, previous);
       skip(doc, 'up', src, unreadable, pass);
-      return '';
+      return kept();
     }
+    // The cloud file this place showed, when it holds these very bytes: two blocks with the
+    // same bytes (one file here) keep their own cloud files, and nothing changes in the cloud.
+    const there = await shown();
+    if (there && state.cloud[there]?.sha1 === current) return there;
     if (pinned && state.cloud[pinned]?.sha1 === current) return pinned;
     const known = state.local[pathname];
     if (known && known.sha1 === current) return pin(doc, pathname, known.ref);
@@ -316,7 +410,7 @@ function withMedia(local, cloud, { store, profileId, report = newReport() }) {
     try { file = await local.media.read(pathname); } catch (error) {
       if (error?.code === 'sync_transport' || error?.code === 'sync_target_owner' || stopsRun(error)) throw localSide(error);
       skip(doc, 'up', src, error, pass);
-      return previous ?? '';
+      return kept();
     }
     try {
       checked.set(pathname, { sha1: file.sha1 });
@@ -324,9 +418,9 @@ function withMedia(local, cloud, { store, profileId, report = newReport() }) {
       try { uploaded = await cloud.media.upload({ file: file.file, mime: file.mime, name: fileName(pathname, file.mime), sourceId: sourceIdOf(file.sha1) }); } catch (error) {
         if (stopsRun(error) || error?.code === 'sync_invalid_response') throw error;
         skip(doc, 'up', src, error, pass);
-        return previous ?? '';
+        return kept();
       }
-      const ref = cloud.media.origin + uploaded;
+      const ref = cloud.media.origin + uploaded.path;
       report.uploaded++;
       remember(pathname, ref, file.sha1);
       save();
@@ -363,23 +457,36 @@ function withMedia(local, cloud, { store, profileId, report = newReport() }) {
         remember(candidate, ref, file.sha1); save(); pin(doc, candidate, ref);
         return local.media.origin + candidate;
       }
-      let pathname;
-      try { pathname = await local.media.upload({ file: file.file, mime: file.mime, name: fileName(new URL(ref).pathname, file.mime), sourceId: sourceIdOf(file.sha1) }); } catch (error) {
+      let uploaded;
+      try { uploaded = await local.media.upload({ file: file.file, mime: file.mime, name: fileName(new URL(ref).pathname, file.mime), sourceId: sourceIdOf(file.sha1) }); } catch (error) {
         if (stopsRun(error) || error?.code === 'sync_invalid_response' || error?.code === 'sync_target_owner') throw localSide(error);
         skip(doc, 'down', src, error, pass);
         return src;
       }
+      const pathname = uploaded.path;
+      if (uploaded.existing) {
+        // A deduped upload names a file the library already had, whose bytes may be gone
+        // (Barkpark dedupes on the row): the note points there only once it reads back.
+        checked.delete(pathname);
+        const back = await readHere(pathname);
+        if (back.sha1 !== file.sha1) { skip(doc, 'down', src, back.error ?? { code: 'sync_media_mismatch' }, pass); return src; }
+      } else checked.set(pathname, { sha1: file.sha1 });
       report.downloaded++;
-      checked.set(pathname, { sha1: file.sha1 });
       remember(pathname, ref, file.sha1); save(); pin(doc, pathname, ref);
       return local.media.origin + pathname;
     } finally { file.dispose(); }
   }
 
-  // The rev the note here has now; a write waits for it to be the one the caller checked.
-  async function unmoved(type, id, ifLocalRev) {
-    const now = await local.getDocument(type, id);
-    if ((now?._rev ?? null) !== ifLocalRev) fail('local_moved', 'The note changed on this computer while its pictures were copied');
+  // The file here a place keeps through a write from the cloud: the note here shows a local
+  // file there that is not that cloud picture's copy (one waiting to go up, or replacing the
+  // cloud's), and the cloud did not change that place since the last sync. Else null.
+  async function waiting(doc, place, src, mine, shownAt) {
+    const here = mine.get(place), pathname = localPath(here);
+    if (!pathname || here === src || src !== await shownAt(place)) return null;
+    const entry = state.docs[docKey(doc)];
+    if (entry?.foreign.includes(here)) return null;
+    if (src && (entry?.pins[pathname] === src || state.local[pathname]?.ref === src || state.cloud[src]?.path === pathname)) return null;
+    return here;
   }
 
   return {
@@ -387,23 +494,37 @@ function withMedia(local, cloud, { store, profileId, report = newReport() }) {
     async getDocument(type, id) {
       const doc = await local.getDocument(type, id);
       if (!doc) return doc;
-      const pass = { skipped: false };
-      const out = await mapDocument(doc, src => toCloud(doc, src, pass));
+      const pass = { skipped: false }, shownAt = shownIn(doc);
+      const out = await mapDocument(doc, (src, place) => toCloud(doc, src, pass, place, shownAt));
       settle(doc, 'up', pass);
       return out;
     },
     // `ifLocalRev`: the rev of the note here (null: none) the caller checked before
-    // writing. It is checked again after the pictures are fetched, right before the write.
+    // writing. A note already past it is not fetched for; the local runtime then writes
+    // only onto that rev (a compare-and-swap, sync-pull.js), so a save while the pictures
+    // are fetched, or just before the write, fails it as `sync_local_moved`.
     async write(doc, options = {}) {
-      const { ifLocalRev, ...rest } = options;
-      const pass = { skipped: false };
-      const here = await mapDocument(doc, src => toLocal(doc, src, pass));
+      ready();
+      const now = await local.getDocument(doc._type, doc._id);
+      if (options.ifLocalRev !== undefined && (now?._rev ?? null) !== options.ifLocalRev) fail('local_moved', 'The note changed on this computer while its pictures were copied');
+      const pass = { skipped: false }, mine = await placesOf(now), shownAt = shownIn(doc);
+      let kept = false;
+      const here = await mapDocument(doc, async (src, place) => {
+        const file = await waiting(doc, place, src, mine, shownAt);
+        if (file === null) return toLocal(doc, src, pass);
+        kept = true;
+        return file;
+      });
+      await local.write(here, options);
+      // Only a note written with its pictures leaves the queue.
       settle(doc, 'down', pass);
-      if (ifLocalRev !== undefined) await unmoved(doc._type, doc._id, ifLocalRev);
-      return local.write(here, rest);
+      // `keptHere`: the note here still shows a picture the cloud note lacks, so the caller
+      // does not record it as in sync (sync-pull.js), and the push sends it.
+      return kept ? { keptHere: true } : undefined;
     },
     // Notes here still showing a cloud address for a picture that could not be fetched:
-    // fetch again, and write the local address, fenced on the note's rev. Returns the notes written.
+    // fetch again, and write the local address, fenced on the note's rev. A note saved
+    // meanwhile stays in the queue. Returns the notes written.
     async retryPictures() {
       ready();
       const written = [];
@@ -413,11 +534,11 @@ function withMedia(local, cloud, { store, profileId, report = newReport() }) {
         if (!doc) { delete missing.down; if (!missing.up) delete state.missing[key]; save(); continue; }
         const pass = { skipped: false };
         const here = await mapDocument(doc, src => toLocal(doc, src, pass, { fromCloud: false }));
+        if (JSON.stringify(here) !== JSON.stringify(doc)) {
+          try { await local.write(here, { ifLocalRev: doc._rev ?? null }); } catch (error) { if (error?.code === 'sync_local_moved') continue; throw error; }
+          written.push({ type: doc._type, docId: doc._id });
+        }
         settle(doc, 'down', pass);
-        if (JSON.stringify(here) === JSON.stringify(doc)) continue;
-        try { await unmoved(doc._type, doc._id, doc._rev ?? null); } catch (error) { if (error?.code === 'sync_local_moved') continue; throw error; }
-        await local.write(here);
-        written.push({ type: doc._type, docId: doc._id });
       }
       return written;
     },

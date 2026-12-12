@@ -381,8 +381,9 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     for (const change of internals.unreportedPapers(state, await local.revs(PAPER), entry => entry.localRev, since)) keys.set(keyOf(change), { type: change.type, docId: change.doc_id });
   }
   for (const [key, held] of Object.entries(state.held)) keys.set(key, { type: held.type, docId: held.docId });
-  // Notes whose pictures could not be sent: offered again on every run, though they did not change (sync-media.js).
-  for (const { type, docId } of typeof local.retryKeys === 'function' ? local.retryKeys() : []) { const key = keyOf({ type, doc_id: docId }); if (!keys.has(key)) keys.set(key, { type, docId, retry: true }); }
+  // Notes whose pictures could not be sent: offered again on every run, though they did not change (sync-media.js),
+  // also when the local feed names them for a write sync itself made (a pull keeping a picture that waits to go up).
+  for (const { type, docId } of typeof local.retryKeys === 'function' ? local.retryKeys() : []) { const key = keyOf({ type, doc_id: docId }); keys.set(key, { ...(keys.get(key) ?? { type, docId }), retry: true }); }
 
   // Phase 1: the cloud.
   const outcomes = [];

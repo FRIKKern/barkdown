@@ -18,7 +18,7 @@ const { SourceDriver, validate: validateLocal } = require('./local-barkpark-sour
 const { createUnsavedWords } = require('./paper-unsaved');
 const crypto = require('crypto');
 const credentialDurability = require('./credential-durability').createCredentialDurability({ safeStorage, sessionData: () => app.getPath('sessionData') });
-let runtimeReadyHook = null, portable = null, migrationSwitch = null, profileRegistry = null, profileService = null, profileGate = null, profilePool = null, profileConnection = null, profileConnectionOwner = null, appSettingsStore = null, goalService = null;
+let runtimeReadyHook = null, portable = null, migrationSwitch = null, profileRegistry = null, profileService = null, profileGate = null, profilePool = null, profileConnection = null, profileConnectionOwner = null, profileMediaDir = null, appSettingsStore = null, goalService = null;
 // Profiles are the ordinary launch (legacy retirement R2, D-profiles-default). `--legacy` keeps the
 // single legacy library for development tours until R4 removes it; `--profiles` is accepted and means nothing more.
 const PROFILE_MODE = !process.argv.includes('--legacy');
@@ -243,7 +243,7 @@ function reconcileLocal() {
       const result = s.barkpark.local?.enabled ? await profilePool.select(profileId, { source: s.barkpark.local.source, writes: Boolean(s.barkpark.writes) }) : await profilePool.selectWithoutRuntime(profileId);
       if (runtimeReadyHook && result.connection?.server) await runtimeReadyHook(profileId, result.connection).catch(error => console.error(`[recovery] launch check failed: ${error.message}`));
       if (s.barkpark.local?.enabled && s.barkpark.local.source) rememberRuntime(s.barkpark.local.source);
-      profileConnection = result.connection; profileConnectionOwner = result.profileId; localStartupError = null; syncBarkparkEnv(); emitLocalStatus(localStatus());
+      profileConnection = result.connection; profileConnectionOwner = result.profileId; profileMediaDir = result.mediaDir ?? null; localStartupError = null; syncBarkparkEnv(); emitLocalStatus(localStatus());
       // Sync (P4 slice 6, #7): the profile's own runtime is ready, so its cloud sync can run.
       if (result.connection?.server) syncService(result.profileId)?.resume();
     }).catch(error => { localStartupError = error.message; try { syncBarkparkEnv(); } catch {} emitLocalStatus(localStatus()); throw error; });
@@ -278,6 +278,8 @@ function syncLocal(profileId) {
   const connection = profileConnection;
   return {
     server: connection.server, token: connection.token, workspace: 'default', project: 'default', dataset: connection.dataset || 'production',
+    // The runtime's media folder: sync stats a picture it hashed before instead of reading it again (sync-media.js).
+    ...(profileMediaDir ? { mediaDir: profileMediaDir } : {}),
     assertOwned: async () => { authorityOwnership?.assertOwned(); return profileConnection === connection && profileService.view().profileId === profileId; },
   };
 }
