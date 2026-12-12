@@ -81,6 +81,16 @@ test('error: a refused token is said in plain words, the token field is marked a
   assert.equal(document.activeElement, token);
   assert.equal(button.disabled, false);
   assert.equal(box.querySelector('form').hasAttribute('aria-busy'), false);
+  // Changing another field leaves the token marked; changing the token takes its mark back.
+  const input = el => el.dispatchEvent(new Event('input', { bubbles: true }));
+  input(box.querySelector('[name="server"]'));
+  assert.equal(token.getAttribute('aria-invalid'), 'true', 'only the field that changed loses its mark');
+  token.value = TOKEN + '4';
+  input(token);
+  assert.equal(token.hasAttribute('aria-invalid'), false, 'editing the token clears its invalid mark');
+  assert.equal(cascaded(token, 'border-inline-start-width', 390), '', 'and its error border');
+  assert.ok(state().classList.contains('err'), 'the status line still says what went wrong');
+  token.setAttribute('aria-invalid', 'true');
   // Fixing it and trying again clears the mark.
   sync.connect = async () => ({ ok: false, code: 'offline', field: 'server', message: 'The cloud library could not be reached at that address. Check the address and your connection. Nothing was saved.' });
   submit(box.querySelector('form'));
@@ -213,7 +223,13 @@ test('locked (a profile moved here): the cloud is named and only the token is as
   assert.equal(document.activeElement, token);
   assert.equal(cascaded(token, 'border-color', 390), 'var(--bw-delete)');
   assert.equal(cascaded(token, 'border-inline-start-width', 390), '3px');
-  assert.equal(cascaded(token, 'outline-offset', 390), '2px');
+  assert.equal(cascaded(token, 'outline-offset', 390), '2px', 'the focus ring sits outside the error border');
+  assert.equal(cascaded(token, 'outline', 390, ':focus-visible'), '2px solid var(--bw-accent)', 'the focus ring still shows on the marked field');
+  // Typing a new token takes the mark back; the status line keeps the error until Connect again.
+  token.dispatchEvent(new Event('input', { bubbles: true }));
+  assert.equal(token.hasAttribute('aria-invalid'), false, 'typing a new token clears the invalid marker');
+  assert.equal(cascaded(token, 'border-inline-start-width', 390), '');
+  assert.equal(state().textContent, 'The cloud library did not accept this token. Nothing was saved.');
   submit(form);
   assert.equal(token.hasAttribute('aria-invalid'), false, 'retrying clears the invalid marker');
   await tick();
@@ -276,6 +292,50 @@ test('a locked card keeps the secure storage explanation visible', async t => {
   assert.equal(document.activeElement, form.querySelector('[type="submit"]'));
 });
 
+test('a picture that still can’t cross is said once, not every run, and focus stays where the person is', async t => {
+  let listener = null;
+  const held = { uploaded: 0, downloaded: 0, held: [{ type: 'note', docId: 'trip', title: 'Trip', pictures: ['huge.png'], picture: 'huge.png', reason: 'too_large', status: 413, lasting: true }], skipped: 1, documents: [] };
+  const run = media => connected({ state: 'synced', lastSyncedAt: '2026-12-11T13:00:00Z', last: { media } });
+  const sync = {
+    status: async () => connected(), conflicts: async () => [],
+    onChanged: handler => { listener = handler; return () => { listener = null; }; },
+    runNow: async () => run(held),
+  };
+  const { box, state, stop } = await mount(sync);
+  t.after(() => { stop(); box.remove(); });
+  await tick();
+  const now = box.querySelector('[data-act="sync-now"]');
+  now.focus();
+  // What the live region is given: each write of its text, as it happens.
+  const said = [];
+  const watch = new window.MutationObserver(() => {});
+  watch.observe(state(), { childList: true, characterData: true, subtree: true });
+  const heard = () => { if (watch.takeRecords().length) said.push(state().textContent); };
+  // Automatic runs: the first names the picture; the next ones, with the same picture, say nothing new.
+  for (let i = 0; i < 3; i++) {
+    listener(connected({ state: 'running', lastSyncedAt: '2026-12-11T13:00:00Z' }));
+    heard();
+    listener(run(held));
+    heard();
+    await tick();
+  }
+  watch.disconnect();
+  assert.deepEqual(said, ['Syncing…', state().textContent], 'one message for the picture, then nothing while it stays the same');
+  assert.match(state().textContent, /“Trip”.*“huge\.png”.*too large to sync\. Remove the picture or add a smaller one\.$/);
+  assert.ok(state().classList.contains('err'), 'a picture the person has to act on reads as needing them');
+  assert.equal(document.activeElement, now, 'the status line never takes focus');
+  // The picture went up: the line says so once.
+  listener(connected({ state: 'running', lastSyncedAt: '2026-12-11T13:00:00Z' }));
+  listener(run({ uploaded: 1, downloaded: 0, held: [], skipped: 0, documents: [] }));
+  assert.equal(state().textContent, 'Up to date with the cloud library.');
+  assert.ok(!state().classList.contains('err'));
+  // Sync now, pressed by the person: the line answers, and focus comes back to the button.
+  now.click();
+  await tick();
+  assert.match(state().textContent, /“huge\.png”/);
+  assert.equal(document.activeElement, now);
+});
+
 test('the words for each state', () => {
   const time = () => '14:06';
   const words = (runner, over) => describeSync(connected(runner, over), { time }).text;
@@ -287,6 +347,32 @@ test('the words for each state', () => {
   assert.equal(words({ state: 'offline', nextAttemptAt: 'x' }), 'Offline: the cloud library can’t be reached. Your edits are kept on this computer and sent when it can be reached (next try at 14:06).');
   assert.equal(words({ state: 'failed', error: { side: 'local' } }), 'Sync stopped: the library on this computer did not answer. Nothing was lost. Press Sync now to try again.');
   assert.equal(words({ state: 'failed', error: { status: 500 } }), 'Sync stopped: the cloud library answered with an error (500). Nothing was lost. Press Sync now to try again.');
+  // Pictures a run could not move (main/sync-media.js): the note's title, the picture, why, and what happens next.
+  // Lasting (too large, not a picture, no file): the person acts, and the line reads as needing them. Otherwise sync tries again.
+  const media = (held, documents = []) => ({ state: 'synced', last: { media: { uploaded: 0, downloaded: 0, held, skipped: documents.length, documents } } });
+  const kindOf = (held, documents) => describeSync(connected(media(held, documents)), { time }).kind;
+  const up = (picture, reason, lasting, more = {}) => ({ type: 'note', docId: 'trip', title: 'Trip', pictures: [picture], picture, reason, lasting, ...more });
+  const down = (picture, reason = 'refused', lasting = false, more = {}) => ({ type: 'note', docId: 'harbour', title: 'Harbour', direction: 'down', picture, reason, ...(reason === 'refused' ? { status: 403 } : {}), lasting, ...more });
+  assert.equal(words({ state: 'synced', last: { media: { uploaded: 2, downloaded: 1, held: [], skipped: 0, documents: [] } } }), 'Up to date with the cloud library.');
+  // Temporary: the cloud refused it, or the file couldn't be read now. Sync tries again; not an error.
+  assert.equal(words(media([up('beach.png', 'refused', false, { status: 403 })])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “beach.png” couldn’t be sent: the cloud library didn’t accept it (403). Sync tries again each time.');
+  assert.equal(kindOf([up('beach.png', 'refused', false)]), '');
+  assert.equal(words(media([up('beach.png', 'unreadable', false)])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “beach.png” couldn’t be sent: its file couldn’t be read. Sync tries again each time.');
+  // Lasting: no later run changes it.
+  assert.equal(words(media([up('beach.png', 'missing', true, { status: 404 })])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “beach.png” couldn’t be sent: its file isn’t on this computer. Remove the picture or add it again.');
+  assert.equal(kindOf([up('beach.png', 'missing', true)]), 'error');
+  assert.equal(words(media([up('huge.png', 'too_large', true, { status: 413 })])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “huge.png” couldn’t be sent: it’s too large to sync. Remove the picture or add a smaller one.');
+  assert.equal(words(media([up('page.png', 'not_image', true)])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “page.png” couldn’t be sent: its file isn’t a picture. Remove the picture or add it again.');
+  // Several notes, several pictures: one line, the note the person has to act on named first.
+  assert.equal(words(media([up('cat.png', 'refused', false, { docId: 'album', title: 'Album' }), up('beach.png', 'missing', true, { pictures: ['beach.png', 'dunes.png'] })])), 'Up to date with the cloud library, except 2 notes waiting on this computer. In the note “Trip”, the picture “beach.png” (and 1 more) couldn’t be sent: its file isn’t on this computer. Remove the picture or add it again.');
+  assert.equal(words(media([up('beach.png', 'refused', false, { title: undefined })])), 'Up to date with the cloud library, except a note without a title, which waits on this computer. Its picture “beach.png” couldn’t be sent: the cloud library didn’t accept it. Sync tries again each time.');
+  // A cloud picture not copied: its note's words synced.
+  assert.equal(words(media([], [down('boats.png')])), 'Up to date with the cloud library, except the picture “boats.png” in the note “Harbour”, which couldn’t be copied from the cloud: the cloud library didn’t let this computer copy it (403). The note’s words synced. Sync tries again when the note changes.');
+  assert.equal(words(media([], [down('boats.png', 'missing', true)])), 'Up to date with the cloud library, except the picture “boats.png” in the note “Harbour”, which couldn’t be copied from the cloud: the cloud library no longer has it. The note’s words synced. Remove the picture or add it again.');
+  assert.equal(kindOf([], [down('boats.png', 'missing', true)]), 'error');
+  assert.equal(words(media([], [down('boats.png'), down('masts.png', 'too_large', true)])), 'Up to date with the cloud library, except 2 pictures that couldn’t be copied from the cloud; their notes’ words synced. The picture “masts.png” in the note “Harbour”: it’s too large to sync. Remove the picture or add a smaller one.');
+  // A note held back is named first: its words have not gone up.
+  assert.equal(words(media([up('beach.png', 'refused', false)], [down('boats.png', 'missing', true)])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “beach.png” couldn’t be sent: the cloud library didn’t accept it. Sync tries again each time.');
   assert.equal(words({ state: 'synced' }, { unlocked: false }), 'This computer can’t unlock the saved token. Enter the token again to keep syncing; nothing is sent until then.');
   // A status from #212's handlers (configured, no `connected`) reads as connected.
   assert.equal(describeSync({ configured: true }).text, 'Connected. The first sync starts in a moment.');
@@ -340,35 +426,59 @@ function cascaded(el, prop, width, pseudo = '') {
   return best?.value ?? '';
 }
 
+// A stylesheet colour for one theme: `var(--x)` is looked up on :root, `light-dark(a, b)` picks a side.
+const themeColor = (value, theme, width) => {
+  const variable = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+  if (variable) value = cascaded(document.documentElement, variable, width);
+  const pair = /^light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)$/i.exec(value);
+  return pair ? pair[theme === 'light' ? 1 : 2] : value;
+};
+const luminance = hex => {
+  assert.match(hex, /^#[0-9a-f]{6}$/i);
+  const [r, g, b] = hex.slice(1).match(/../g).map(byte => {
+    const srgb = Number.parseInt(byte, 16) / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
 test('the locked token placeholder meets 4.5:1 contrast in both themes at 390 px', async t => {
   const { box, stop } = await mount({ status: async () => connected({ state: 'off' }, { unlocked: false }), conflicts: async () => [] });
   t.after(() => { stop(); box.remove(); });
   const input = box.querySelector('.bw-sync-unlock [name="token"]');
   assert.ok(input.placeholder);
   const width = 390;
-  const color = (value, theme) => {
-    const variable = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
-    if (variable) value = cascaded(document.documentElement, variable, width);
-    const pair = /^light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)$/i.exec(value);
-    return pair ? pair[theme === 'light' ? 1 : 2] : value;
-  };
-  const luminance = hex => {
-    assert.match(hex, /^#[0-9a-f]{6}$/i);
-    const [r, g, b] = hex.slice(1).match(/../g).map(byte => {
-      const srgb = Number.parseInt(byte, 16) / 255;
-      return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
   // Chromium uses #757575 when the author does not set a placeholder color.
   const foreground = cascaded(input, 'color', width, '::placeholder') || '#757575';
   const background = cascaded(input, 'background', width);
   for (const theme of ['dark', 'light']) {
-    const fg = luminance(color(foreground, theme)), bg = luminance(color(background, theme));
-    const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+    const ratio = contrast(themeColor(foreground, theme, width), themeColor(background, theme, width));
     assert.ok(ratio >= 4.5, `${theme} placeholder contrast is ${ratio.toFixed(2)}:1`);
   }
   assert.equal(cascaded(input, 'opacity', width, '::placeholder'), '1');
+});
+
+test('a refused token field: its error border and its focus ring both reach 3:1 in both themes, at 390 px and wide', async t => {
+  const { box, stop } = await mount({ status: async () => connected({ state: 'off' }, { unlocked: false }), conflicts: async () => [] });
+  t.after(() => { stop(); box.remove(); });
+  const input = box.querySelector('.bw-sync-unlock [name="token"]');
+  input.setAttribute('aria-invalid', 'true');
+  for (const width of [390, 1280]) {
+    // Not colour alone: the leading edge is three times as thick as the rest.
+    assert.equal(cascaded(input, 'border-inline-start-width', width), '3px');
+    const border = cascaded(input, 'border-color', width), ring = /var\(--[\w-]+\)/.exec(cascaded(input, 'outline', width, ':focus-visible'))?.[0];
+    assert.ok(ring, 'a focus ring colour');
+    // The field sits on its own background inside the Settings sheet.
+    for (const background of [cascaded(input, 'background', width), 'var(--bw-bg)', 'var(--bw-side)']) {
+      for (const theme of ['dark', 'light']) {
+        const edge = contrast(themeColor(border, theme, width), themeColor(background, theme, width));
+        assert.ok(edge >= 3, `${theme} error border is ${edge.toFixed(2)}:1 against ${background} at ${width} px`);
+        const focus = contrast(themeColor(ring, theme, width), themeColor(background, theme, width));
+        assert.ok(focus >= 3, `${theme} focus ring is ${focus.toFixed(2)}:1 against ${background} at ${width} px`);
+      }
+    }
+  }
 });
 
 // jsdom keeps `flex` as written; its basis is the third part (`none` and `auto` mean auto).

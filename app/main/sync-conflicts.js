@@ -32,6 +32,7 @@ const { patchBody, internals: push } = require('./sync-push');
 const { loadState, baseStore, contentOf, fail, isObject, authored } = pull;
 const { idempotencyKey, writtenRev, equal } = push;
 const { PAPER, TAG } = require('./sync-paper');
+const { withMedia, localPictures } = require('./sync-media');
 
 const CHOICES = ['mine', 'theirs', 'both'];
 const MAX_TOKENS = 600;
@@ -231,8 +232,12 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   const bases = baseStore(store, profileId, cloud.scope);
 
   // Phase 1: read both sides again; write only what the person was shown.
-  const localDoc = await local.getDocument(type, docId);
   const remote = await cloud.getDocument(type, docId);
+  // Keep the cloud version, or both: the cloud's pictures this library lacks are fetched first, before
+  // this side is read for the check below, as in the pull (sync-media.js). One that can't be fetched keeps
+  // its cloud address here, as a pulled note's does.
+  if (choice !== 'mine' && remote && !moved(record.cloud, remote) && typeof local.prepare === 'function') await local.prepare(remote);
+  const localDoc = await local.getDocument(type, docId);
   const refresh = (localSide, cloudSide) => {
     state.conflicts[key] = { ...record, local: localSide ?? record.local, cloud: cloudSide ?? record.cloud, at: new Date(now()).toISOString() };
     store.writeJson(name, state);
@@ -240,6 +245,8 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   };
   const localMoved = moved(record.local, localDoc), cloudMoved = moved(record.cloud, remote);
   if (localMoved || cloudMoved) refresh(localMoved ? sideNow(localDoc, type) : null, cloudMoved ? sideNow(remote, type) : null);
+  // A picture here that could not be uploaded keeps its local address, which never goes to the cloud (sync-media.js).
+  if (choice !== 'theirs' && localDoc && localPictures(localDoc, cloud.scope.server).length) fail('picture_unsent', 'A picture in this note could not be sent to the cloud yet');
 
   const write = async (mutation, ifRev, id = docId) => {
     if (type === PAPER && !String(id).startsWith('drafts.') && !mutation.delete) return writePaper(mutation, ifRev, id);
@@ -334,7 +341,11 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   delete state.conflicts[key];
   delete state.held[key];
   store.writeJson(name, state);
-  return { choice, type, docId, ...(copy ? { copy: { docId: copy.docId, title: copy.title } } : {}) };
+  return {
+    choice, type, docId,
+    ...(choice === 'theirs' && !remote ? { deleted: true } : {}),
+    ...(copy ? { copy: { docId: copy.docId, title: copy.title } } : {}),
+  };
 }
 
 // ---- Words for the card ---------------------------------------------------------
@@ -374,7 +385,9 @@ function createSyncConflicts({ store, profileId, cloud, local, fetchImpl = globa
       const s = scoped();
       if (!s) return { ok: false, code: 'gone', message: 'Sync is not set up for this library.' };
       try {
-        const result = await resolveConflict({ store: s.store, profileId: s.profileId, cloud: s.target, local: localTarget(local(), fetchImpl), key: String(key), choice: String(choice), now });
+        // The same picture bridge as a sync run: the cloud sees cloud addresses, this library local ones (sync-media.js).
+        const here = withMedia(localTarget(local(), fetchImpl), s.target, { store: s.store, profileId: s.profileId });
+        const result = await resolveConflict({ store: s.store, profileId: s.profileId, cloud: s.target, local: here, key: String(key), choice: String(choice), now });
         return { ok: true, result, status: syncStatus(s) };
       } catch (error) {
         const plain = plainError(error);

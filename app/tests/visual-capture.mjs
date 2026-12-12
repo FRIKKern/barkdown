@@ -7,6 +7,8 @@ import { MOD } from './helpers/keys.mjs';
 import { refuseMachineText } from './visual-machine-text.mjs';
 import { FIXTURE, pinFixtures } from './visual-fixtures.mjs';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
+// Each frame is taken with the pointer parked and hit-testing off, and quick open on its first hit (backlog 140).
+import { holdFrame, releaseFrame } from './visual-still.mjs';
 const require=createRequire(import.meta.url),{PNG}=require('pngjs'),{GIFEncoder,quantize,applyPalette}=require('gifenc');
 const run=new Date().toISOString().replace(/[:.]/g,'-'),dir=`docs/visual/runs/${run}`;fs.mkdirSync(safe(dir),{recursive:true});
 const profile=fixtureFolder('barkdown-visual-');
@@ -23,9 +25,9 @@ try{
  await p.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});
  const settled=async()=>{await p.evaluate(()=>document.fonts.ready);await p.waitForTimeout(250);};
  const tour=async(area,caption,actions)=>{
-  const frames=[];for(const [step,act] of actions){await act();await p.mouse.move(1090,5);await settled();const file=`${dir}/${area}-${frames.length}.png`;
+  const frames=[];for(const [step,act] of actions){await act();await holdFrame(p);await settled();const file=`${dir}/${area}-${frames.length}.png`;
    const geometry=await p.evaluate(()=>[...document.querySelectorAll('button,input,textarea,[role="separator"],.bw-sidebar,.bw-side-chat')].filter(e=>e.getBoundingClientRect().width&&e.getBoundingClientRect().height).map(e=>{const r=e.getBoundingClientRect();return {tag:e.tagName,id:e.id,label:e.getAttribute('aria-label')||e.getAttribute('title')||e.textContent.trim().slice(0,60),box:[r.x,r.y,r.width,r.height].map(Math.round)};}));
-   await refuseMachineText(p);await p.screenshot({path:safe(file),animations:'disabled',caret:'hide'});hashes[file]=hash(fs.readFileSync(safe(file)));frames.push({file,step,geometry});
+   await refuseMachineText(p);await p.screenshot({path:safe(file),animations:'disabled',caret:'hide'});await releaseFrame(p);hashes[file]=hash(fs.readFileSync(safe(file)));frames.push({file,step,geometry});
   }
   const gif=GIFEncoder();for(const f of frames){const png=PNG.sync.read(fs.readFileSync(safe(f.file)));
    // A narrow viewport is letterboxed, not composited over stale pixels from the wide view.

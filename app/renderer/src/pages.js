@@ -4,6 +4,7 @@
 import { el, esc, iconHtml, toast } from './ui.js';
 import { state, save } from './state.js';
 import { bindPageMoves } from './page-move.js';
+import { toggleMenu, hideMenus, menuOpen, moveMenuAnchor } from './menus.js';
 
 export function ensurePages() {
   if (!state.pages) state.pages = { layoutVersion: 2, roots: [], children: {}, expanded: {}, archiveOpen: false, archiveFilter: '', cloudArchiveOpen: false, cloudArchiveFilter: '' };
@@ -115,8 +116,8 @@ export function renderPages(host, deps) {
     const title = s?.title || pages.labels?.[key] || splitKey(key).id;
     return `<div class="bw-page" data-page="${esc(key)}" data-depth="${depth}" draggable="true" style="--depth:${depth}">
       <div class="bw-page-line">
-        <button class="bw-nav bw-page-row ${isOpen(key) ? 'selected' : ''}" data-open="${esc(key)}" data-source="${source}" title="${esc(s?.excerpt || title)}">
-        <span class="bw-page-toggle ${kids.length ? '' : 'empty'}" data-toggle="${esc(key)}" aria-label="${expanded ? 'Collapse' : 'Expand'}">${iconHtml(expanded ? 'chevron-down' : 'chevron-right', 12)}</span>
+        <button class="bw-nav bw-page-row ${isOpen(key) ? 'selected' : ''}" data-open="${esc(key)}" data-source="${source}" title="${esc(s?.excerpt || title)}"${kids.length ? ` aria-expanded="${expanded}"` : ''} aria-describedby="bw-page-keys-help">
+        <span class="bw-page-toggle ${kids.length ? '' : 'empty'}" data-toggle="${esc(key)}" aria-hidden="true">${iconHtml(expanded ? 'chevron-down' : 'chevron-right', 12)}</span>
         ${iconHtml(cloudPaper(key) ? 'cloud' : 'file-text', 13)}<span class="bw-page-title">${esc(title)}</span>${s?.retained ? `<span class="bw-retained" title="Retained original: this profile’s notes live on Paper since the library switch">${iconHtml('lock', 10)}</span>` : ''}${s?.proposals ? '<span class="bw-dot" title="Pending proposal"></span>' : ''}
         <span class="bw-page-actions"><span data-add="${esc(key)}" title="Add a sub-page">${iconHtml('plus', 12)}</span><span data-more="${esc(key)}" title="Options">${iconHtml("ellipsis", 12)}</span></span>
         </button>
@@ -138,7 +139,7 @@ export function renderPages(host, deps) {
     const unavailable = cloud === (state.settings?.barkpark?.catalogKind !== 'local') && state.barkparkLibraryError && !state.barkparkDocs.length;
     if (cloud && !state.settings?.barkpark?.enabled && !entries.length) return '';
     return `<div class="bw-label bw-archive-label"><button class="bw-archive-toggle" id="${prefix}-toggle" aria-expanded="${Boolean(open)}">${iconHtml(open ? 'chevron-down' : 'chevron-right', 12)} ${label} <span class="bw-muted">${unavailable ? '—' : entries.length}</span></button></div>
-      ${open ? `<div class="bw-archive" id="${prefix}"><input id="${prefix}-filter" type="search" placeholder="${unavailable ? 'Library unavailable' : 'Filter ' + entries.length + ' unplaced…'}" value="${esc(filter)}" aria-label="Filter ${label.toLowerCase()}">${matches.slice(0, 200).map(({ key, s }) => `<div class="bw-page" data-page="${esc(key)}" draggable="true"><button class="bw-nav bw-page-row bw-archive-row ${isOpen(key) ? 'selected' : ''}" data-open="${esc(key)}" data-source="${splitKey(key).source}" data-archive title="${esc(s?.excerpt || s?.title || '')}">${iconHtml(cloud ? 'cloud' : 'file-text', 13)}<span class="bw-page-title">${esc(s?.title || key)}</span><span class="bw-page-actions"><span data-place="${esc(key)}" title="Add to Pages">${iconHtml('arrow-left', 12)}</span>${splitKey(key).source === 'barkpark' ? `<span data-more="${esc(key)}" title="Options">${iconHtml('ellipsis', 12)}</span>` : ''}</span></button></div>`).join('')}${matches.length > 200 ? '<p class="bw-small bw-muted">Filter to see more.</p>' : ''}${!matches.length ? `<p class="bw-small bw-muted">${unavailable ? 'The library could not be loaded.' : entries.length ? 'No matching pages.' : 'No unplaced pages.'}</p>` : ''}</div>` : ''}`;
+      ${open ? `<div class="bw-archive" id="${prefix}"><input id="${prefix}-filter" type="search" placeholder="${unavailable ? 'Library unavailable' : 'Filter ' + entries.length + ' unplaced…'}" value="${esc(filter)}" aria-label="Filter ${label.toLowerCase()}">${matches.slice(0, 200).map(({ key, s }) => `<div class="bw-page" data-page="${esc(key)}" draggable="true"><button class="bw-nav bw-page-row bw-archive-row ${isOpen(key) ? 'selected' : ''}" data-open="${esc(key)}" data-source="${splitKey(key).source}" data-archive aria-describedby="bw-archive-keys-help" title="${esc(s?.excerpt || s?.title || '')}">${iconHtml(cloud ? 'cloud' : 'file-text', 13)}<span class="bw-page-title">${esc(s?.title || key)}</span><span class="bw-page-actions"><span data-place="${esc(key)}" title="Add to Pages">${iconHtml('arrow-left', 12)}</span>${splitKey(key).source === 'barkpark' ? `<span data-more="${esc(key)}" title="Options">${iconHtml('ellipsis', 12)}</span>` : ''}</span></button></div>`).join('')}${matches.length > 200 ? '<p class="bw-small bw-muted">Filter to see more.</p>' : ''}${!matches.length ? `<p class="bw-small bw-muted">${unavailable ? 'The library could not be loaded.' : entries.length ? 'No matching pages.' : 'No unplaced pages.'}</p>` : ''}</div>` : ''}`;
   };
   const libraryNotice = state.settings?.barkpark?.enabled && state.barkparkLibraryError ? `<div class="bw-library-notice" role="status" title="${esc(state.barkparkLibraryError)}"><span>${state.barkparkDocs.length ? 'Showing last known papers.' : 'Paper library unavailable.'}</span><button id="bw-library-retry" type="button">Retry</button></div>` : '';
   const creationNotice = (pages.noteCreation ? '<div class="bw-library-notice" role="status"><span>New page not confirmed.</span><button id="bw-note-retry" type="button">Retry</button></div>' : '')
@@ -150,24 +151,66 @@ export function renderPages(host, deps) {
   if (!content) {
     host.innerHTML = `<div class="bw-pages-content"></div>
       <span class="bw-page-move-copy" id="bw-page-move-help">Press Space or Enter to pick up and drop. Use Up and Down to reorder, Right to nest, Left to move out, or Escape to cancel.</span>
+      <span class="bw-page-move-copy" id="bw-page-keys-help">Up and Down go between pages. Right shows sub-pages, Left hides them. Shift+F10 opens page actions.</span>
+      <span class="bw-page-move-copy" id="bw-archive-keys-help">Up and Down go between pages. Shift+F10 opens page actions.</span>
       <div class="bw-page-move-copy" id="bw-page-move-status" role="status" aria-live="polite" aria-atomic="true"></div>`;
     content = host.querySelector('.bw-pages-content');
   }
+  // A rebuild (a library refresh, a toggle, a menu action) must not drop keyboard focus on the body. An open
+  // page menu moves to its page's new row; when the page is gone it closes and focus inside it goes back to
+  // where the page was.
+  const menuFocus = Boolean(pageMenu?.menu.contains(document.activeElement));
+  const mark = focusMark(content, menuFocus ? pageMenu.row : document.activeElement);
   content.innerHTML = `<div class="bw-label bw-pages-label"><span>Pages</span><span class="bw-spacer"></span>${state.profileId && state.settings?.barkpark?.catalogKind === 'local' ? '<button class="bw-icon-button" id="bw-deleted-notes" title="Deleted notes" aria-label="Deleted notes">' + iconHtml('trash', 13) + '</button>' : ''}${state.profileId && state.settings?.barkpark?.catalogKind === 'local' ? '<button class="bw-icon-button" id="bw-import-markdown" title="Import Markdown files or a folder" aria-label="Import Markdown">' + iconHtml('folder-input', 13) + '</button>' : ''}${state.profileId && state.settings?.barkpark?.enabled && state.settings?.barkpark?.local?.enabled ? '<button class="bw-icon-button" id="bw-today-note" title="Today’s note" aria-label="Today’s note">' + iconHtml('calendar', 13) + '</button>' : ''}<button class="bw-icon-button" id="bw-new-page" title="New page" aria-label="New page">${iconHtml('plus', 13)}</button></div><div class="bw-pages" id="bw-pages">${treeHtml}</div>${importNotice}${creationNotice}${archiveSection(false)}${archiveSection(true)}${libraryNotice}`;
   const retry = host.querySelector('#bw-library-retry');
+  if (pageMenu) {
+    const again = menuOpen(pageMenu.menu) && findRow(content, mark?.open === pageMenu.key ? mark : { open: pageMenu.key, list: pageMenu.list });
+    if (again && moveMenuAnchor(pageMenu.menu, again)) pageMenu.row = again;
+    else closePageMenu();
+  }
+  if (!(pageMenu && menuFocus)) restoreFocus(content, mark);
   if (retry) retry.onclick = async () => { retry.disabled = true; retry.textContent = 'Refreshing…'; try { await deps.onRefresh?.(); } finally { retry.disabled = false; retry.textContent = 'Retry'; } };
 
+  const setExpanded = (key, open) => { pages.expanded[key] = open; save(); renderPages(host, deps); };
   host.querySelectorAll('[data-open]').forEach(b => {
     b.onclick = e => {
       const t = e.target.closest('[data-toggle],[data-add],[data-more],[data-place]');
-      if (t?.dataset.toggle != null) { pages.expanded[t.dataset.toggle] = !pages.expanded[t.dataset.toggle]; save(); renderPages(host, deps); return; }
+      if (t?.dataset.more == null && menuOpen('.bw-page-menu')) closePageMenu();
+      if (t?.dataset.toggle != null) { setExpanded(t.dataset.toggle, !pages.expanded[t.dataset.toggle]); return; }
       if (t?.dataset.add != null) { onNewSubpage(t.dataset.add); return; }
       if (t?.dataset.place != null) { delete (ensurePages().archived ||= {})[t.dataset.place]; addPage(t.dataset.place, null); renderPages(host, deps); toast('Added to pages'); return; }
-      if (t?.dataset.more != null) { showMenu(t, t.dataset.more, host, deps); return; }
+      if (t?.dataset.more != null) { showMenu(b, t.dataset.more, host, deps, t); return; }
       const { id, source, paperOwner } = splitKey(b.dataset.open);
       openKey(id, source, paperOwner);
     };
     b.oncontextmenu = e => { e.preventDefault(); showMenu(b, b.dataset.open, host, deps); };
+    // The tree from the keyboard: Up/Down/Home/End go between visible rows of the same list, Right shows a
+    // page's sub-pages and then enters them, Left hides them and then goes up to the parent, and Shift+F10
+    // (or the menu key) opens the same actions as a right-click.
+    b.onkeydown = e => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const key = b.dataset.open;
+      if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') { e.preventDefault(); showMenu(b, key, host, deps); return; }
+      if (e.shiftKey) return;
+      const list = [...(b.closest('#bw-pages, .bw-archive') || host).querySelectorAll('[data-open]')];
+      const at = list.indexOf(b);
+      const inPages = Boolean(b.closest('#bw-pages'));
+      const hasKids = inPages && (pages.children[key] || []).length > 0;
+      let target = null;
+      if (e.key === 'ArrowDown') target = list[at + 1];
+      else if (e.key === 'ArrowUp') target = list[at - 1];
+      else if (e.key === 'Home') target = list[0];
+      else if (e.key === 'End') target = list.at(-1);
+      else if (e.key === 'ArrowRight' && inPages) {
+        if (hasKids && !pages.expanded[key]) { e.preventDefault(); setExpanded(key, true); return; }
+        if (hasKids) target = b.closest('.bw-page').querySelector('.bw-page-children [data-open]');
+      } else if (e.key === 'ArrowLeft' && inPages) {
+        if (hasKids && pages.expanded[key]) { e.preventDefault(); setExpanded(key, false); return; }
+        target = b.closest('.bw-page-children')?.closest('.bw-page')?.querySelector(':scope > .bw-page-line [data-open]') || null;
+      } else return;
+      e.preventDefault();
+      target?.focus();
+    };
   });
   host.querySelector('#bw-deleted-notes')?.addEventListener('click', () => deps.onDeletedNotes?.());
   host.querySelector('#bw-import-markdown')?.addEventListener('click', () => deps.onImportMarkdown?.());
@@ -209,26 +252,73 @@ function treeExportReport(result) {
   return text;
 }
 
-function showMenu(anchor, key, host, deps) {
+// Where keyboard focus sits in the Pages content, by what it means rather than by node, so a rebuild can put it
+// back: a row by its key and list, a grip by its key, anything else by its id.
+function focusMark(content, active) {
+  if (!active || !content.contains(active)) return null;
+  if (active.dataset?.open != null) {
+    const list = active.closest('#bw-pages, .bw-archive');
+    return { open: active.dataset.open, list: list?.id || null, index: list ? [...list.querySelectorAll('[data-open]')].indexOf(active) : -1 };
+  }
+  if (active.dataset?.move != null) return { move: active.dataset.move };
+  return active.id ? { id: active.id } : null;
+}
+
+// The same row in the same list; else the same page where it moved to (Archive ⇄ Pages); else the row now at
+// its place in that list; else the list's own toggle or New page. Never nothing while something is focusable.
+const byData = (root, attr, value) => root ? [...root.querySelectorAll(`[data-${attr}]`)].find(node => node.dataset[attr] === value) || null : null;
+const findRow = (content, mark) => byData(mark.list ? content.querySelector('#' + mark.list) : null, 'open', mark.open) || byData(content, 'open', mark.open);
+
+function restoreFocus(content, mark) {
+  if (!mark || content.contains(document.activeElement)) return;
+  let target = null;
+  if (mark.id) target = content.querySelector('#' + mark.id);
+  else if (mark.move != null) target = byData(content, 'move', mark.move);
+  else if (mark.open != null) {
+    const rows = mark.list ? [...(content.querySelector('#' + mark.list)?.querySelectorAll('[data-open]') || [])] : [];
+    target = findRow(content, mark)
+      || (rows.length && mark.index >= 0 ? rows[Math.min(mark.index, rows.length - 1)] : null)
+      || (mark.list ? content.querySelector(`#${mark.list}-toggle`) : null);
+  }
+  (target || content.querySelector('#bw-new-page'))?.focus({ preventScroll: true });
+}
+
+// The one page menu: its node and the row it belongs to. It opens through menus.js like the chat menu, so it
+// takes focus, moves with Up and Down, closes on Escape (focus back on the row) and on a click elsewhere.
+let pageMenu = null;
+function closePageMenu() {
+  if (!pageMenu) return;
+  const { menu, onEscape } = pageMenu;
+  pageMenu = null;
+  window.removeEventListener('keydown', onEscape, true);
+  if (menuOpen(menu)) hideMenus();
+  menu.remove();
+}
+
+function showMenu(row, key, host, deps, at = null) {
+  closePageMenu();
   document.querySelector('.bw-page-menu')?.remove();
   const { source } = splitKey(key);
   const placed = inTree(key);
-  const menu = el(`<div class="bw-menu bw-page-menu"><button data-act="sub">${iconHtml('plus')}New sub-page</button>${placed ? `<button data-act="archive">${iconHtml('minus')}Move to archive</button>` : `<button data-act="place">${iconHtml('arrow-left')}Add to pages</button>`}<button data-act="side">${iconHtml('file-text')}Open beside chat</button>${source === 'barkpark' ? `<button data-act="import">${iconHtml('download')}Import a local copy</button>` : ''}${source === 'barkpark' && ensurePages().children[key]?.length ? `<button data-act="export-tree">${iconHtml('folder-output')}Export with sub-pages…</button>` : ''}${source === 'local' ? `<button data-act="delete" class="bw-negative">${iconHtml('trash')}Delete document</button>` : ''}</div>`);
-  const rect = anchor.getBoundingClientRect();
-  menu.style.left = Math.min(rect.left + 12, window.innerWidth - 260) + 'px';
-  menu.style.top = rect.bottom + 4 + 'px';
-  menu.style.right = 'auto';
+  const title = summaryFor(key)?.title || ensurePages().labels?.[key] || splitKey(key).id;
+  const item = (act, icon, label, extra = '') => `<button type="button" role="menuitem" data-act="${act}"${extra}>${iconHtml(icon)}${label}</button>`;
+  const menu = el(`<div class="bw-menu bw-page-menu" role="menu" aria-label="Actions for ${esc(title)}" hidden>${item('sub', 'plus', 'New sub-page')}${placed ? item('archive', 'minus', 'Move to archive') : item('place', 'arrow-left', 'Add to pages')}${item('side', 'file-text', 'Open beside chat')}${source === 'barkpark' ? item('import', 'download', 'Import a local copy') : ''}${source === 'barkpark' && ensurePages().children[key]?.length ? item('export-tree', 'folder-output', 'Export with sub-pages…') : ''}${source === 'local' ? item('delete', 'trash', 'Delete document', ' class="bw-negative"') : ''}</div>`);
   document.getElementById('app').appendChild(menu);
-  const close = () => { menu.remove(); document.removeEventListener('pointerdown', onDown, true); };
-  const onDown = e => { if (!menu.contains(e.target)) close(); };
-  setTimeout(() => document.addEventListener('pointerdown', onDown, true), 0);
-  const importButton = menu.querySelector('[data-act="import"]');
-  if (importButton) importButton.onclick = () => { close(); deps.onImport(splitKey(key).id, splitKey(key).paperOwner); };
-  const exportTree = menu.querySelector('[data-act="export-tree"]');
-  if (exportTree) exportTree.onclick = async () => { close(); try { const report = treeExportReport(await window.barkdown.barkpark.exportTree(pageTree(key))); if (report) toast(report); } catch (error) { toast('Could not export: ' + (error?.message || error), 'error'); } };
-  menu.querySelector('[data-act="sub"]').onclick = () => { close(); deps.onNewSubpage(key); };
-  menu.querySelector('[data-act="archive"]') && (menu.querySelector('[data-act="archive"]').onclick = () => { close(); const pages = ensurePages(); const kids = pages.children[key] || []; const parent = parentOf(key); removeFromTree(key); for (const k of kids) addPage(k, parent); delete pages.children[key]; (pages.archived ||= {})[key] = true; save(); renderPages(host, deps); });
-  menu.querySelector('[data-act="place"]') && (menu.querySelector('[data-act="place"]').onclick = () => { close(); delete (ensurePages().archived ||= {})[key]; addPage(key, null); renderPages(host, deps); });
-  menu.querySelector('[data-act="side"]').onclick = () => { close(); const { id, source: s, paperOwner } = splitKey(key); deps.openBeside(id, s, paperOwner); };
-  menu.querySelector('[data-act="delete"]') && (menu.querySelector('[data-act="delete"]').onclick = () => { close(); deps.onDelete(splitKey(key).id); });
+  // Every action first gives focus back to the row, so what the action rebuilds or opens starts from the page
+  // and not from the body.
+  const close = () => { const back = pageMenu?.menu === menu ? pageMenu.row : row; closePageMenu(); if (back.isConnected) back.focus({ preventScroll: true }); };
+  // Escape closes the innermost thing first: the menu, before the phone-width Pages drawer that listens for
+  // Escape while capturing on the document.
+  const onEscape = e => { if (e.key !== 'Escape' || !menuOpen(menu)) return; e.preventDefault(); e.stopPropagation(); close(); };
+  pageMenu = { menu, row, key, list: row.closest('#bw-pages, .bw-archive')?.id || null, onEscape };
+  window.addEventListener('keydown', onEscape, true);
+  toggleMenu(menu, row, { at: at || row, expands: false });
+  const on = (act, run) => { const button = menu.querySelector(`[data-act="${act}"]`); if (button) button.onclick = () => { close(); run(); }; };
+  on('import', () => deps.onImport(splitKey(key).id, splitKey(key).paperOwner));
+  on('export-tree', async () => { try { const report = treeExportReport(await window.barkdown.barkpark.exportTree(pageTree(key))); if (report) toast(report); } catch (error) { toast('Could not export: ' + (error?.message || error), 'error'); } });
+  on('sub', () => deps.onNewSubpage(key));
+  on('archive', () => { const pages = ensurePages(); const kids = pages.children[key] || []; const parent = parentOf(key); removeFromTree(key); for (const k of kids) addPage(k, parent); delete pages.children[key]; (pages.archived ||= {})[key] = true; save(); renderPages(host, deps); });
+  on('place', () => { delete (ensurePages().archived ||= {})[key]; addPage(key, null); renderPages(host, deps); });
+  on('side', () => { const { id, source: s, paperOwner } = splitKey(key); deps.openBeside(id, s, paperOwner); });
+  on('delete', () => deps.onDelete(splitKey(key).id));
 }

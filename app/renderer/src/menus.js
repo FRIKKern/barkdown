@@ -25,28 +25,45 @@ export function placeMenu(menu, anchor, { side = 'below' } = {}) {
   menu.dataset.place = (top < a.top ? 'above' : 'below') + (alignRight ? '-end' : '-start');
 }
 
+// Only the control that opened the menu goes back to collapsed: the Pages drawer, the archive toggles and
+// expanded pages carry their own aria-expanded and stay as they are when a menu closes or Escape is pressed.
 export function hideMenus() {
   root().querySelectorAll('.bw-menu').forEach(m => { m.hidden = true; });
-  root().querySelectorAll('[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+  if (open?.expands && open.anchor.getAttribute('aria-expanded') === 'true') open.anchor.setAttribute('aria-expanded', 'false');
   open = null;
 }
 
 // Show `menuSel` anchored to `anchorSel`; opening the same menu from the same anchor closes it.
+// opts.at places the menu against another element (the anchor still takes focus back on Escape), and
+// opts.expands: false leaves the anchor's aria-expanded alone, for an anchor whose aria-expanded means
+// something else (a page row that is expanded to show its sub-pages).
 export function toggleMenu(menuSel, anchorSel, opts = {}) {
   const menu = q(menuSel), anchor = q(anchorSel);
   const wasOpen = open && open.menu === menu && open.anchor === anchor;
   hideMenus();
   if (wasOpen) return false;
   menu.hidden = false;
-  placeMenu(menu, anchor, opts);
-  anchor.setAttribute('aria-expanded', 'true');
-  open = { menu, anchor };
+  const at = opts.at || anchor;
+  placeMenu(menu, at, opts);
+  const expands = opts.expands !== false;
+  if (expands) anchor.setAttribute('aria-expanded', 'true');
+  open = { menu, anchor, at, expands };
   const first = menu.querySelector('button:not([disabled])');
   if (opts.focus !== false && first && !menu.contains(document.activeElement)) first.focus({ preventScroll: true });
   return true;
 }
 
 export function menuOpen(menuSel) { return open && open.menu === q(menuSel); }
+
+// A list redrawn under an open menu hands the menu to the anchor's new node, so Escape still has a control to
+// return focus to and the menu stays beside it.
+export function moveMenuAnchor(menuSel, anchorSel) {
+  const menu = q(menuSel), anchor = q(anchorSel);
+  if (!open || open.menu !== menu || !anchor) return false;
+  open.anchor = open.at = anchor;
+  placeMenu(menu, anchor, { side: menu.dataset.place?.startsWith('above') ? 'above' : 'below' });
+  return true;
+}
 
 // One dismissal policy for every menu: outside pointer, Escape, window resize.
 export function installMenuDismissal() {
@@ -66,5 +83,5 @@ export function installMenuDismissal() {
       items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1) + (i < 0 ? 1 : 0)) % items.length].focus();
     }
   });
-  window.addEventListener('resize', () => { if (open) placeMenu(open.menu, open.anchor, { side: open.menu.dataset.place?.startsWith('above') ? 'above' : 'below' }); });
+  window.addEventListener('resize', () => { if (open) placeMenu(open.menu, open.at, { side: open.menu.dataset.place?.startsWith('above') ? 'above' : 'below' }); });
 }

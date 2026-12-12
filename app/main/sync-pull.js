@@ -153,6 +153,9 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
       const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]);
     },
     async remove(type, id) { await mutate([{ delete: { id } }]); },
+    // This library's pictures, read and added by sync-media.js through the flat v1 upload, so they keep
+    // flat /media/files/ addresses as the editor's own do. Required here, not at the top: it requires this module.
+    media: (({ mediaClient, localUploadRoute }) => mediaClient({ server: scope.server, token, uploadRoute: localUploadRoute(scope), ...(options.maxMediaBytes ? { maxBytes: options.maxMediaBytes } : {}) }, fetchImpl, owned))(require('./sync-media')),
   };
   return target;
 }
@@ -318,6 +321,9 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   // A real delete arrives as its own tombstone in a later change.
   if (!remote) return tally.skipped++;
   if (entry && !entry.deleted && entry.rev === remote._rev) return tally.skipped++;
+  // Pictures the cloud note names that this library lacks are fetched now, before the
+  // check below, so the write after it is this text sync's own (sync-media.js).
+  if (typeof local.prepare === 'function') await local.prepare(remote);
   const localDoc = await local.getDocument(change.type, change.doc_id);
   // Both sides already hold the same content (a tag each side registered for a
   // paper, a write whose ledger entry was lost): record it as synced, write nothing.

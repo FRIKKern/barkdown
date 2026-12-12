@@ -7,6 +7,9 @@
 //   tried to write one it did not look at fails and names it;
 // - at the end of the run it prints one line, "screenshots checked: N", N being the pictures the check looked at,
 //   and adds the same N to the chain's record (lib/screenshot-count.mjs), read by the chain's last row.
+// - a picture of one element (a locator's or an element handle's) is taken of the page around it, 8 px wider on
+//   every side and cut at the page's edges, so a focus ring or shadow drawn outside the element is not cut off
+//   (lib/element-margin.mjs).
 // - on a machine marked with ~/.config/fleet/no-browser (lib/no-browser.mjs) every launch, of a browser or of
 //   Electron, is refused before Playwright starts anything.
 // Call sites stay as they are: page.screenshot() and friends are checked wherever they are written.
@@ -16,6 +19,7 @@ import { refuseMachineText } from '../visual-machine-text.mjs';
 import { addToRecord } from './screenshot-count.mjs';
 import { fixLaunch } from './launch-fixtures.mjs';
 import { assertBrowserAllowed } from './no-browser.mjs';
+import { withMargin } from './element-margin.mjs';
 
 const playwright = createRequire(import.meta.url)('playwright');
 export const { chromium, firefox, webkit, _electron, devices, selectors, errors, request } = playwright;
@@ -46,7 +50,8 @@ if (!connection.sendMessageToServer[HOOKED]) {
       const page = object._type === 'Page' ? object : (await object.ownerFrame())?.page();
       if (!page) throw new Error('Refusing to capture: this element is in no page whose text can be checked.');
       await refuseMachineText(page);
-      const result = await send.call(this, object, method, params, options);
+      const [target, args] = object._type === 'ElementHandle' ? await withMargin(object, page, params) : [object, params];
+      const result = await send.call(this, target, method, args, options);
       if (result?.binary) state.lookedAt.add(result.binary);
       checked.screenshots++;
       return result;
