@@ -24,15 +24,21 @@ export function quickOpenListHtml(items, index) {
   return html + '</div>';
 }
 
-export function quickOpenSummary(count) {
-  return count ? `${count} ${count === 1 ? 'result' : 'results'}` : NOTHING_MATCHES;
+// `failed` names the text searches that could not run (text-search.js): then no count is "Nothing matches", since
+// those searches may hold the words.
+const names = list => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
+export function quickOpenSummary(count, failed = []) {
+  const found = `${count} ${count === 1 ? 'result' : 'results'}`;
+  if (!failed.length) return count ? found : NOTHING_MATCHES;
+  return `${count ? found : 'No results'}, but ${names(failed)} could not be searched. Try again is in the list.`;
 }
 
 // A text field that keeps focus while the arrows choose a row in `list` (rows are [role="option"] with an id, in
 // order). `select(n)` marks row n chosen and names it with aria-activedescendant, without rebuilding the rows.
 // `painted(count, query)` is a finished search: `status` (a live region that is always in the page) says
-// `summary(count)` once per new query or count. An empty query is said only with `sayEmptyQuery`, or when nothing
-// matched. `reset()` forgets what was said, for the next time the list opens.
+// `summary(count, failed)` once per new query, count or list of failed searches. An empty query is said only with
+// `sayEmptyQuery`, or when nothing matched. `reset()` forgets what was said, for the next time the list opens;
+// `forget()` only lets the next search be said even when it repeats the last (a Try again).
 export function createListAccess({ input, list, status, summary, sayEmptyQuery = false }) {
   input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-controls', list.id);
@@ -49,12 +55,13 @@ export function createListAccess({ input, list, status, summary, sayEmptyQuery =
       if (chosen) { input.setAttribute('aria-activedescendant', chosen.id); chosen.scrollIntoView?.({ block: 'nearest' }); }
       else input.removeAttribute('aria-activedescendant');
     },
-    painted(count, query) {
-      const key = `${count}\u0000${query}`;
+    painted(count, query, failed = []) {
+      const key = `${count}\u0000${query}\u0000${failed.join('\u0000')}`;
       if (key === heard) return;
       heard = key;
-      if (query || !count || sayEmptyQuery) say(summary(count));
+      if (query || !count || sayEmptyQuery) say(summary(count, failed));
     },
+    forget() { heard = null; },
     reset() {
       heard = null; status.textContent = '';
       input.removeAttribute('aria-activedescendant');
@@ -79,10 +86,11 @@ export function createQuickOpenAccess({ palette, input, list, status, fallback }
     },
     // Mark row `index` chosen and name it to assistive technology; the list's own rows are not rebuilt.
     select: rows.select,
-    // A finished search. Only a new query or a new count is said; an empty list is always said.
-    painted(count, query) {
+    forget: rows.forget,
+    // A finished search. Only a new query, count or failed search is said; an empty list is always said.
+    painted(count, query, failed = []) {
       input.setAttribute('aria-expanded', 'true');
-      rows.painted(count, query);
+      rows.painted(count, query, failed);
     },
     // Call right after hiding the palette. With `restore`, focus that was inside quick open goes back to its opener.
     closed({ restore = false } = {}) {

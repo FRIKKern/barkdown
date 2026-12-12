@@ -40,6 +40,7 @@ import { mountControl } from './control.js';
 import { chatHitItems, revealMessage } from './chat-search.js';
 import { createSyncFollower } from './sync-follow.js';
 import { createQuickOpenAccess, quickOpenListHtml } from './quick-open.js';
+import { textSearchRows, TEXT_SEARCH_MIN } from './text-search.js';
 
 const api = window.barkdown;
 const root = document.getElementById('app');
@@ -644,39 +645,59 @@ async function collectPalette(query) {
   items.push({ group: 'Actions', icon: 'settings-2', label: 'Settings', hint: `${MOD}+,`, run: () => openSettings(applySettings) });
   if (state.profileId && chat && !chat.goalId) items.push({ group: 'Actions', icon: 'list-checks', label: 'Conversation goals', hint: 'Plan three workers', run: openConversationGoals });
   items.push({ group: 'Actions', icon: 'columns-2', label: 'Reset conversation width to 60%', hint: (state.settings?.chatWidth || 60) + '% now', run: () => setChatWidth(60) });
-  if (query.length >= 2 && chat?.folder) {
-    try { const hits = await api.files.search(chat.folder, query); hits.slice(0, 8).forEach(h => items.push({ group: 'Files in ' + basename(chat.folder), icon: 'file-code', label: `${h.path}:${h.line}  ${h.text}`, hint: 'Open', run: () => openTarget({ kind: 'project', path: h.path, title: basename(h.path) }, chat, true), noFilter: true })); } catch {}
-  }
-  if (query.length >= 2 && api.chats) {
-    try { chatHitItems(await api.chats.search(query), openChatHit).forEach(item => items.push(item)); } catch {}
-  }
-  if (query.length >= 2) {
-    try { const hits = await api.docs.search(query); hits.slice(0, 6).forEach(h => items.push({ group: 'Document text', icon: 'search', label: `${h.title}: ${h.snippet}`, hint: 'Open', run: () => openDocTab(chat, h.id, 'local'), noFilter: true })); } catch {}
-    if (state.settings?.barkpark?.enabled) {
-      try {
-        const hits = await api.barkpark.search(query);
-        hits.slice(0, 8).forEach(h => items.push({ group: 'Paper text', icon: 'search', label: `${h.title}: ${h.snippet || h.excerpt || ''}`, hint: 'Open',
-          run: () => openDocTab(chat, h.id, 'barkpark', h.paperOwner), noFilter: true }));
-      } catch {}
-    }
-  }
+  // Words inside files, chats, documents and Papers (text-search.js): side by side; a failed one is a Try again row.
+  if (query.length >= TEXT_SEARCH_MIN) items.push(...await textSearchRows([
+    chat?.folder && { group: 'Files in ' + basename(chat.folder), name: 'files in ' + basename(chat.folder),
+      run: async () => (await api.files.search(chat.folder, query)).slice(0, 8).map(h => ({ group: 'Files in ' + basename(chat.folder), icon: 'file-code', label: `${h.path}:${h.line}  ${h.text}`, hint: 'Open', run: () => openTarget({ kind: 'project', path: h.path, title: basename(h.path) }, chat, true), noFilter: true })) },
+    api.chats && { group: 'In chats', name: 'chats', run: async () => chatHitItems(await api.chats.search(query), openChatHit) },
+    { group: 'Document text', name: 'document text',
+      run: async () => (await api.docs.search(query)).slice(0, 6).map(h => ({ group: 'Document text', icon: 'search', label: `${h.title}: ${h.snippet}`, hint: 'Open', run: () => openDocTab(chat, h.id, 'local'), noFilter: true })) },
+    state.settings?.barkpark?.enabled && { group: 'Paper text', name: 'Paper text',
+      run: async () => (await api.barkpark.search(query)).slice(0, 8).map(h => ({ group: 'Paper text', icon: 'search', label: `${h.title}: ${h.snippet || h.excerpt || ''}`, hint: 'Open', run: () => openDocTab(chat, h.id, 'barkpark', h.paperOwner), noFilter: true })) },
+  ].filter(Boolean), retryPalette));
   return items;
 }
 
-async function renderPalette() {
+// Only the newest search paints (paletteRun): an older one, even for the same words or from before a close and
+// reopen, never replaces it. `paintedQuery` is the query the rows on screen answer; `pending` the newest search.
+let paletteRun = 0, paintedQuery = null, pending = null;
+const paletteQuery = () => q('#bw-palette-input').value.trim().toLowerCase();
+function renderPalette() {
+  const run = ++paletteRun, query = paletteQuery();
+  quickOpen().select(paletteIndex); // typing chose the first row: the rows still on screen show that too
+  const search = paintPalette(run, query).finally(() => { if (pending?.run === run) pending = null; });
+  pending = { run, query, search };
+  return search;
+}
+async function paintPalette(run, query) {
   const input = q('#bw-palette-input');
   const list = q('#bw-palette-list');
-  const query = input.value.trim().toLowerCase();
   const scope = libraryScope(state);
   const all = await collectPalette(query);
-  if (q('#bw-palette').hidden || input.value.trim().toLowerCase() !== query || libraryScope(state) !== scope) return;
+  if (run !== paletteRun || q('#bw-palette').hidden || paletteQuery() !== query || libraryScope(state) !== scope) return;
   paletteItems = all.filter(i => i.noFilter || !query || (i.label + ' ' + i.group + ' ' + i.hint).toLowerCase().includes(query));
   paletteIndex = Math.min(paletteIndex, Math.max(0, paletteItems.length - 1));
+  paintedQuery = query;
   list.innerHTML = quickOpenListHtml(paletteItems, paletteIndex);
   list.querySelectorAll('[data-palette]').forEach(b => { b.onclick = () => runPalette(Number(b.dataset.palette)); b.onpointermove = () => { if (Number(b.dataset.palette) !== paletteIndex) { paletteIndex = Number(b.dataset.palette); quickOpen().select(paletteIndex); } }; });
   quickOpen().select(paletteIndex);
-  quickOpen().painted(paletteItems.length, query);
+  const failed = paletteItems.filter(i => i.failed).map(i => i.failed);
+  quickOpen().painted(paletteItems.length - failed.length, query, failed);
   return true;
+}
+// A failed search's Try again: searches once more, joining a search for these words that is still running.
+// Its answer is said even when it is the same as before: the person asked.
+function retryPalette() { if (pending?.query === paletteQuery()) return pending.search; quickOpen().forget(); return renderPalette(); }
+// Enter: the rows on screen when they answer the field's words; else the newest search for them, and only while quick
+// open is still open with focus in its field (moved elsewhere meanwhile, Enter does nothing). Enters pressed while one
+// search runs act once: only the last one pressed (paletteEnter).
+let paletteEnter = 0;
+async function paletteReady() {
+  const input = q('#bw-palette-input'), query = paletteQuery(), enter = ++paletteEnter;
+  if (q('#bw-palette').hidden) return false;
+  if (paintedQuery === query) return true;
+  const ok = await (pending?.query === query ? pending.search : renderPalette());
+  return Boolean(ok) && enter === paletteEnter && !q('#bw-palette').hidden && document.activeElement === input && paletteQuery() === query;
 }
 // A chosen In chats hit: open that chat and bring the message into view (chat-search.js).
 function openChatHit(hit) {
@@ -686,8 +707,10 @@ function openChatHit(hit) {
   switchChat(hit.chatId);
   if (!revealMessage(q('#bw-transcript'), hit.messageId)) toast('That message is not shown in this chat.');
 }
-function openPalette(prefill = '') { hideMenus(); const palette = q('#bw-palette'); quickOpen().opened(); palette.hidden = false; q('#bw-palette-input').value = prefill; paletteIndex = 0; renderPalette(); q('#bw-palette-input').focus(); }
-function runPalette(n, alt = false) { const item = paletteItems[n]; if (!item) return; q('#bw-palette').hidden = true; quickOpen().closed(); (alt && item.alt ? item.alt.run : item.run)(); }
+function openPalette(prefill = '') { hideMenus(); const palette = q('#bw-palette'); quickOpen().opened(); palette.hidden = false; q('#bw-palette-input').value = prefill; paletteIndex = 0; paintedQuery = null; renderPalette(); q('#bw-palette-input').focus(); }
+// A Try again row (`stay`) runs with quick open still open; every other row closes it first.
+// A click puts focus on the row, and the repaint after Try again removes that row: focus goes back to the field first.
+function runPalette(n, alt = false) { const item = paletteItems[n]; if (!item) return; if (!item.stay) { q('#bw-palette').hidden = true; quickOpen().closed(); } else q('#bw-palette-input').focus(); (alt && item.alt ? item.alt.run : item.run)(); }
 
 // ---------- documents ----------
 const refreshLibrary = createLibraryRefresh({ state, api, render: () => { renderSidebar(); renderTabs(); }, report: message => toast(message, 'error') });
@@ -926,7 +949,7 @@ function wire() {
   root.addEventListener('pointerdown', e => { const palette = q('#bw-palette'); if (!palette.hidden && !e.target.closest('.bw-palette')) { palette.hidden = true; quickOpen().closed(); } });
   const paletteInput = q('#bw-palette-input');
   paletteInput.addEventListener('input', () => { paletteIndex = 0; renderPalette(); });
-  paletteInput.addEventListener('keydown', async e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!paletteItems.length) return; paletteIndex = (paletteIndex + (e.key === 'ArrowDown' ? 1 : paletteItems.length - 1)) % paletteItems.length; quickOpen().select(paletteIndex); } else if (e.key === 'Enter') { e.preventDefault(); if (await renderPalette()) runPalette(paletteIndex, e.shiftKey); } else if (e.key === 'Escape') { hideMenus(); } });
+  paletteInput.addEventListener('keydown', async e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!paletteItems.length) return; paletteIndex = (paletteIndex + (e.key === 'ArrowDown' ? 1 : paletteItems.length - 1)) % paletteItems.length; quickOpen().select(paletteIndex); } else if (e.key === 'Enter') { e.preventDefault(); if (await paletteReady()) runPalette(paletteIndex, e.shiftKey); } else if (e.key === 'Escape') { hideMenus(); } });
   document.addEventListener('keydown', e => {
     if (root.inert) return;
     const key = e.key.toLowerCase();
