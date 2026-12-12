@@ -103,7 +103,11 @@ test("the app's quick open: the selection follows pointermove, and the query's i
   const source = fs.readFileSync(path.join(here, '../renderer/src/index.js'), 'utf8');
   assert.match(source, /b\.onpointermove = \(\) => \{ if \(Number\(b\.dataset\.palette\) !== paletteIndex\) \{ paletteIndex = Number\(b\.dataset\.palette\);/);
   assert.match(source, /paletteInput\.addEventListener\('input', \(\) => \{ paletteIndex = 0; renderPalette\(\); \}\);/);
-  assert.match(source, /aria-selected="\$\{n === paletteIndex\}"/);
+  // The rows are drawn by quick-open.js (#233): the row at the index is the selected one.
+  assert.match(source, /list\.innerHTML = quickOpenListHtml\(paletteItems, paletteIndex\);/);
+  const rows = fs.readFileSync(path.join(here, '../renderer/src/quick-open.js'), 'utf8');
+  assert.match(rows, /export function quickOpenListHtml\(items, index\)/);
+  assert.match(rows, /aria-selected="\$\{n === index\}"/);
   const html = fs.readFileSync(path.join(here, '../renderer/index.html'), 'utf8');
   for (const id of ['bw-palette', 'bw-palette-input', 'bw-palette-list']) assert.match(html, new RegExp(`id="${id}"`));
 });
