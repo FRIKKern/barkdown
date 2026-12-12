@@ -4,6 +4,7 @@
 import { el, esc, iconHtml, toast } from '../ui.js';
 import { state } from '../state.js';
 import { clipPage, clipMarkdown } from '../../../shared/clip.js';
+import { mountShieldSwitch } from '../web-shield.js';
 
 const api = window.barkdown;
 
@@ -125,8 +126,9 @@ export function mountWebsite(tab, host, ctx) {
   // The shield: how many ads and trackers were blocked on this page, and the switch for this site.
   const shield = q('#shield'); let blockedCount = 0;
   const siteHost = () => { try { return new URL(tab.url || '').hostname; } catch { return ''; } };
-  const renderShield = () => { const allow = state.settings?.browser?.blocking?.allow || [], enabled = state.settings?.browser?.blocking?.enabled !== false, h = siteHost(); const allowed = allow.includes(h); shield.hidden = !enabled || !h; shield.dataset.allowed = String(allowed); shield.textContent = allowed ? 'ads on' : `${blockedCount} blocked`; shield.title = allowed ? `Ads and trackers are allowed on ${h}. Click to block them again.` : `${blockedCount} ads and trackers blocked on this page. Click to allow them on ${h}.`; };
-  shield.onclick = async () => { const h = siteHost(); if (!h) return; const allow = new Set(state.settings?.browser?.blocking?.allow || []); if (allow.has(h)) allow.delete(h); else allow.add(h); state.settings = await api.settings.set({ browser: { blocking: { allow: [...allow] } } }); renderShield(); if (ready) view.reload(); };
+  // The switch saves one change at a time and says what landed, also when the save fails (../web-shield.js).
+  const shieldSwitch = mountShieldSwitch(shield, { site: siteHost, blocked: () => blockedCount, open: () => pane.isConnected, reload: () => { if (ready) view.reload(); }, say: toast, api, state });
+  const renderShield = () => shieldSwitch.render();
   // The count is the main process's, per page (it starts again on navigation); what was blocked before the page
   // was ready is asked for at dom-ready.
   const blocked = detail => { if (detail.webContentsId === (ready ? view.getWebContentsId() : null)) { blockedCount = detail.count; renderShield(); } };
