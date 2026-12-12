@@ -178,7 +178,8 @@ test('(e) focus moves after the answer only when it is still in the panel', asyn
   p.done();
 });
 
-test('the Paper tab shows that it could not check its backlinks, with Try again', async () => {
+// The real Paper tab (tabs/paper.js) on the same fake API, with a stand-in editor element.
+async function paperTab() {
   const { state } = await import('../renderer/src/state.js');
   state.settings = { barkpark: { writes: true } };
   Object.assign(window.barkdown, {
@@ -191,7 +192,11 @@ test('the Paper tab shows that it could not check its backlinks, with Try again'
     hasPendingChanges() { return false; } flushPendingChanges() {} applyServerBlocks(blocks) { this.blocks = blocks; } applyServerBlocksIfIdle(blocks) { this.blocks = blocks; return true; }
   }
   if (!customElements.get('bp-paper-canvas')) customElements.define('bp-paper-canvas', Canvas);
-  const { mountPaper } = await import('../renderer/src/tabs/paper.js');
+  return import('../renderer/src/tabs/paper.js');
+}
+
+test('the Paper tab shows that it could not check its backlinks, with Try again', async () => {
+  const { mountPaper } = await paperTab();
   calls.backlinks.length = 0; calls.history.length = 0;
   const host = document.createElement('div'); document.body.append(host);
   const controller = mountPaper({ id: 't', source: 'barkpark', path: ['A'] }, host, { tabChanged() {}, libraryChanged() {}, userIsEditing() {}, documentChanged() {}, openTarget() {} });
@@ -210,3 +215,39 @@ test('the Paper tab shows that it could not check its backlinks, with Try again'
     assert.match(links.textContent, /No other note links here yet\./);
   } finally { controller.destroy(); host.remove(); }
 });
+
+// The rest mount the real Paper tab and delete or sync-remove its note while the backlinks check is still out.
+async function mountTab({ missing = () => false } = {}) {
+  const { mountPaper } = await paperTab();
+  calls.backlinks.length = 0; calls.history.length = 0;
+  const get = window.barkdown.barkpark.get;
+  window.barkdown.barkpark.get = async (id, ...rest) => { if (missing()) throw Object.assign(new Error('not found'), { status: 404 }); return get(id, ...rest); };
+  const host = document.createElement('div'); document.body.append(host);
+  const controller = mountPaper({ id: 't', source: 'barkpark', path: ['A'] }, host, { tabChanged() {}, libraryChanged() {}, userIsEditing() {}, documentChanged() {}, openTarget() {} });
+  for (let i = 0; i < 20 && !calls.backlinks.length; i++) await tick();
+  assert.equal(calls.backlinks.length, 1, 'the tab asked for its backlinks');
+  return { host, controller, done() { window.barkdown.barkpark.get = get; controller.destroy(); host.remove(); } };
+}
+const linkedHistory = [{ rev: 'r2', summary: 'Edited', actor: 'me', at: Date.now() }];
+
+for (const how of ['deleted here', 'removed by sync']) {
+  test(`a note ${how} while its backlinks are still being checked keeps an empty panel`, async () => {
+    let gone = false;
+    const tab = await mountTab({ missing: () => gone });
+    try {
+      // Let the position restore reach its wait on the backlinks check first.
+      for (let i = 0; i < 4; i++) await tick();
+      if (how === 'deleted here') tab.controller.showDeletion({ status: 'deleted' });
+      else { gone = true; await tab.controller.removedBySync('A'); }
+      assert.ok(tab.host.querySelector('.bw-reference-notice'), 'the removed state is shown');
+      // History may be asked together with backlinks or only after them; answer both once asked.
+      calls.backlinks[0].resolve([{ id: 'plan', title: 'Launch plan' }]);
+      for (let i = 0; i < 4 && !calls.history.length; i++) await tick();
+      calls.history[0].resolve(linkedHistory);
+      for (let i = 0; i < 4; i++) await tick();
+      const links = tab.host.querySelector('#links');
+      assert.equal(links.querySelector('[data-open]'), null, 'no backlink row for a removed note');
+      assert.doesNotMatch(links.textContent, /History/);
+    } finally { tab.done(); }
+  });
+}
