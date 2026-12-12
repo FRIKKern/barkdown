@@ -20,7 +20,7 @@ import { el, esc, iconHtml, renderIcons, toast, basename, errorMessage } from '.
 import { state, load, save, pauseWorkspaceSaves, serialise, newChat, newTab, currentChat, activeTab, touch, chatTitleFrom } from './state.js';
 import { transcriptHtml, handleAgentEvent, respondApproval, providerFor, formatDuration, sendMessage, cancelRun } from './conversation.js';
 import { createTranscriptVoice, replaceKeepingFocus } from './transcript-voice.js';
-import { provideOpenPanes } from './note-mention.js';
+import { provideOpenPanes, mentionLibraryLanded } from './note-mention.js';
 import { mountDocument } from './tabs/document.js';
 import { mountPaper } from './tabs/paper.js';
 import { openDeletedNotes } from './paper-recovery.js';
@@ -50,7 +50,8 @@ const TYPE_ICON = { doc: 'file-text', web: 'globe', review: 'git-pull-request', 
 
 let mainComposer;
 const controllers = new Map(); // tab.id -> mounted controller
-provideOpenPanes(() => controllers.values()); // a send waits for an open mentioned note to finish saving
+// A send waits for an open mentioned note to finish saving; the @ picker's Try again lists the library again.
+provideOpenPanes(() => controllers.values(), { refresh: options => refreshLibrary(options) });
 const profilePreparation = installProfilePreparation({ api, root, state, controllers, serialise, savePositions, dirtyCount, pauseSaves: pauseWorkspaceSaves });
 const DIRECT = 'direct';
 let managedRefreshRequest = 0;
@@ -710,7 +711,7 @@ function openPalette(prefill = '') { hideMenus(); const palette = q('#bw-palette
 function runPalette(n, alt = false) { const item = paletteItems[n]; if (!item) return; if (!item.stay) { q('#bw-palette').hidden = true; quickOpen().closed(); } else q('#bw-palette-input').focus(); (alt && item.alt ? item.alt.run : item.run)(); }
 
 // ---------- documents ----------
-const refreshLibrary = createLibraryRefresh({ state, api, render: () => { renderSidebar(); renderTabs(); }, report: message => toast(message, 'error') });
+const refreshLibrary = createLibraryRefresh({ state, api, render: () => { renderSidebar(); renderTabs(); mentionLibraryLanded(); }, report: message => toast(message, 'error') });
 const createLocalPaper = createNoteAction({
   state, api, serialise, pages: ensurePages, refresh: refreshLibrary, render: renderSidebar,
   place: (note, parent) => addPage(pageKey(note.id, 'barkpark', note.paperOwner), parent),

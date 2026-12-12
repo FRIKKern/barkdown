@@ -58,3 +58,31 @@ test('a library that is away is said in plain words; any other refusal keeps its
   const third = f.refresh(); f.pending[2].reject(new Error('[forbidden] This token may not list Papers')); await third;
   assert.equal(f.errors[1], 'Barkpark: This token may not list Papers Showing the last successful library.');
 });
+test('without join every call still starts its own listing; the earlier one is superseded as before', async () => {
+  const f = fixture(), first = f.refresh(), second = f.refresh();
+  assert.equal(f.pending.length, 2);
+  f.pending[0].resolve([{ id: 'a' }]); f.pending[1].resolve([{ id: 'b' }]);
+  assert.equal((await first).status, 'superseded'); assert.equal((await second).status, 'ready');
+});
+test('join returns the listing in flight instead of starting another, and leaves its caller\'s answer alone', async () => {
+  const f = fixture(), background = f.refresh(), joined = f.refresh({ join: true });
+  assert.equal(f.pending.length, 1, 'one api.barkpark.list() call');
+  f.pending[0].resolve([{ id: 'a' }]);
+  assert.equal((await background).status, 'ready');
+  assert.deepEqual((await joined).documents, [{ id: 'a' }]);
+  const alone = f.refresh({ join: true }); assert.equal(f.pending.length, 2, 'nothing in flight: join asks once');
+  f.pending[1].reject(new Error('offline')); assert.equal((await alone).status, 'unavailable');
+});
+for (const order of ['newer first', 'joined first']) test(`a joined listing superseded by a newer refresh answers with the newer one (${order})`, async () => {
+  const f = fixture(), joined = f.refresh({ join: true }), newer = f.refresh();
+  if (order === 'newer first') { f.pending[1].resolve([{ id: 'new' }]); await newer; f.pending[0].reject(new Error('stale')); }
+  else { f.pending[0].reject(new Error('stale')); f.pending[1].resolve([{ id: 'new' }]); }
+  const answer = await joined;
+  assert.equal(answer.status, 'ready'); assert.deepEqual(answer.documents, [{ id: 'new' }]); assert.equal(f.errors.length, 0);
+});
+test('a joined listing whose library changed meanwhile still answers superseded', async () => {
+  const f = fixture(), joined = f.refresh({ join: true });
+  f.state.settings.barkpark.dataset = 'staging'; const fresh = f.refresh();
+  f.pending[0].resolve([{ id: 'old' }]); assert.equal((await joined).status, 'superseded');
+  f.pending[1].resolve([]); await fresh;
+});

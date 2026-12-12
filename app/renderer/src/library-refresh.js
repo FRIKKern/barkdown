@@ -6,10 +6,46 @@ export function libraryScope(state) {
   return JSON.stringify([state.profileId, state.generation, b.enabled, b.effectiveServer || b.server,
     b.dataset, b.viaCli, b.catalogGeneration, b.local?.enabled, b.local?.source]);
 }
+// `refreshLibrary()` always starts a listing (every existing caller). `refreshLibrary({ join: true })` joins the
+// listing already in flight for this library instead of starting another, and answers with the newest refresh's
+// answer: when a later refresh supersedes the one it waited on, it waits for that one (or takes the answer it already
+// gave). It still answers 'superseded' when the library itself changed meanwhile.
 export function createLibraryRefresh({ state, api, render, report }) {
   let sequence = 0, previousScope = null;
-  return async function refreshLibrary() {
+  let inFlight = null; // { request, scope, promise }: the newest listing, until it settles
+  let landed = null; // { request, scope, receipt | error }: the newest listing that settled and was not superseded
+  function start() {
     const scope = libraryScope(state), request = ++sequence;
+    const promise = run(scope, request);
+    inFlight = { request, scope, promise };
+    // Registered before any joiner awaits this promise, so a joiner reads `inFlight` and `landed` already settled.
+    promise.then(receipt => settle(request, scope, { receipt }), error => settle(request, scope, { error }));
+    return promise;
+  }
+  function settle(request, scope, outcome) {
+    if (inFlight?.request === request) inFlight = null;
+    if (outcome.receipt?.status === 'superseded' || (landed && landed.request > request)) return;
+    landed = { request, scope, ...outcome };
+  }
+  async function follow(scope, request, promise) {
+    for (;;) {
+      const answer = await promise;
+      if (answer?.status !== 'superseded' || libraryScope(state) !== scope) return answer;
+      if (inFlight && inFlight.request > request && inFlight.scope === scope) { ({ request, promise } = inFlight); continue; }
+      if (landed && landed.request > request && landed.scope === scope) { if (landed.error) throw landed.error; return landed.receipt; }
+      return answer;
+    }
+  }
+  // Callers pass this function around as a callback, so anything but `{ join: true }` starts a listing as before.
+  return function refreshLibrary(options) {
+    if (options?.join !== true) return start();
+    const scope = libraryScope(state);
+    if (inFlight && inFlight.scope === scope) return follow(scope, inFlight.request, inFlight.promise);
+    const promise = start();
+    return follow(scope, sequence, promise);
+  };
+  // One listing; only the latest for the same profile and connection publishes.
+  async function run(scope, request) {
     const current = () => request === sequence && scope === libraryScope(state);
     if (scope !== previousScope) {
       state.barkparkDocs = [];
@@ -41,5 +77,5 @@ export function createLibraryRefresh({ state, api, render, report }) {
       : { status: 'unavailable', error: state.barkparkLibraryError, isCurrent: current };
     render();
     return receipt;
-  };
+  }
 }
