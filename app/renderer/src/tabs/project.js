@@ -29,9 +29,11 @@ export function treeFailureText(error, folder) {
   const name = basename(String(folder || '').replace(/[\\/]+$/, '')) || 'The working folder';
   const message = String(error?.message ?? error ?? '').replace(/^Error invoking remote method '[^']*': /, '').replace(/^(?:Error: )+/, '');
   const code = error?.code || /^\[([\w-]+)[^\]]*\]/.exec(message)?.[1] || /\b(ENOENT|ENOTDIR|EACCES|EPERM)\b/.exec(message)?.[1] || (/not a directory/i.test(message) ? 'ENOTDIR' : null);
-  if (code === 'ENOENT' || code === 'ENOTDIR') return `${name} is no longer where it was: it was moved, renamed or deleted. Put it back and press Try again, or pick another working folder in the composer.`;
+  if (code === 'ENOENT' || code === 'ENOTDIR') return `${name} is no longer where it was: it was moved, renamed or deleted, or it is on a drive that is not connected. Put it back and press Try again, or pick another working folder in the composer.`;
   if (code === 'EACCES' || code === 'EPERM') return `Barkdown is not allowed to read ${name}. Allow it in your computer's privacy or file settings, then press Try again.`;
-  const reason = message.replace(/^\[[^\]]*\]\s*/, '').trim().replace(/[.\s]+$/, '') || 'Barkdown did not say why';
+  // Any path in the reason is cut to its last part, as the folder is: the full path is never shown.
+  const reason = message.replace(/^\[[^\]]*\]\s*/, '').replace(/'([^']*[\\/][^']*)'/g, (_, p) => `'${basename(p.replace(/[\\/]+$/, ''))}'`)
+    .trim().replace(/[.\s]+$/, '') || 'Barkdown did not say why';
   return `The files in ${name} could not be listed: ${reason}. Press Try again.`;
 }
 

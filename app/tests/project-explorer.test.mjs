@@ -115,6 +115,44 @@ test('treeFailureText: denied access, a working folder that is a file, any other
   assert.equal(treeFailureText(new Error("Error invoking remote method 'files:tree': Error: [EIO] EIO: i/o error."), '/Volumes/disk/project/'),
     'The files in project could not be listed: EIO: i/o error. Press Try again.');
   assert.equal(treeFailureText(new Error(''), '/Users/me/project'), 'The files in project could not be listed: Barkdown did not say why. Press Try again.');
+  // Any other reason that carries a path shows its last part only.
+  assert.equal(treeFailureText(new Error("[ELOOP] ELOOP: too many symbolic links encountered, stat '/Volumes/disk/project'"), '/Volumes/disk/project'),
+    "The files in project could not be listed: ELOOP: too many symbolic links encountered, stat 'project'. Press Try again.");
+  assert.match(treeFailureText(new Error("[ENOENT] ENOENT: no such file or directory, stat '/Volumes/usb/project'"), '/Volumes/usb/project'), /or it is on a drive that is not connected/);
+});
+
+test('a redraw while the person types in the editor (a save, an open, an agent refresh) leaves focus in the editor', async t => {
+  const view = mount(folder(), { file: 'README.md' });
+  t.after(() => view.controller.destroy());
+  await tick();
+  view.controller.focus(); await tick();
+  assert.ok(focused().closest('.cm-editor'), `focus starts in the editor, not on ${focused().tagName}`);
+  await view.controller.refresh('docs/guide.md'); await tick();
+  assert.ok(focused().closest('.cm-editor'), `the redraw keeps focus in the editor, not on ${focused().tagName}`);
+});
+
+test('Try again whose listing answers after the person moved away leaves focus where they put it', async t => {
+  const root = folder();
+  const moved = root + '-moved';
+  fs.renameSync(root, moved);
+  const view = mount(root);
+  t.after(() => view.controller.destroy());
+  await tick();
+  fs.renameSync(moved, root);
+  const real = api.files.tree;
+  let release;
+  api.files.tree = (...args) => new Promise(resolve => { release = () => resolve(real(...args)); });
+  t.after(() => { api.files.tree = real; });
+  const retry = view.tree().querySelector('[data-act="retry-tree"]');
+  retry.focus(); retry.click(); await tick();
+  const outside = document.createElement('button');
+  outside.textContent = 'elsewhere';
+  document.body.append(outside);
+  t.after(() => outside.remove());
+  outside.focus();
+  release(); await tick();
+  assert.ok(view.tree().querySelector('[data-file="README.md"]'), 'the files are listed');
+  assert.equal(focused(), outside, `focus stays where the person put it, not on ${focused().tagName}`);
 });
 
 test('closing the explorer gives focus to Files, not to the page', async t => {
