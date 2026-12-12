@@ -55,12 +55,25 @@ export function relativeTime(iso) {
 }
 
 // An action, when given, is the one thing to do about the message: a button in the toast that closes it.
+// #bw-toasts is a polite live region (index.html), so a screen reader says each toast, its button's name
+// included, as it is added, and says nothing when it goes. The toast stays while focus is in it or the pointer
+// is on its button, and its time starts again when they leave, so the button can be reached before it goes.
 export function toast(message, kind = 'info', timeout = 3500, action = null) {
   const host = document.getElementById('bw-toasts');
   const node = el(`<div class="bw-toast ${kind === 'error' ? 'err' : ''}">${esc(message)}${action ? ` <button type="button" class="bw-toast-action">${esc(action.label)}</button>` : ''}</div>`);
-  if (action) node.querySelector('.bw-toast-action').addEventListener('click', () => { node.remove(); action.run(); });
+  let timer = null, focused = false, pointed = false;
+  const hold = () => { clearTimeout(timer); timer = null; };
+  const release = () => { if (!focused && !pointed && node.isConnected) timer = setTimeout(() => node.remove(), timeout); };
+  node.addEventListener('focusin', () => { focused = true; hold(); });
+  node.addEventListener('focusout', e => { if (!node.contains(e.relatedTarget)) { focused = false; release(); } });
+  if (action) {
+    const button = node.querySelector('.bw-toast-action');
+    button.addEventListener('click', () => { hold(); node.remove(); action.run(); });
+    button.addEventListener('pointerenter', () => { pointed = true; hold(); });
+    button.addEventListener('pointerleave', () => { pointed = false; release(); });
+  }
   host.appendChild(node);
-  setTimeout(() => node.remove(), timeout);
+  release();
 }
 
 export function debounce(fn, wait) {
