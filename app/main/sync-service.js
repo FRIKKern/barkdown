@@ -85,11 +85,12 @@ function createSyncService({
     return locked;
   };
   const scopeOf = value => ({ server: value.server, workspace: value.workspace, project: value.project, dataset: value.dataset });
+  let cloudAccess = new AbortController();
   // The cloud the runner and the card use: null until connected, or when the token can't be unlocked here.
   const cloud = () => {
     const value = saved();
     const token = isEncrypted(value?.tokenEncrypted) ? decrypt(value.tokenEncrypted) : '';
-    return value && token ? { ...scopeOf(value), token } : null;
+    return value && token ? { ...scopeOf(value), token, disconnectSignal: cloudAccess.signal } : null;
   };
   let runner = null;
   let connectionAttempt = 0;
@@ -155,6 +156,8 @@ function createSyncService({
       activeRunner.stop();
       // Revoke the saved connection before any queued run looks up its cloud.
       store().remove(FILE);
+      cloudAccess.abort();
+      cloudAccess = new AbortController();
       await activeRunner.exclusive(() => {});
       publish();
       return { ok: true, status: service.status() };

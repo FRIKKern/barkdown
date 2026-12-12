@@ -295,6 +295,35 @@ for (const phase of ['cloud probe', 'credential preparation']) {
   });
 }
 
+test('Disconnect prevents uploads when the first reconnect run is already reading', { timeout: 5000 }, async t => {
+  const reading = Promise.withResolvers(), released = Promise.withResolvers();
+  let cloudOrigin, reads = 0;
+  const env = await setup(t, {
+    fetchImpl: async (url, init) => {
+      const response = await globalThis.fetch(url, init);
+      const where = new URL(url);
+      if (where.origin === cloudOrigin && where.pathname.includes('/changes/') && ++reads === 2) {
+        reading.resolve();
+        await released.promise;
+      }
+      return response;
+    },
+  });
+  cloudOrigin = env.cloudServer.url;
+  env.lock();
+  env.localServer.put('note', 'local-edit', { title: 'Local edit', blocks: [block('a1', 'Keep this local')] });
+  assert.equal((await env.service.connect(env.input)).ok, true);
+  await reading.promise;
+  const before = env.cloudServer.requests.length;
+
+  const disconnecting = env.service.disconnect();
+  released.resolve();
+  assert.equal((await disconnecting).status.connected, false);
+  assert.equal(env.cloudServer.requests.filter(request => request.method === 'POST').length, 0);
+  assert.equal(env.cloudServer.requests.length, before, 'only requests already sent before Disconnect can finish');
+  assert.ok(env.localServer.get('note', 'local-edit'));
+});
+
 test('a saved token this computer cannot unlock: connected but locked, and nothing runs', async t => {
   const env = await setup(t);
   await env.service.connect(env.input);
