@@ -201,6 +201,12 @@ function userMessagesToApi(messages) {
   return out;
 }
 
+// A failed send whose outcome is unknown: the app was asked to start the turn and did not say it never started
+// (no acknowledgement, or a refusal without the not-started code). The turn may be running. Kept beside the reply,
+// not saved with it: only what is said about the reply as it fails reads it (transcript-voice.js).
+const unconfirmed = new WeakSet();
+export function sendUnconfirmed(reply) { return unconfirmed.has(reply); }
+
 // `mentions`: the notes the text names (note-mention.js#mentionsFor); their text is read here, at send time.
 export async function sendMessage(chat, text, hooks, images = [], mentions = []) {
   const authOriginProfile = state.profileId;
@@ -210,7 +216,7 @@ export async function sendMessage(chat, text, hooks, images = [], mentions = [])
   const attached = (images || []).map(i => ({ id: i.id, path: i.path, url: i.url, name: i.name, mime: i.mime }));
   if ((!clean && !attached.length) || chat.runId || isSubmitting(chat)) return false;
   const intent = beginSubmission(chat);
-  let definitelyNotStarted = false;
+  let definitelyNotStarted = false, dispatched = false;
   if (state.profileId) intent.attemptId = crypto.randomUUID();
   const now = new Date().toISOString();
   const user = { role: 'user', text: clean, at: now, images: attached, ...(mentions.length ? { mentions } : {}) };
@@ -243,6 +249,7 @@ export async function sendMessage(chat, text, hooks, images = [], mentions = [])
     // another provider answered, for a resumed one. The new question and the empty reply are excluded.
     const seen = chat.sessions[provider] ? (chat.sessionSeen?.[provider] || 0) : 0;
     const catchUp = chat.messages.slice(seen, -2).filter(m => m.text && !m.notDispatched).map(m => ({ role: m.role, text: m.text, provider: m.role === 'assistant' ? (PROVIDER_LABEL[m.provider] || m.provider || undefined) : undefined }));
+    dispatched = true;
     const started = await api.agent.start(chat.id, messages, { folder: chat.folder || null, chatId: chat.id, title: chat.title, catchUp }, provider, chat.sessions[provider] || null, clean, attached, { model: chat.model || undefined, effort: chat.effort || undefined, attemptId: intent.attemptId, ...(notes ? { mentions, notes } : {}) });
     if (started?.accepted === false) {
       definitelyNotStarted = started.notStarted === true && started.error?.code === 'BARKDOWN_SEND_NOT_STARTED';
@@ -264,6 +271,7 @@ export async function sendMessage(chat, text, hooks, images = [], mentions = [])
     // visible failed pair from legacy retry history. Unknown/accepted failures
     // remain history; never infer no side effects from a missing acknowledgement.
     if (!state.profileId && definitelyNotStarted) { user.notDispatched = true; failedReply.notDispatched = true; }
+    if (dispatched && !definitelyNotStarted) unconfirmed.add(failedReply);
     failedReply.streaming = false;
     failedReply.error = error.message;
     if (error.diagnostic) failedReply.diagnostic = error.diagnostic;
