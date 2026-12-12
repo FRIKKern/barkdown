@@ -12,6 +12,7 @@ import { ensureCanvasBundle } from '../canvas-bundle.js';
 import { focusPaperCanvas } from '../canvas-focus.js';
 import { exportButton } from '../note-export-menu.js';
 import { noteOutline } from '../note-outline.js';
+import { createPaperLinks } from '../paper-links.js';
 import { syncConflictCard } from '../sync-conflict.js';
 
 const api = window.barkdown;
@@ -271,20 +272,10 @@ export function mountPaper(tab, host, ctx) {
     bar.appendChild(actions);
   }
 
-  async function renderLinks() {
-    const host = q('#links');
-    const id = slug(), generation = loadGeneration;
-    let backlinks = [];
-    let history = [];
-    try { backlinks = await api.barkpark.backlinks(id, paper?.binding); } catch {}
-    try { history = await api.barkpark.history(id, paper?.binding); } catch {}
-    if (destroyed || generation !== loadGeneration || id !== slug()) return;
-    host.innerHTML = [
-      backlinks.length ? `<h3>Backlinks</h3>${backlinks.map(d => `<button data-open="${esc(d.id)}">${iconHtml('file-text')}<span>${esc(d.title)}</span><small>links here</small></button>`).join('')}` : '',
-      history.length ? `<h3>History</h3>${history.slice(0, 8).map(r => `<div class="bw-rev"><span>rev ${esc(String(r.rev).slice(0, 8))}</span><span>${esc(r.summary || '')}</span><span>${esc(r.actor || '')} · ${esc(relativeTime(r.at))}</span></div>`).join('')}` : '',
-    ].join('');
-    host.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => { if (connectionChanged()) return toast('Restore this Paper’s original connection before following its links.', 'error'); ctx.openLinked(tab, b.dataset.open, 'barkpark'); }; });
-  }
+  // Backlinks and History under the note (paper-links.js): an unreachable library says so, with Try again.
+  const links = createPaperLinks({ host: q('#links'), api, read: () => ({ id: slug(), binding: paper?.binding }),
+    follow: id => { if (connectionChanged()) return toast('Restore this Paper’s original connection before following its links.', 'error'); ctx.openLinked(tab, id, 'barkpark'); } });
+  const renderLinks = () => links.load();
 
   function renderProposals() {
     const host = q('#proposals');
@@ -493,7 +484,7 @@ export function mountPaper(tab, host, ctx) {
       || q('#save-state') === focus || q('#sync-conflict').contains(focus);
     deleted = true; presence.stop(); canvas?.remove(); canvas = null; outline.watch(null);
     q('#title').disabled = true;
-    q('#agent-edit').innerHTML = ''; q('#proposals').innerHTML = ''; q('#links').innerHTML = '';
+    q('#agent-edit').innerHTML = ''; q('#proposals').innerHTML = ''; links.clear();
     q('#banner').innerHTML = ''; q('#meta').textContent = '';
     setSaveState('Deleted');
     q('#conflict').innerHTML = ''; q('#sync-conflict').innerHTML = '';
@@ -675,11 +666,13 @@ export function mountPaper(tab, host, ctx) {
     else return true;
     // The editor and image dimensions can arrive after its custom element mounts.
     // Keep the saved value authoritative until that initial layout is usable.
+    // A note deleted or removed while this waits has no editor left to measure: the restore stops there.
+    const restoring = () => current() && !deleted && Boolean(canvas);
     void (async () => {
       const cancelled = new Promise(resolve => { cancelPositionRestore = () => resolve(false); });
         const ready = (async () => {
           await new Promise(resolve => requestAnimationFrame(resolve));
-          if (!current()) return;
+          if (!restoring()) return;
           await Promise.all([linksReady, ...[...canvas.querySelectorAll('img')].map(image => {
             // Offscreen lazy media must not delay the visible editor.
             if (image.complete || image.loading === 'lazy' || !image.decode) return;
@@ -689,7 +682,7 @@ export function mountPaper(tab, host, ctx) {
           return true;
         })();
         const settled = await Promise.race([ready, cancelled]);
-        if (!current() || positionIntent !== restoreIntent) return;
+        if (!restoring() || positionIntent !== restoreIntent) return;
         // This task never blocks load. Slow successful media can still restore
         // the saved position; any human engagement cancels that late movement.
         if (!settled) return;
@@ -915,7 +908,7 @@ export function mountPaper(tab, host, ctx) {
     mountedId: () => slug(),
     flush: () => canvas?.flushPendingChanges?.(),
     markdown: () => blocksToMarkdown(canvas?.blocks || paper?.blocks || []),
-    destroy() { destroyed = true; cancelPositionRestore(); for (const event of positionEvents) scroller.removeEventListener(event, takePosition); presence.destroy(); outline.destroy(); try { canvas?.flushPendingChanges?.(); } catch {} pane.remove(); },
+    destroy() { destroyed = true; cancelPositionRestore(); for (const event of positionEvents) scroller.removeEventListener(event, takePosition); presence.destroy(); outline.destroy(); links.destroy(); try { canvas?.flushPendingChanges?.(); } catch {} pane.remove(); },
   };
   void load();
   return controller;
