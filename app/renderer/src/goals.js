@@ -15,38 +15,46 @@ export function openGoalView({ owner, service, openChat, openAuthentication, onS
   function close() { disposed = true; unsubscribe?.(); closeDialog(); previousFocus?.focus(); }
   q('[data-close]').onclick = close;
   function error(message) { q('.bw-goal-error').hidden = !message; q('.bw-goal-error').textContent = message || ''; }
+  // The warning a change left when Barkdown could not confirm it; it stands until the next change, and a later read
+  // that fails adds to it instead of replacing it.
+  let unconfirmed = '';
   // One polite line says what a change is doing and then that it was done, once per change; a background update
   // says nothing. A failure speaks only through the alert above it.
   const status = el('<p class="bw-goal-status" role="status" aria-live="polite" aria-atomic="true"></p>');
   q('.bw-goal-error').after(status);
   const say = text => { if (!disposed) status.textContent = text || ''; };
-  // While a change runs, every control in the list reads as unavailable (the CSS dims them); a second press does nothing.
-  const paintBusy = () => q('[data-content]').querySelectorAll('button').forEach(button => busy ? button.setAttribute('aria-disabled', 'true') : button.removeAttribute('aria-disabled'));
+  // While a change runs, the buttons that change goals read as unavailable (the CSS dims them) and a second press does
+  // nothing. Worker chats and sign-in help change no goal, so they stay available and are not marked.
+  const paintBusy = () => q('[data-content]').querySelectorAll('[data-command],form button').forEach(button => busy ? button.setAttribute('aria-disabled', 'true') : button.removeAttribute('aria-disabled'));
   // A change that failed may still have landed (only a refusal for good says it did not), so the goals are read again
-  // and the message never claims either way more than Barkdown knows.
-  function failureText(e, reread) {
+  // and the message never claims either way more than Barkdown knows. `landed` is a first step known to have been done
+  // (a goal created before its start failed): then a refusal for good does not say that nothing was changed.
+  function failureText(e, reread, landed) {
     const text = errorText(e).trim() || 'The change did not complete.';
-    if (refusedForGood(e)) return `${text} Nothing was changed.`;
-    return reread ? `${text} Barkdown could not confirm whether the change was made. The goals below were read again and show where things stand.`
-      : `${text} Barkdown could not confirm whether the change was made, and could not read the goals again, so what is shown may be out of date. Choose Refresh to check.`;
+    if (refusedForGood(e)) return `${text} ${landed ? landed.refused : 'Nothing was changed.'}`;
+    const unsure = landed ? landed.unsure : 'Barkdown could not confirm whether the change was made.';
+    return reread === 'shown' ? `${text} ${unsure} The goals below were read again and show where things stand.`
+      : reread === 'overtaken' ? `${text} ${unsure} Choose Refresh to check where things stand.`
+      : `${text} ${unsure} Barkdown could not read the goals again, so what is shown may be out of date. Choose Refresh to check.`;
   }
-  async function invoke(operation, { doing = 'Saving…', done = 'Saved.' } = {}) {
+  async function invoke(operation, { doing = 'Saving…', done = 'Saved.', partly } = {}) {
     if (busy || disposed) return;
-    busy = true; error(''); node.setAttribute('aria-busy','true'); paintBusy(); say(doing);
-    let failure = null;
-    try { await operation(); } catch (e) { failure = e; }
+    busy = true; unconfirmed = ''; error(''); node.setAttribute('aria-busy','true'); paintBusy(); say(doing);
+    let failure = null; const step = { landed: false };
+    try { await operation(step); } catch (e) { failure = e; }
     if (disposed) return;
     const reread = await refresh();
     if (disposed) return;
     busy = false; node.removeAttribute('aria-busy'); paintBusy();
-    if (failure) { say(''); error(failureText(failure, reread)); }
+    if (failure) { say(''); const text = failureText(failure, reread, step.landed ? partly : null); if (!refusedForGood(failure)) unconfirmed = text; error(text); }
     else { say(typeof done === 'function' ? done() : done); onSaved(); }
   }
-  // Resolves true once this request's goals are shown; a newer request or a closed sheet keeps its answer out.
+  // Resolves 'shown' once this request's goals are shown, 'overtaken' when a newer request keeps its answer out (that
+  // newer read may still fail, so it is not counted as read again), and 'failed' when the read failed.
   async function refresh() {
     const request = ++revision;
-    try { const result = await service.list(captured); if (disposed || request !== revision) return request !== revision; goals = result; render(); return true; }
-    catch (e) { if (!disposed && request === revision) error(e.message || String(e)); return false; }
+    try { const result = await service.list(captured); if (disposed || request !== revision) return 'overtaken'; goals = result; render(); return 'shown'; }
+    catch (e) { if (!disposed && request === revision) error([unconfirmed, e.message || String(e)].filter(Boolean).join(' ')); return 'failed'; }
   }
   q('[data-refresh]').onclick = () => { refresh(); };
   const doing = { start:'Starting the goal…', resume:'Resuming the goal…', pause:'Pausing the goal…', cancel:'Cancelling the goal…', reconcileTermination:'Checking worker shutdown…' };
@@ -99,7 +107,10 @@ export function openGoalView({ owner, service, openChat, openAuthentication, onS
     node.querySelectorAll('[data-command]').forEach(button=>button.onclick=()=>{ const command=button.dataset.command, verb=command==='start'&&button.textContent.trim()==='Resume'?'resume':command; invoke(()=>service.command(captured,button.closest('[data-goal]').dataset.goal,command,button.closest('[data-task]')?{taskId:button.closest('[data-task]').dataset.task}:undefined),{doing:doing[verb],done:done[verb]}); });
     node.querySelectorAll('[data-review]').forEach(form=>form.onsubmit=event=>{ event.preventDefault(); const decision=event.submitter?.value; if(decision) invoke(()=>service.command(captured,form.closest('[data-goal]').dataset.goal,'reviewTask',{taskId:form.dataset.review,accepted:decision==='accept',retry:decision==='retry',...evidence(form)}),{doing:'Recording your review…',done:reviewDone[decision]}); });
     node.querySelectorAll('[data-complete]').forEach(form=>form.onsubmit=event=>{ event.preventDefault(); invoke(()=>service.command(captured,form.closest('[data-goal]').dataset.goal,'complete',evidence(form)),{doing:'Marking the goal complete…',done:'Goal marked complete.'}); });
-    q('[data-create]').onsubmit=event=>{ event.preventDefault(); const data=new FormData(event.currentTarget), manual=data.get('planning')==='manual'; invoke(async()=>{ const goal=await service.create(captured,{objective:data.get('objective'),durationMinutes:Number(data.get('minutes')),...(manual?{assignments:[1,2,3].map(n=>({title:`Worker ${n}`,prompt:data.get(`worker${n}`)}))}:{mode:'coordinated'})}); if(disposed) return; q('[data-create]').reset(); q('.bw-goal-create').open=false; if(!manual) await service.command(captured,goal.id,'start'); },{doing:manual?'Creating the goal…':'Planning and starting the goal…',done:manual?'Goal created. Start it when you are ready.':'Goal planned and started.'}); };
+    q('[data-create]').onsubmit=event=>{ event.preventDefault(); const data=new FormData(event.currentTarget), manual=data.get('planning')==='manual'; invoke(async step=>{ const goal=await service.create(captured,{objective:data.get('objective'),durationMinutes:Number(data.get('minutes')),...(manual?{assignments:[1,2,3].map(n=>({title:`Worker ${n}`,prompt:data.get(`worker${n}`)}))}:{mode:'coordinated'})}); step.landed=true;
+      // The goal's deadline runs from its creation, so its start is sent even when the sheet was closed meanwhile;
+      // only the closed sheet's own form is left alone.
+      if(!disposed){ q('[data-create]').reset(); q('.bw-goal-create').open=false; } if(!manual) await service.command(captured,goal.id,'start'); },{doing:manual?'Creating the goal…':'Planning and starting the goal…',done:manual?'Goal created. Start it when you are ready.':'Goal planned and started.',partly:{refused:'The goal was created, but it was not started.',unsure:'The goal was created. Barkdown could not confirm whether it was started.'}}); };
     node.querySelectorAll('details').forEach(detail=>{if(openDetails.has([detail.closest('[data-goal]')?.dataset.goal || 'new',detail.closest('[data-task]')?.dataset.task || '',detail.className].join('|')))detail.open=true;});
     node.querySelectorAll('textarea,input,select').forEach(field=>{const key=fieldKey(field);if(drafts.has(key))field.value=drafts.get(key);});
     const planning=q('[name="planning"]'), assignments=q('[data-assignments]');
