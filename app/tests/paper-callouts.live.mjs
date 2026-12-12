@@ -3,10 +3,10 @@ import { openFixturePaper } from './lib/paper-fixture.mjs';
 import { _electron as electron } from './lib/playwright.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { execFileSync } from 'node:child_process';
+import { encodeGif } from './lib/gif-encode.mjs';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto';
 ownedServer(); // the server this run started (its runtime record), or a refusal before any request
-const require=createRequire(import.meta.url);
+const require=createRequire(import.meta.url), { PNG }=require('pngjs');
 if(process.env.BARKDOWN_SHOTS_ISOLATED!=='1')throw Error('Run through status-shots-isolated.mjs');
 import { runOwned, ownedServer } from './lib/bp-runner.mjs';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
@@ -43,7 +43,8 @@ try{
  const folded=pm.locator('details.bp-callout');await folded.locator('summary').click();await save();assert.equal(await folded.getAttribute('open'),'');await shot('detail-open');
  await page.locator('.bw-paper-pane:not([hidden]) [title="Reload from server"]').click();await pm.waitFor();await page.waitForFunction(()=>document.querySelector('.bw-paper-pane:not([hidden]) .ProseMirror')?.textContent.includes('A thought to keep.'));
  assert.equal(await pm.locator('details.bp-callout').getAttribute('open'),'');results.push('Body and native disclosure state survive server reload');
- execFileSync('magick',['-delay','100',...frames.filter(f=>!f.includes('narrow')).map(f=>path.join(out,f)),'-dither','FloydSteinberg','-colors','256','-loop','0',path.join(out,'callouts.gif')]);frames.push('callouts.gif');
+ // Encoded in Node (gifenc + Floyd-Steinberg, as the former magick call): the visual host has no ImageMagick. 1 s per still, loops forever.
+ fs.writeFileSync(path.join(out,'callouts.gif'),encodeGif(frames.filter(f=>!f.includes('narrow')).map(f=>{const png=PNG.sync.read(fs.readFileSync(path.join(out,f)));return{data:png.data,width:png.width,height:png.height,delay:1000};})));frames.push('callouts.gif');
  const artifacts=Object.fromEntries(frames.map(f=>[f,crypto.createHash('sha256').update(fs.readFileSync(path.join(out,f))).digest('hex')]));
  fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify({sourceCommit:process.env.BARKDOWN_SHOTS_HOST_COMMIT,barkparkCommit:process.env.BARKDOWN_SHOTS_BP_COMMIT,isolated:true,results,artifacts,limits:'Stills of actual Paper actions; no model turn or continuous-motion claim.'},null,2)+'\n');console.log(JSON.stringify({out,results},null,2));
 }finally{await app.close();}
