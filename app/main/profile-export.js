@@ -17,10 +17,17 @@ const KIND = 'barkdown-profile-export';
 // which travels as the dump and the media.
 const STORE_FILES = ['workspace.json', 'selection.json', 'paper-proposals.json'];
 const STORE_DIRS = ['documents', 'attachments', 'selection', 'paper-creation', 'paper-deletions', 'agent-edits'];
+// Cloud sync travels without its token: the cloud it names (sync-cloud.json), and the ledger of what was
+// synced with the cloud copies it diffs against (sync/pull, sync/base). The database dump keeps every
+// local revision, so the moved profile picks up where it left off once the token is entered again:
+// unchanged notes are skipped and edits made before the move are sent, not turned into conflicts.
+const SYNC_FILE = 'sync-cloud.json';
+const SYNC_DIRS = ['sync/pull', 'sync/base'];
 const NEVER = new Set(['agent-edits/paper-owner-key.json']);
 const EXCLUDED = [
   { path: 'local-credentials.json', reason: 'runtime credentials are created on the importing machine' },
   { path: 'settings.json: apiKeyEncrypted, barkpark.tokenEncrypted', reason: 'OS-encrypted on this machine; re-enter after import' },
+  { path: 'sync-cloud.json: tokenEncrypted', reason: 'OS-encrypted on this machine; Settings asks for the cloud token again after import' },
   { path: 'agent-edits/paper-owner-key.json', reason: 'navigation ownership is re-derived for the importing library' },
   { path: 'local-barkpark/', reason: 'the live database directory never travels; the logical dump does' },
   { path: 'runtime.json, barkpark.json, writer-*.json, profile-*.json, goal-processes/, canvas-bundle/', reason: 'machine-bound ports, fences and caches' },
@@ -70,6 +77,17 @@ function sanitizedSettings(storeDir) {
   if (settings.barkpark) { delete settings.barkpark.tokenEncrypted; if (settings.barkpark.local) settings.barkpark.local = { enabled: Boolean(settings.barkpark.local.enabled) }; }
   return JSON.stringify(settings, null, 2) + '\n';
 }
+// The cloud this profile syncs with, without its token. Only the fields sync-service.js saves travel.
+function sanitizedSyncCloud(storeDir) {
+  const file = path.join(storeDir, SYNC_FILE);
+  if (!ownedFile(file, { optional: true })) return null;
+  let value;
+  try { value = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { value = null; }
+  if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.server !== 'string') fail('settings', 'sync-cloud.json in this profile is unreadable; disconnect cloud sync in Settings before exporting');
+  const kept = { version: value.version, server: value.server, workspace: value.workspace, project: value.project, dataset: value.dataset, tokenEncrypted: '' };
+  if (typeof value.connectedAt === 'string') kept.connectedAt = value.connectedAt;
+  return JSON.stringify(kept, null, 2) + '\n';
+}
 function createProfileExport({ registry, preparation, runtimePool, admission = createUpstreamAdmission(), upstreamRef = () => null, now = () => new Date().toISOString(), checkpoint = () => {}, countPapers = defaultCount }) {
   if (!registry?.storeFor || typeof preparation?.withPrepared !== 'function' || typeof runtimePool?.acquire !== 'function') throw new TypeError('Registry, preparation and runtime pool are required');
   async function exportProfile(profileId, destinationDir, { timeoutMs = 60000, operation = 'export-' + crypto.randomUUID() } = {}) {
@@ -104,6 +122,10 @@ function createProfileExport({ registry, preparation, runtimePool, admission = c
             store.push({ path: 'profile/' + name, bytes: fs.statSync(targetFile).size, sha256: sha(targetFile) });
           }
           for (const dir of STORE_DIRS) store.push(...copyTree(path.join(storeDir, dir), destinationDir, 'profile/' + dir, rel => NEVER.has(dir + '/' + rel)));
+          // A write interrupted on this machine leaves a .tmp beside the file it replaces; it is not the record.
+          for (const dir of SYNC_DIRS) store.push(...copyTree(path.join(storeDir, dir), destinationDir, 'profile/' + dir, rel => rel.endsWith('.tmp')));
+          const syncCloud = sanitizedSyncCloud(storeDir);
+          if (syncCloud) { const file = path.join(destinationDir, 'profile', SYNC_FILE); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, syncCloud, { flag: 'wx' }); store.push({ path: 'profile/' + SYNC_FILE, bytes: Buffer.byteLength(syncCloud), sha256: sha(file), sanitized: true }); }
           const settings = sanitizedSettings(storeDir);
           if (settings) { const file = path.join(destinationDir, 'profile', 'settings.json'); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, settings, { flag: 'wx' }); store.push({ path: 'profile/settings.json', bytes: Buffer.byteLength(settings), sha256: sha(file), sanitized: true }); }
           checkpoint('after-store', { operation });
@@ -141,7 +163,7 @@ function manifestPaths(manifest) {
         !part || part === '.' || part === '..' || /[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) fail('path', 'Unsafe path in the export manifest');
       const relative = name.slice('profile/'.length);
       const allowedStore = name.startsWith('profile/') && !NEVER.has(relative.toLowerCase()) &&
-        (STORE_FILES.includes(relative) || relative === 'settings.json' || STORE_DIRS.some(dir => relative.startsWith(dir + '/')));
+        (STORE_FILES.includes(relative) || relative === 'settings.json' || relative === SYNC_FILE || [...STORE_DIRS, ...SYNC_DIRS].some(dir => relative.startsWith(dir + '/')));
       if ((section === 'database' && name !== 'database.dump') ||
           (section === 'media' && !name.startsWith('media/')) ||
           (section === 'store' && !allowedStore)) fail('path', 'File is outside its export section: ' + name);

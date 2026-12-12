@@ -222,3 +222,85 @@ test('a saved token this computer cannot unlock: connected but locked, and nothi
   assert.deepEqual([status.connected, status.unlocked, status.runner.state], [true, false, 'off']);
   assert.equal(env.cloudServer.requests.length, requests);
 });
+
+// A profile moved to another computer (P3 export/import): the cloud it named and its sync ledger travel,
+// the token does not. `carry` copies them the way the import writes them (profile-import-content.js).
+const { transformContent } = require('../main/profile-import-content');
+function moved(t, env, { carry }) {
+  const profileId = carry ? '88888888-8888-4888-8888-888888888888' : '99999999-9999-4999-8999-999999999999';
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-moved-'));
+  const store = createStore(path.join(root, 'profile'));
+  if (carry) {
+    const from = env.store.dir();
+    for (const rel of fs.readdirSync(from, { recursive: true }).map(String).filter(rel => rel === FILE || rel.startsWith(path.join('sync', '')))) {
+      const source = path.join(from, rel), name = rel.split(path.sep).join('/');
+      if (!fs.statSync(source).isFile()) continue;
+      const target = path.join(store.dir(), rel);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      if (name.startsWith('sync/base/')) { fs.copyFileSync(source, target); continue; }
+      const { value } = transformContent(name, fs.readFileSync(source, 'utf8'), { profileId: PROFILE, owner: null }, { profileId, owner: null });
+      fs.writeFileSync(target, JSON.stringify(value));
+    }
+  }
+  // The restored database is the same library with the same revisions: the same local fake stands in for it.
+  const service = createSyncService({
+    store: () => store, profileId: () => profileId, local: () => env.localOptions,
+    encrypt, decrypt, now: () => env.now(), runnerOptions: { setTimer: () => ({}), clearTimer: () => {} },
+  });
+  t.after(() => { service.stop(); fs.rmSync(root, { recursive: true, force: true }); });
+  return { service, store };
+}
+const editNote = (server, id, text) => { const { _id, _type, _rev, _updatedAt, body, preview, ...fields } = server.get('note', id); server.put('note', id, { ...fields, blocks: [block(id[0] + '1', text)] }); };
+
+async function beforeTheMove(t) {
+  const env = await setup(t);
+  let clock = 2_000_000;
+  env.now = () => clock;
+  env.cloudServer.put('note', 'alpha', { title: 'Alpha', blocks: [block('a1', 'One')] });
+  env.cloudServer.put('note', 'beta', { title: 'Beta', blocks: [block('b1', 'Two')] });
+  await env.service.connect(env.input);
+  await env.service.runNow();
+  assert.equal(env.service.status().runner.state, 'synced');
+  env.service.stop();
+  // Written on the old computer after its last sync, then the profile is exported.
+  editNote(env.localServer, 'alpha', 'One, written before the move');
+  // Meanwhile someone edits another note in the cloud.
+  editNote(env.cloudServer, 'beta', 'Two, changed in the cloud');
+  clock += TICK_MS;
+  return env;
+}
+
+test('a moved profile names its cloud and asks only for the token; once entered, an edit made before the move is sent and nothing is a conflict', async t => {
+  const env = await beforeTheMove(t);
+  const { service, store } = moved(t, env, { carry: true });
+  const requests = env.cloudServer.requests.length;
+  const locked = service.status();
+  assert.deepEqual([locked.connected, locked.unlocked], [true, false], 'connected to the same cloud, but locked');
+  assert.deepEqual(locked.cloud, { server: env.input.server, workspace: 'acme', project: 'notes', dataset: 'production' });
+  await service.runNow();
+  assert.equal(service.status().runner.state, 'off');
+  assert.equal(env.cloudServer.requests.length, requests, 'nothing reaches the cloud until the token is entered');
+  noToken(fs.readFileSync(store.filePath(FILE), 'utf8'), 'the moved connection');
+
+  const answer = await service.connect({ ...locked.cloud, token: SECRET });
+  assert.equal(answer.ok, true);
+  await service.runNow();
+  const status = service.status();
+  assert.equal(status.runner.state, 'synced');
+  assert.deepEqual(status.conflicts, [], 'no conflict');
+  assert.equal(status.waiting, 0, 'nothing held');
+  assert.equal(env.cloudServer.get('note', 'alpha').blocks[0].text, 'One, written before the move', 'the edit made before the move reached the cloud');
+  assert.equal(env.localServer.get('note', 'beta').blocks[0].text, 'Two, changed in the cloud', 'the cloud’s edit reached the moved library');
+  noToken(status, 'the status');
+});
+
+test('before: a moved profile without its sync ledger turns both changed notes into conflicts', async t => {
+  // What a move did until the ledger travelled: connect from scratch, and every note that differs on either side is a conflict.
+  const env = await beforeTheMove(t);
+  const { service } = moved(t, env, { carry: false });
+  assert.equal(service.status().connected, false, 'the cloud was forgotten');
+  assert.equal((await service.connect(env.input)).ok, true);
+  await service.runNow();
+  assert.deepEqual(service.conflicts().map(c => c.docId).sort(), ['alpha', 'beta']);
+  assert.equal(env.cloudServer.get('note', 'alpha').blocks[0].text, 'One', 'nothing lost, but nothing sent either');
+});

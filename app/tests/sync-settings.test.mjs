@@ -172,6 +172,56 @@ test('error: Sync now or Disconnect failing says so, and nothing else changes', 
   box.remove();
 });
 
+test('locked (a profile moved here): the cloud is named and only the token is asked for; a refused token says why, then it connects again', async () => {
+  const locked = connected({ state: 'off' }, { unlocked: false });
+  const calls = [];
+  let answers = [
+    { ok: false, code: 'offline', field: 'server', message: 'The cloud library could not be reached at that address. Check the address and your connection. Nothing was saved.' },
+    { ok: false, code: 'refused', field: 'token', message: 'The cloud library did not accept this token. Nothing was saved.' },
+    { ok: true, status: connected({ state: 'running' }) },
+  ];
+  const sync = { status: async () => locked, conflicts: async () => [], runNow: async () => locked, disconnect: async () => ({ ok: true, status: notConnected }), connect: async value => { calls.push(value); return answers.shift(); } };
+  const { box, state } = await mount(sync);
+  await tick();
+  assert.equal(state().textContent, 'This computer can’t unlock the saved token. Enter the token again to keep syncing; nothing is sent until then.');
+  assert.ok(state().classList.contains('err'));
+  assert.match(box.querySelector('small').textContent, /library\.example · acme \/ notes \/ production/, 'the cloud it syncs with is named');
+  const form = box.querySelector('form.bw-sync-unlock');
+  assert.ok(form, 'a token field to connect again');
+  assert.deepEqual([...form.querySelectorAll('input')].map(i => i.name), ['token'], 'only the token is asked for');
+  const token = form.querySelector('[name="token"]');
+  assert.equal(token.type, 'password');
+  assert.equal(labelOf(token), 'Token');
+  assert.ok(token.getAttribute('aria-describedby').split(' ').includes(state().id), 'the status line describes the token field, so an error is read with it');
+  assert.equal(form.querySelector('[type="submit"]').textContent, 'Connect again');
+  token.value = TOKEN;
+  submit(form);
+  assert.equal(state().textContent, 'Checking the cloud library…');
+  await tick();
+  assert.match(state().textContent, /could not be reached/);
+  assert.equal(token.hasAttribute('aria-invalid'), false, 'an unreachable cloud is not the token’s fault');
+  assert.equal(document.activeElement, form.querySelector('[type="submit"]'));
+  submit(form);
+  await tick();
+  assert.equal(state().textContent, 'The cloud library did not accept this token. Nothing was saved.');
+  assert.equal(token.getAttribute('aria-invalid'), 'true');
+  assert.equal(document.activeElement, token);
+  submit(form);
+  await tick();
+  assert.deepEqual(calls, Array(3).fill({ ...CLOUD, token: TOKEN }), 'the saved cloud with the token typed, nothing else');
+  assert.equal(state().textContent, 'Connected again. Sync has started.');
+  assert.equal(document.activeElement, state());
+  assert.equal(box.querySelector('form.bw-sync-unlock'), null, 'the token field is gone once unlocked');
+  assert.ok(!box.innerHTML.includes(TOKEN), 'the token is nowhere in the page');
+  box.remove();
+});
+
+test('unlocked: no token field next to Sync now and Disconnect', async () => {
+  const { box } = await mount({ status: async () => connected(), conflicts: async () => [] });
+  assert.equal(box.querySelector('form.bw-sync-unlock'), null);
+  box.remove();
+});
+
 test('the words for each state', () => {
   const time = () => '14:06';
   const words = (runner, over) => describeSync(connected(runner, over), { time }).text;
@@ -183,7 +233,7 @@ test('the words for each state', () => {
   assert.equal(words({ state: 'offline', nextAttemptAt: 'x' }), 'Offline: the cloud library can’t be reached. Your edits are kept on this computer and sent when it can be reached (next try at 14:06).');
   assert.equal(words({ state: 'failed', error: { side: 'local' } }), 'Sync stopped: the library on this computer did not answer. Nothing was lost. Press Sync now to try again.');
   assert.equal(words({ state: 'failed', error: { status: 500 } }), 'Sync stopped: the cloud library answered with an error (500). Nothing was lost. Press Sync now to try again.');
-  assert.equal(words({ state: 'synced' }, { unlocked: false }), 'This computer can’t unlock the saved token. Disconnect, then connect again with the token.');
+  assert.equal(words({ state: 'synced' }, { unlocked: false }), 'This computer can’t unlock the saved token. Enter the token again to keep syncing; nothing is sent until then.');
   // A status from #212's handlers (configured, no `connected`) reads as connected.
   assert.equal(describeSync({ configured: true }).text, 'Connected. The first sync starts in a moment.');
 });
