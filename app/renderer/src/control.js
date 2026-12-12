@@ -9,6 +9,26 @@ import { libraryScope } from './library-refresh.js';
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Inert on the app root while main opens the other profile, as profile-preparation.js does for its capture: a root
+// inert already is left as it is. The returned function gives it back and puts focus where it was, if inert took
+// it from there and that element is still in the page. The attribute, not the property, so it reads the same in
+// every DOM.
+function holdInert(root) {
+  if (!root || root.hasAttribute('inert')) return () => {};
+  const doc = root.ownerDocument, focused = doc.activeElement;
+  root.setAttribute('inert', '');
+  let given = false;
+  return () => {
+    if (given) return;
+    given = true;
+    root.removeAttribute('inert');
+    const here = doc.activeElement;
+    if (focused && focused !== doc.body && focused.isConnected && (!here || here === doc.body)) focused.focus();
+  };
+}
+// The one thing to say when work turned unsaved during a switch anyway: once main has opened the other profile,
+// this window's saves are refused (its profile view is stale), so saving is not the way out.
+const stranded = name => `“${name}” is open, but this window still shows unsaved text from the previous profile that can no longer be saved here. Copy it somewhere safe, then restart Barkdown.`;
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 // One of a list by id, exact name, or a name only one of them contains.
 function pick(list, ref, nameOf, what) {
@@ -293,16 +313,23 @@ export function mountControl(ctx) {
       if (Object.values(state.chats).some(busy)) throw fail('busy', 'A chat is still answering. Stop it or wait before switching profiles.');
       if (!await ctx.beforeProfileSwitch()) throw fail('failed', 'There is unsaved work. Save it before switching profiles.');
       assertOwner(context);
-      await api.profiles.select(profile.id);
-      // The select can take seconds, and typing meanwhile lives only in this window (project buffers are not
-      // saved on unload): ask again, without a word, right before the reload. Unsure counts as unsaved.
+      // After the select main rotates the profile generation: this window's owned calls (files.write, Paper saves,
+      // state:save) are refused as a stale view, and project buffers live only in memory. So nothing may turn
+      // unsaved from here on: the app is inert from just before the select until the reload, including the moment
+      // between this answer and the reload. A failed select gives the app back, focus where it was.
+      const thaw = holdInert(ctx.root || globalThis.document?.getElementById('app'));
+      try { await api.profiles.select(profile.id); }
+      catch (error) { thaw(); throw error; }
+      // A second guard, asked without a word right before the reload. Unsure counts as unsaved. Should it fire,
+      // the app is given back so the text can be copied out, and it says what is true.
       const unsaved = () => { try { return Boolean(ctx.unsavedWork?.()); } catch { return true; } };
-      const stay = () => ctx.toast?.(`“${profile.name}” is open. Save your files, then restart Barkdown to use it.`, 'error', 8000);
+      const stay = () => { thaw(); ctx.toast?.(stranded(profile.name), 'error', 8000); };
       if (unsaved()) {
         stay();
-        return { id: profile.id, name: profile.name, reloaded: false, reason: 'unsaved work: save files, then restart Barkdown', text: `Switched to "${profile.name}", but the window did not reload: there is unsaved work. Save the files, then restart Barkdown.` };
+        return { id: profile.id, name: profile.name, reloaded: false, reason: 'unsaved text from the previous profile: copy it somewhere safe, then restart Barkdown',
+          text: `Switched to "${profile.name}", but the window did not reload: it still shows unsaved text from the previous profile that can no longer be saved here. Copy it somewhere safe, then restart Barkdown.` };
       }
-      setTimeout(() => { if (unsaved()) stay(); else window.location.reload(); }, 200); // after this answer has left
+      setTimeout(() => { if (unsaved()) stay(); else window.location.reload(); }, 200); // after this answer has left; still inert
       return { id: profile.id, name: profile.name, reloaded: true, text: `Switched to "${profile.name}". The window is reloading.` };
     },
     'profile.export': async ({ folder }) => {
