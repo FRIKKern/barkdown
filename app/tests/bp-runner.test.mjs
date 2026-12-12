@@ -134,6 +134,7 @@ const UNIT = 'a unit test: a settings value handed to mocked or injected functio
 const ALLOWED = [
   ['app/tests/adoption-ui.live.mjs', 'd3b29f47020b46a5', 'legacy settings for an app whose environment is unreachableBarkpark()'], // line 13
   ['app/tests/ci/boot-barkpark.sh', 'c569b5157c5d8fd0', 'builds the CLI binary under its own name for the CI server'], // line 19
+  ['app/tests/connection-badge.test.mjs', 'a0ea98fa4302dc5d', UNIT], // line 74
   ['app/tests/conversations.test.mjs', 'ec4e380c82ec1b57', UNIT], // line 57
   ['app/tests/conversations.test.mjs', 'fba6950bd9bc67ac', "compares the app's own wording about the CLI"], // line 58
   ['app/tests/lib/paper-fixture.mjs', '073664891d046e02', GUARDED], // line 59
@@ -169,7 +170,7 @@ const ALLOWED = [
   ['app/tests/run-ownership.test.mjs', '22a08c59accc28d6', UNIT], // line 95
   ['app/tests/status-shots.mjs', '217727e1869ef9ec', GUARDED], // line 68
 ];
-const ALLOWED_COUNT = 36;
+const ALLOWED_COUNT = 37;
 const allowedKey = ({ name, hash }) => `${name}\n${hash}`;
 const allowed = new Map(ALLOWED.map(([name, hash, reason]) => [`${name}\n${hash}`, reason]));
 // Findings the allow list does not admit: unlisted lines, and every copy past the first of a listed line.
