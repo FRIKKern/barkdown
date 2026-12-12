@@ -362,10 +362,15 @@ test('a cloud picture that can’t be fetched (gone, forbidden) keeps its cloud 
   cloudServer.forbidMedia('locked.png');
   cloudServer.put('note', 'a-harbour', { title: 'Harbour', blocks: [image('i1', gone), image('i2', locked), text('b1', 'Boats')] });
   cloudServer.put('note', 'b-plain', { title: 'Plain', blocks: [text('b1', 'Words')] });
-  const runner = laptop.runner();
-  const result = await runner.run();
-  assert.equal(result.status, 'synced');
-  assert.equal(runner.status().state, 'synced', 'automatic sync is not stopped');
+  // Automatic sync: the runner's own timer fires each run.
+  const timers = [];
+  const runner = laptop.runner({ setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; } });
+  const fire = async () => { const n = timers.length; timers[n - 1].fn(); while (timers.length === n) await new Promise(resolve => setTimeout(resolve, 5)); };
+  runner.start();
+  await fire();
+  assert.equal(runner.status().state, 'synced');
+  assert.equal(timers.at(-1).ms, 60_000, 'the next automatic run is scheduled');
+  const result = { media: { skipped: runner.status().last.media.documents }, push: runner.status().last.pushed };
   assert.deepEqual(result.media.skipped, [
     { type: 'note', docId: 'a-harbour', direction: 'down', picture: 'deleted.png', reason: 'missing', status: 404 },
     { type: 'note', docId: 'a-harbour', direction: 'down', picture: 'locked.png', reason: 'refused', status: 403 },
@@ -376,6 +381,13 @@ test('a cloud picture that can’t be fetched (gone, forbidden) keeps its cloud 
   assert.equal(laptop.localServer.uploads.length, 0);
   // Nothing is pushed back: a cloud address stays as it is.
   assert.equal(result.push.pushed + result.push.created, 0);
+  // And the next automatic run brings a new note.
+  laptop.tick();
+  cloudServer.put('note', 'c-later', { title: 'Later', blocks: [text('b1', 'Next')] });
+  await fire();
+  assert.equal(runner.status().state, 'synced');
+  assert.equal(laptop.localServer.get('note', 'c-later')?.blocks[0].text, 'Next');
+  runner.stop();
 });
 
 test('media answers are limited: too large while it streams, an error body is not read, a page is not a picture', async t => {
