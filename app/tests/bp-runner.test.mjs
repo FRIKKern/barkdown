@@ -141,7 +141,7 @@ const ALLOWED = [
   ['app/tests/paper-agent-takeover.live.mjs', '3a3871d38a13a737', GUARDED], // line 34
   ['app/tests/paper-agent-takeover.live.mjs', '5931e8e2190ffbc9', GUARDED], // line 49
   ['app/tests/paper-block-identity.live.mjs', 'b34daec4803e5417', GUARDED], // line 30
-  ['app/tests/paper-callouts.live.mjs', 'b34daec4803e5417', GUARDED], // line 22
+  ['app/tests/paper-callouts.live.mjs', 'b34daec4803e5417', GUARDED], // line 24
   ['app/tests/paper-catalog.test.mjs', '6974a2bf91352aec', 'compares the command name the app passed to a recording mock'], // line 32
   ['app/tests/paper-connection.live.mjs', '13618e975193c3f6', GUARDED], // line 52
   ['app/tests/paper-connection.live.mjs', 'e88db6d60c0addc2', GUARDED], // line 54

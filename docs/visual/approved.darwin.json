@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-12T10-13-48-332Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-12T10-13-48-332Z/comparison.json",
-  "manifestHash": "ae16357522bd4e614f4ebf39942bceb60dd5ecec592a5a4f848056210dd134ea",
-  "reportHash": "a3585f7a8080f6eb06093f2590d0fa3fd557356a991c8cbe2e5c23233b76d13d",
+  "manifest": "docs/visual/runs/2026-12-12T10-10-39-687Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-12T10-10-39-687Z/comparison.json",
+  "manifestHash": "512a4be5010ad81c94f8f623aa0f2bbf1b5928e6f832059e2eba89fbb6ccef24",
+  "reportHash": "f7023546131613b9c586d99eed74a09046451a9af0c0766d6e60bd110a6ed847",
   "reviewer": "implementation sub-agent (Opus) on the MacBook Air",
-  "note": "Darwin recapture for #224 (sync-follow.js and a 5-line hook in index.js; no tour frame shows a sync-followed Paper). 47 frames, environment unchanged; 45 within tolerance, side-chat open differs by one pixel. One review-required frame, workspace quick-open (0.25%): the palette list and its styling are identical, only the selected row differs (Website instead of Interaction notes). Palette selection follows pointermove (index.js:661); this PR does not touch quick-open or the capture harness, and the same frame came out in both #229 captures on this host minutes earlier, so it is the host's pointer, not this change. Status pictures were retaken separately with npm run shots.",
-  "reviewedAt": "2026-12-12T10:14:41.103Z",
-  "reviewPath": "docs/visual/reviews/approval-ae6808e973e061146674cec6c9918bf91cd38356ca7d2a819156e96137d80691.json",
-  "reviewHash": "ae6808e973e061146674cec6c9918bf91cd38356ca7d2a819156e96137d80691"
+  "note": "Darwin recapture for #229 (Cloud sync locked card; renderer change limited to sync-settings.js and the [aria-invalid]/placeholder rules in styles.css, which no tour frame shows). 47 frames, environment unchanged; 46 within tolerance. One review-required frame, workspace quick-open (0.25% of pixels): the palette list and its styling are identical, only the selected row differs (Website instead of Interaction notes). Palette selection follows pointermove (index.js:661); nothing in this PR touches quick-open or the capture harness, and an immediate recapture gave the same frame, so it is the pointer position on this host, not a code change. Status pictures and the 16 locked-card pictures were retaken separately (npm run shots, npm run shots:sync-locked).",
+  "reviewedAt": "2026-12-12T10:11:43.727Z",
+  "reviewPath": "docs/visual/reviews/approval-760ee6dab19ca2e78dc853ecc69e385fd3cf1182909828646bdc652fe8e82ed0.json",
+  "reviewHash": "760ee6dab19ca2e78dc853ecc69e385fd3cf1182909828646bdc652fe8e82ed0"
 }
