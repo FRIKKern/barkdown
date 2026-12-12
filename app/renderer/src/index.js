@@ -45,7 +45,8 @@ const TYPE_ICON = { doc: 'file-text', web: 'globe', review: 'git-pull-request', 
 
 let mainComposer;
 const controllers = new Map(); // tab.id -> mounted controller
-provideOpenPanes(() => controllers.values()); // a send waits for an open mentioned note to finish saving
+// A send waits for an open mentioned note to finish saving; the @ picker's Try again lists the library again.
+provideOpenPanes(() => controllers.values(), { refresh: () => refreshLibrary() });
 const profilePreparation = installProfilePreparation({ api, root, state, controllers, serialise, savePositions, dirtyCount, pauseSaves: pauseWorkspaceSaves });
 const DIRECT = 'direct';
 let managedRefreshRequest = 0;

@@ -9,7 +9,9 @@
 // note back). History Up brings back a message's text with its mention records (composer-history.js), so a recalled
 // token still names its note. For a screen reader the picker works like quick open (quick-open.js): focus stays in
 // the composer, which names the chosen row with aria-activedescendant, and a status region says each search's count,
-// or that no note matches, once.
+// or that no note matches, once. When Paper notes could not be listed the picker never says "No note matches": it
+// says the list may be missing notes and offers a Try again row, which asks the library once and shows only the
+// newest answer, in an open picker, without moving the chosen row off the note the person is on.
 import { esc, iconHtml, toast } from './ui.js';
 import { createListAccess } from './quick-open.js';
 import { state } from './state.js';
@@ -27,7 +29,27 @@ let pickers = 0; // numbers each picker's ids
 const SAVE_WAIT_MS = 4000;
 // The mounted tab controllers (index.js owns them); a send asks the ones showing a mentioned note to finish saving.
 let openPanes = () => [];
-export const provideOpenPanes = list => { openPanes = list; };
+// The library refresh (library-refresh.js; index.js owns it): the picker's Try again asks it once.
+let refreshLibrary = null;
+export const provideOpenPanes = (list, { refresh } = {}) => { openPanes = list; if (refresh) refreshLibrary = refresh; };
+export const PAPER_CHECKING = 'Checking Paper notes…';
+export const PAPER_FAILED = 'Paper notes could not be listed, so some may be missing.';
+export const PAPER_UNSURE = 'Paper notes could not be checked, so some may be missing.';
+// What the picker can say about this profile's Paper notes: 'ready' (the list is the library's), 'failed' (the last
+// listing failed: Pages says so too) or, for this picker only, 'checking' and 'unsure' (a Try again that threw: it may
+// or may not have listed anything).
+export function libraryPhase(check) {
+  const mine = check && check.scope === libraryScope(state); // a check of another profile or library says nothing here
+  if (mine && check.checking) return 'checking';
+  if (mine && check.unsure) return 'unsure';
+  return state.settings?.barkpark?.enabled && state.barkparkLibraryError ? 'failed' : 'ready';
+}
+export function mentionStatus(count, phase = 'ready') {
+  const notes = count ? `${count} ${count === 1 ? 'note' : 'notes'}` : '';
+  if (phase === 'checking') return notes ? `${notes}. ${PAPER_CHECKING}` : PAPER_CHECKING;
+  if (phase === 'failed' || phase === 'unsure') return `${notes ? notes + '. ' : 'None of the listed notes match. '}${phase === 'failed' ? PAPER_FAILED : PAPER_UNSURE} ${notes ? 'Try again is the last row.' : 'Enter tries again; Escape keeps the @.'}`;
+  return mentionSummary(count);
+}
 // "@" at the start or after white space/an opening bracket, then what is typed since (no brackets, no new line).
 const TRIGGER = /(^|[\s([{])@([^\[\]@\r\n]{0,40})$/;
 
@@ -106,12 +128,15 @@ export function attachMentionPicker(input, getChat, onChange) {
   const menu = document.createElement('div');
   menu.className = 'bw-menu bw-mention-menu'; menu.hidden = true;
   menu.innerHTML = `<h3 id="${id}-title">Mention a note</h3><div role="listbox" id="${id}-list" aria-labelledby="${id}-title"></div><p class="bw-menu-hint" hidden>${esc(NO_NOTE_MATCHES)}</p>`;
+  // This picker's own Try again, for one library scope: `checking` ({ request }) while the library is asked, `unsure`
+  // after one that threw. It outlives a close: a picker opened again while the library is asked says it is checking.
+  let check = { scope: null, checking: null, unsure: false }, checks = 0;
   const list = menu.querySelector('[role="listbox"]'), hint = menu.querySelector('.bw-menu-hint');
   const status = document.createElement('p');
   status.className = 'bw-mention-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.setAttribute('aria-atomic', 'true');
   document.getElementById('app').append(menu, status);
   // Typing "@" says how many notes it lists: nothing else tells a screen reader the picker opened.
-  const access = createListAccess({ input, list, status, summary: mentionSummary, sayEmptyQuery: true });
+  const access = createListAccess({ input, list, status, summary: count => mentionStatus(count, libraryPhase(check)), sayEmptyQuery: true });
   let open = null; // { chat, scope, start, query, items, index }
   let dismissed = -1; // the "@" Escape closed, until the person types another
   // Picks of this draft whose token an edit removed, per chat: the draft keeps only the records it still shows a token
@@ -140,20 +165,27 @@ export function attachMentionPicker(input, getChat, onChange) {
     if (kept.length !== now.length || back.length) chat.draftMentions = kept;
     removed.set(chat, { draft: chat.draftMentions, list: remember([...gone, ...now].filter(r => !kept.some(k => sameRecord(k, r)))), value: input.value });
   }
-  const close = () => { menu.hidden = true; open = null; input.removeAttribute('aria-expanded'); access.reset(); };
+  // A closed picker forgets an unsure answer (the next @ reads the library as it is then); an asked library stays asked.
+  const close = () => { menu.hidden = true; open = null; check.unsure = false; input.removeAttribute('aria-expanded'); access.reset(); };
   const owned = () => open && getChat() === open.chat && libraryScope(state) === open.scope;
   function trigger() {
     if (input.selectionStart !== input.selectionEnd) return null;
     const before = input.value.slice(0, input.selectionStart), m = TRIGGER.exec(before);
     return m ? { start: before.length - m[2].length - 1, query: m[2] } : null;
   }
+  // The rows: the notes, then, while Paper notes are in doubt, one row that tries again (or says it is checking).
+  const rowCount = () => open.items.length + (open.phase === 'ready' || !refreshLibrary ? 0 : 1);
   function draw() {
-    const { items, index } = open;
-    list.innerHTML = items.map((d, n) => `<button type="button" role="option" id="${id}-option-${n}" data-pick="${n}" aria-selected="${n === index}">${iconHtml(d.source === 'barkpark' ? 'cloud' : 'file-text', 13)}<span>${esc(d.title)}</span><small>${d.source === 'barkpark' ? 'Paper' : 'Local'}</small></button>`).join('');
-    hint.hidden = items.length > 0;
+    const { items, index, phase } = open;
+    const action = rowCount() > items.length ? `<button type="button" role="option" class="bw-mention-retry" id="${id}-option-retry" data-pick="${items.length}" aria-selected="${index === items.length}"${phase === 'checking' ? ' aria-disabled="true"' : ''}>${iconHtml(phase === 'checking' ? 'loader' : 'rotate-cw', 13)}<span>${phase === 'checking' ? esc(PAPER_CHECKING) : 'Try listing Paper notes again'}</span></button>` : '';
+    list.innerHTML = items.map((d, n) => `<button type="button" role="option" id="${id}-option-${n}" data-pick="${n}" aria-selected="${n === index}">${iconHtml(d.source === 'barkpark' ? 'cloud' : 'file-text', 13)}<span>${esc(d.title)}</span><small>${d.source === 'barkpark' ? 'Paper' : 'Local'}</small></button>`).join('') + action;
+    // The visible sentence matches what a screen reader hears; a doubtful list never says "No note matches".
+    hint.textContent = phase === 'failed' ? PAPER_FAILED : phase === 'unsure' ? PAPER_UNSURE : NO_NOTE_MATCHES;
+    hint.title = phase === 'failed' ? String(state.barkparkLibraryError || '') : '';
+    hint.hidden = phase === 'checking' || (phase === 'ready' && items.length > 0);
     menu.hidden = false; input.setAttribute('aria-expanded', 'true');
     access.select(index);
-    access.painted(items.length, open.query);
+    access.painted(items.length, `${open.query}\u0001${phase}`);
     // Above the composer, at its left edge where the text starts (placeMenu would align a wide composer's right edge).
     placeMenu(menu, input, { side: 'above' });
     const box = input.getBoundingClientRect();
@@ -166,11 +198,38 @@ export function attachMentionPicker(input, getChat, onChange) {
     // A space typed after a query that matches nothing ends the mention: it was an ordinary "@".
     if (!items.length && /\s$/.test(found.query)) { close(); return; }
     const same = open && open.start === found.start && open.chat === chat;
-    open = { chat, scope: libraryScope(state), start: found.start, query: found.query, items, index: same ? Math.min(open.index, Math.max(0, items.length - 1)) : 0 };
+    // The chosen row follows its note when the list changes under it (a new search or a library answer): the
+    // person's place in the list is never moved to another note. On the Try again row it stays there while it shows
+    // and the query is unchanged; a new query starts at its first row.
+    const prior = same ? open.index : 0, onAction = same && prior >= open.items.length && open.query === found.query;
+    const was = same && !onAction ? open.items[prior] : null, kept = was ? items.findIndex(d => noteKey(d) === noteKey(was)) : -1;
+    open = { chat, scope: libraryScope(state), start: found.start, query: found.query, items, phase: libraryPhase(check), index: 0 };
+    const rows = rowCount();
+    open.index = kept >= 0 ? kept : onAction ? (rows > items.length ? items.length : 0) : was ? Math.min(prior, Math.max(0, rows - 1)) : 0;
     draw();
+  }
+  // Try again: asks the library once (a second Enter while it is asked does nothing), then shows the newest answer in
+  // the picker that asked, if it is still open on the same chat and library. The answer never moves focus.
+  async function retry() {
+    if (!owned() || libraryPhase(check) === 'checking' || !refreshLibrary) return;
+    const ask = { request: ++checks };
+    check = { scope: open.scope, checking: ask, unsure: false };
+    update();
+    let answer;
+    try { answer = await refreshLibrary(); } catch { answer = { status: 'unknown' }; }
+    if (ask.request !== checks) return; // an older Try again's late answer never replaces a newer one
+    const unsure = answer?.status === 'unknown';
+    check = { scope: check.scope, checking: null, unsure };
+    // A closed picker (Escape, focus elsewhere, its composer gone) draws and says nothing; one now on another chat or
+    // library closes.
+    if (!owned()) { if (open) close(); return; }
+    // A refresh that threw may have listed the notes or not: the picker says it could not check, never "No note
+    // matches" or a count as if the list were whole.
+    update();
   }
   function pick(n) {
     if (!owned()) { close(); return; }
+    if (n === open.items.length && rowCount() > n) { retry(); return; }
     const note = open.items[n], chat = open.chat;
     if (!note) return;
     const end = input.selectionStart, keep = composerDraft(chat) + '\n' + input.value;
@@ -190,11 +249,13 @@ export function attachMentionPicker(input, getChat, onChange) {
     if (e.isComposing || e.keyCode === 229) return;
     if (open && !menu.hidden) {
       if (!owned()) { close(); return; }
-      const count = open.items.length;
+      const count = rowCount();
       if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && count) { e.preventDefault(); e.stopImmediatePropagation(); open.index = (open.index + (e.key === 'ArrowDown' ? 1 : -1) + count) % count; access.select(open.index); return; }
-      if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && count) { e.preventDefault(); e.stopImmediatePropagation(); pick(open.index); return; }
+      // Tab on the Try again row is an ordinary Tab: it leaves the message box (the picker closes on blur).
+      if ((e.key === 'Enter' || (e.key === 'Tab' && open.index < open.items.length)) && !e.shiftKey && count) { e.preventDefault(); e.stopImmediatePropagation(); pick(open.index); return; }
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); dismissed = open.start; close(); return; }
-      // Enter on "No note matches" only closes the picker: the draft stays, nothing is sent.
+      // Enter on "No note matches" only closes the picker: the draft stays, nothing is sent. With Paper notes in doubt
+      // there is always a row: Enter on it tries again.
       if (e.key === 'Enter' && !e.shiftKey && !count) { e.preventDefault(); e.stopImmediatePropagation(); dismissed = open.start; close(); return; }
     }
     if (e.key === 'Backspace' && !e.altKey && !e.metaKey && !e.ctrlKey && input.selectionStart === input.selectionEnd) {
@@ -213,5 +274,5 @@ export function attachMentionPicker(input, getChat, onChange) {
   input.addEventListener('input', update);
   input.addEventListener('click', update);
   input.addEventListener('blur', close);
-  return { close, destroy() { input.removeEventListener('keydown', keydown); input.removeEventListener('beforeinput', noteBefore); input.removeEventListener('input', prune); input.removeEventListener('input', update); input.removeEventListener('click', update); input.removeEventListener('blur', close); menu.remove(); status.remove(); for (const name of ['aria-autocomplete', 'aria-controls', 'aria-activedescendant', 'aria-expanded']) input.removeAttribute(name); } };
+  return { close, destroy() { close(); input.removeEventListener('keydown', keydown); input.removeEventListener('beforeinput', noteBefore); input.removeEventListener('input', prune); input.removeEventListener('input', update); input.removeEventListener('click', update); input.removeEventListener('blur', close); menu.remove(); status.remove(); for (const name of ['aria-autocomplete', 'aria-controls', 'aria-activedescendant', 'aria-expanded']) input.removeAttribute(name); } };
 }
