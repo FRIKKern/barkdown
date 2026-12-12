@@ -5,11 +5,16 @@ name: Desktop suite
 # documentation and plan changes never trigger this. Artifact uploads are diagnostics and never fail a green run.
 on:
   pull_request:
-    # app/ and the root package files (npm ci, the Playwright pin every live test drives), plus the files
-    # outside app/ that the chain reads: npm ci runs scripts/playwright-electron-focus.cjs (postinstall);
-    # cli-fence.test.mjs reads the call sites in scripts/demo-names.cjs; capture-hook.test.mjs names
-    # scripts/record-validation.cjs and release.yml in its allow lists; quote-backspace-contract.test.mjs
-    # reads parity.yml; migration-preflight.test.mjs imports docs/migration/corpus.mjs.
+    # app/ and the root package files (npm ci, the Playwright pin every live test drives), plus what the chain
+    # reads outside app/: npm ci runs scripts/playwright-electron-focus.cjs (postinstall); cli-fence.test.mjs reads
+    # the call sites in scripts/demo-names.cjs; capture-hook.test.mjs allow-lists scripts/record-validation.cjs and
+    # release.yml; quote-backspace-contract.test.mjs reads parity.yml; cli-fence-optin.test.mjs requires verify.yml;
+    # migration-preflight.test.mjs imports docs/migration/corpus.mjs. All of .github/workflows/ is listed, so a pull
+    # request that edits verify.yml, where the Linux copies of the rows below live, still runs every row here.
+    # Five rows read more than this list: three scan every file in the repo, docs/ included (capture-hook.test.mjs:
+    # Playwright and screen captures; cli-fence-optin.test.mjs: the dev opt-in), and two walk all of scripts/
+    # (cli-fence.test.mjs: the fence's verb list; bp-runner.test.mjs: where the CLI is named). Those five also run on
+    # Linux in verify.yml's concept job on every pull request, so a change outside this list is still checked there.
     paths:
       - 'app/**'
       - 'package.json'
@@ -18,9 +23,7 @@ on:
       - 'scripts/demo-names.cjs'
       - 'scripts/record-validation.cjs'
       - 'docs/migration/**'
-      - '.github/workflows/desktop.yml'
-      - '.github/workflows/parity.yml'
-      - '.github/workflows/release.yml'
+      - '.github/workflows/**'
   schedule:
     - cron: '17 3 * * 0'
   workflow_dispatch:
