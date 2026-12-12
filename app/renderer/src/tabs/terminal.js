@@ -6,6 +6,7 @@
 import { el, esc, iconHtml, basename } from '../ui.js';
 import { state } from '../state.js';
 import { createTerminal } from '../terminal-engine.js';
+import { errorCode, errorText } from '../../../shared/error-code.js';
 
 const api = window.barkdown;
 const DIM = '\x1b[2m', WARN = '\x1b[33m', ERR = '\x1b[31m', RESET = '\x1b[0m';
@@ -14,7 +15,7 @@ export function mountTerminal(tab, host, ctx) {
   const pane = el(`<div class="bw-pane bw-terminal" role="region"><div class="bw-path" id="path"></div><p class="bw-term-status" id="status" role="status" aria-live="polite" aria-atomic="true"></p><div class="bw-term-search" id="search" hidden><input id="search-q" aria-label="Find in terminal" placeholder="Find"><button type="button" id="search-prev" title="Previous (Shift+Enter)" aria-label="Previous match">${iconHtml('arrow-left', 12)}</button><button type="button" id="search-next" title="Next (Enter)" aria-label="Next match">${iconHtml('arrow-right', 12)}</button><button type="button" id="search-close" title="Close (Escape)" aria-label="Close find">${iconHtml('x', 12)}</button></div><div class="bw-term-host" id="term"><div class="bw-term-surface" id="surface"></div></div><div class="bw-term-mirror" id="mirror" hidden><div class="bw-term-mirror-head"><span class="bw-muted">Assistant ran</span><span class="bw-muted" id="mirror-count"></span><div class="bw-spacer"></div><button type="button" class="bw-icon-button" id="mirror-toggle" title="Collapse" aria-expanded="true">${iconHtml('chevron-down', 12)}</button><button type="button" class="bw-icon-button" id="mirror-clear" title="Clear the assistant's commands">${iconHtml('x', 12)}</button></div><div class="bw-term-mirror-body" id="mirror-body" tabindex="0" role="log" aria-label="Commands the assistant ran in this chat"></div></div></div>`);
   host.appendChild(pane);
   const q = s => pane.querySelector(s);
-  let session = null, destroyed = false, starting = null, uncertain = false, observer = null, checked = false;
+  let session = null, destroyed = false, starting = null, uncertain = false, startFailed = false, observer = null, checked = false;
   // ctx.engine lets a test hand in a fake terminal; otherwise xterm.js loads.
   const ready = ctx.engine ? Promise.resolve(ctx.engine()) : createTerminal();
   let term = null, fit = null, search = null, themeOf = null;
@@ -23,7 +24,7 @@ export function mountTerminal(tab, host, ctx) {
   const clipboard = ctx.clipboard || navigator.clipboard;
   const say = (text, color = DIM) => { if (!destroyed) term?.write(`${color}${text}${RESET}\r\n`); };
   // Its name, for the pane and the emulator's input: a screen reader says which shell and folder it is in.
-  const nameOf = () => { const root = session?.cwd || ctx.folder(), where = root ? basename(root) : 'the home folder'; return session && !uncertain ? `${session.shell} terminal in ${where}` : !checked ? `Terminal in ${where}` : uncertain ? `Terminal in ${where}, shutdown unverified` : `Terminal in ${where}, no shell running`; };
+  const nameOf = () => { const root = session?.cwd || ctx.folder(), where = root ? basename(root) : 'the home folder'; return session && !uncertain ? `${session.shell} terminal in ${where}` : !checked ? `Terminal in ${where}` : uncertain ? `Terminal in ${where}, ${startFailed ? 'shell did not start, ' : ''}shutdown unverified` : `Terminal in ${where}, no shell running`; };
   const rename = name => { pane.setAttribute('aria-label', name); term?.textarea?.setAttribute('aria-label', name); };
   rename(nameOf());
   // A short spoken line (copied, could not copy). A new node each time, so the same words twice are said twice.
@@ -107,9 +108,16 @@ export function mountTerminal(tab, host, ctx) {
         if (session) return;
         const next = await api.term.start(tab.id, ctx.folder(), ctx.chatId, size());
         if (destroyed) { await api.term.stop(next); return; }
-        session = next; uncertain = false;
+        session = next; uncertain = false; startFailed = false;
         say(`${session.shell} in ${session.cwd}`);
-      } catch (error) { say(`Could not start a shell: ${error.message}`, ERR); }
+      } catch (error) {
+        // Only a start refused before anything launched (main/terminal.js, terminal_not_started) proves no shell
+        // runs. Any other failure may have come after the shell launched, with its cleanup unverified: the name
+        // says so and input stays blocked until Start checks again.
+        const clean = errorCode(error) === 'terminal_not_started';
+        if (!clean) { uncertain = true; startFailed = true; }
+        say(`Could not start a shell: ${errorText(error).replace(/\.$/, '')}${clean ? '' : '. It may still be running; press Start to check again.'}`, ERR);
+      }
       renderPath(); takeFocus();
     })();
     try { await starting; } finally { starting = null; }

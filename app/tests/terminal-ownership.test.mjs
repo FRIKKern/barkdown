@@ -11,6 +11,9 @@ const require = createRequire(import.meta.url);
 const { createTerminalService, shellSpec } = require('../main/terminal');
 const { createProfileIpcGate } = require('../main/profile-ipc');
 const { verifyOwnedWorker } = require('../main/goal-process');
+const { wireMessage, errorCode } = require('../shared/error-code');
+// The code a start failure carries to the window, as main/main.js and main/preload.js send it.
+const bridged = (error) => errorCode(new Error(wireMessage({ code: error.code, refused: error.refused, message: error.message })));
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const alive = (pid) => {
   try {
@@ -294,11 +297,11 @@ test('known pre-dispatch failure permits retry but generic launch failure needs 
       throw Object.assign(Error('fixture before host'), known ? { ownedProcessNotDispatched: true } : {});
     },
   });
-  await assert.rejects(service.start({ ...o, send: () => {} }), /before host/);
+  await assert.rejects(service.start({ ...o, send: () => {} }), (error) => /before host/.test(error.message) && bridged(error) === 'terminal_not_started');
   assert.equal(service.hasSessions(), false);
   assert.equal((await service.status(o)).state, 'stopped');
   known = false;
-  await assert.rejects(service.start({ ...o, send: () => {} }), /before host/);
+  await assert.rejects(service.start({ ...o, send: () => {} }), (error) => /before host/.test(error.message) && bridged(error) !== 'terminal_not_started');
   assert.equal(service.hasSessions(), true);
   assert.equal((await service.status(o)).state, 'uncertain');
   await assert.rejects(service.stopAll(), /before host/);
@@ -325,7 +328,7 @@ test('late launch after timeout is stopped without dispatching shell commands', 
         release = r;
       }),
   });
-  await assert.rejects(service.start({ ...owner(), send: () => {} }), /launch remains unverified/);
+  await assert.rejects(service.start({ ...owner(), send: () => {} }), (error) => /launch remains unverified/.test(error.message) && bridged(error) !== 'terminal_not_started');
   assert.equal(service.hasSessions(), true, 'timeout is not shutdown proof');
   release({
     ready: Promise.resolve(),
@@ -342,10 +345,27 @@ test('late launch after timeout is stopped without dispatching shell commands', 
   assert.equal(service.hasSessions(), false);
 });
 
+test('a shell that launched but never became ready is not reported as never started', async () => {
+  let finish;
+  const finished = new Promise((r) => {
+    finish = r;
+  });
+  const service = createTerminalService({
+    platform: 'win32',
+    timeout: 20,
+    verify: async () => false,
+    launch: async () => ({ ready: Promise.resolve(), finished, stop: () => finish({ driverFinished: true }), send: () => {} }),
+  });
+  await assert.rejects(
+    service.start({ ...owner(), send: () => {} }),
+    (error) => /did not become ready/.test(error.message) && bridged(error) !== 'terminal_not_started',
+  );
+});
+
 test('shutdown admission rejects a new terminal even after the owned map drains', async () => {
   const service = createTerminalService();
   await service.shutdown();
-  await assert.rejects(service.start({ ...owner(), send: () => {} }), /shutting down/);
+  await assert.rejects(service.start({ ...owner(), send: () => {} }), (error) => /shutting down/.test(error.message) && bridged(error) === 'terminal_not_started');
   assert.throws(() => service.input({ ...owner(), sessionId: 'none' }, 'echo no'), /shutting down/);
 });
 

@@ -186,6 +186,45 @@ test('maybe landed (a): a Restart whose stop failed blocks input and does not cl
   } finally { t.teardown(); }
 });
 
+// The errors below are as they cross the bridge: "[code] text" (shared/error-code.js, main/preload.js).
+test('failed start (a): a shell that may have launched is not called absent; input stays blocked until Start checks', async () => {
+  const unready = mount();
+  try {
+    unready.statusAnswer.resolve({ state: 'new' }); await tick();
+    unready.startAnswer.reject(new Error('[terminal_ownership] Shell did not become ready'));
+    await tick(8);
+    const name = unready.pane.getAttribute('aria-label');
+    assert.notEqual(name, 'Terminal in barkdown, no shell running', 'a shell that may have launched is not called absent');
+    assert.equal(name, 'Terminal in barkdown, shell did not start, shutdown unverified');
+    assert.equal(unready.term.textarea.getAttribute('aria-label'), name);
+    assert.match(unready.term.writes.map(w => w.text).join(''), /Could not start a shell: Shell did not become ready\. It may still be running; press Start to check again\./);
+    unready.term.hooks.data.forEach(f => f('ls\r'));
+    await tick();
+    assert.equal(calls.filter(c => c[0] === 'write').length, 0, 'keystrokes go nowhere');
+    // Start checks again; a shell that does start clears the doubt.
+    const again = held();
+    answers.start = () => again.promise;
+    unready.q('[data-act="restart"]').click();
+    await tick();
+    again.resolve({ ...SESSION, sessionId: 's2' }); await tick(8);
+    assert.equal(calls.filter(c => c[0] === 'start').length, 2, 'Start asks main again');
+    assert.equal(unready.pane.getAttribute('aria-label'), 'zsh terminal in barkdown');
+  } finally { unready.teardown(); }
+});
+
+test('failed start (a): a refusal made before anything launched may say no shell is running', async () => {
+  const refused = mount();
+  try {
+    refused.statusAnswer.resolve({ state: 'new' }); await tick();
+    refused.startAnswer.reject(new Error('[terminal_not_started] Barkdown is shutting down; a new shell cannot start'));
+    await tick(8);
+    assert.equal(refused.pane.getAttribute('aria-label'), 'Terminal in barkdown, no shell running', 'a refusal before launch proves no shell');
+    const said = refused.term.writes.map(w => w.text).join('');
+    assert.match(said, /Could not start a shell: Barkdown is shutting down; a new shell cannot start\x1b/, 'the code prefix is not read out');
+    assert.doesNotMatch(said, /may still be running/);
+  } finally { refused.teardown(); }
+});
+
 test('copy (a): the selection is said to be copied only once the clipboard took it; a refusal says why', async () => {
   let write = held();
   const clipboard = { writeText: () => write.promise };
