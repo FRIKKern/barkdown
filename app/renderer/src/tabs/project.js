@@ -33,6 +33,28 @@ function languageFor(file) {
   return [];
 }
 
+// What a read of the file on disk means for its buffer. An agent, another editor or git can change a file while it
+// sits in a buffer. A buffer without unsaved edits follows the disk. A buffer with unsaved edits keeps them, remembers
+// the disk change and reports it once; its mtime stays, so Save still asks before replacing the disk version.
+// Returns 'same', 'reloaded', 'gone', 'changed' (news for a dirty buffer) or 'known' (that change was already reported).
+export function followDisk(buf, disk) {
+  const missing = Boolean(disk?.missing);
+  if (!missing && disk.text === buf.saved) {
+    // Touched but not changed (or the change was undone): nothing to report, and Save need not ask.
+    buf.mtime = disk.mtime; buf.disk = null;
+    return 'same';
+  }
+  if (!buf.saving && buf.draft === buf.saved && !missing) {
+    buf.draft = buf.saved = disk.text; buf.mtime = disk.mtime; buf.disk = null;
+    return 'reloaded';
+  }
+  // Gone from disk with nothing unsaved: the buffer has nothing to keep, so the file shows as unavailable.
+  if (missing && !buf.saving && buf.draft === buf.saved) return 'gone';
+  if (buf.disk && buf.disk.missing === missing && buf.disk.mtime === (missing ? null : disk.mtime)) return 'known';
+  buf.disk = { missing, mtime: missing ? null : disk.mtime, dismissed: false };
+  return 'changed';
+}
+
 const theme = EditorView.theme({
   '&': { backgroundColor: 'transparent', color: 'var(--bw-text)', height: '100%' },
   '.cm-content': { caretColor: 'var(--bw-accent)', padding: '10px 0' },
@@ -42,7 +64,7 @@ const theme = EditorView.theme({
 });
 
 export function mountProject(tab, host, ctx) {
-  const pane = el(`<div class="bw-pane"><div class="bw-project-editor"><div class="bw-editor-head"><span class="bw-file-path" id="path"></span><button data-act="tree" aria-expanded="false">${iconHtml('files')}Files</button><button data-act="expand"></button></div><div class="bw-editor-body"><div class="bw-source-editor" id="editor"><div class="bw-file-empty" id="empty">Choose a file from the tree, or ask the assistant to open one.</div></div><aside class="bw-file-tree" id="tree" aria-label="Project file explorer" hidden></aside></div><div class="bw-project-chat-action"><button data-act="folder-chat">${iconHtml('message-circle-plus')}New chat in this folder</button><span id="folder-label"></span></div><footer class="bw-editor-footer"><span id="status" role="status"></span><span class="bw-spacer"></span><button data-act="revert">Revert</button><button class="primary" data-act="save">Save (Ctrl+S)</button></footer></div></div>`);
+  const pane = el(`<div class="bw-pane"><div class="bw-project-editor"><div class="bw-editor-head"><span class="bw-file-path" id="path"></span><button data-act="tree" aria-expanded="false">${iconHtml('files')}Files</button><button data-act="expand"></button></div><div class="bw-conflict" id="disk-notice" role="group" aria-labelledby="disk-notice-text" hidden style="margin:8px 11px"><span id="disk-notice-text"></span> <button type="button" data-act="load-disk">Load disk version</button><button type="button" data-act="keep-mine">Keep my edits</button></div><div class="bw-editor-body"><div class="bw-source-editor" id="editor"><div class="bw-file-empty" id="empty">Choose a file from the tree, or ask the assistant to open one.</div></div><aside class="bw-file-tree" id="tree" aria-label="Project file explorer" hidden></aside></div><div class="bw-project-chat-action"><button data-act="folder-chat">${iconHtml('message-circle-plus')}New chat in this folder</button><span id="folder-label"></span></div><footer class="bw-editor-footer"><span id="status" role="status"></span><span class="bw-spacer"></span><button data-act="revert">Revert</button><button class="primary" data-act="save">Save (Ctrl+S)</button></footer></div></div>`);
   host.appendChild(pane);
   const q = s => pane.querySelector(s);
   let view = null;
@@ -50,12 +72,69 @@ export function mountProject(tab, host, ctx) {
   let root = ctx.folder();
   let currentKey = null;
   let opened = null, lastOpened = null, navigation = 0, treeGeneration = 0, destroyed = false;
+  let applyingDisk = false, checking = null, checkAgain = false, loadingDisk = false;
   const language = new Compartment();
 
   function buffer() { return currentKey ? buffers.get(currentKey) : null; }
   function isDirty() { const b = buffer(); return Boolean(b && (b.saving || b.draft !== b.saved)); }
 
   function status(text) { if (!destroyed) q('#status').textContent = text; }
+  const missingCode = error => (error?.code || /^\[([A-Z_]+)\]/.exec(error?.message || '')?.[1]) === 'ENOENT';
+
+  // The open buffer's remembered disk change, until the person loads the disk version, keeps their edits or saves.
+  // The notice is not a live region: the status line says each change once. Focus inside a notice that goes away
+  // moves to the editor, never to the page body.
+  function renderNotice() {
+    if (destroyed) return;
+    const notice = q('#disk-notice'), change = opened ? buffer()?.disk : null;
+    if (!change || change.dismissed) {
+      const hadFocus = notice.contains(document.activeElement);
+      notice.hidden = true;
+      if (hadFocus) { if (view) view.focus(); else q('[data-act="tree"]').focus(); }
+      return;
+    }
+    q('#disk-notice-text').textContent = change.missing
+      ? `${opened.file} was removed from disk. Your unsaved edits are still here; Save asks before putting the file back.`
+      : `${opened.file} changed on disk. Your unsaved edits are still here; Save asks before replacing the disk version.`;
+    q('[data-act="load-disk"]').hidden = change.missing;
+    notice.hidden = false;
+  }
+
+  // One status message per disk change; a change already reported says nothing again.
+  function reportDisk(result, file) {
+    if (result === 'reloaded') status(`${file} changed on disk · reloaded`);
+    else if (result === 'changed') status(buffer()?.disk?.missing ? `${file} was removed from disk · your edits are kept` : `${file} changed on disk · your edits are kept`);
+    renderNotice();
+  }
+
+  // Put disk text in the editor without counting it as the person's edit (no follow pause, no dirty state).
+  function showText(text) {
+    if (!view || view.state.doc.toString() === text) return;
+    const head = Math.min(view.state.selection.main.head, text.length);
+    applyingDisk = true;
+    try { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: head } }); }
+    finally { applyingDisk = false; }
+  }
+
+  async function checkOnce() {
+    const target = opened, b = buffer();
+    if (!target || !b || b.saving) return;
+    const saved = b.saved, mtime = b.mtime;
+    let disk = null;
+    try { disk = await api.files.read(target.root, target.file); } catch (error) { if (missingCode(error)) disk = { missing: true }; }
+    // A save that started or landed meanwhile wrote this read's change itself; it is not news.
+    if (!disk || disk.binary || destroyed || opened?.key !== target.key || b.saving || b.saved !== saved || b.mtime !== mtime) return;
+    const result = followDisk(b, disk);
+    if (result === 'gone') { buffers.delete(target.key); openFile(target.file); return; }
+    if (result === 'reloaded') { showText(b.draft); ctx.dirtyChanged(); }
+    reportDisk(result, target.file);
+  }
+  // Compare the open buffer with the disk. A request during a check runs once more afterwards, never in parallel.
+  function checkShown() {
+    if (checking) { checkAgain = true; return checking; }
+    checking = (async () => { do { checkAgain = false; await checkOnce(); } while (checkAgain && !destroyed); })().finally(() => { checking = null; });
+    return checking;
+  }
   function controls() {
     q('[data-act="save"]').disabled = !opened || Boolean(buffer()?.saving);
     q('[data-act="revert"]').disabled = !opened || Boolean(buffer()?.saving);
@@ -111,6 +190,7 @@ export function mountProject(tab, host, ctx) {
     const request = ++navigation, requestedRoot = root;
     saveSelection();
     view?.destroy(); view = null; currentKey = null; opened = null;
+    renderNotice();
     tab.file = file;
     tab.title = basename(file);
     ctx.tabChanged(tab);
@@ -120,7 +200,18 @@ export function mountProject(tab, host, ctx) {
     status(requestedRoot ? `Opening ${file}…` : 'No working folder');
     if (!requestedRoot) return;
     const key = bufferKey(requestedRoot, file);
-    let buf = buffers.get(key);
+    let buf = buffers.get(key), result = null;
+    if (buf && !buf.saving) {
+      // A kept buffer can be older than the file: check the disk before showing it.
+      let disk = null;
+      try { disk = await api.files.read(requestedRoot, file); } catch (error) { if (missingCode(error)) disk = { missing: true }; }
+      if (destroyed || request !== navigation) return;
+      buf = buffers.get(key);
+      if (buf && disk && !disk.binary && !buf.saving) {
+        result = followDisk(buf, disk);
+        if (result === 'gone') { buffers.delete(key); buf = null; }
+      }
+    }
     if (!buf) {
       try {
         const data = await api.files.read(requestedRoot, file);
@@ -153,12 +244,13 @@ export function mountProject(tab, host, ctx) {
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), drawSelection(), history(), bracketMatching(), indentOnInput(), syntaxHighlighting(defaultHighlightStyle, { fallback: true }), theme,
         language.of(languageFor(file)),
         keymap.of([{ key: 'Mod-s', run: () => { save(); return true; } }, indentWithTab, ...defaultKeymap, ...historyKeymap]),
-        EditorView.updateListener.of(update => { if (update.docChanged) { buf.draft = update.state.doc.toString(); ctx.userIsEditing(); ctx.dirtyChanged(); status(buf.draft === buf.saved ? 'No unsaved changes' : 'Edited · not saved'); } }),
+        EditorView.updateListener.of(update => { if (update.docChanged && !applyingDisk) { buf.draft = update.state.doc.toString(); ctx.userIsEditing(); ctx.dirtyChanged(); status(buf.draft === buf.saved ? 'No unsaved changes' : 'Edited · not saved'); } }),
         EditorView.lineWrapping,
       ] }),
     });
     view.scrollDOM.scrollTop = buf.scroll || 0;
-    status(buf.draft === buf.saved ? `${file} · saved` : 'Edited · not saved');
+    if (result === 'reloaded' || result === 'changed') reportDisk(result, file);
+    else { status(buf.draft === buf.saved ? `${file} · saved` : 'Edited · not saved'); renderNotice(); }
     renderHead();
     loadTree();
   }
@@ -176,16 +268,17 @@ export function mountProject(tab, host, ctx) {
       const result = await api.files.write(target.root, target.file, text, b.mtime);
       if (result.conflict) {
         if (!await askConfirm(result.missing ? `${target.root}/${target.file} was removed from disk. Recreate it with this draft?` : `${target.root}/${target.file} changed on disk since you opened it. Overwrite the disk version with yours?`, { title: result.missing ? 'File removed from disk' : 'File changed on disk', confirm: result.missing ? 'Recreate' : 'Overwrite', danger: true })) {
-          if (stillHere()) status('Not saved · file changed on disk');
+          b.disk = { missing: Boolean(result.missing), mtime: result.missing ? null : result.mtime, dismissed: false };
+          if (stillHere()) { status('Not saved · file changed on disk'); renderNotice(); }
           return;
         }
         const forced = await api.files.write(target.root, target.file, text);
         b.mtime = forced.mtime;
       } else b.mtime = result.mtime;
-      b.saved = text;
+      b.saved = text; b.disk = null;
       ctx.dirtyChanged();
       ctx.fileSaved(target.file);
-      if (stillHere()) { status(b.draft === text ? `${target.file} · saved` : 'Edited · not saved'); loadTree(); }
+      if (stillHere()) { status(b.draft === text ? `${target.file} · saved` : 'Edited · not saved'); renderNotice(); loadTree(); }
     } catch (error) { if (stillHere()) toast('Could not save: ' + error.message, 'error'); }
     finally { b.saving = false; ctx.dirtyChanged(); if (!destroyed) controls(); }
   }
@@ -197,12 +290,55 @@ export function mountProject(tab, host, ctx) {
     b.draft = b.saved;
     status('Reverted to saved');
     ctx.dirtyChanged();
+    // Saved text can be older than the file; a reverted buffer follows the disk.
+    checkShown();
   }
+
+  async function loadDisk() {
+    const target = opened, b = buffer();
+    if (!target || !b?.disk || b.disk.missing || b.saving || loadingDisk) return;
+    loadingDisk = true; q('[data-act="load-disk"]').disabled = true;
+    const here = () => !destroyed && opened?.key === target.key && buffer() === b && !b.saving;
+    try {
+      if (b.draft !== b.saved && !await askConfirm(`Load the version of ${target.file} on disk in place of your unsaved edits?`, { title: 'Load the disk version?', confirm: 'Discard my edits', danger: true })) return;
+      if (!here()) return;
+      // Read now, not at notice time: the file may have changed again. Nothing is written.
+      const disk = await api.files.read(target.root, target.file);
+      if (!here()) return;
+      if (disk.binary) throw new Error(`${target.file} is no longer a text file`);
+      b.draft = b.saved = disk.text; b.mtime = disk.mtime; b.disk = null;
+      showText(disk.text); ctx.dirtyChanged(); loadTree();
+      status(`Loaded the disk version of ${target.file}`);
+    } catch (error) {
+      if (here()) status(`Could not load the disk version: ${error.message}. Your edits are still here.`);
+    } finally {
+      loadingDisk = false;
+      if (!destroyed) {
+        q('[data-act="load-disk"]').disabled = false;
+        renderNotice();
+        // The confirmation sheet does not hand focus back; put it where the person was, or on the editor.
+        if (opened?.key === target.key) { if (!q('#disk-notice').hidden) q('[data-act="load-disk"]').focus(); else view?.focus(); }
+      }
+    }
+  }
+
+  function keepMine() {
+    const b = buffer();
+    if (!b?.disk) return;
+    b.disk.dismissed = true;
+    renderNotice();
+    status(b.disk.missing ? 'Kept your edits · Save asks before putting the file back' : 'Kept your edits · Save asks before replacing the disk version');
+  }
+
+  const onWindowFocus = () => { if (opened) checkShown(); };
+  window.addEventListener?.('focus', onWindowFocus);
 
   q('[data-act="tree"]').onclick = () => { tab.treeOpen = !tab.treeOpen; ctx.tabChanged(tab); renderHead(); if (tab.treeOpen) loadTree(); };
   q('[data-act="expand"]').onclick = () => ctx.toggleExpanded();
   q('[data-act="save"]').onclick = save;
   q('[data-act="revert"]').onclick = revert;
+  q('[data-act="load-disk"]').onclick = loadDisk;
+  q('[data-act="keep-mine"]').onclick = keepMine;
 
   renderHead();
   controls();
@@ -214,8 +350,9 @@ export function mountProject(tab, host, ctx) {
     type: 'project',
     tab,
     navigate() { root = ctx.folder(); renderHead(); loadTree(); if (tab.file) openFile(tab.file); },
+    // An agent changed a file. The open one is compared with the disk at once; any other kept buffer when it is opened.
     async refresh(file) {
-      if (file && file === tab.file) { const key = bufferKey(root, file); const b = buffers.get(key); if (b && !b.saving && b.draft === b.saved) { buffers.delete(key); openFile(file); } }
+      if (file && file === tab.file) { if (opened) await checkShown(); else if (root) await openFile(file); }
       else loadTree();
       renderHead();
     },
@@ -223,6 +360,6 @@ export function mountProject(tab, host, ctx) {
     savePosition() { saveSelection(); },
     focus() { view?.focus(); },
     isDirty,
-    destroy() { saveSelection(); destroyed = true; navigation++; view?.destroy(); pane.remove(); },
+    destroy() { saveSelection(); destroyed = true; navigation++; window.removeEventListener?.('focus', onWindowFocus); view?.destroy(); pane.remove(); },
   };
 }
