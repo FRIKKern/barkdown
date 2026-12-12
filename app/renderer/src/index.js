@@ -347,7 +347,8 @@ function startFolderChat(folder) {
 async function chooseFolder() { return mainComposer.chooseFolder(); }
 
 // What the main transcript says to a screen reader: each reply, step and question once (transcript-voice.js).
-const transcriptVoice = createTranscriptVoice(q('#bw-transcript-voice'));
+// Document and editor modes hide the main chat by style; it says nothing then.
+const transcriptVoice = createTranscriptVoice(q('#bw-transcript-voice'), { visible: () => root.dataset.mode === 'chat' });
 const closedSteps = new Set();
 function openConversationTarget(target, chat, manual = true) {
   if (state.current !== chat.id) switchChat(chat.id);
