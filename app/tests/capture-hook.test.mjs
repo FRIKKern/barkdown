@@ -12,6 +12,7 @@ import playwright, { chromium, checked } from './lib/playwright.mjs';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
 import { machineValues } from './lib/machine-values.mjs';
 import { loadsPlaywright } from './lib/import-scan.mjs';
+import { chainFiles } from './lib/test-chain.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -73,8 +74,7 @@ test('every script reaches Playwright through tests/lib/playwright.mjs', () => {
   assert.deepEqual(found.filter(f => !f.startsWith('docs/') && !(f in PLAYWRIGHT_ALLOWED)), [], 'these name Playwright directly; import it from app/tests/lib/playwright.mjs');
   assert.deepEqual(pin(found), DOCS_PINNED.playwright, 'the frozen evidence copies under docs/ that name Playwright');
   for (const file of Object.keys(PLAYWRIGHT_ALLOWED)) assert.ok(found.includes(file), `${file} is listed and still names Playwright`);
-  const chain = JSON.parse(fs.readFileSync(path.join(root, 'app/package.json'), 'utf8')).scripts.test;
-  const chained = new Set(chain.match(/tests\/[^\s"&|;]+/g).map(file => `app/${file}`));
+  const chained = new Set(chainFiles().map(file => `app/${file}`));
   assert.deepEqual(Object.keys(PLAYWRIGHT_ALLOWED).filter(file => chained.has(file)), [], 'a script in the test chain is never let past the helper');
 });
 
