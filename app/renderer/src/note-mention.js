@@ -7,8 +7,11 @@
 // in this draft and still in it names a note: one typed by hand stays text, even where a pick of that label was
 // deleted or when an earlier message used it (only a paste, drop or Undo that brings a deleted token back brings its
 // note back). History Up brings back a message's text with its mention records (composer-history.js), so a recalled
-// token still names its note.
+// token still names its note. For a screen reader the picker works like quick open (quick-open.js): focus stays in
+// the composer, which names the chosen row with aria-activedescendant, and a status region says each search's count,
+// or that no note matches, once.
 import { esc, iconHtml, toast } from './ui.js';
+import { createListAccess } from './quick-open.js';
 import { state } from './state.js';
 import { libraryScope } from './library-refresh.js';
 import { placeMenu } from './menus.js';
@@ -17,6 +20,9 @@ import { docToMarkdown } from '../../shared/markdown.js';
 import { MAX_NOTES, mentionToken, noteKey, parseMentions, keptMentions, mentionBefore, resolveMentions, uniqueLabel, normaliseMentions, settleMentionedNotes, unsavedMentionNotice } from '../../shared/note-mention.js';
 const api = window.barkdown;
 const ROWS = 8;
+export const NO_NOTE_MATCHES = 'No note matches. Escape keeps the @.';
+export const mentionSummary = count => count ? `${count} ${count === 1 ? 'note' : 'notes'}` : NO_NOTE_MATCHES;
+let pickers = 0; // numbers each picker's ids
 // How long a send waits for an open mentioned note to finish saving before it goes with the last saved text.
 const SAVE_WAIT_MS = 4000;
 // The mounted tab controllers (index.js owns them); a send asks the ones showing a mentioned note to finish saving.
@@ -91,10 +97,21 @@ export async function readMentionedNotes(refs) {
 }
 
 // The picker for one composer textarea. Its keydown runs before the composer's (history Up, Enter to send).
+// The textarea keeps its own role (a multi-line message box, not a combobox) and focus; while the picker is open it
+// names the chosen row with aria-activedescendant, so a screen reader reads each row as Up and Down move. A status
+// region beside the menu, in the page while the picker is closed too, says once per search how many notes it lists,
+// or that none matches; the arrows say nothing more.
 export function attachMentionPicker(input, getChat, onChange) {
+  const id = `bw-mention-${++pickers}`;
   const menu = document.createElement('div');
-  menu.className = 'bw-menu bw-mention-menu'; menu.hidden = true; menu.setAttribute('role', 'listbox'); menu.setAttribute('aria-label', 'Mention a note');
-  document.getElementById('app').append(menu);
+  menu.className = 'bw-menu bw-mention-menu'; menu.hidden = true;
+  menu.innerHTML = `<h3 id="${id}-title">Mention a note</h3><div role="listbox" id="${id}-list" aria-labelledby="${id}-title"></div><p class="bw-menu-hint" hidden>${esc(NO_NOTE_MATCHES)}</p>`;
+  const list = menu.querySelector('[role="listbox"]'), hint = menu.querySelector('.bw-menu-hint');
+  const status = document.createElement('p');
+  status.className = 'bw-mention-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.setAttribute('aria-atomic', 'true');
+  document.getElementById('app').append(menu, status);
+  // Typing "@" says how many notes it lists: nothing else tells a screen reader the picker opened.
+  const access = createListAccess({ input, list, status, summary: mentionSummary, sayEmptyQuery: true });
   let open = null; // { chat, scope, start, query, items, index }
   let dismissed = -1; // the "@" Escape closed, until the person types another
   // Picks of this draft whose token an edit removed, per chat: the draft keeps only the records it still shows a token
@@ -123,7 +140,7 @@ export function attachMentionPicker(input, getChat, onChange) {
     if (kept.length !== now.length || back.length) chat.draftMentions = kept;
     removed.set(chat, { draft: chat.draftMentions, list: remember([...gone, ...now].filter(r => !kept.some(k => sameRecord(k, r)))), value: input.value });
   }
-  const close = () => { menu.hidden = true; open = null; input.removeAttribute('aria-expanded'); };
+  const close = () => { menu.hidden = true; open = null; input.removeAttribute('aria-expanded'); access.reset(); };
   const owned = () => open && getChat() === open.chat && libraryScope(state) === open.scope;
   function trigger() {
     if (input.selectionStart !== input.selectionEnd) return null;
@@ -132,10 +149,11 @@ export function attachMentionPicker(input, getChat, onChange) {
   }
   function draw() {
     const { items, index } = open;
-    menu.innerHTML = '<h3>Mention a note</h3>' + (items.length
-      ? items.map((d, n) => `<button type="button" role="option" data-pick="${n}" aria-selected="${n === index}">${iconHtml(d.source === 'barkpark' ? 'cloud' : 'file-text', 13)}<span>${esc(d.title)}</span><small>${d.source === 'barkpark' ? 'Paper' : 'Local'}</small></button>`).join('')
-      : '<p class="bw-menu-hint">No note matches. Escape keeps the @.</p>');
+    list.innerHTML = items.map((d, n) => `<button type="button" role="option" id="${id}-option-${n}" data-pick="${n}" aria-selected="${n === index}">${iconHtml(d.source === 'barkpark' ? 'cloud' : 'file-text', 13)}<span>${esc(d.title)}</span><small>${d.source === 'barkpark' ? 'Paper' : 'Local'}</small></button>`).join('');
+    hint.hidden = items.length > 0;
     menu.hidden = false; input.setAttribute('aria-expanded', 'true');
+    access.select(index);
+    access.painted(items.length, open.query);
     // Above the composer, at its left edge where the text starts (placeMenu would align a wide composer's right edge).
     placeMenu(menu, input, { side: 'above' });
     const box = input.getBoundingClientRect();
@@ -173,7 +191,7 @@ export function attachMentionPicker(input, getChat, onChange) {
     if (open && !menu.hidden) {
       if (!owned()) { close(); return; }
       const count = open.items.length;
-      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && count) { e.preventDefault(); e.stopImmediatePropagation(); open.index = (open.index + (e.key === 'ArrowDown' ? 1 : -1) + count) % count; draw(); return; }
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && count) { e.preventDefault(); e.stopImmediatePropagation(); open.index = (open.index + (e.key === 'ArrowDown' ? 1 : -1) + count) % count; access.select(open.index); return; }
       if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && count) { e.preventDefault(); e.stopImmediatePropagation(); pick(open.index); return; }
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); dismissed = open.start; close(); return; }
       // Enter on "No note matches" only closes the picker: the draft stays, nothing is sent.
@@ -195,5 +213,5 @@ export function attachMentionPicker(input, getChat, onChange) {
   input.addEventListener('input', update);
   input.addEventListener('click', update);
   input.addEventListener('blur', close);
-  return { close, destroy() { input.removeEventListener('keydown', keydown); input.removeEventListener('beforeinput', noteBefore); input.removeEventListener('input', prune); input.removeEventListener('input', update); input.removeEventListener('click', update); input.removeEventListener('blur', close); menu.remove(); } };
+  return { close, destroy() { input.removeEventListener('keydown', keydown); input.removeEventListener('beforeinput', noteBefore); input.removeEventListener('input', prune); input.removeEventListener('input', update); input.removeEventListener('click', update); input.removeEventListener('blur', close); menu.remove(); status.remove(); for (const name of ['aria-autocomplete', 'aria-controls', 'aria-activedescendant', 'aria-expanded']) input.removeAttribute(name); } };
 }
