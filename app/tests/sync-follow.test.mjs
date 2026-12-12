@@ -101,6 +101,28 @@ test('a saved conflict choice is followed once, apart from the runs', async () =
   assert.deepEqual(seen, { library: 2, refreshed: ['alpha', 'beta'] });
 });
 
+test('an open paper the run removed is told so; a local note’s drafts. tab matches; a paper the run also wrote, or `more`, refreshes', async () => {
+  const told = [];
+  const tab = id => ({ id, refresh: changedId => { told.push(['refresh', changedId]); }, removed: changedId => { told.push(['removed', changedId]); } });
+  const follow = createSyncFollower({ refreshLibrary: async () => {}, openPapers: () => [tab('alpha'), tab('drafts.beta'), tab('gamma'), tab('delta')] });
+  const gone = docId => ({ type: 'note', docId, deleted: true });
+  assert.deepEqual(follow(ran('2026-12-12T07:00:00Z', [gone('alpha'), { type: 'paper', docId: 'drafts.beta', deleted: true }, gone('gamma'), { type: 'paper', docId: 'drafts.gamma' }, note('delta')])),
+    { library: true, papers: ['alpha', 'drafts.beta', 'gamma', 'delta'], removed: ['alpha', 'drafts.beta'] });
+  await flush();
+  assert.deepEqual(told, [['removed', 'alpha'], ['removed', 'drafts.beta'], ['refresh', 'gamma'], ['refresh', 'delta']], 'gamma’s draft twin is still there');
+
+  told.length = 0;
+  assert.deepEqual(follow(ran('2026-12-12T07:01:00Z', [gone('zeta')], true)), { library: true, papers: ['alpha', 'drafts.beta', 'gamma', 'delta'] });
+  await flush();
+  assert.deepEqual(told.map(([what]) => what), ['refresh', 'refresh', 'refresh', 'refresh'], 'with `more`, each tab checks for itself');
+
+  // A tab without removed() (an older controller) refreshes, as before.
+  const plain = screen(['alpha']);
+  assert.deepEqual(plain.follow(ran('2026-12-12T07:02:00Z', [gone('alpha')])), { library: true, papers: ['alpha'] });
+  await flush();
+  assert.deepEqual(plain.seen.refreshed, ['alpha']);
+});
+
 test('a run names each changed document once, ids only, and caps the list with `more`', () => {
   const pull = { changed: [{ type: 'note', docId: 'a' }, { type: 'note', docId: 'b', deleted: true }] };
   const push = { changed: [{ type: 'note', docId: 'a' }, { type: 'paper', docId: 'a' }] };
@@ -288,5 +310,6 @@ test('the window follows every sync:changed status: index.js hands it to the fol
   assert.match(INDEX, /import \{ createSyncFollower \} from '\.\/sync-follow\.js';/);
   assert.match(INDEX, /createSyncFollower\(\{ refreshLibrary,/, 'Pages is the same refresh every other library change uses');
   assert.match(INDEX, /c\.type === 'doc' && c\.tab\.source === 'barkpark'/, 'only Paper tabs, not retained originals or other tabs');
+  assert.match(INDEX, /removed: id => c\.removedBySync\?\.\(id\)/, 'a removed note’s tab shows the removed state (tests/sync-removed-paper.test.mjs)');
   assert.match(INDEX, /api\.sync\?\.onChanged\?\.\(status => \{ try \{ followSync\(status\); \}/, 'subscribed once, and a throw never reaches the IPC listener');
 });

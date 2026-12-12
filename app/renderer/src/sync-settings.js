@@ -9,6 +9,42 @@ let serial = 0;
 const host = server => { try { return new URL(server).host; } catch { return String(server || ''); } };
 const at = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+// Pictures the last run could not move (main/sync-media.js): one line that names the note, the picture, why,
+// and what happens next. A note held back here comes first (its words have not gone up), then a cloud picture
+// not copied (its note's words synced); within each, one the person has to act on (`lasting`) first. A lasting
+// reason is not tried away by sync, so it reads as needing the person (kind 'error'); `picture` marks the line.
+const noteName = d => (d.title ? `the note “${d.title}”` : 'a note without a title');
+const lastingFirst = list => [...list].sort((a, b) => Number(Boolean(b.lasting)) - Number(Boolean(a.lasting)));
+function why(d, up) {
+  switch (d.reason) {
+    case 'too_large': return 'it’s too large to sync';
+    case 'not_image': return 'its file isn’t a picture';
+    case 'missing': return up ? 'its file isn’t on this computer' : 'the cloud library no longer has it';
+    case 'refused': return `the cloud library ${up ? 'didn’t accept it' : 'didn’t let this computer copy it'}${d.status ? ` (${d.status})` : ''}`;
+    default: return up ? 'its file couldn’t be read' : 'its file couldn’t be reached';
+  }
+}
+function next(d, up) {
+  if (d.lasting) return d.reason === 'too_large' ? 'Remove the picture or add a smaller one.' : 'Remove the picture or add it again.';
+  return up ? 'Sync tries again each time.' : 'Sync tries again when the note changes.';
+}
+function pictureWords(media) {
+  const held = lastingFirst(media?.held || []), down = lastingFirst((media?.documents || []).filter(d => d.direction === 'down'));
+  if (held.length) {
+    const d = held[0], others = (d.pictures?.length || 1) - 1, picture = d.picture || d.pictures?.[0] || 'a picture';
+    const lead = held.length === 1 ? `${noteName(d)}, which waits on this computer. Its picture` : `${held.length} notes waiting on this computer. In ${noteName(d)}, the picture`;
+    return { text: `Up to date with the cloud library, except ${lead} “${picture}”${others ? ` (and ${others} more)` : ''} couldn’t be sent: ${why(d, true)}. ${next(d, true)}`, kind: d.lasting ? 'error' : '', picture: true };
+  }
+  if (down.length) {
+    const d = down[0];
+    const lead = down.length === 1
+      ? `the picture “${d.picture}” in ${noteName(d)}, which couldn’t be copied from the cloud: ${why(d, false)}. The note’s words synced.`
+      : `${down.length} pictures that couldn’t be copied from the cloud; their notes’ words synced. The picture “${d.picture}” in ${noteName(d)}: ${why(d, false)}.`;
+    return { text: `Up to date with the cloud library, except ${lead} ${next(d, false)}`, kind: d.lasting ? 'error' : '', picture: true };
+  }
+  return null;
+}
+
 // What sync is doing, in one or two plain sentences, and whether it needs the person (kind 'error').
 export function describeSync(status, { time = at } = {}) {
   if (!(status?.connected ?? status?.configured)) return { text: 'Not connected. Your notes stay in the library on this computer.', kind: '' };
@@ -18,7 +54,7 @@ export function describeSync(status, { time = at } = {}) {
   if (status.available === false || runner.state === 'off') return { text: 'Paused until the library on this computer has started. Nothing is lost meanwhile.', kind: '' };
   switch (runner.state) {
     case 'running': return { text: 'Syncing…', kind: '' };
-    case 'synced': return { text: 'Up to date with the cloud library.', kind: 'ok' };
+    case 'synced': return pictureWords(runner.last?.media) || { text: 'Up to date with the cloud library.', kind: 'ok' };
     case 'offline': return { text: `Offline: the cloud library can’t be reached. Your edits are kept on this computer and sent when it can be reached${runner.nextAttemptAt ? ` (next try at ${time(runner.nextAttemptAt)})` : ''}.`, kind: '' };
     case 'refused': return { text: 'The cloud library no longer accepts the token. Nothing was lost. Disconnect, then connect again with a new token.', kind: 'error' };
     case 'failed': return runner.error?.side === 'local'
@@ -40,7 +76,17 @@ export async function renderSyncSettings(box, sync) {
   if (!status || (!status.available && !connectedOf(status))) { box.hidden = true; box.innerHTML = ''; return () => {}; }
   box.hidden = false;
 
-  const say = (text, kind = '') => { const line = box.querySelector('.bw-sync-state'); if (!line) return; line.textContent = text; line.classList.toggle('ok', kind === 'ok'); line.classList.toggle('err', kind === 'error'); };
+  // One message per event: the same words again are not written again, so the live region does not repeat them.
+  // `picture`: the line names a picture a run could not move (pictureWords).
+  let pictureLine = false;
+  const say = (text, kind = '', picture = false) => {
+    const line = box.querySelector('.bw-sync-state'); if (!line) return;
+    pictureLine = picture;
+    if (line.textContent === text && line.classList.contains('ok') === (kind === 'ok') && line.classList.contains('err') === (kind === 'error')) return;
+    line.textContent = text; line.classList.toggle('ok', kind === 'ok'); line.classList.toggle('err', kind === 'error');
+  };
+  // A field marked invalid stops being so once the person changes it.
+  const unmark = event => event.target?.removeAttribute?.('aria-invalid');
   const conflicts = () => { const list = box.querySelector('.bw-sync-conflicts'); if (list) renderSyncSection(list, sync); };
 
   function drawConnected(value, notice = null) {
@@ -56,7 +102,7 @@ export async function renderSyncSettings(box, sync) {
       </form>` : ''}
       <div class="bw-sync-conflicts" hidden></div>`;
     const words = describeSync({ ...value, connected: true });
-    say(notice?.text || words.text, notice?.kind ?? words.kind);
+    say(notice?.text || words.text, notice?.kind ?? words.kind, !notice && Boolean(words.picture));
     const now = box.querySelector('[data-act="sync-now"]'), off = box.querySelector('[data-act="sync-disconnect"]');
     now.onclick = async () => {
       now.disabled = true; say('Syncing…');
@@ -64,7 +110,7 @@ export async function renderSyncSettings(box, sync) {
       try { next = await sync.runNow(); } catch { next = null; }
       if (disposed || !box.contains(now) || off.disabled) return;
       now.disabled = false;
-      if (next && connectedOf(next)) { const w = describeSync({ ...next, connected: true }); say(w.text, w.kind); conflicts(); }
+      if (next && connectedOf(next)) { const w = describeSync({ ...next, connected: true }); say(w.text, w.kind, Boolean(w.picture)); conflicts(); }
       else say('Sync could not be started. Nothing was changed. Try again in a moment.', 'error');
     };
     off.onclick = async () => {
@@ -78,6 +124,8 @@ export async function renderSyncSettings(box, sync) {
       box.querySelector(`#${id}-server`)?.focus();
     };
     const unlock = box.querySelector('.bw-sync-unlock');
+    // Typing a new token takes back the mark; the status line keeps saying what happened.
+    if (unlock) unlock.oninput = unmark;
     if (unlock) unlock.onsubmit = async event => {
       event.preventDefault();
       const input = unlock.querySelector('[name="token"]'), button = unlock.querySelector('[type="submit"]');
@@ -114,6 +162,7 @@ export async function renderSyncSettings(box, sync) {
         <div class="bw-set"><div class="bw-set-text"><span class="bw-status bw-sync-state" id="${id}-status" role="status" aria-live="polite" tabindex="-1"></span></div><div class="bw-set-ctl"><button type="submit" class="bw-btn">Connect</button></div></div>
       </form>`;
     const form = box.querySelector('form');
+    form.oninput = unmark;
     const words = describeSync({ connected: false });
     say(notice?.text || words.text, notice?.kind ?? words.kind);
     form.onsubmit = async event => {
@@ -147,7 +196,9 @@ export async function renderSyncSettings(box, sync) {
     // The runner cannot change a locked card. Keep any feedback from Connect again visible.
     if (next.unlocked === false && box.querySelector('.bw-sync-unlock')) return;
     const w = describeSync({ ...next, connected: true });
-    say(w.text, w.kind);
+    // An automatic run does not swap a picture line for "Syncing…": the run that ends says it again only if
+    // something changed, so a picture that still can't cross is announced once, not every minute.
+    if (!(pictureLine && next.runner?.state === 'running')) say(w.text, w.kind, Boolean(w.picture));
     // The summary below reads the same status, so it never says "Not synced yet." under "Up to date".
     const line = box.querySelector('.bw-sync-summary');
     if (line && next.configured) line.textContent = syncSummary(next);

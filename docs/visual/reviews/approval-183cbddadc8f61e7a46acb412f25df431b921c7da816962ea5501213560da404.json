@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-12T17-49-50-875Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-12T17-49-50-875Z/comparison.json",
+  "manifestHash": "71f008a0b1ba63dbe2fa3841b54fd8a69feee0fe73d3ec871323599daa18d8e5",
+  "reportHash": "7ff98dabb55227b83a626a735250af2d262854d85999ae0fdd5274aadaf31654",
+  "reviewer": "O3-lead",
+  "note": "barkdown train/1 (#225 #231 #238 #232 #233 #234 #237 #239 #242): only #237's grip handle on the focused active Pages row (intended, focus kept after rebuild) + 2px side-chat antialiasing; capture now deterministic (#239); #242 changes only the lockfile in the fingerprint.",
+  "reviewedAt": "2026-12-12T17:51:31.767Z"
+}
