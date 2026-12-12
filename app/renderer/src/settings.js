@@ -15,6 +15,16 @@ import { renderSyncSettings } from './sync-settings.js';
 
 const api = window.barkdown;
 
+// Why a Save failed, for the line above the buttons: without Electron's "Error invoking remote method",
+// the "Error:" it adds or main's "[code]", and with what to do next. The sheet keeps every change meanwhile.
+export function saveFailureText(error, { settingsSaved = false } = {}) {
+  const raw = typeof error?.message === 'string' ? error.message : String(error ?? '');
+  const reason = withoutCode(raw.replace(/^Error invoking remote method '[^']+': /, '').replace(/^(?:Error: )+/, '')).trim().replace(/[.\s]+$/, '') || 'Barkdown did not say why';
+  return settingsSaved
+    ? `Your other settings were saved, but Approvals was not: ${reason}. Press Save to try again, or Cancel to leave it as it was.`
+    : `Settings were not saved: ${reason}. Your changes are still here. Fix that and press Save again, or press Cancel to leave without saving.`;
+}
+
 const PANES = [
   ['general', 'sliders-horizontal', 'General'],
   ['assistant', 'sparkles', 'Assistant'],
@@ -153,7 +163,7 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
         <p class="bw-sheet-note"><code>${esc(s.userData)}</code></p>
       </section>
     </div>
-    <footer class="bw-settings-foot"><span class="bw-dirty" id="dirty" hidden>${iconHtml('circle-dot', 12)}Unsaved changes</span><span class="bw-spacer"></span><button type="button" data-act="cancel">Cancel</button><button type="button" class="primary" data-act="save">Save</button></footer>
+    <footer class="bw-settings-foot"><p class="bw-status err bw-settings-save-error" id="settings-save-error" role="alert"></p><span class="bw-dirty" id="dirty" hidden>${iconHtml('circle-dot', 12)}Unsaved changes</span><span class="bw-spacer"></span><button type="button" data-act="cancel">Cancel</button><button type="button" class="primary" data-act="save" aria-describedby="settings-save-error">Save</button></footer>
   </div>`);
   const q = sel => dialog.querySelector(sel);
   const qa = sel => [...dialog.querySelectorAll(sel)];
@@ -456,21 +466,31 @@ export function openSettings(onChange, { pane = 'general', section = null, befor
     if (binaries.claude !== (s.providerBinary?.claude || '') || binaries.codex !== (s.providerBinary?.codex || '')) patch.providerBinary = binaries;
     if (q('#bp-token').value.trim()) patch.barkpark.token = q('#bp-token').value.trim();
     saving = true; dialog.setAttribute('aria-busy', 'true');
+    // Disabling the focused control drops focus to the page; remember it to give it back if the save fails.
+    const before = document.activeElement;
+    q('#settings-save-error').textContent = '';
     const controls = qa('input, select, button').map(control => ({ control, disabled: control.disabled }));
     for (const { control } of controls) control.disabled = true;
     q('[data-act="save"]').textContent = 'Saving…';
+    let failure = null, settingsSaved = false;
     try {
       state.settings = await api.settings.set(patch);
+      settingsSaved = true;
       if (approvals !== s.approvals) state.settings = await api.settings.setApprovals(approvals);
       window.dispatchEvent(new Event('barkdown:approvals')); onChange({ ...patch, approvals }, false); toast('Settings saved'); close();
       // A (re)connected Barkpark: fetch its editor bundle now; if a different build is already running, say so.
       refreshCanvasBundleAfterSettings().then(info => { if (state.canvasBundle?.next) toast(`Barkpark's editor bundle (sha1 ${info.sha.slice(0, 8)}) is fetched — restart Barkdown to use it`); });
-    } catch (error) { toast(error.message, 'error'); }
+    } catch (error) { failure = error; }
     finally {
       saving = false; dialog.removeAttribute('aria-busy');
       for (const { control, disabled } of controls) control.disabled = disabled;
       q('[data-act="save"]').textContent = 'Save';
     }
+    if (!failure) return;
+    // Not saved: the sheet stays open with the changes in it, the line above the buttons (an alert) says why
+    // and what to do, and focus goes back where it was, or to Save.
+    q('#settings-save-error').textContent = saveFailureText(failure, { settingsSaved });
+    (before && dialog.contains(before) && !before.disabled && before !== document.body ? before : q('[data-act="save"]')).focus();
   };
   setTimeout(() => q('nav [aria-selected="true"]')?.focus(), 30);
 }
