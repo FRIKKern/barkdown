@@ -27,7 +27,7 @@ import { mountReview } from './tabs/review.js';
 import { mountProject, buffers, dirtyCount } from './tabs/project.js';
 import { mountSideChat } from './tabs/sidechat.js';
 import { mountTerminal } from './tabs/terminal.js';
-import { tabStop, stopIndex, paintTabStrip, installTabStripKeys } from './tab-strip.js';
+import { tabStop, stopIndex, paintTabStrip, installTabStripKeys, newWorkButton } from './tab-strip.js';
 import { openSettings as openSettingsSheet } from './settings.js';
 import { ensureCanvasBundle } from './canvas-bundle.js';
 import { toggleMenu, hideMenus as closeMenus, installMenuDismissal } from './menus.js';
@@ -198,7 +198,7 @@ function renderTabs() {
   }).join('');
   // Only touch the DOM when the strip changed: keeps double-clicks (rename) and hover states intact. Focus stays
   // on the same control, or moves to the open tab (or New work tab) when its tab closed.
-  paintTabStrip(nav, html, { fallback: () => q('#bw-plus') });
+  paintTabStrip(nav, html, { fallback: () => newWorkButton(root) });
   pushBrowserTabs();
   requestAnimationFrame(() => { const b = nav.querySelector(`[data-tab="${chat?.active}"]`); if (b) { const o = nav.getBoundingClientRect(), i = b.getBoundingClientRect(); if (i.right > o.right) nav.scrollLeft += i.right - o.right; else if (i.left < o.left) nav.scrollLeft -= o.left - i.left; } });
 }

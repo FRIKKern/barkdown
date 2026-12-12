@@ -44,6 +44,10 @@ export function paintTabStrip(nav, html, { fallback } = {}) {
   return true;
 }
 
+// The New work tab button focus falls back to when the strip empties. In chat view with no tabs (`bw-nowork`)
+// the work bar and its + button are hidden, so the chat header's «Open a work tab» button is the visible one.
+export const newWorkButton = root => root.querySelector(root.classList.contains('bw-nowork') ? '#bw-open-work' : '#bw-plus');
+
 // Move the strip's Tab stop to `button`'s tab without repainting, and focus it.
 function moveStop(nav, button) {
   for (const tab of nav.querySelectorAll('.bw-tab')) {
@@ -56,7 +60,8 @@ function moveStop(nav, button) {
 
 // Keys on a tab button: Left/Right (wrapping), Home/End move between tabs; Enter/Space open (the button's own
 // click); F2 renames; Delete closes. Backspace is left alone: a clicked tab keeps focus, and a stray Backspace
-// must not close it. Keys on the star or close button and in the rename field are left alone.
+// must not close it. A held F2 or Delete acts once: auto-repeat would close tab after tab (and stop their shells),
+// since focus moves to the tab that opens. Keys on the star or close button and in the rename field are left alone.
 export function installTabStripKeys(nav, { rename, close }) {
   const onKey = event => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
@@ -67,6 +72,8 @@ export function installTabStripKeys(nav, { rename, close }) {
     if (to !== undefined && !event.shiftKey) {
       event.preventDefault();
       moveStop(nav, buttons[(to + buttons.length) % buttons.length]);
+    } else if ((event.key === 'F2' || event.key === 'Delete') && event.repeat) {
+      event.preventDefault();
     } else if (event.key === 'F2' && !event.shiftKey) {
       event.preventDefault();
       rename(id);

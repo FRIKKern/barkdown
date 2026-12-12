@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 const dom = new JSDOM('<!doctype html><body><nav class="bw-tabs" id="bw-tabs" aria-label="Work tabs"></nav><button id="bw-plus">+</button><textarea id="prompt"></textarea></body>', { url: 'http://localhost', pretendToBeVisual: true });
 for (const name of ['window', 'document', 'HTMLElement', 'Node', 'KeyboardEvent']) globalThis[name] = dom.window[name];
-const { tabStop, stopIndex, paintTabStrip, installTabStripKeys } = await import('../renderer/src/tab-strip.js');
+const { tabStop, stopIndex, paintTabStrip, installTabStripKeys, newWorkButton } = await import('../renderer/src/tab-strip.js');
 
 const nav = document.getElementById('bw-tabs'), plus = document.getElementById('bw-plus');
 // The same markup shape index.js renderTabs() makes, with its Tab stop rule.
@@ -119,7 +119,9 @@ test('the app wires the strip: renderTabs paints through it, the keys are instal
   const renderTabs = source.slice(source.indexOf('function renderTabs()'), source.indexOf('function focusTab('));
   assert.match(renderTabs, /const stop = tabStop\(nav, /);
   assert.equal((renderTabs.match(/tabindex="\$\{stopIndex\(t\.id, stop\)\}"/g) || []).length, 3, 'the tab, star and close buttons carry the stop');
-  assert.match(renderTabs, /paintTabStrip\(nav, html, \{ fallback: \(\) => q\('#bw-plus'\) \}\)/);
+  assert.match(renderTabs, /paintTabStrip\(nav, html, \{ fallback: \(\) => newWorkButton\(root\) \}\)/);
+  // bw-nowork is set before the strip paints, so the fallback must read it at call time.
+  assert.ok(renderTabs.indexOf("root.classList.toggle('bw-nowork'") < renderTabs.indexOf('paintTabStrip('));
   assert.doesNotMatch(renderTabs, /nav\.innerHTML = html/);
   assert.match(source, /installTabStripKeys\(q\('#bw-tabs'\), \{ rename: id => startRenameTab\(workspaceChat\(\), id\), close: id => closeTab\(workspaceChat\(\), id\) \}\)/);
   // A label on a plain span is not read; the dot is hidden and the words ride in the button's name.
@@ -128,4 +130,31 @@ test('the app wires the strip: renderTabs paints through it, the keys are instal
   assert.match(renderTabs, /<span class="bw-tab-status">, unsaved edits<\/span>/);
   const css = readFileSync(new URL('../renderer/styles.css', import.meta.url), 'utf8');
   assert.match(css, /\.bw-tab-status\{position:absolute;width:1px;height:1px;[^}]*clip-path:inset\(50%\)/, 'the status words are visually hidden, not display:none');
+});
+
+test('closing the last tab in chat view hands focus to the visible Open a work tab button, not the hidden +', () => {
+  const app = new JSDOM('<!doctype html><div class="bw" id="app"><div class="bw-context"><button id="bw-open-work">open</button></div><div class="bw-workbar"><nav id="bw-tabs"></nav><button id="bw-plus">+</button></div></div>').window.document.getElementById('app');
+  assert.equal(newWorkButton(app).id, 'bw-plus', 'with the work bar shown, + is the fallback');
+  app.classList.add('bw-nowork');
+  assert.equal(newWorkButton(app).id, 'bw-open-work', 'bw-nowork hides the work bar (styles.css), so the chat header button takes focus');
+  const css = readFileSync(new URL('../renderer/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.bw\.bw-nowork \.bw-workbar[^{]*\{display:none\}/, 'the + button really is hidden in bw-nowork');
+  assert.match(css, /\.bw\.bw-nowork \.bw-open-work\{display:inline-flex\}/, 'and the header button is shown');
+});
+
+test('a held F2 or Delete acts once: auto-repeat does not close tab after tab', () => {
+  reset();
+  const calls = [];
+  const off = installTabStripKeys(nav, { rename: id => calls.push(['rename', id]), close: id => calls.push(['close', id]) });
+  try {
+    paint(TABS, 'a');
+    tabButton('a').focus();
+    press(tabButton('a'), 'Delete');
+    assert.equal(press(tabButton('a'), 'Delete', { repeat: true }).defaultPrevented, true, 'the repeat is swallowed');
+    press(tabButton('a'), 'F2', { repeat: true });
+    assert.deepEqual(calls, [['close', 'a']]);
+    calls.length = 0;
+    press(tabButton('b'), 'ArrowRight', { repeat: true });
+    assert.equal(document.activeElement, tabButton('c'), 'arrow keys still repeat');
+  } finally { off(); }
 });
