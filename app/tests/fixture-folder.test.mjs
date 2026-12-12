@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ROOTS, MARKER, FOLDER_NAME, markerOf, fixtureFolder, rootProblem, sweep } from './lib/fixture-folder.mjs';
+import { chainFiles } from './lib/test-chain.mjs';
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const helperUrl = pathToFileURL(path.join(appDir, 'tests/lib/fixture-folder.mjs')).href;
@@ -232,8 +233,7 @@ ${code ? "throw new Error('planted failure');" : ''}`;
 // Every script in the test chain that takes a screenshot makes its folders through the helper.
 // The refusal's own test plants the real temp folder on purpose, so it keeps it.
 test('no screenshot script in the test chain makes a folder in the temp or home folder', () => {
-  const chain = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8')).scripts.test;
-  const scripts = [...new Set(chain.match(/tests\/[^\s"&|;]+/g))].filter(file => fs.existsSync(path.join(appDir, file)) && file !== 'tests/visual-machine-text.test.mjs');
+  const scripts = chainFiles().filter(file => fs.existsSync(path.join(appDir, file)) && file !== 'tests/visual-machine-text.test.mjs');
   const shooting = scripts.filter(file => /\.screenshot\(/.test(fs.readFileSync(path.join(appDir, file), 'utf8')));
   assert.ok(shooting.length >= 20, `found ${shooting.length} screenshot scripts in the chain`);
   assert.deepEqual(shooting.filter(file => /\bos\.(tmpdir|homedir)\(/.test(fs.readFileSync(path.join(appDir, file), 'utf8'))), []);
