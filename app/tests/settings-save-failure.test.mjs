@@ -3,7 +3,7 @@
 // and what to do (no "Error invoking remote method" or "[code]"), it is read once (through Save's description when
 // focus comes back to Save, as an alert only when focus is somewhere else), focus comes back to Save instead of
 // falling to the page but is not taken from a field the person moved to during the save, and a save that wrote the
-// settings but not the approvals choice says so. A sheet replaced during the save reports the failure in one toast.
+// settings but not the approvals choice says so. Settings opened again during the save is the same sheet (dialogs.js).
 // A renderer error after a full save is not blamed on Approvals. A second Save that works closes the sheet.
 // The footer may wrap at 390 px.
 import test from 'node:test';
@@ -60,7 +60,14 @@ function open({ onChange } = {}) {
   const q = sel => sheet.querySelector(sel);
   return { sheet, q, changes, save: q('[data-act="save"]'), footer: q('.bw-settings-foot') };
 }
-const closeAll = () => { const host = document.getElementById('bw-dialog'); host.innerHTML = ''; host.hidden = true; for (const toast of document.querySelectorAll('.bw-toast')) toast.remove(); };
+// Sheets close through the dialog layer (dialogs.js keeps a stack), as Escape closes them; clearing the host by hand
+// would leave the stack holding a sheet that is gone.
+const closeAll = () => {
+  const host = document.getElementById('bw-dialog');
+  for (let i = 0; i < 5 && host.firstElementChild; i++) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(host.firstElementChild, null, 'every sheet closed');
+  for (const toast of document.querySelectorAll('.bw-toast')) toast.remove();
+};
 // The person types a path, then presses Save with the keyboard (focus is on Save when it fails).
 async function typeAndSave({ q, save }) {
   const binary = q('#claude-binary');
@@ -156,7 +163,7 @@ test('focus moved to a textarea during a slow save stays there when it fails, an
   closeAll();
 });
 
-test('a sheet replaced during the save (Settings opened again) reports the failure in exactly one toast', async () => {
+test('Settings opened again during the save shows the same sheet, and its failure lands on that sheet\'s line, not in a toast', async () => {
   const answer = pending();
   handlers['settings.set'] = () => answer.promise;
   handlers['settings.setApprovals'] = undefined;
@@ -164,15 +171,11 @@ test('a sheet replaced during the save (Settings opened again) reports the failu
   await settle();
   await typeAndSave(first);
   const second = open();
-  assert.equal(document.body.contains(first.sheet), false, 'the first sheet is gone');
+  assert.equal(second.sheet, first.sheet, 'one sheet: opened again, it is reused, not stacked or replaced (dialogs.js reuseDialog)');
   answer.reject(new Error("Error invoking remote method 'settings:set': Error: The Claude Code path must be absolute"));
   await tick();
-  const toasts = [...document.querySelectorAll('.bw-toast')];
-  assert.equal(toasts.length, 1, 'one toast, not silence and not two');
-  assert.ok(toasts[0].classList.contains('err'));
-  assert.equal(toasts[0].textContent, 'Settings were not saved: The Claude Code path must be absolute. Your changes are still here. Fix that and press Save again, or press Cancel to leave without saving.');
-  assert.ok(document.body.contains(second.sheet), 'the new sheet is left alone');
-  assert.equal(second.q('#settings-save-error').textContent, '', 'and its line is empty');
+  assert.equal(document.querySelector('.bw-toast'), null, 'no toast: the sheet is still there to say it');
+  assert.match(first.q('#settings-save-error').textContent, /^Settings were not saved: The Claude Code path must be absolute\./);
   closeAll();
 });
 
