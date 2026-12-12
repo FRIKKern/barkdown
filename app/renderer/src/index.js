@@ -82,11 +82,15 @@ async function openConversationGoals() {
 }
 function openSettings(onChange, options = {}) {
   return openSettingsSheet(onChange, { ...options, beforeProfileSwitch: async () => {
+    // A tab that cannot close says why itself (false); a reason returned here is said in Settings, once.
     if ([...controllers.values()].some(controller => controller.canClose?.() === false)) return false;
-    if (dirtyCount()) { toast('Save your project files before switching profiles.', 'error'); return false; }
+    if (dirtyCount()) return 'Save your project files before switching profiles.';
     await api.state.save(serialise());
     return true;
-  } });
+  },
+  // Asked again right before the reload into the other profile, without a word: a second guard behind the inert
+  // workspace (profile-switch.js). Unsaved work then can no longer be saved, and a reload would drop it.
+  unsavedWork: () => dirtyCount() > 0 || [...controllers.values()].some(controller => controller.isDirty?.()) });
 }
 
 // ---------- helpers ----------
