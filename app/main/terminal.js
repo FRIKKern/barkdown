@@ -19,6 +19,11 @@ function shellSpec() {
   return { command: shell, args: ['-l'], label: shell.split('/').pop(), echoes: false };
 }
 const fail = (message) => Object.assign(new Error(message), { code: 'terminal_ownership' });
+// A start refused before anything was launched, so the window may say no shell is running. Every other start
+// failure may have left a shell alive (a launch or readiness timeout, an unverified previous shell, a cleanup that
+// did not finish), and the window says so. The code crosses the bridge in the message (shared/error-code.js).
+const NOT_STARTED = 'terminal_not_started';
+const notStarted = (message, extra = {}) => Object.assign(new Error(message), extra, { code: NOT_STARTED });
 const bounded = (promise, ms, message) => {
   let timer;
   return Promise.race([
@@ -131,7 +136,7 @@ function createTerminalService({
     return true;
   }
   async function start(options) {
-    if (shuttingDown) throw fail('Barkdown is shutting down; a new shell cannot start');
+    if (shuttingDown) throw notStarted('Barkdown is shutting down; a new shell cannot start');
     const k = key(options);
     if (pending.has(k)) throw fail('A shell transition is already in progress');
     const operation = (async () => {
@@ -223,6 +228,8 @@ function createTerminalService({
           const { store, name } = journal(options);
           store.writeJson(name, { ...s.persisted, launchState: 'not-dispatched' });
           if (sessions.get(k) === s) sessions.delete(k);
+          // The launcher proved nothing was dispatched and the record now says so.
+          throw notStarted(error.message, { cause: error, ownedProcessNotDispatched: true });
         }
         if (s.host) {
           s.host.stop();
