@@ -18,7 +18,13 @@ export function describeSync(status, { time = at } = {}) {
   if (status.available === false || runner.state === 'off') return { text: 'Paused until the library on this computer has started. Nothing is lost meanwhile.', kind: '' };
   switch (runner.state) {
     case 'running': return { text: 'Syncing…', kind: '' };
-    case 'synced': return { text: 'Up to date with the cloud library.', kind: 'ok' };
+    case 'synced': {
+      // Pictures the last run left where they were (main/sync-media.js): the notes synced, those pictures did not.
+      const notes = new Set((runner.last?.media?.documents || []).map(d => JSON.stringify([d.type, d.docId]))).size || (runner.last?.media?.skipped ? 1 : 0);
+      return notes
+        ? { text: `Up to date with the cloud library, except pictures in ${notes === 1 ? 'one note' : `${notes} notes`} that couldn’t be copied. Their words synced; the pictures are tried again when the note changes.`, kind: '' }
+        : { text: 'Up to date with the cloud library.', kind: 'ok' };
+    }
     case 'offline': return { text: `Offline: the cloud library can’t be reached. Your edits are kept on this computer and sent when it can be reached${runner.nextAttemptAt ? ` (next try at ${time(runner.nextAttemptAt)})` : ''}.`, kind: '' };
     case 'refused': return { text: 'The cloud library no longer accepts the token. Nothing was lost. Disconnect, then connect again with a new token.', kind: 'error' };
     case 'failed': return runner.error?.side === 'local'

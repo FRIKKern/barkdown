@@ -42,6 +42,7 @@
 const crypto = require('node:crypto');
 const { cloudSource, internals } = require('./sync-pull');
 const { paperWriter, PAPER, TAG } = require('./sync-paper');
+const { mediaClient } = require('./sync-media');
 const { requestJson, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API } = internals;
 
 const MAX_REBASE = 3;
@@ -93,6 +94,8 @@ function cloudTarget(options, fetchImpl = globalThis.fetch) {
     // Papers are written through Bulldocs, their other fields by one fenced patch,
     // and a new tag is registered (sync-paper.js).
     papers: paperWriter({ fetchImpl: fetchCloud, scope, token, getDocument: source.getDocument }),
+    // Pictures: the ordinary `/media/upload` and the cloud's media files (sync-media.js).
+    media: mediaClient({ server: scope.server, token }, fetchCloud),
   };
 }
 

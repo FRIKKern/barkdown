@@ -287,6 +287,11 @@ test('the words for each state', () => {
   assert.equal(words({ state: 'offline', nextAttemptAt: 'x' }), 'Offline: the cloud library can’t be reached. Your edits are kept on this computer and sent when it can be reached (next try at 14:06).');
   assert.equal(words({ state: 'failed', error: { side: 'local' } }), 'Sync stopped: the library on this computer did not answer. Nothing was lost. Press Sync now to try again.');
   assert.equal(words({ state: 'failed', error: { status: 500 } }), 'Sync stopped: the cloud library answered with an error (500). Nothing was lost. Press Sync now to try again.');
+  // Pictures a run could not copy (main/sync-media.js) are named by how many notes hold them.
+  const skipped = docIds => ({ state: 'synced', last: { media: { uploaded: 0, downloaded: 0, skipped: docIds.length, documents: docIds.map(docId => ({ type: 'note', docId, direction: 'up', reason: 'missing', status: 404 })) } } });
+  assert.equal(words({ state: 'synced', last: { media: { uploaded: 2, downloaded: 1, skipped: 0, documents: [] } } }), 'Up to date with the cloud library.');
+  assert.equal(words(skipped(['trip'])), 'Up to date with the cloud library, except pictures in one note that couldn’t be copied. Their words synced; the pictures are tried again when the note changes.');
+  assert.equal(words(skipped(['trip', 'trip', 'album'])), 'Up to date with the cloud library, except pictures in 2 notes that couldn’t be copied. Their words synced; the pictures are tried again when the note changes.');
   assert.equal(words({ state: 'synced' }, { unlocked: false }), 'This computer can’t unlock the saved token. Enter the token again to keep syncing; nothing is sent until then.');
   // A status from #212's handlers (configured, no `connected`) reads as connected.
   assert.equal(describeSync({ configured: true }).text, 'Connected. The first sync starts in a moment.');

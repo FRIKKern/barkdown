@@ -35,6 +35,11 @@
 // a `_rev` anchors on the first revision that captured it (a delete repeats the
 // last `_rev`). Unknown or unreadable document: 404; a rev the document never
 // had: 404 with details.parameter "sinceRev".
+// Media, as Barkpark's ordinary routes: `POST /media/upload` (multipart `file`,
+// `dataset`, `dedupe`, `source_id`) answers 201 with the file's `url`
+// (`/media/files/<path>`), or 200 with the file already there when `source_id`
+// matches one or, with `dedupe=true`, its SHA-1 does; `GET /media/files/<path>`
+// serves the bytes. Every upload is kept in `uploads` with the fields it sent.
 import http from 'node:http';
 import crypto from 'node:crypto';
 
@@ -50,6 +55,8 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
   const revisions = []; // { id, key, action, rev, content, timestamp }
   const idempotency = new Map(); // key -> { body, status, data }
   const refusedWrites = new Map(); // doc id -> { status, code }: every write naming it is refused
+  const media = new Map(); // path -> { bytes, mime, sha1, sourceId }
+  const uploads = []; // { name, mime, dataset, dedupe, sourceId, bytes }
   let nextId = 1, revSeq = 0, refuse = null, dropReply = false, unreachable = false;
   let cursorKey = crypto.randomBytes(32);
   // The cursor's wire form, signed for this feed's scope; position 0 is the start.
@@ -83,7 +90,8 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     return event;
   }
   const api = {
-    url: null, token, workspace, project, dataset, requests,
+    url: null, token, workspace, project, dataset, requests, uploads, media,
+    putMedia(path, bytes, mime = 'image/png') { media.set(path, { bytes: Buffer.from(bytes), mime, sha1: crypto.createHash('sha1').update(bytes).digest('hex'), sourceId: null }); return `${api.url}/media/files/${path}`; },
     put(type, id, fields, opts = {}) {
       const existing = docs.get(key(type, id));
       // As Barkpark does on every write: `body` and `preview` are derived from the blocks and title.
@@ -145,13 +153,37 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
   const server = http.createServer(async (req, res) => {
     if (unreachable) return req.socket.destroy();
     const url = new URL(req.url, 'http://x');
-    let body = '';
-    for await (const chunk of req) body += chunk;
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks);
+    const isMedia = url.pathname === '/media/upload' || url.pathname.startsWith('/media/files/');
+    const body = isMedia ? '' : raw.toString('utf8');
     requests.push({ method: req.method, path: url.pathname, search: url.search, body: body ? JSON.parse(body) : null, idempotencyKey: req.headers['idempotency-key'] ?? null });
     const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
     if (refuse && (!refuse.match || refuse.match.test(url.pathname)) && refuse.after-- <= 0) { const r = refuse; refuse = null; return send(r.status, { error: { code: r.code, reason: r.code, message: 'refused' } }); }
     if (req.headers.authorization !== 'Bearer ' + token) return send(401, { error: { code: 'unauthorized' } });
     let m;
+    if (req.method === 'GET' && url.pathname.startsWith('/media/files/')) {
+      const file = media.get(decodeURIComponent(url.pathname.slice('/media/files/'.length)));
+      if (!file) return send(404, { error: { code: 'not_found' } });
+      res.writeHead(200, { 'content-type': file.mime, 'content-length': file.bytes.length });
+      return res.end(file.bytes);
+    }
+    if (req.method === 'POST' && url.pathname === '/media/upload') {
+      const form = await new Response(raw, { headers: { 'content-type': req.headers['content-type'] || '' } }).formData().catch(() => null);
+      const file = form?.get('file');
+      if (!file || typeof file === 'string') return send(400, { error: { code: 'malformed' } });
+      const bytes = Buffer.from(await file.arrayBuffer());
+      const entry = { name: file.name, mime: file.type, dataset: form.get('dataset'), dedupe: form.get('dedupe'), sourceId: form.get('source_id'), bytes };
+      uploads.push(entry);
+      const hash = crypto.createHash('sha1').update(bytes).digest('hex');
+      const found = [...media.entries()].find(([, f]) => (entry.sourceId && f.sourceId === entry.sourceId) || (entry.dedupe === 'true' && f.sha1 === hash));
+      const render = (path, f) => ({ id: 'mf-' + path, path, url: '/media/files/' + path, mimeType: f.mime, size: f.bytes.length });
+      if (found) return send(200, render(found[0], found[1]));
+      const path = `${media.size + 1}-${String(file.name || 'file').replace(/[^\w.-]+/g, '_')}`;
+      media.set(path, { bytes, mime: file.type || 'application/octet-stream', sha1: hash, sourceId: entry.sourceId || null });
+      return send(201, render(path, media.get(path)));
+    }
     if (req.method === 'POST' && (m = url.pathname.match(/^\/v1\/plugins\/bulldocs\/papers\/([^/]+)\/(create|ops)$/))) return bulldocs(decodeURIComponent(m[1]), m[2], JSON.parse(body || '{}'), (status, data) => { if (dropReply && status < 300) { dropReply = false; return req.socket.destroy(); } send(status, data); });
     const scoped = url.pathname.match(/^\/w\/([^/]+)\/p\/([^/]+)\/(v[^/]+)\/data\/(.*)$/);
     if (!scoped) return send(404, { error: { code: 'not_found' } });

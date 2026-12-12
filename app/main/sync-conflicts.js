@@ -360,6 +360,7 @@ function plainError(error) {
 function createSyncConflicts({ store, profileId, cloud, local, fetchImpl = globalThis.fetch, now = Date.now }) {
   const { cloudTarget } = require('./sync-push');
   const { localTarget } = require('./sync-pull');
+  const { withMedia } = require('./sync-media');
   const scoped = () => {
     const options = cloud();
     if (!options) return null;
@@ -374,7 +375,9 @@ function createSyncConflicts({ store, profileId, cloud, local, fetchImpl = globa
       const s = scoped();
       if (!s) return { ok: false, code: 'gone', message: 'Sync is not set up for this library.' };
       try {
-        const result = await resolveConflict({ store: s.store, profileId: s.profileId, cloud: s.target, local: localTarget(local(), fetchImpl), key: String(key), choice: String(choice), now });
+        // The conflict's versions hold cloud picture addresses; the note written here gets local ones (sync-media.js).
+        const here = withMedia(localTarget(local(), fetchImpl), s.target, { store: s.store, profileId: s.profileId });
+        const result = await resolveConflict({ store: s.store, profileId: s.profileId, cloud: s.target, local: here, key: String(key), choice: String(choice), now });
         return { ok: true, result, status: syncStatus(s) };
       } catch (error) {
         const plain = plainError(error);

@@ -153,6 +153,8 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
       const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]);
     },
     async remove(type, id) { await mutate([{ delete: { id } }]); },
+    // This library's pictures, read and added by sync-media.js. Required here, not at the top: it requires this module.
+    media: require('./sync-media').mediaClient({ server: scope.server, token }, fetchImpl, owned),
   };
   return target;
 }

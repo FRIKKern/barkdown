@@ -25,6 +25,7 @@
 //   and the server's error code.
 const { pullChanges, localTarget } = require('./sync-pull');
 const { pushChanges, cloudTarget } = require('./sync-push');
+const { withMedia, newReport } = require('./sync-media');
 
 const UNAVAILABLE = new Set([502, 503, 504]);
 const DEFAULT_BACKOFF = [5_000, 15_000, 60_000, 300_000];
@@ -43,17 +44,19 @@ const plainError = error => ({ code: String(error?.code || 'sync_failed'), ...(e
 async function syncOnce({ store, profileId, cloud, local, now = Date.now, limit, maxPages, pulledChanges = [] }) {
   const extra = { ...(limit ? { limit } : {}), ...(maxPages ? { maxPages } : {}) };
   // The local runtime being down is not the cloud being out of reach: tag which side failed.
-  const localSide = sided(local, 'local');
+  // Pictures cross in cloud addresses: uploaded before the note that shows them, fetched in before a note is written here (sync-media.js).
+  const media = newReport();
+  const localSide = withMedia(sided(local, 'local'), cloud, { store, profileId, report: media });
   let pull = null, push = null;
   try {
     pull = await pullChanges({ store, profileId, cloud, local: localSide, now, ...extra, changed: pulledChanges });
     push = await pushChanges({ store, profileId, cloud, local: localSide, now, ...extra });
   } catch (error) {
     if (!String(error?.code || '').startsWith('sync_')) throw error;
-    return { status: error.side === 'local' ? 'failed' : classify(error), pull, push, error: { ...plainError(error), ...(error.side ? { side: error.side } : {}) } };
+    return { status: error.side === 'local' ? 'failed' : classify(error), pull, push, media, error: { ...plainError(error), ...(error.side ? { side: error.side } : {}) } };
   }
   return {
-    status: 'synced', pull, push,
+    status: 'synced', pull, push, media,
     // What a person would want to know about: notes that need a choice, and notes the server would not take.
     conflicts: push.conflicts,
     refused: [...pull.held.filter(h => h.reason === 'write_refused'), ...push.refused],
@@ -168,6 +171,12 @@ function changedDocuments(pull, push) {
   };
 }
 
+function mediaSummary(media) {
+  if (!media) return null;
+  const skipped = media.skipped.map(s => ({ type: s.type, docId: s.docId, direction: s.direction, reason: s.reason, ...(s.status ? { status: s.status } : {}) }));
+  return { uploaded: media.uploaded, downloaded: media.downloaded, skipped: skipped.length, documents: skipped.slice(0, CHANGED_LIMIT) };
+}
+
 function summary(result, pulledChanges) {
   if (!result || result.status === 'off') return null;
   const pull = result.pull, push = result.push;
@@ -177,6 +186,8 @@ function summary(result, pulledChanges) {
     changed: changedDocuments(pull ?? { changed: pulledChanges }, push),
     pulled: pull ? { written: pull.written, deleted: pull.deleted, held: pull.held.length } : null,
     pushed: push ? { pushed: push.pushed, created: push.created, deleted: push.deleted, rebased: push.rebased, conflicts: push.conflicts.length, refused: push.refused.length } : null,
+    // Pictures sent and fetched, and those left where they were (ids and a reason only).
+    media: mediaSummary(result.media),
   };
 }
 
