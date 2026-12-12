@@ -13,6 +13,7 @@ Original C024 Electron evidence: an unavailable destination has no write authori
 | Local documents | [Legacy editor tour](../../../../docs/visual/documents/README.md). Retain originals until the complete P2 migration gate passes. |
 | Terminal | [Owned-process evidence](../../../../docs/visual/terminal-ownership/README.md). Closing UI alone does not prove descendant shutdown. |
 | Side chats | [Full conversation controls](../../../../docs/visual/side-chat/README.md). Saved conversation identity and parent links survive tab closure. |
+| Website shield | The ad-blocker switch in the address bar (`../web-shield.js`) saves one change at a time across tabs, says what landed once, reads the settings back after a failed save and says *could not tell* when it cannot; a closed tab stays quiet and focus is never moved. `tests/web-shield-save.test.mjs`. |
 
 For Paper changes, test acknowledged revisions, native Undo/Redo, human takeover and actual reload. For file changes, test failed opens, late reads, a save resolving after newer typing, and declined conflicts. Preserve failed evidence. Follow the [visual rules](../../../../docs/visual/RULES.md), and use the [current handoff](../../../../docs/NEXT-AGENT.md) for current gate status.
 
