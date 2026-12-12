@@ -1,11 +1,26 @@
 name: Desktop suite
 # The app's own test chain (app/package.json "test"). Local runs are the authority; CI exists for
-# the signal a developer's machine cannot give. Pull requests that touch app/ or the root package
-# files (they pin the Playwright every live test drives) run Windows and macOS;
-# Linux runs weekly and on dispatch. Documentation and plan changes never trigger this. Artifact uploads are diagnostics and never fail a green run.
+# the signal a developer's machine cannot give. Pull requests that touch a path the chain builds, installs,
+# imports or reads (the list below) run Windows and macOS; Linux runs weekly and on dispatch. Other
+# documentation and plan changes never trigger this. Artifact uploads are diagnostics and never fail a green run.
 on:
   pull_request:
-    paths: ['app/**', 'package.json', 'package-lock.json', '.github/workflows/desktop.yml']
+    # app/ and the root package files (npm ci, the Playwright pin every live test drives), plus the files
+    # outside app/ that the chain reads: npm ci runs scripts/playwright-electron-focus.cjs (postinstall);
+    # cli-fence.test.mjs reads the call sites in scripts/demo-names.cjs; capture-hook.test.mjs names
+    # scripts/record-validation.cjs and release.yml in its allow lists; quote-backspace-contract.test.mjs
+    # reads parity.yml; migration-preflight.test.mjs imports docs/migration/corpus.mjs.
+    paths:
+      - 'app/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/playwright-electron-focus.cjs'
+      - 'scripts/demo-names.cjs'
+      - 'scripts/record-validation.cjs'
+      - 'docs/migration/**'
+      - '.github/workflows/desktop.yml'
+      - '.github/workflows/parity.yml'
+      - '.github/workflows/release.yml'
   schedule:
     - cron: '17 3 * * 0'
   workflow_dispatch:
