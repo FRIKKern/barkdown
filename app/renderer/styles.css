@@ -192,7 +192,7 @@ h1,h2,h3,p{margin:0}
 .bw-mobile-back{display:none}
 /* The narrow layout hides the sidebar; this button, shown only there, lays it over the chat (A5: 200% zoom, small windows). */
 .bw-context .bw-pages-toggle{display:none}
-@media(max-width:760px){.bw-context .bw-pages-toggle{display:grid}.bw.bw-pages-open .bw-sidebar{display:flex;position:absolute;left:0;top:0;bottom:0;width:min(300px,86vw);z-index:6;box-shadow:12px 0 28px #0003;border-right:1px solid var(--bw-border)}.bw.bw-pages-open::before{content:'';position:absolute;inset:40px 0 0 0;z-index:5;background:#0006}}
+@media(max-width:760px){.bw-context .bw-pages-toggle{display:grid}.bw.bw-pages-open .bw-sidebar{display:flex;position:absolute;grid-row:2/3;left:0;top:0;bottom:0;width:min(300px,86vw);z-index:6;box-shadow:12px 0 28px #0003;border-right:1px solid var(--bw-border)}.bw.bw-pages-open::before{content:'';position:absolute;grid-row:2/3;grid-column:1/-1;inset:0;z-index:5;background:#0006}}
 @media(max-width:920px){.bw-transcript{padding:21px 15px}.bw-tab{flex-basis:90px}}
 @media(max-width:760px){.bw-palette{left:50%;width:min(640px,calc(100% - 24px))}.bw{grid-template-columns:minmax(0,var(--bw-chat)) minmax(0,var(--bw-work))}.bw-brand,.bw-sidebar{display:none}.bw-context,.bw-chat{grid-column:1}.bw-workbar,.bw-workspace,.bw-splitter{grid-column:2}.bw[data-mode="document"],.bw[data-mode="editor"]{grid-template-columns:minmax(0,1fr)}.bw[data-mode="document"] .bw-workbar,.bw[data-mode="document"] .bw-workspace,.bw[data-mode="editor"] .bw-workbar,.bw[data-mode="editor"] .bw-workspace{grid-column:1}}
 @media(prefers-reduced-motion:reduce){.bw-pulse{animation:none}}
@@ -200,7 +200,10 @@ h1,h2,h3,p{margin:0}
    (above 760 px the sidebar is at most 100vw - 520px wide and the stack starts at 100vw - 374px). At 760 px and below the sidebar
    is laid over the chat, so the stack takes a row of its own under the app instead of floating: row 2 (sidebar with its account row
    and connection badge, chat, work tab) ends where the toasts start, so no toast covers the badge, Try again or a focused control.
-   The open sidebar keeps grid-row:2, so as an absolute box its bottom is the end of row 2. The row is empty, 0 px tall, with no toast. */
+   The chat and the work tab are in the grid's flow and end with row 2. The open sidebar and its dimming layer are absolute boxes, and
+   an absolute grid child's box is its grid area only along lines it names: grid-row:2 alone leaves the end line auto, which for an
+   absolute box is the grid's bottom padding edge, so the sidebar ran under the toasts (the Air, 390 px). Both name grid-row:2/3 above.
+   The row is empty, 0 px tall, with no toast, so then row 2 and the open sidebar reach the bottom of the window. */
 @media(max-width:760px){.bw{grid-template-rows:40px minmax(0,1fr) auto}.bw-toasts{position:relative;right:auto;bottom:auto;grid-row:3;grid-column:1/-1;padding:0 12px;max-height:40vh;overflow-y:auto;pointer-events:auto}.bw-toasts>.bw-toast{max-width:none}.bw-toasts>.bw-toast:first-child{margin-top:8px}.bw-toasts>.bw-toast:last-child{margin-bottom:12px}}
 
 /* Barkpark paper canvas host */
