@@ -58,13 +58,16 @@ export function relativeTime(iso) {
 // #bw-toasts is a polite live region (index.html), so a screen reader says each toast, its button's name
 // included, as it is added, and says nothing when it goes. The toast stays while focus is in it or the pointer
 // is on its button, and its time starts again when they leave, so the button can be reached before it goes.
-// One toast per message: the same words (same kind, same button) while that toast still shows add no second
-// toast and are not said again; the toast showing takes the newest action and starts its time again. A failure
-// that repeats (Try again on a library that is away) so stays one toast and cannot pile up over the window.
-export function toast(message, kind = 'info', timeout = 3500, action = null) {
+// Each call is one event and gets its own toast, even when another event uses the same words (two chats titled
+// "New chat" asking for approval, two untitled chats deleted in a row). A caller whose one operation can fail
+// the same way again and again opts in with `once`, a name for that operation: while its toast still shows, the
+// same `once` with the same words (same kind, same button) adds no second toast and is not said again; the toast
+// showing takes the newest action and starts its time again. A library that is away (Try again, again) so stays
+// one toast and cannot pile up over the window. Calls without `once` never merge.
+export function toast(message, kind = 'info', timeout = 3500, action = null, { once = null } = {}) {
   const host = document.getElementById('bw-toasts');
-  const key = JSON.stringify([kind === 'error' ? 'err' : '', String(message), action ? String(action.label) : '']);
-  const showing = [...host.children].find(node => node.bwToastKey === key);
+  const key = once ? JSON.stringify([String(once), kind === 'error' ? 'err' : '', String(message), action ? String(action.label) : '']) : null;
+  const showing = key && [...host.children].find(node => node.bwToastKey === key);
   if (showing) { showing.bwToastAgain(timeout, action); return; }
   const node = el(`<div class="bw-toast ${kind === 'error' ? 'err' : ''}">${esc(message)}${action ? ` <button type="button" class="bw-toast-action">${esc(action.label)}</button>` : ''}</div>`);
   let timer = null, focused = false, pointed = false, latest = action;
