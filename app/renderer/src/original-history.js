@@ -1,5 +1,5 @@
 import { el, esc, iconHtml, errorMessage } from './ui.js';
-import { openDialog } from './dialogs.js';
+import { openDialog, reuseDialog, dismissDialog } from './dialogs.js';
 import { libraryScope } from './library-refresh.js';
 import { state } from './state.js';
 
@@ -40,6 +40,10 @@ export function originalContent(node, depth = 0) {
 
 export async function openOriginalHistory() {
   const api = window.barkdown.originalHistory, scope = libraryScope(state);
+  // Open for this library: shown again, not stacked. Open for a library that has since changed: closed first.
+  if (reuseDialog('.bw-original-history', open => open.dataset.scope === scope)) return;
+  const stale = reuseDialog('.bw-original-history');
+  if (stale) dismissDialog(stale);
   const previousFocus = document.activeElement;
   const node = el(`<section class="bw-sheet bw-original-history" role="dialog" aria-modal="true" aria-label="Original history">
     <header class="bw-history-head"><div><h2>${iconHtml('history', 20)}Original history</h2><p>Preserved notes and changes, exactly as they were kept.</p></div><button data-close aria-label="Close original history">${iconHtml('x', 16)}</button></header>
@@ -48,6 +52,7 @@ export async function openOriginalHistory() {
     <div class="bw-history-layout"><aside aria-label="Original documents"><input type="search" data-search aria-label="Find an original note" placeholder="Find a note…"><div class="bw-history-documents"></div></aside><div class="bw-history-detail" tabindex="0" aria-label="Original record"></div></div>
     <footer><span>${iconHtml('file-text', 13)}Read-only · Changes here cannot affect your notes.</span><button data-refresh>Refresh</button></footer>
   </section>`);
+  node.dataset.scope = scope;
   let closed = false, request = 0, sources = [], selectedSource = null, selectedDoc = null;
   const dismiss = openDialog(node, { onDismiss: () => close() });
   function close() { closed = true; request++; dismiss(); if (previousFocus?.isConnected) previousFocus.focus(); }

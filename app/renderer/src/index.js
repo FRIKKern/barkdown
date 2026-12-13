@@ -4,6 +4,7 @@ import { installQuitSettlement } from './quit-settlement.js';
 import { installProfilePreparation } from './profile-preparation.js';
 import { installSwitchNotice } from './switch-notice.js';
 import { createLibraryRefresh, libraryScope } from './library-refresh.js';
+import { createConnectionBadge } from './connection-badge.js';
 import { createNoteAction } from './note-creation.js';
 import { createMarkdownImport } from './markdown-import.js';
 import { createClipAction } from './clip-note.js';
@@ -17,6 +18,7 @@ import { captureManagedView, mergeManagedView } from './managed-workspace.js';
 import { el, esc, iconHtml, renderIcons, toast, basename, errorMessage } from './ui.js';
 import { state, load, save, pauseWorkspaceSaves, serialise, newChat, newTab, currentChat, activeTab, touch, chatTitleFrom } from './state.js';
 import { transcriptHtml, handleAgentEvent, respondApproval, providerFor, formatDuration, sendMessage, cancelRun } from './conversation.js';
+import { createTranscriptVoice, replaceKeepingFocus } from './transcript-voice.js';
 import { provideOpenPanes } from './note-mention.js';
 import { mountDocument } from './tabs/document.js';
 import { mountPaper } from './tabs/paper.js';
@@ -27,6 +29,7 @@ import { mountReview } from './tabs/review.js';
 import { mountProject, buffers, dirtyCount } from './tabs/project.js';
 import { mountSideChat } from './tabs/sidechat.js';
 import { mountTerminal } from './tabs/terminal.js';
+import { tabStop, stopIndex, paintTabStrip, installTabStripKeys, newWorkButton } from './tab-strip.js';
 import { openSettings as openSettingsSheet } from './settings.js';
 import { ensureCanvasBundle } from './canvas-bundle.js';
 import { toggleMenu, hideMenus as closeMenus, installMenuDismissal } from './menus.js';
@@ -37,6 +40,7 @@ import { mountControl } from './control.js';
 import { chatHitItems, revealMessage } from './chat-search.js';
 import { createSyncFollower } from './sync-follow.js';
 import { createQuickOpenAccess, quickOpenListHtml } from './quick-open.js';
+import { textSearchRows, TEXT_SEARCH_MIN } from './text-search.js';
 
 const api = window.barkdown;
 const root = document.getElementById('app');
@@ -188,14 +192,17 @@ function renderTabs() {
   const nav = q('#bw-tabs');
   // The work panel is something you open: with no tabs in a chat it stays collapsed and the chat takes the width.
   root.classList.toggle('bw-nowork', state.mode !== 'document' && !chat?.editorExpanded && !(chat?.tabs?.length));
+  // One Tab stop for the strip (tab-strip.js): the focused tab while focus is in the strip, else the open one.
+  const stop = tabStop(nav, chat?.tabs || [], chat?.active);
   const html = (chat?.tabs || []).map(t => {
     const dirty = t.type === 'project' && chat.folder && dirtyCount(chat.folder) > 0;
     if (t.type === 'chat' && state.chats[t.sideChatId]?.title) t.title = state.chats[t.sideChatId].title;
     const title = t.type === 'doc' ? t.path.map((id, i) => documentSummary(id, t.source, t.paperOwner || null)?.title || (i === t.path.length - 1 && t.title) || id).join(' → ') : t.type === 'web' ? t.url || t.title : t.title;
-    return `<div class="bw-tab ${t.id === chat.active ? 'active' : ''} ${t.agent ? 'bw-tab-agent' : ''}"><button data-tab="${t.id}" aria-current="${t.id === chat.active ? 'page' : 'false'}" title="${esc(title)}${t.agent ? ' · opened by the assistant' : ''}">${iconHtml(TYPE_ICON[t.type])}<span class="bw-tab-label">${esc(t.title)}</span>${t.unread ? '<span class="bw-dot" aria-label="Updated by the assistant"></span>' : dirty ? '<span class="bw-dot bw-dot-dirty" aria-label="Unsaved edits"></span>' : ''}</button><div class="bw-tab-actions"><button data-fav="${t.id}" class="${favoriteFor(t) ? 'on' : ''}" aria-label="${favoriteFor(t) ? 'Remove from favorites' : 'Add to favorites'}" title="${favoriteFor(t) ? 'Remove from favorites' : 'Add to favorites'}">${iconHtml('star', 12)}</button><button data-close="${t.id}" aria-label="Close ${esc(t.title)}">${iconHtml('x', 12)}</button></div></div>`;
+    return `<div class="bw-tab ${t.id === chat.active ? 'active' : ''} ${t.agent ? 'bw-tab-agent' : ''}"><button data-tab="${t.id}" tabindex="${stopIndex(t.id, stop)}" aria-current="${t.id === chat.active ? 'page' : 'false'}" aria-keyshortcuts="F2 Delete" title="${esc(title)}${t.agent ? ' · opened by the assistant' : ''}">${iconHtml(TYPE_ICON[t.type])}<span class="bw-tab-label">${esc(t.title)}</span>${t.unread ? '<span class="bw-dot" aria-hidden="true"></span><span class="bw-tab-status">, updated by the assistant</span>' : dirty ? '<span class="bw-dot bw-dot-dirty" aria-hidden="true"></span><span class="bw-tab-status">, unsaved edits</span>' : ''}</button><div class="bw-tab-actions"><button data-fav="${t.id}" tabindex="${stopIndex(t.id, stop)}" class="${favoriteFor(t) ? 'on' : ''}" aria-label="${favoriteFor(t) ? 'Remove from favorites' : 'Add to favorites'}" title="${favoriteFor(t) ? 'Remove from favorites' : 'Add to favorites'}">${iconHtml('star', 12)}</button><button data-close="${t.id}" tabindex="${stopIndex(t.id, stop)}" aria-label="Close ${esc(t.title)}">${iconHtml('x', 12)}</button></div></div>`;
   }).join('');
-  // Only touch the DOM when the strip changed: keeps double-clicks (rename) and hover states intact.
-  if (nav.innerHTML !== html) nav.innerHTML = html;
+  // Only touch the DOM when the strip changed: keeps double-clicks (rename) and hover states intact. Focus stays
+  // on the same control, or moves to the open tab (or New work tab) when its tab closed.
+  paintTabStrip(nav, html, { fallback: () => newWorkButton(root) });
   pushBrowserTabs();
   requestAnimationFrame(() => { const b = nav.querySelector(`[data-tab="${chat?.active}"]`); if (b) { const o = nav.getBoundingClientRect(), i = b.getBoundingClientRect(); if (i.right > o.right) nav.scrollLeft += i.right - o.right; else if (i.left < o.left) nav.scrollLeft -= o.left - i.left; } });
 }
@@ -345,6 +352,9 @@ function startFolderChat(folder) {
 
 async function chooseFolder() { return mainComposer.chooseFolder(); }
 
+// What the main transcript says to a screen reader: each reply, step and question once (transcript-voice.js).
+// Document and editor modes hide the main chat by style; it says nothing then.
+const transcriptVoice = createTranscriptVoice(q('#bw-transcript-voice'), { visible: () => root.dataset.mode === 'chat' });
 const closedSteps = new Set();
 function openConversationTarget(target, chat, manual = true) {
   if (state.current !== chat.id) switchChat(chat.id);
@@ -399,12 +409,13 @@ function renderChat() {
   const transcript = q('#bw-transcript');
   const footer = chat.events.length && !chat.following ? `<button class="bw-follow-action" id="bw-latest">Go to latest activity →</button>` : '';
   const atBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 80;
-  transcript.innerHTML = (chat.parent ? `<div class="bw-chat-parent"><button data-parent="${esc(chat.parent)}" ${state.chats[chat.parent] ? '' : 'disabled'}>From ${esc(state.chats[chat.parent]?.title || chat.parentTitle || 'deleted conversation')}</button></div>` : '') + transcriptHtml(chat, { footer });
+  replaceKeepingFocus(transcript, (chat.parent ? `<div class="bw-chat-parent"><button data-parent="${esc(chat.parent)}" ${state.chats[chat.parent] ? '' : 'disabled'}>From ${esc(state.chats[chat.parent]?.title || chat.parentTitle || 'deleted conversation')}</button></div>` : '') + transcriptHtml(chat, { footer }));
   transcript.querySelector('[data-parent]')?.addEventListener('click', () => switchChat(chat.parent));
   bindTranscript(transcript, chat);
   if (atBottom || chat.runId) transcript.scrollTop = transcript.scrollHeight;
   mainComposer?.render();
   q('#bw-run-state').hidden = !chat.runId;
+  transcriptVoice.follow(chat);
 }
 
 
@@ -446,9 +457,10 @@ function renderPageTree() {
 function renderSidebar() {
   if (libraryKnown) renderPageTree();
   chatMenu.renderList(q('#bw-recent-chats'));
-  q('#bw-connection').textContent = state.settings?.barkpark?.enabled ? `Barkpark${state.barkparkDocs.length ? ' · ' + state.barkparkDocs.length : ''}` : 'Local';
-  q('#bw-connection').title = state.settings?.barkpark?.enabled ? state.settings.barkpark.effectiveServer || state.settings.barkpark.server || 'via bp CLI' : 'Local library';
+  connectionBadge().render();
 }
+// A function declaration, so renderSidebar may run before this line is reached.
+function connectionBadge() { return connectionBadge.view ||= createConnectionBadge({ root: q('.bw-account'), state, refresh: () => refreshLibrary(), isShown: () => q('#bw-sidebar').getClientRects().length > 0 }); }
 
 function isOpenDoc(id) { const chat = workspaceChat(); const tab = activeTab(chat); return tab?.type === 'doc' && tab.path.at(-1) === id; }
 
@@ -633,39 +645,59 @@ async function collectPalette(query) {
   items.push({ group: 'Actions', icon: 'settings-2', label: 'Settings', hint: `${MOD}+,`, run: () => openSettings(applySettings) });
   if (state.profileId && chat && !chat.goalId) items.push({ group: 'Actions', icon: 'list-checks', label: 'Conversation goals', hint: 'Plan three workers', run: openConversationGoals });
   items.push({ group: 'Actions', icon: 'columns-2', label: 'Reset conversation width to 60%', hint: (state.settings?.chatWidth || 60) + '% now', run: () => setChatWidth(60) });
-  if (query.length >= 2 && chat?.folder) {
-    try { const hits = await api.files.search(chat.folder, query); hits.slice(0, 8).forEach(h => items.push({ group: 'Files in ' + basename(chat.folder), icon: 'file-code', label: `${h.path}:${h.line}  ${h.text}`, hint: 'Open', run: () => openTarget({ kind: 'project', path: h.path, title: basename(h.path) }, chat, true), noFilter: true })); } catch {}
-  }
-  if (query.length >= 2 && api.chats) {
-    try { chatHitItems(await api.chats.search(query), openChatHit).forEach(item => items.push(item)); } catch {}
-  }
-  if (query.length >= 2) {
-    try { const hits = await api.docs.search(query); hits.slice(0, 6).forEach(h => items.push({ group: 'Document text', icon: 'search', label: `${h.title}: ${h.snippet}`, hint: 'Open', run: () => openDocTab(chat, h.id, 'local'), noFilter: true })); } catch {}
-    if (state.settings?.barkpark?.enabled) {
-      try {
-        const hits = await api.barkpark.search(query);
-        hits.slice(0, 8).forEach(h => items.push({ group: 'Paper text', icon: 'search', label: `${h.title}: ${h.snippet || h.excerpt || ''}`, hint: 'Open',
-          run: () => openDocTab(chat, h.id, 'barkpark', h.paperOwner), noFilter: true }));
-      } catch {}
-    }
-  }
+  // Words inside files, chats, documents and Papers (text-search.js): side by side; a failed one is a Try again row.
+  if (query.length >= TEXT_SEARCH_MIN) items.push(...await textSearchRows([
+    chat?.folder && { group: 'Files in ' + basename(chat.folder), name: 'files in ' + basename(chat.folder),
+      run: async () => (await api.files.search(chat.folder, query)).slice(0, 8).map(h => ({ group: 'Files in ' + basename(chat.folder), icon: 'file-code', label: `${h.path}:${h.line}  ${h.text}`, hint: 'Open', run: () => openTarget({ kind: 'project', path: h.path, title: basename(h.path) }, chat, true), noFilter: true })) },
+    api.chats && { group: 'In chats', name: 'chats', run: async () => chatHitItems(await api.chats.search(query), openChatHit) },
+    { group: 'Document text', name: 'document text',
+      run: async () => (await api.docs.search(query)).slice(0, 6).map(h => ({ group: 'Document text', icon: 'search', label: `${h.title}: ${h.snippet}`, hint: 'Open', run: () => openDocTab(chat, h.id, 'local'), noFilter: true })) },
+    state.settings?.barkpark?.enabled && { group: 'Paper text', name: 'Paper text',
+      run: async () => (await api.barkpark.search(query)).slice(0, 8).map(h => ({ group: 'Paper text', icon: 'search', label: `${h.title}: ${h.snippet || h.excerpt || ''}`, hint: 'Open', run: () => openDocTab(chat, h.id, 'barkpark', h.paperOwner), noFilter: true })) },
+  ].filter(Boolean), retryPalette));
   return items;
 }
 
-async function renderPalette() {
+// Only the newest search paints (paletteRun): an older one, even for the same words or from before a close and
+// reopen, never replaces it. `paintedQuery` is the query the rows on screen answer; `pending` the newest search.
+let paletteRun = 0, paintedQuery = null, pending = null;
+const paletteQuery = () => q('#bw-palette-input').value.trim().toLowerCase();
+function renderPalette() {
+  const run = ++paletteRun, query = paletteQuery();
+  quickOpen().select(paletteIndex); // typing chose the first row: the rows still on screen show that too
+  const search = paintPalette(run, query).finally(() => { if (pending?.run === run) pending = null; });
+  pending = { run, query, search };
+  return search;
+}
+async function paintPalette(run, query) {
   const input = q('#bw-palette-input');
   const list = q('#bw-palette-list');
-  const query = input.value.trim().toLowerCase();
   const scope = libraryScope(state);
   const all = await collectPalette(query);
-  if (q('#bw-palette').hidden || input.value.trim().toLowerCase() !== query || libraryScope(state) !== scope) return;
+  if (run !== paletteRun || q('#bw-palette').hidden || paletteQuery() !== query || libraryScope(state) !== scope) return;
   paletteItems = all.filter(i => i.noFilter || !query || (i.label + ' ' + i.group + ' ' + i.hint).toLowerCase().includes(query));
   paletteIndex = Math.min(paletteIndex, Math.max(0, paletteItems.length - 1));
+  paintedQuery = query;
   list.innerHTML = quickOpenListHtml(paletteItems, paletteIndex);
   list.querySelectorAll('[data-palette]').forEach(b => { b.onclick = () => runPalette(Number(b.dataset.palette)); b.onpointermove = () => { if (Number(b.dataset.palette) !== paletteIndex) { paletteIndex = Number(b.dataset.palette); quickOpen().select(paletteIndex); } }; });
   quickOpen().select(paletteIndex);
-  quickOpen().painted(paletteItems.length, query);
+  const failed = paletteItems.filter(i => i.failed).map(i => i.failed);
+  quickOpen().painted(paletteItems.length - failed.length, query, failed);
   return true;
+}
+// A failed search's Try again: searches once more, joining a search for these words that is still running.
+// Its answer is said even when it is the same as before: the person asked.
+function retryPalette() { if (pending?.query === paletteQuery()) return pending.search; quickOpen().forget(); return renderPalette(); }
+// Enter: the rows on screen when they answer the field's words; else the newest search for them, and only while quick
+// open is still open with focus in its field (moved elsewhere meanwhile, Enter does nothing). Enters pressed while one
+// search runs act once: only the last one pressed (paletteEnter).
+let paletteEnter = 0;
+async function paletteReady() {
+  const input = q('#bw-palette-input'), query = paletteQuery(), enter = ++paletteEnter;
+  if (q('#bw-palette').hidden) return false;
+  if (paintedQuery === query) return true;
+  const ok = await (pending?.query === query ? pending.search : renderPalette());
+  return Boolean(ok) && enter === paletteEnter && !q('#bw-palette').hidden && document.activeElement === input && paletteQuery() === query;
 }
 // A chosen In chats hit: open that chat and bring the message into view (chat-search.js).
 function openChatHit(hit) {
@@ -675,8 +707,10 @@ function openChatHit(hit) {
   switchChat(hit.chatId);
   if (!revealMessage(q('#bw-transcript'), hit.messageId)) toast('That message is not shown in this chat.');
 }
-function openPalette(prefill = '') { hideMenus(); const palette = q('#bw-palette'); quickOpen().opened(); palette.hidden = false; q('#bw-palette-input').value = prefill; paletteIndex = 0; renderPalette(); q('#bw-palette-input').focus(); }
-function runPalette(n, alt = false) { const item = paletteItems[n]; if (!item) return; q('#bw-palette').hidden = true; quickOpen().closed(); (alt && item.alt ? item.alt.run : item.run)(); }
+function openPalette(prefill = '') { hideMenus(); const palette = q('#bw-palette'); quickOpen().opened(); palette.hidden = false; q('#bw-palette-input').value = prefill; paletteIndex = 0; paintedQuery = null; renderPalette(); q('#bw-palette-input').focus(); }
+// A Try again row (`stay`) runs with quick open still open; every other row closes it first.
+// A click puts focus on the row, and the repaint after Try again removes that row: focus goes back to the field first.
+function runPalette(n, alt = false) { const item = paletteItems[n]; if (!item) return; if (!item.stay) { q('#bw-palette').hidden = true; quickOpen().closed(); } else q('#bw-palette-input').focus(); (alt && item.alt ? item.alt.run : item.run)(); }
 
 // ---------- documents ----------
 const refreshLibrary = createLibraryRefresh({ state, api, render: () => { renderSidebar(); renderTabs(); }, report: message => toast(message, 'error') });
@@ -895,7 +929,7 @@ function wire() {
     if (!root.classList.contains('bw-pages-open') || e.defaultPrevented) return;
     const inside = e.target.closest('#bw-sidebar');
     if (!inside && !e.target.closest('#bw-pages-toggle')) setPagesOpen(false);
-    else if (inside && e.target.closest('button, a')) setTimeout(() => setPagesOpen(false), 0);
+    else if (inside && e.target.closest('button, a') && !e.target.closest('[data-keeps-sidebar]')) setTimeout(() => setPagesOpen(false), 0);
   });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || !root.classList.contains('bw-pages-open')) return;
@@ -906,6 +940,7 @@ function wire() {
   q('#bw-mobile-back').onclick = () => { if (state.mode === 'document') { state.mode = 'chat'; render(); } root.classList.toggle('mobile-chat'); };
   document.addEventListener('click', e => { const img = e.target.closest('[data-lightbox]'); const box = q('#bw-lightbox'); if (img) { box.querySelector('img').src = img.dataset.lightbox; box.hidden = false; } else if (!box.hidden) box.hidden = true; });
   q('#bw-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const chat = workspaceChat(); if (b.dataset.tab) focusTab(chat, b.dataset.tab); else if (b.dataset.close) closeTab(chat, b.dataset.close); else if (b.dataset.fav) toggleFavorite(b.dataset.fav); });
+  installTabStripKeys(q('#bw-tabs'), { rename: id => startRenameTab(workspaceChat(), id), close: id => closeTab(workspaceChat(), id) });
   q('#bw-tabs').addEventListener('dblclick', e => { const b = e.target.closest('[data-tab]'); if (b) { e.preventDefault(); startRenameTab(workspaceChat(), b.dataset.tab); } });
   q('#bw-tabs').addEventListener('auxclick', e => { const b = e.target.closest('[data-tab]'); if (e.button === 1 && b) { e.preventDefault(); closeTab(workspaceChat(), b.dataset.tab); } });
   q('#bw-tabs').addEventListener('pointerdown', e => { if (e.button === 1) e.preventDefault(); });
@@ -914,7 +949,7 @@ function wire() {
   root.addEventListener('pointerdown', e => { const palette = q('#bw-palette'); if (!palette.hidden && !e.target.closest('.bw-palette')) { palette.hidden = true; quickOpen().closed(); } });
   const paletteInput = q('#bw-palette-input');
   paletteInput.addEventListener('input', () => { paletteIndex = 0; renderPalette(); });
-  paletteInput.addEventListener('keydown', async e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!paletteItems.length) return; paletteIndex = (paletteIndex + (e.key === 'ArrowDown' ? 1 : paletteItems.length - 1)) % paletteItems.length; quickOpen().select(paletteIndex); } else if (e.key === 'Enter') { e.preventDefault(); if (await renderPalette()) runPalette(paletteIndex, e.shiftKey); } else if (e.key === 'Escape') { hideMenus(); } });
+  paletteInput.addEventListener('keydown', async e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!paletteItems.length) return; paletteIndex = (paletteIndex + (e.key === 'ArrowDown' ? 1 : paletteItems.length - 1)) % paletteItems.length; quickOpen().select(paletteIndex); } else if (e.key === 'Enter') { e.preventDefault(); if (await paletteReady()) runPalette(paletteIndex, e.shiftKey); } else if (e.key === 'Escape') { hideMenus(); } });
   document.addEventListener('keydown', e => {
     if (root.inert) return;
     const key = e.key.toLowerCase();

@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-12T17-49-50-875Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-12T17-49-50-875Z/comparison.json",
-  "manifestHash": "71f008a0b1ba63dbe2fa3841b54fd8a69feee0fe73d3ec871323599daa18d8e5",
-  "reportHash": "7ff98dabb55227b83a626a735250af2d262854d85999ae0fdd5274aadaf31654",
-  "reviewer": "O3-lead",
-  "note": "barkdown train/1 (#225 #231 #238 #232 #233 #234 #237 #239 #242): only #237's grip handle on the focused active Pages row (intended, focus kept after rebuild) + 2px side-chat antialiasing; capture now deterministic (#239); #242 changes only the lockfile in the fingerprint.",
-  "reviewedAt": "2026-12-12T17:51:31.767Z",
-  "reviewPath": "docs/visual/reviews/approval-183cbddadc8f61e7a46acb412f25df431b921c7da816962ea5501213560da404.json",
-  "reviewHash": "183cbddadc8f61e7a46acb412f25df431b921c7da816962ea5501213560da404"
+  "manifest": "docs/visual/runs/2026-12-12T22-37-29-827Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-12T22-37-29-827Z/comparison.json",
+  "manifestHash": "a369f91e34b6ca6a078a3b561b44774295dfa2d0fa505c13b033e6a2e40e4f43",
+  "reportHash": "fce3132ed0c6fa084e08104daf08cd2d47f388d5b8a587e2ac3d7c30c3e8f7a4",
+  "reviewer": "O3 visual test sub-agent on the Air (Claude Opus), on the O3 lead's decision",
+  "note": "train/3 at 2ecdbe11 against the darwin train/1 baseline: 41 frames unchanged; goals running, paused, narrow and restore change as #255 intends (status line at the top of the sheet); remaining frames within tolerance (pixel noise). #243, #245 and #254 change nothing captured. The lead accepted the 23:07 compare of d6e62df4, which differs from this head only in one test file.",
+  "reviewedAt": "2026-12-12T22:38:02.066Z",
+  "reviewPath": "docs/visual/reviews/approval-dbaae6d2814de444b1643f395e216d71f39131ab3fb8b7b9b2d053c1d151156b.json",
+  "reviewHash": "dbaae6d2814de444b1643f395e216d71f39131ab3fb8b7b9b2d053c1d151156b"
 }

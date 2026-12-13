@@ -1,43 +1,46 @@
 {
-  "capturedAt": "2026-12-12T15:39:31.223Z",
-  "barkdownCommit": "898c36a07946961109fcb2a67a2b8f3e0460fd92",
+  "capturedAt": "2026-12-12T22:37:21.174Z",
+  "barkdownCommit": "2ecdbe11c5fc907b1ff36ff317bc12bf5a1087c0",
   "barkdownTreeDirty": false,
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
   "server": {
-    "url": "http://127.0.0.1:54737",
+    "url": "http://127.0.0.1:60654",
     "version": "0.2.27.806"
   },
   "chat": {
-    "real": true,
-    "provider": "claude"
+    "real": false,
+    "seeded": true,
+    "provider": "claude",
+    "providersAttempted": false,
+    "reason": "Air visual check: no provider login is used"
   },
   "split": "36fr",
   "rows": {},
   "shots": [
     {
-      "file": "paper-dark.dac4b2ae.png",
-      "caption": "Dark-mode Paper edited live beside a real Claude Code turn on it: quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark."
+      "file": "paper-dark.fe94c8a8.png",
+      "caption": "Dark-mode Paper edited live beside a labeled sample transcript (providers unavailable): quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark."
     },
     {
-      "file": "paper-light.d0be04df.png",
+      "file": "paper-light.38daefbf.png",
       "caption": "Light-theme contrast comparison of the same live Paper and conversation; other capture frames use dark mode."
     },
     {
-      "file": "slash-menu.842ed3f4.png",
+      "file": "slash-menu.0caba82b.png",
       "caption": "Dark-mode slash menu showing paragraph and heading choices; more block choices continue below the visible menu."
     },
     {
-      "file": "quick-open.eb3a47da.png",
+      "file": "quick-open.6ee2a35a.png",
       "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
     },
     {
-      "file": "settings-barkpark.050e85ed.png",
+      "file": "settings-barkpark.a250b3ea.png",
       "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
     },
     {
-      "file": "editing.e293e552.gif",
+      "file": "editing.772f192e.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
     }
   ]

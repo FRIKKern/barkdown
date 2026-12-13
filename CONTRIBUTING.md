@@ -37,7 +37,7 @@ The desktop runs with existing Claude Code/Codex logins or an API key configured
 | `npm test` | Concept and handoff checks only (`scripts/test.cjs`); logs land in `test-results/` |
 | `npm run check:cycle` | The current cycle record, handoff route and its tracked evidence paths |
 | `npm run preview` | Serves the built `preview/` on `127.0.0.1` (port 4173, or `PORT`) for a look in a browser; proves nothing by itself |
-| `npm run test:desktop` | Builds the renderer, then runs desktop unit and Electron regression suites |
+| `npm run test:desktop` | Builds the renderer, then runs desktop unit and Electron regression suites: `app/tests/lib/test-chain.mjs` runs every `app/tests/*.test.mjs` by name, then the journeys it lists, and stops at the first failure. A new test file joins by its name, with no edit to `app/package.json`; the files it leaves out are on its skip list, each with its reason. `node tests/lib/test-chain.mjs --list` (from `app/`) prints the steps |
 | `npm --prefix app run test:local` | Real isolated database/runtime startup, recovery, Paper save and restart on Windows, macOS or Linux, on ports 4549/5549; needs a built Barkpark checkout at `../barkpark-worktrees/barkdown-ref` beside this repository, or set `BARKDOWN_TEST_BP_SOURCE` |
 | `npm --prefix app run test:parity` | Live editor/server comparisons; reaches only a loopback Barkpark the run started itself, named by the runtime record in `BARKDOWN_OWNED_RUNTIME` (written by `app/tests/ci/boot-barkpark.sh` or `app/tests/status-shots-isolated.mjs`), with no override |
 

@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-12T22-37-29-827Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-12T22-37-29-827Z/comparison.json",
+  "manifestHash": "a369f91e34b6ca6a078a3b561b44774295dfa2d0fa505c13b033e6a2e40e4f43",
+  "reportHash": "fce3132ed0c6fa084e08104daf08cd2d47f388d5b8a587e2ac3d7c30c3e8f7a4",
+  "reviewer": "O3 visual test sub-agent on the Air (Claude Opus), on the O3 lead's decision",
+  "note": "train/3 at 2ecdbe11 against the darwin train/1 baseline: 41 frames unchanged; goals running, paused, narrow and restore change as #255 intends (status line at the top of the sheet); remaining frames within tolerance (pixel noise). #243, #245 and #254 change nothing captured. The lead accepted the 23:07 compare of d6e62df4, which differs from this head only in one test file.",
+  "reviewedAt": "2026-12-12T22:38:02.066Z"
+}

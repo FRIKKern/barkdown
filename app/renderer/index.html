@@ -20,11 +20,12 @@
     <nav id="bw-documents" aria-label="Pages"></nav>
     <div class="bw-label bw-label-chats"><span>Recent chats</span><span class="bw-spacer"></span><button class="bw-icon-button" id="bw-new-chat" title="New chat (Ctrl+N)" aria-label="New chat"><i data-lucide="plus"></i></button></div>
     <nav id="bw-recent-chats" aria-label="Recent chats"></nav>
-    <div class="bw-account"><span class="bw-avatar" id="bw-avatar"><i data-lucide="user" data-size="14"></i></span><span id="bw-account-name">Barkdown</span><span class="bw-spacer"></span><span class="bw-muted bw-small" id="bw-connection">Local</span></div>
+    <div class="bw-account"><span class="bw-avatar" id="bw-avatar"><i data-lucide="user" data-size="14"></i></span><span id="bw-account-name">Barkdown</span><span class="bw-spacer"></span><span class="bw-muted bw-small bw-connection" id="bw-connection" tabindex="-1">Local</span><button type="button" class="bw-connection-retry" id="bw-connection-retry" data-keeps-sidebar hidden>Try again</button><span class="bw-connection-status" id="bw-connection-status" role="status"></span></div>
   </aside>
   <button id="bw-sidebar-resizer" class="bw-sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Sidebar width" aria-controls="bw-sidebar" aria-valuemin="160" aria-valuemax="420" aria-valuenow="200" title="Drag to resize sidebar · double-click to reset"></button>
   <section class="bw-chat" aria-label="Main conversation">
-    <div class="bw-transcript" id="bw-transcript"></div>
+    <div class="bw-transcript" id="bw-transcript" tabindex="0" role="region" aria-label="Messages"></div>
+    <div class="bw-sr-only" id="bw-transcript-voice" aria-live="polite" aria-atomic="false" aria-relevant="additions"></div>
     <form class="bw-composer" id="bw-compose">
       <div class="bw-attachments" id="bw-attachments" hidden></div>
       <textarea id="bw-prompt" aria-label="Message the assistant" placeholder="Ask, create, or change something… (Enter to send, Shift+Enter for a new line)" rows="3"></textarea>
@@ -52,7 +53,7 @@
     <div class="bw-palette-hint"><span><kbd>↑</kbd> <kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span><span><kbd>Alt</kbd>+<kbd>1–9</kbd> switch tab</span><span><kbd>Alt</kbd>+<kbd>W</kbd> close tab</span></div>
   </div>
   <div class="bw-dialog-backdrop" id="bw-dialog" hidden></div>
-  <div class="bw-toasts" id="bw-toasts"></div>
+  <div class="bw-toasts" id="bw-toasts" aria-live="polite" aria-relevant="additions" aria-atomic="false"></div>
 </div>
 <script src="dist/app.js"></script>
 </body>

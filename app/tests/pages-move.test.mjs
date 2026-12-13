@@ -24,7 +24,9 @@ async function launch(t) {
   page.on('pageerror', error => t.diagnostic(error.stack || error.message));
   page.setDefaultTimeout(8000);
   const roots = page.locator('#bw-pages > .bw-page');
-  await roots.nth(1).waitFor();
+  // The first render after a cold Electron start took 2.4-7.4 s on hosted Windows and once passed 8 s
+  // (train/2, run 49023417933); give startup its own allowance and keep the 8 s default for each step.
+  await roots.nth(1).waitFor({ timeout: 60000 });
   const [first, second] = await roots.evaluateAll(nodes => nodes.map(node => node.dataset.page));
   const row = key => page.locator(`#bw-pages [data-open="${key}"]`);
   const title = await row(first).locator('.bw-page-title').textContent();

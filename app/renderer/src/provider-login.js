@@ -1,5 +1,5 @@
 import { el, esc } from './ui.js';
-import { openDialog } from './dialogs.js';
+import { openDialog, reuseDialog } from './dialogs.js';
 import { state } from './state.js';
 const api = window.barkdown;
 const labels = { claude: 'Claude Code', codex: 'Codex' };
@@ -55,7 +55,9 @@ export function mountProviderLogin(host, provider, onChange = () => {}) {
 }
 export function openProviderLogin(provider, onChange) {
   if (!labels[provider]) return;
-  const node = el('<div class="bw-sheet bw-ask" role="dialog" aria-label="Sign in to '+esc(labels[provider])+'"><h2>Sign in to '+esc(labels[provider])+'</h2><div data-login-controls></div><div class="bw-sheet-actions"><button type="button" data-login-close>Back to chat</button></div></div>');
+  // Sign in to this provider already open (a second auth failure, the composer menu): shown again, not stacked.
+  if (reuseDialog('.bw-sign-in-sheet', open => open.dataset.signIn === provider)) return;
+  const node = el('<div class="bw-sheet bw-ask bw-sign-in-sheet" data-sign-in="'+esc(provider)+'" role="dialog" aria-label="Sign in to '+esc(labels[provider])+'"><h2>Sign in to '+esc(labels[provider])+'</h2><div data-login-controls></div><div class="bw-sheet-actions"><button type="button" data-login-close>Back to chat</button></div></div>');
   let dispose;
   const close = () => { dispose?.(); dismiss(); };
   const dismiss = openDialog(node, { onDismiss: close });
