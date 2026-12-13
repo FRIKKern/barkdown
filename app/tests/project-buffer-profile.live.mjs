@@ -31,7 +31,8 @@ try {
   await editor.click(); await page.keyboard.press(`${MOD}+a`); await page.keyboard.insertText(edited);
   await page.locator('.bw-dot-dirty').waitFor(); await shot('01-unsaved-project');
   await page.keyboard.press('Control+,'); await page.locator('#profile-choice').selectOption(b.id); await page.locator('#profile-switch').click();
-  await page.getByText('Save your project files before switching profiles.', { exact: true }).waitFor();
+  // Settings says the refusal in its status line under Switch (profile-switch.js, #263), no longer as a toast.
+  await page.locator('#profile-switch-status', { hasText: 'Not switched. Save your project files before switching profiles.' }).waitFor();
   assert.equal((await page.evaluate(() => window.barkdown.profiles.status())).profileId, a);
   assert.equal(fs.readFileSync(file, 'utf8'), original, 'switch refusal must not autosave');
   await shot('02-switch-refused'); await page.keyboard.press('Escape');
