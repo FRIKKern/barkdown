@@ -196,6 +196,12 @@ h1,h2,h3,p{margin:0}
 @media(max-width:920px){.bw-transcript{padding:21px 15px}.bw-tab{flex-basis:90px}}
 @media(max-width:760px){.bw-palette{left:50%;width:min(640px,calc(100% - 24px))}.bw{grid-template-columns:minmax(0,var(--bw-chat)) minmax(0,var(--bw-work))}.bw-brand,.bw-sidebar{display:none}.bw-context,.bw-chat{grid-column:1}.bw-workbar,.bw-workspace,.bw-splitter{grid-column:2}.bw[data-mode="document"],.bw[data-mode="editor"]{grid-template-columns:minmax(0,1fr)}.bw[data-mode="document"] .bw-workbar,.bw[data-mode="document"] .bw-workspace,.bw[data-mode="editor"] .bw-workbar,.bw[data-mode="editor"] .bw-workspace{grid-column:1}}
 @media(prefers-reduced-motion:reduce){.bw-pulse{animation:none}}
+/* Narrow windows (WCAG 2.4.11): toasts float bottom-right only where the window is wide enough that they stay clear of the sidebar
+   (above 760 px the sidebar is at most 100vw - 520px wide and the stack starts at 100vw - 374px). At 760 px and below the sidebar
+   is laid over the chat, so the stack takes a row of its own under the app instead of floating: row 2 (sidebar with its account row
+   and connection badge, chat, work tab) ends where the toasts start, so no toast covers the badge, Try again or a focused control.
+   The open sidebar keeps grid-row:2, so as an absolute box its bottom is the end of row 2. The row is empty, 0 px tall, with no toast. */
+@media(max-width:760px){.bw{grid-template-rows:40px minmax(0,1fr) auto}.bw-toasts{position:relative;right:auto;bottom:auto;grid-row:3;grid-column:1/-1;padding:0 12px;max-height:40vh;overflow-y:auto;pointer-events:auto}.bw-toasts>.bw-toast{max-width:none}.bw-toasts>.bw-toast:first-child{margin-top:8px}.bw-toasts>.bw-toast:last-child{margin-bottom:12px}}
 
 /* Barkpark paper canvas host */
 .bp-paper-host{margin:6px 0 10px;min-height:200px;--paper-font-serif:'Segoe UI',system-ui,sans-serif;--paper-font-mono:Consolas,monospace}.bp-paper-host bp-paper-canvas{display:block}.bp-paper-host .bp-paper-editor-body{padding:0}.bp-paper-host .ProseMirror{font-size:14px;line-height:1.75;min-height:160px}.bw-save-state[data-kind="error"]{color:var(--bw-delete)}.bw-save-state[data-kind="saved"]{color:var(--bw-accent)}.bw-save-state[data-kind="saving"]{color:var(--bw-warn)}
@@ -430,6 +436,11 @@ h1,h2,h3,p{margin:0}
 .bw-recovery-row:last-child { border-bottom: 0; }
 .bw-recovery-row strong { overflow-wrap: anywhere; }
 .bw-recovery-row p { margin: 6px 0; }
+.bw-recovery-status { margin: 0 0 8px; }
+.bw-recovery-status:empty { display: none; }
+.bw-recovery-row button[aria-disabled="true"] { opacity: .55; cursor: progress; }
+.bw-paper-recovery h2:focus { outline: none; }
+.bw-paper-recovery h2:focus-visible { outline: 2px solid var(--bw-accent, currentColor); outline-offset: 2px; }
 
 /* The browser (C089): address-bar suggestions and the site-permission card. */
 .bw-browserbar{position:relative}.bw-suggest{position:absolute;top:100%;box-sizing:border-box;margin:2px 0 0;padding:4px;list-style:none;background:var(--bw-raised);border:1px solid var(--bw-border);border-radius:8px;box-shadow:0 10px 30px #0005;z-index:7;max-height:50vh;overflow:auto}.bw-suggest li{display:grid;grid-template-columns:14px minmax(0,1fr) minmax(0,1.4fr);gap:8px;align-items:center;padding:6px 8px;border-radius:5px;font-size:12px;cursor:default}.bw-suggest li[aria-selected="true"],.bw-suggest li:hover{background:var(--bw-wash)}.bw-suggest li svg{width:12px;height:12px;color:var(--bw-muted)}.bw-suggest-title,.bw-suggest-url{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.bw-suggest-url{color:var(--bw-muted)}
@@ -459,3 +470,9 @@ h1,h2,h3,p{margin:0}
 /* Daily notes: a daily note's path bar steps to the previous or next day (daily-note.js). */
 .bw-daily-nav{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin-left:6px;min-width:0}.bw-daily-nav button{white-space:nowrap}.bw-daily-missing{display:inline-flex;align-items:center;gap:2px;color:var(--bw-muted);white-space:nowrap}.bw-daily-missing[hidden]{display:none}
 .bw-sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}.bw-transcript:focus{outline:0}.bw-transcript:focus-visible{outline:2px solid var(--bw-accent);outline-offset:-2px}
+/* A profile switch holding the window (switch-hold.js): one line over the inert workspace, under Settings' backdrop
+   (80) so the sheet's own status line is what shows while it is open. The outer box is the live region and stays
+   rendered; the pill is its text, hidden while empty. Never focusable, never in the way of a click on the sheet. */
+.bw-switch-hold{position:fixed;z-index:70;top:52px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 32px));pointer-events:none}
+.bw-switch-hold p{margin:0;padding:10px 16px;border:1px solid var(--bw-border);border-radius:10px;background:var(--bw-side);color:var(--bw-text);box-shadow:0 8px 30px #0004;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.bw-switch-hold p:empty{display:none}

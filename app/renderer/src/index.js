@@ -715,7 +715,7 @@ function openPalette(prefill = '') { hideMenus(); const palette = q('#bw-palette
 function runPalette(n, alt = false) { const item = paletteItems[n]; if (!item) return; if (!item.stay) { q('#bw-palette').hidden = true; quickOpen().closed(); } else q('#bw-palette-input').focus(); (alt && item.alt ? item.alt.run : item.run)(); }
 
 // ---------- documents ----------
-const refreshLibrary = createLibraryRefresh({ state, api, render: () => { renderSidebar(); renderTabs(); mentionLibraryLanded(); }, report: message => toast(message, 'error') });
+const refreshLibrary = createLibraryRefresh({ state, api, render: () => { renderSidebar(); renderTabs(); mentionLibraryLanded(); }, report: (message, options) => toast(message, 'error', undefined, null, options) });
 const createLocalPaper = createNoteAction({
   state, api, serialise, pages: ensurePages, refresh: refreshLibrary, render: renderSidebar,
   place: (note, parent) => addPage(pageKey(note.id, 'barkpark', note.paperOwner), parent),
