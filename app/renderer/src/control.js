@@ -6,9 +6,30 @@ import { blocksToMarkdown, blocksToText, markdownToBlocks } from '../../shared/p
 import { outlineRows, countWords, readingMinutes, outlineSummary } from './note-outline-model.js';
 import { isSubmitting } from './submission-state.js';
 import { libraryScope } from './library-refresh.js';
+import { showSwitchHold, holdText } from './switch-hold.js';
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Inert on the app root while main opens the other profile, as profile-preparation.js does for its capture: a root
+// inert already is left as it is. The returned function gives it back and puts focus where it was, if inert took
+// it from there and that element is still in the page. The attribute, not the property, so it reads the same in
+// every DOM.
+function holdInert(root) {
+  if (!root || root.hasAttribute('inert')) return () => {};
+  const doc = root.ownerDocument, focused = doc.activeElement;
+  root.setAttribute('inert', '');
+  let given = false;
+  return () => {
+    if (given) return;
+    given = true;
+    root.removeAttribute('inert');
+    const here = doc.activeElement;
+    if (focused && focused !== doc.body && focused.isConnected && (!here || here === doc.body)) focused.focus();
+  };
+}
+// The one thing to say when work turned unsaved during a switch anyway: once main has opened the other profile,
+// this window's saves are refused (its profile view is stale), so saving is not the way out.
+const stranded = name => `“${name}” is open, but this window still shows unsaved text from the previous profile that can no longer be saved here. Copy it somewhere safe, then restart Barkdown.`;
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 // One of a list by id, exact name, or a name only one of them contains.
 function pick(list, ref, nameOf, what) {
@@ -144,7 +165,7 @@ export function mountControl(ctx) {
     'chat.stop': async ({ chat: ref }, context) => { const chat = chatOf(ref, context); if (!chat.runId) return { chat: chat.id, text: 'Nothing is running in this chat.' }; await ctx.cancelRun(chat); return { chat: chat.id, text: 'Stop requested.' }; },
     'chat.approve': async ({ chat: ref, decline }, context) => { const chat = chatOf(ref, context); const approval = pendingApproval(chat); if (!approval) throw fail('not_found', 'No approval is waiting in this chat.'); await ctx.respondApproval(chat, approval.approvalId, !decline); ctx.render(); return { chat: chat.id, text: decline ? 'Declined.' : 'Allowed.' }; },
     'chat.side': ({ title }, context) => { const parent = chatOf(null, context); const side = ctx.openSide(parent, title || 'Side chat'); return { chat: side.id, title: side.title, parent: parent.id }; },
-    'chat.delete': async ({ chat: ref }, context) => { const chat = chatOf(ref); if (context?.chatId === chat.id) throw fail('forbidden', 'An assistant does not delete the chat it is answering in.'); if (busy(chat)) throw fail('busy', 'Stop the run before deleting the chat.'); await ctx.deleteChat(chat.id); if (state.chats[chat.id]) throw fail('failed', 'The chat was not deleted: one of its tabs has unsaved work, or the workspace refused.'); return { deleted: chat.id, title: chat.title }; },
+    'chat.delete': async ({ chat: ref }, context) => { const chat = chatOf(ref); if (context?.chatId === chat.id) throw fail('forbidden', 'An assistant does not delete the chat it is answering in.'); if (busy(chat)) throw fail('busy', 'Stop the run before deleting the chat.'); const outcome = await ctx.deleteChat(chat.id); if (outcome === 'unknown') throw fail('failed', 'Could not confirm whether the chat was deleted: the workspace did not answer. Check the chat list before trying again.'); if (outcome === 'stale') throw fail('profile_changed', 'The profile changed while the chat was being deleted.'); if (state.chats[chat.id]) throw fail('failed', 'The chat was not deleted: one of its tabs has unsaved work, or the workspace refused.'); return { deleted: chat.id, title: chat.title }; },
 
     'note.list': async () => {
       const catalog = await ctx.refreshLibrary();
@@ -293,9 +314,28 @@ export function mountControl(ctx) {
       if (Object.values(state.chats).some(busy)) throw fail('busy', 'A chat is still answering. Stop it or wait before switching profiles.');
       if (!await ctx.beforeProfileSwitch()) throw fail('failed', 'There is unsaved work. Save it before switching profiles.');
       assertOwner(context);
-      await api.profiles.select(profile.id);
-      setTimeout(() => window.location.reload(), 200); // after this answer has left
-      return { id: profile.id, name: profile.name, text: `Switched to "${profile.name}". The window is reloading.` };
+      // After the select main rotates the profile generation: this window's owned calls (files.write, Paper saves,
+      // state:save) are refused as a stale view, and project buffers live only in memory. So nothing may turn
+      // unsaved from here on: the app is inert from just before the select until the reload, including the moment
+      // between this answer and the reload. A failed select gives the app back, focus where it was.
+      const appRoot = ctx.root || globalThis.document?.getElementById('app');
+      // No sheet says it here: the line over the window speaks from the start (switch-hold.js).
+      const inert = holdInert(appRoot), banner = showSwitchHold(appRoot?.ownerDocument || globalThis.document, holdText.opening(profile.name));
+      const thaw = () => { inert(); banner.end(); };
+      try { await api.profiles.select(profile.id); }
+      catch (error) { thaw(); throw error; }
+      // A second guard, asked without a word right before the reload. Unsure counts as unsaved. Should it fire,
+      // the app is given back so the text can be copied out, and it says what is true.
+      const unsaved = () => { try { return Boolean(ctx.unsavedWork?.()); } catch { return true; } };
+      const stay = () => { thaw(); ctx.toast?.(stranded(profile.name), 'error', 8000); };
+      if (unsaved()) {
+        stay();
+        return { id: profile.id, name: profile.name, reloaded: false, reason: 'unsaved text from the previous profile: copy it somewhere safe, then restart Barkdown',
+          text: `Switched to "${profile.name}", but the window did not reload: it still shows unsaved text from the previous profile that can no longer be saved here. Copy it somewhere safe, then restart Barkdown.` };
+      }
+      banner.say(holdText.reloading(profile.name));
+      setTimeout(() => { if (unsaved()) stay(); else window.location.reload(); }, 200); // after this answer has left; still inert
+      return { id: profile.id, name: profile.name, reloaded: true, text: `Switched to "${profile.name}". The window is reloading.` };
     },
     'profile.export': async ({ folder }) => {
       if (Object.values(state.chats).some(busy)) throw fail('busy', 'A chat is still answering. Stop it or wait before exporting.');

@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-12T22-37-29-827Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-12T22-37-29-827Z/comparison.json",
-  "manifestHash": "a369f91e34b6ca6a078a3b561b44774295dfa2d0fa505c13b033e6a2e40e4f43",
-  "reportHash": "fce3132ed0c6fa084e08104daf08cd2d47f388d5b8a587e2ac3d7c30c3e8f7a4",
-  "reviewer": "O3 visual test sub-agent on the Air (Claude Opus), on the O3 lead's decision",
-  "note": "train/3 at 2ecdbe11 against the darwin train/1 baseline: 41 frames unchanged; goals running, paused, narrow and restore change as #255 intends (status line at the top of the sheet); remaining frames within tolerance (pixel noise). #243, #245 and #254 change nothing captured. The lead accepted the 23:07 compare of d6e62df4, which differs from this head only in one test file.",
-  "reviewedAt": "2026-12-12T22:38:02.066Z",
-  "reviewPath": "docs/visual/reviews/approval-dbaae6d2814de444b1643f395e216d71f39131ab3fb8b7b9b2d053c1d151156b.json",
-  "reviewHash": "dbaae6d2814de444b1643f395e216d71f39131ab3fb8b7b9b2d053c1d151156b"
+  "manifest": "docs/visual/runs/2026-12-13T02-10-51-831Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-13T02-10-51-831Z/comparison.json",
+  "manifestHash": "4c50071a31cc84092e8b4944e96ec255223ab86751de18508b3ebc61208df15d",
+  "reportHash": "275981131a8d22cd9e4d0df70e3b3348e421039112d811b8571d1fc977e21fb6",
+  "reviewer": "Air",
+  "note": "train/4 at d98bebb2 (#261 #262 #263 #265, train/5 #266 #267 #268, #271) against the darwin train/3 baseline (2026-12-12T22-37-29): 46 of 47 frames within tolerance with 0 changed pixels, side-chat draft a small difference (2e-06, pixel noise); no geometry change, environment unchanged. No captured frame covers what the members changed: #266 deleted-notes sheet (its own 04/06 retakes live in its paper-deletions runs), #267 Opening line during a profile switch, #268 outline ring, #271 narrow toasts; those were checked separately on the Air. Status shots: editing.gif and settings-barkpark.png re-shot; manifest updated.",
+  "reviewedAt": "2026-12-13T02:11:54.714Z",
+  "reviewPath": "docs/visual/reviews/approval-9de3c9c463fc0923007bfc2dd0b373ef8dcece0243a1336d35da677af1e2baa7.json",
+  "reviewHash": "9de3c9c463fc0923007bfc2dd0b373ef8dcece0243a1336d35da677af1e2baa7"
 }

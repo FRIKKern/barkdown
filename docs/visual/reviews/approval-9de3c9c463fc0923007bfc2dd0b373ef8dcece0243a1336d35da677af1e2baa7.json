@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-13T02-10-51-831Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-13T02-10-51-831Z/comparison.json",
+  "manifestHash": "4c50071a31cc84092e8b4944e96ec255223ab86751de18508b3ebc61208df15d",
+  "reportHash": "275981131a8d22cd9e4d0df70e3b3348e421039112d811b8571d1fc977e21fb6",
+  "reviewer": "Air",
+  "note": "train/4 at d98bebb2 (#261 #262 #263 #265, train/5 #266 #267 #268, #271) against the darwin train/3 baseline (2026-12-12T22-37-29): 46 of 47 frames within tolerance with 0 changed pixels, side-chat draft a small difference (2e-06, pixel noise); no geometry change, environment unchanged. No captured frame covers what the members changed: #266 deleted-notes sheet (its own 04/06 retakes live in its paper-deletions runs), #267 Opening line during a profile switch, #268 outline ring, #271 narrow toasts; those were checked separately on the Air. Status shots: editing.gif and settings-barkpark.png re-shot; manifest updated.",
+  "reviewedAt": "2026-12-13T02:11:54.714Z"
+}

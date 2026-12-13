@@ -10,6 +10,7 @@ import { createMarkdownImport } from './markdown-import.js';
 import { createClipAction } from './clip-note.js';
 import { createDailyNotes, dayNav, dayKey, shiftDay, dailyUnavailable } from './daily-note.js';
 import { createChatMenu } from './chat-menu.js';
+import { createChatDeletion } from './chat-delete.js';
 import { openProviderLogin } from './provider-login.js';
 import { restoreFailedMessage } from './submission-state.js';
 import { openGoalView } from './goals.js';
@@ -19,7 +20,7 @@ import { el, esc, iconHtml, renderIcons, toast, basename, errorMessage } from '.
 import { state, load, save, pauseWorkspaceSaves, serialise, newChat, newTab, currentChat, activeTab, touch, chatTitleFrom } from './state.js';
 import { transcriptHtml, handleAgentEvent, respondApproval, providerFor, formatDuration, sendMessage, cancelRun } from './conversation.js';
 import { createTranscriptVoice, replaceKeepingFocus } from './transcript-voice.js';
-import { provideOpenPanes } from './note-mention.js';
+import { provideOpenPanes, mentionLibraryLanded } from './note-mention.js';
 import { mountDocument } from './tabs/document.js';
 import { mountPaper } from './tabs/paper.js';
 import { openDeletedNotes } from './paper-recovery.js';
@@ -49,7 +50,8 @@ const TYPE_ICON = { doc: 'file-text', web: 'globe', review: 'git-pull-request', 
 
 let mainComposer;
 const controllers = new Map(); // tab.id -> mounted controller
-provideOpenPanes(() => controllers.values()); // a send waits for an open mentioned note to finish saving
+// A send waits for an open mentioned note to finish saving; the @ picker's Try again lists the library again.
+provideOpenPanes(() => controllers.values(), { refresh: options => refreshLibrary(options) });
 const profilePreparation = installProfilePreparation({ api, root, state, controllers, serialise, savePositions, dirtyCount, pauseSaves: pauseWorkspaceSaves });
 const DIRECT = 'direct';
 let managedRefreshRequest = 0;
@@ -80,11 +82,15 @@ async function openConversationGoals() {
 }
 function openSettings(onChange, options = {}) {
   return openSettingsSheet(onChange, { ...options, beforeProfileSwitch: async () => {
+    // A tab that cannot close says why itself (false); a reason returned here is said in Settings, once.
     if ([...controllers.values()].some(controller => controller.canClose?.() === false)) return false;
-    if (dirtyCount()) { toast('Save your project files before switching profiles.', 'error'); return false; }
+    if (dirtyCount()) return 'Save your project files before switching profiles.';
     await api.state.save(serialise());
     return true;
-  } });
+  },
+  // Asked again right before the reload into the other profile, without a word: a second guard behind the inert
+  // workspace (profile-switch.js). Unsaved work then can no longer be saved, and a reload would drop it.
+  unsavedWork: () => dirtyCount() > 0 || [...controllers.values()].some(controller => controller.isDirty?.()) });
 }
 
 // ---------- helpers ----------
@@ -464,16 +470,12 @@ function connectionBadge() { return connectionBadge.view ||= createConnectionBad
 
 function isOpenDoc(id) { const chat = workspaceChat(); const tab = activeTab(chat); return tab?.type === 'doc' && tab.path.at(-1) === id; }
 
-async function deleteChat(id) {
+// Deleting a chat (chat-delete.js): one delete per chat, main first, a lost answer checked before anything is said,
+// and a late answer after a profile switch dropped. removeChatHere takes a chat main has deleted out of this window.
+function deleteChat(id) { return chatDeletion.deleteChat(id); }
+function removeChatHere(id) {
   const chat = state.chats[id];
   if (!chat) return;
-  if (chat.tabs.some(t => controllers.get(t.id)?.canClose?.() === false)) return;
-  if (state.profileId) {
-    try {
-      const latest = await api.state.load();
-      await api.state.command({ type: 'delete-chat', chatId: id, expectedRevision: latest.ownership.revision });
-    } catch (error) { toast(error.message, 'error'); return; }
-  }
   for (const t of chat.tabs) unmountTab(t.id);
   for (const owner of Object.values(state.chats)) {
     const removed = owner.tabs.filter(t => t.type === 'chat' && t.sideChatId === id);
@@ -713,7 +715,7 @@ function openPalette(prefill = '') { hideMenus(); const palette = q('#bw-palette
 function runPalette(n, alt = false) { const item = paletteItems[n]; if (!item) return; if (!item.stay) { q('#bw-palette').hidden = true; quickOpen().closed(); } else q('#bw-palette-input').focus(); (alt && item.alt ? item.alt.run : item.run)(); }
 
 // ---------- documents ----------
-const refreshLibrary = createLibraryRefresh({ state, api, render: () => { renderSidebar(); renderTabs(); }, report: message => toast(message, 'error') });
+const refreshLibrary = createLibraryRefresh({ state, api, render: () => { renderSidebar(); renderTabs(); mentionLibraryLanded(); }, report: (message, options) => toast(message, 'error', undefined, null, options) });
 const createLocalPaper = createNoteAction({
   state, api, serialise, pages: ensurePages, refresh: refreshLibrary, render: renderSidebar,
   place: (note, parent) => addPage(pageKey(note.id, 'barkpark', note.paperOwner), parent),
@@ -755,8 +757,10 @@ function openDay(day) {
     else openDocTab(currentChat(), note.id, 'barkpark', note.paperOwner);
   } });
 }
+const chatDeletion = createChatDeletion({ state, api, toast, render: () => render(), removeLocal: removeChatHere,
+  canDelete: chat => !chat.tabs.some(t => controllers.get(t.id)?.canClose?.() === false) });
 // The chat list and each chat's menu (chat-menu.js). A chat saved as a note opens beside that chat.
-const chatMenu = createChatMenu({ state, api, serialise, render: () => render(), refresh: refreshLibrary, pages: ensurePages, deleteChat, switchChat,
+const chatMenu = createChatMenu({ state, api, serialise, render: () => render(), refresh: refreshLibrary, pages: ensurePages, deleteChat, deleting: chatDeletion.deleting, switchChat,
   place: note => addPage(pageKey(note.id, 'barkpark', note.paperOwner)),
   openNote: (note, chatId) => { const chat = state.chats[chatId]; if (chat) openConversationTarget({ kind: 'doc', id: note.id, source: 'barkpark', paperOwner: note.paperOwner, title: note.title }, chat, true); } });
 function saveClip(capture, from) { return clipAction(capture, from); }
@@ -1119,7 +1123,11 @@ const beforeProfileSwitch = async () => {
   await api.state.save(serialise());
   return true;
 };
-if (api.control) mountControl({ api, state, controllers, DIRECT, currentChat, createChat, switchChat, deleteChat, openTarget, openDirect, focusTab, closeTab, renameTab, addPage, pageKey, openPalette, refreshLibrary, render, save, serialise, toast, providerFor, respondApproval, cancelRun, applySettings, beforeProfileSwitch,
+// Asked again right before the assistant's switch reloads the window: a second guard behind the inert app root
+// (control.js). Unsaved work then can no longer be saved, and a reload would drop it. Can share profile-switch.js's
+// check once #263 lands.
+const unsavedWork = () => dirtyCount() > 0 || [...controllers.values()].some(controller => controller.isDirty?.());
+if (api.control) mountControl({ api, root, state, controllers, DIRECT, currentChat, createChat, switchChat, deleteChat, openTarget, openDirect, focusTab, closeTab, renameTab, addPage, pageKey, openPalette, refreshLibrary, render, save, serialise, toast, providerFor, respondApproval, cancelRun, applySettings, beforeProfileSwitch, unsavedWork,
   send: (chat, text, images = []) => { const hooks = { render: () => { renderChatViews(chat); renderSidebar(); }, runChanged: () => { renderChat(); renderSidebar(); } }; return sendMessage(chat, text, hooks, images); },
   deletePaper, prepareProfile: () => profilePreparation.prepare(), preparationStatus: () => profilePreparation.status(), refreshManagedChats,
   openGoals: chat => { if (state.current !== chat.id) switchChat(chat.id); return openConversationGoals(); },
