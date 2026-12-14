@@ -44,15 +44,28 @@
 
 ## Where we are
 
-- **Mac.** Signed, notarized [nightlies](https://github.com/FRIKKern/barkdown/releases) are available for Apple silicon and Intel. The release workflow rehearses installation, reinstall, rollback and updates on both. [Release guide](docs/RELEASE.md).
-- **Windows.** The merged source supports isolated profiles, Paper, guarded agent Undo, per-chat work tabs, browser tools and a PowerShell terminal. An unsigned engineering build passed note saving, search, restart and recovery after a forced exit on the tested Windows 11 machine. An unsigned installer has been built. Clean-machine installation and public distribution are still ahead. [Engineering checkpoint](https://github.com/FRIKKern/barkdown/pull/76) · [Source results](docs/cycles/evidence/C097/README.md) · [Package results](docs/cycles/evidence/C098/pty-package-review.md) · [Installer PR #79](https://github.com/FRIKKern/barkdown/pull/79).
-- **Still being built.** Safe media cleanup, migration of real libraries, Mac-to-Windows transfer and optional sync. Barkpark’s server-side deletion change is deployed. Private tests preserve media across interruptions and block release while a document still holds it. The server still reports an unavailable renderer as 404. The safeguards need wider testing and an adoption decision. [Server deletion](docs/cycles/C105-server-delete-transaction.md) · [Windows media recovery](docs/cycles/C108-windows-media-custody.md) · [Combined tests](docs/cycles/evidence/C108/guard-compose-01/README.md) · [Held-asset refusal](docs/cycles/evidence/C108/guard-held-01/README.md) · [HTTP trace](docs/cycles/evidence/C108/controller-return-01/README.md) · [Workspace checks](docs/cycles/evidence/C108/controller-scope-01/README.md) · [Project checks](docs/cycles/evidence/C108/controller-project-01/README.md) · [Ordinary-mode checks](docs/cycles/evidence/C108/project-ordinary-01/README.md).
+- **Mac.** Signed, notarized [nightlies](https://github.com/FRIKKern/barkdown/releases) are available for Apple silicon and Intel; the newest on 14 December 2026 is [v0.6.0-nightly.20261214.1](https://github.com/FRIKKern/barkdown/releases/tag/v0.6.0-nightly.20261214.1). The release workflow rehearses installation, reinstall, failed-upgrade rollback and signed updates on both. No stable release yet. [Release guide](docs/RELEASE.md).
+- **Windows.** The merged source supports isolated profiles, Paper, guarded agent Undo, per-chat work tabs, browser tools and a PowerShell terminal. An unsigned engineering build passed note saving, search, restart and recovery after a forced exit on the tested Windows 11 machine. An unsigned installer has been built. Windows installation is blocked on a signing identity and a clean-machine test; this does not affect the Mac nightlies. [Engineering checkpoint](https://github.com/FRIKKern/barkdown/pull/76) · [Source results](docs/cycles/evidence/C097/README.md) · [Package results](docs/cycles/evidence/C098/pty-package-review.md) · [Installer PR #79](https://github.com/FRIKKern/barkdown/pull/79).
+- **Cloud sync.** Two-way sync with a Barkpark cloud is merged ([#7](https://github.com/FRIKKern/barkdown/issues/7), closed 11 December): offline edits, conflicts with both versions kept, removals, moved profiles and pictures. CI tests it against two local Barkpark runtimes; proof on two real devices is still to record. [Roadmap rows](docs/ROADMAP.md#cloud-sync--merged-not-accepted).
+- **Still being built.** Safe media cleanup, migration of real libraries, Mac-to-Windows transfer and two-device sync acceptance. Barkpark’s server-side deletion change is deployed. Private tests preserve media across interruptions and block release while a document still holds it. The server still reports an unavailable renderer as 404. The safeguards need wider testing and an adoption decision. [Server deletion](docs/cycles/C105-server-delete-transaction.md) · [Windows media recovery](docs/cycles/C108-windows-media-custody.md) · [Combined tests](docs/cycles/evidence/C108/guard-compose-01/README.md) · [Held-asset refusal](docs/cycles/evidence/C108/guard-held-01/README.md) · [HTTP trace](docs/cycles/evidence/C108/controller-return-01/README.md) · [Workspace checks](docs/cycles/evidence/C108/controller-scope-01/README.md) · [Project checks](docs/cycles/evidence/C108/controller-project-01/README.md) · [Ordinary-mode checks](docs/cycles/evidence/C108/project-ordinary-01/README.md).
 
-**Migration estimate (reviewed October 16, 2026).** About 75% of the estimated effort across six migration checkpoints. The range is 30–90%, with low confidence given the work left on real libraries and media recovery. [Effort basis and scenarios](docs/PLAN.md#migration-effort-estimate).
+**Status by checkpoint (reviewed 14 December 2026).**
+
+| Checkpoint | State |
+|---|---|
+| Profiles | Accepted for the Windows source prototype. |
+| Paper notes | Create, edit, search, agent Undo, deleted-note recovery and original history demonstrated. Migration: 3 of 6 checkpoints demonstrated, 3 in progress; no real library has switched. |
+| Recovery & portability | Export, import and draft recovery demonstrated on Mac and Windows; transfer between real machines unverified. |
+| Cloud sync | Merged and tested in CI; two-device acceptance (A4) still to record. |
+| Mac distribution | Signed, notarized nightlies for Apple silicon and Intel, newest v0.6.0-nightly.20261214.1. |
+| Windows installer | Blocked: signing identity and a clean-machine test. |
+| The agent’s browser | In progress: 8 of 8 automated bench tasks pass; the owner’s desktop comparison and a day without Chrome remain. |
+
+The effort percentage in the plan was last reviewed in the autumn and is not restated here. [Effort basis and scenarios](docs/PLAN.md#migration-effort-estimate) · [Roadmap](docs/ROADMAP.md).
 
 [Current work](docs/NEXT-AGENT.md) · [Plan](docs/PLAN.md) · [Verified results](docs/VALIDATION.md) · [Screenshots and recordings](docs/visual/README.md)
 
-[![Barkdown roadmap: profiles accepted, Paper migration in progress, recovery and portability rehearsed on Mac and Windows, optional sync and installation, and the agent's browser now building.](docs/images/roadmap.svg)](docs/ROADMAP.md)
+[![Barkdown roadmap: profiles accepted, Paper migration in progress, recovery and portability rehearsed on Mac and Windows, cloud sync merged but not yet accepted, signed Mac nightlies out, the Windows installer blocked, and the agent's browser now building.](docs/images/roadmap.svg)](docs/ROADMAP.md)
 
 ## The notebook in use
 
