@@ -1,20 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1760" height="1130" viewBox="0 0 1760 1130" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="2032" height="1130" viewBox="0 0 2032 1130" role="img" aria-labelledby="title desc">
 <title id="title">Barkdown roadmap — demonstrated, in progress and remaining</title>
-<desc id="desc">Profiles: ACCEPTED. Separate notes and chats: Demonstrated; Owned media and keys: Demonstrated; Restore tabs and drafts: Demonstrated; Keep agent runs isolated: Demonstrated; Switch profiles safely: Demonstrated. Installation: BLOCKED. Install without a checkout: In progress; Update without losing work: In progress; Recover a failed upgrade: Remaining; Keep data on uninstall: Remaining; Keyboard, zoom, a real terminal: In progress. Paper notes: BUILDING NOW. Create, edit and search: Demonstrated; Agent edits and safe Undo: Demonstrated; Recover deleted notes: Demonstrated; Read original history: Demonstrated; Migrate with a way back: In progress. Recovery &amp; portability: UP NEXT. Save and draft recovery: Demonstrated; Export notes and media: Demonstrated; Include chats and links: Demonstrated; Import into a fresh profile: Demonstrated; Continue on another device: In progress. Cloud sync: LATER. Work offline, sync later: Remaining; Reconcile device edits: Remaining; Resolve edit/delete overlap: Remaining; Respect access changes: Remaining; Keep sync optional: Remaining. The agent’s browser: BUILDING NOW. Your sessions, signed in: In progress; Claude and Codex use your tabs: In progress; Pauses on sensitive actions: In progress; Bench vs the two desktops: In progress; A day without Chrome: Remaining. Checkmarks describe bounded demonstrated journeys, not completion of the whole stage. Profiles are accepted for the Windows source prototype.</desc>
+<desc id="desc">Profiles: ACCEPTED. Separate notes and chats: Demonstrated; Owned media and keys: Demonstrated; Restore tabs and drafts: Demonstrated; Keep agent runs isolated: Demonstrated; Switch profiles safely: Demonstrated. Mac distribution: SIGNED NIGHTLY OUT. Signed, notarized download: Demonstrated; Install, reinstall rehearsed: Demonstrated; Signed update to next nightly: Demonstrated; Recover a failed upgrade: In progress; Keyboard, zoom, a real terminal: In progress. Windows installer: BLOCKED. Install without a checkout: In progress; Build the installer: In progress; Sign the installer: Remaining; Install on a clean machine: Remaining; Upgrade, uninstall keep data: Remaining. Paper notes: BUILDING NOW. Create, edit and search: Demonstrated; Agent edits and safe Undo: Demonstrated; Recover deleted notes: Demonstrated; Read original history: Demonstrated; Migrate with a way back: In progress. Recovery &amp; portability: UP NEXT. Save and draft recovery: Demonstrated; Export notes and media: Demonstrated; Include chats and links: Demonstrated; Import into a fresh profile: Demonstrated; Continue on another device: In progress. Cloud sync: MERGED · NOT ACCEPTED. Work offline, sync later: In progress; Reconcile device edits: In progress; Resolve edit/delete overlap: In progress; Respect access changes: In progress; Keep sync optional: In progress. The agent’s browser: BUILDING NOW. Your sessions, signed in: In progress; Claude and Codex use your tabs: In progress; Pauses on sensitive actions: In progress; Bench vs the two desktops: In progress; A day without Chrome: Remaining. Checkmarks describe bounded demonstrated journeys, not completion of the whole stage. Profiles are accepted for the Windows source prototype.</desc>
 <defs>
   <radialGradient id="background" cx="28%" cy="0%" r="95%"><stop stop-color="#243025"/><stop offset="1" stop-color="#111915"/></radialGradient>
   <linearGradient id="focus" x2="0" y2="1"><stop stop-color="#a9c787" stop-opacity=".09"/><stop offset="1" stop-color="#a9c787" stop-opacity="0"/></linearGradient>
 </defs>
 <g font-family="Segoe UI, Arial, sans-serif">
-<rect width="1760" height="1130" rx="14" fill="url(#background)"/>
+<rect width="2032" height="1130" rx="14" fill="url(#background)"/>
 <text x="64" y="85" font-family="Georgia, serif" font-size="49" letter-spacing="-1.5" fill="#f0eee2">Barkdown</text>
 <text x="65" y="124" font-size="20" fill="#afbcaa" font-weight="400">A Barkpark Native App Experiment</text>
-<text x="1694" y="77" text-anchor="end" font-size="12" font-weight="600" letter-spacing="3" fill="#a3b49b">THE ROAD AHEAD</text>
+<text x="1966" y="77" text-anchor="end" font-size="12" font-weight="600" letter-spacing="3" fill="#a3b49b">THE ROAD AHEAD</text>
 <text x="65" y="174" font-size="16" fill="#c2dca1" font-weight="400">✓  Demonstrated</text>
 <text x="275" y="174" font-size="16" fill="#e2ca93" font-weight="400">◐  In progress</text>
 <text x="458" y="174" font-size="16" fill="#b6c1af" font-weight="400">○  Remaining</text>
 <text x="870" y="174" font-size="16" fill="#a3b49b" font-weight="400">Ticks show proven parts, not whole-stage completion.</text>
-<path d="M70 224H1478" stroke="#475747" stroke-width="1"/>
+<path d="M70 224H1750" stroke="#475747" stroke-width="1"/>
 <g data-phase="P1">
 <circle cx="70" cy="224" r="12" fill="#c2dca1" stroke="#73836c" stroke-width="1.5"/>
 <text x="63" y="229" font-size="17" fill="#17201a" font-weight="600">✓</text>
@@ -32,93 +32,113 @@
 <text x="89" y="540" font-size="16" fill="#d4ddce" font-weight="400">Switch profiles safely</text>
 <text x="64" y="590" font-size="13" fill="#a3b49b" font-weight="400">Windows source prototype</text>
 </g>
-<g data-phase="P5">
-<circle cx="342" cy="224" r="5" fill="#17201a" stroke="#73836c" stroke-width="1.5"/>
-<text x="336" y="269" font-size="12" letter-spacing="1.5" font-weight="600" fill="#a3b49b">BLOCKED</text>
-<text x="336" y="316" dy="0" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">Installation</text>
-<text x="336" y="392" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
-<text x="361" y="392" font-size="16" fill="#b6c1af" font-weight="400">Install without a checkout</text>
-<text x="336" y="429" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
-<text x="361" y="429" font-size="16" fill="#b6c1af" font-weight="400">Update without losing work</text>
-<text x="336" y="466" font-size="18" fill="#9fac99" font-weight="600">○</text>
-<text x="361" y="466" font-size="16" fill="#b6c1af" font-weight="400">Recover a failed upgrade</text>
-<text x="336" y="503" font-size="18" fill="#9fac99" font-weight="600">○</text>
-<text x="361" y="503" font-size="16" fill="#b6c1af" font-weight="400">Keep data on uninstall</text>
+<g data-phase="P5" data-track="mac">
+<rect x="318" y="197" width="260" height="410" rx="8" fill="url(#focus)"/>
+<circle cx="342" cy="224" r="12" fill="#17201a" stroke="#73836c" stroke-width="1.5"/>
+<circle cx="342" cy="224" r="5" fill="#c2dca1"/>
+<text x="336" y="269" font-size="12" letter-spacing="1.5" font-weight="600" fill="#c2dca1">SIGNED NIGHTLY OUT</text>
+<text x="336" y="316" dy="0" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">Mac</text>
+<text x="336" y="316" dy="33" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">distribution</text>
+<text x="336" y="392" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
+<text x="361" y="392" font-size="16" fill="#d4ddce" font-weight="400">Signed, notarized download</text>
+<text x="336" y="429" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
+<text x="361" y="429" font-size="16" fill="#d4ddce" font-weight="400">Install, reinstall rehearsed</text>
+<text x="336" y="466" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
+<text x="361" y="466" font-size="16" fill="#d4ddce" font-weight="400">Signed update to next nightly</text>
+<text x="336" y="503" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="361" y="503" font-size="16" fill="#b6c1af" font-weight="400">Recover a failed upgrade</text>
 <text x="336" y="540" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
 <text x="361" y="540" font-size="16" fill="#b6c1af" font-weight="400">Keyboard, zoom, a real terminal</text>
-<text x="336" y="590" font-size="13" fill="#a3b49b" font-weight="400">Local pilot can precede sync</text>
+<text x="336" y="590" font-size="13" fill="#a3b49b" font-weight="400">Apple silicon and Intel</text>
+</g>
+<g data-phase="P5" data-track="windows">
+<circle cx="614" cy="224" r="5" fill="#17201a" stroke="#73836c" stroke-width="1.5"/>
+<text x="608" y="269" font-size="12" letter-spacing="1.5" font-weight="600" fill="#a3b49b">BLOCKED</text>
+<text x="608" y="316" dy="0" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">Windows</text>
+<text x="608" y="316" dy="33" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">installer</text>
+<text x="608" y="392" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="633" y="392" font-size="16" fill="#b6c1af" font-weight="400">Install without a checkout</text>
+<text x="608" y="429" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="633" y="429" font-size="16" fill="#b6c1af" font-weight="400">Build the installer</text>
+<text x="608" y="466" font-size="18" fill="#9fac99" font-weight="600">○</text>
+<text x="633" y="466" font-size="16" fill="#b6c1af" font-weight="400">Sign the installer</text>
+<text x="608" y="503" font-size="18" fill="#9fac99" font-weight="600">○</text>
+<text x="633" y="503" font-size="16" fill="#b6c1af" font-weight="400">Install on a clean machine</text>
+<text x="608" y="540" font-size="18" fill="#9fac99" font-weight="600">○</text>
+<text x="633" y="540" font-size="16" fill="#b6c1af" font-weight="400">Upgrade, uninstall keep data</text>
+<text x="608" y="590" font-size="13" fill="#a3b49b" font-weight="400">Signing and a clean machine</text>
 </g>
 <g data-phase="P2">
-<rect x="590" y="197" width="260" height="410" rx="8" fill="url(#focus)"/>
-<circle cx="614" cy="224" r="12" fill="#17201a" stroke="#73836c" stroke-width="1.5"/>
-<circle cx="614" cy="224" r="5" fill="#c2dca1"/>
-<text x="608" y="269" font-size="12" letter-spacing="1.5" font-weight="600" fill="#c2dca1">BUILDING NOW</text>
-<text x="608" y="316" dy="0" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">Paper notes</text>
-<text x="608" y="392" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
-<text x="633" y="392" font-size="16" fill="#d4ddce" font-weight="400">Create, edit and search</text>
-<text x="608" y="429" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
-<text x="633" y="429" font-size="16" fill="#d4ddce" font-weight="400">Agent edits and safe Undo</text>
-<text x="608" y="466" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
-<text x="633" y="466" font-size="16" fill="#d4ddce" font-weight="400">Recover deleted notes</text>
-<text x="608" y="503" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
-<text x="633" y="503" font-size="16" fill="#d4ddce" font-weight="400">Read original history</text>
-<text x="608" y="540" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
-<text x="633" y="540" font-size="16" fill="#b6c1af" font-weight="400">Migrate with a way back</text>
-<text x="608" y="590" font-size="13" fill="#a3b49b" font-weight="400">Real library still to switch</text>
+<rect x="862" y="197" width="260" height="410" rx="8" fill="url(#focus)"/>
+<circle cx="886" cy="224" r="12" fill="#17201a" stroke="#73836c" stroke-width="1.5"/>
+<circle cx="886" cy="224" r="5" fill="#c2dca1"/>
+<text x="880" y="269" font-size="12" letter-spacing="1.5" font-weight="600" fill="#c2dca1">BUILDING NOW</text>
+<text x="880" y="316" dy="0" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">Paper notes</text>
+<text x="880" y="392" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
+<text x="905" y="392" font-size="16" fill="#d4ddce" font-weight="400">Create, edit and search</text>
+<text x="880" y="429" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
+<text x="905" y="429" font-size="16" fill="#d4ddce" font-weight="400">Agent edits and safe Undo</text>
+<text x="880" y="466" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
+<text x="905" y="466" font-size="16" fill="#d4ddce" font-weight="400">Recover deleted notes</text>
+<text x="880" y="503" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
+<text x="905" y="503" font-size="16" fill="#d4ddce" font-weight="400">Read original history</text>
+<text x="880" y="540" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="905" y="540" font-size="16" fill="#b6c1af" font-weight="400">Migrate with a way back</text>
+<text x="880" y="590" font-size="13" fill="#a3b49b" font-weight="400">Real library still to switch</text>
 </g>
 <g data-phase="P3">
-<circle cx="886" cy="224" r="5" fill="#17201a" stroke="#73836c" stroke-width="1.5"/>
-<text x="880" y="269" font-size="12" letter-spacing="1.5" font-weight="600" fill="#a3b49b">UP NEXT</text>
-<text x="880" y="316" dy="0" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">Recovery &amp;</text>
-<text x="880" y="316" dy="33" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">portability</text>
-<text x="880" y="392" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
-<text x="905" y="392" font-size="16" fill="#d4ddce" font-weight="400">Save and draft recovery</text>
-<text x="880" y="429" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
-<text x="905" y="429" font-size="16" fill="#d4ddce" font-weight="400">Export notes and media</text>
-<text x="880" y="466" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
-<text x="905" y="466" font-size="16" fill="#d4ddce" font-weight="400">Include chats and links</text>
-<text x="880" y="503" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
-<text x="905" y="503" font-size="16" fill="#d4ddce" font-weight="400">Import into a fresh profile</text>
-<text x="880" y="540" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
-<text x="905" y="540" font-size="16" fill="#b6c1af" font-weight="400">Continue on another device</text>
-<text x="880" y="590" font-size="13" fill="#a3b49b" font-weight="400">Mac + Windows; transfer ahead</text>
+<circle cx="1158" cy="224" r="5" fill="#17201a" stroke="#73836c" stroke-width="1.5"/>
+<text x="1152" y="269" font-size="12" letter-spacing="1.5" font-weight="600" fill="#a3b49b">UP NEXT</text>
+<text x="1152" y="316" dy="0" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">Recovery &amp;</text>
+<text x="1152" y="316" dy="33" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">portability</text>
+<text x="1152" y="392" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
+<text x="1177" y="392" font-size="16" fill="#d4ddce" font-weight="400">Save and draft recovery</text>
+<text x="1152" y="429" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
+<text x="1177" y="429" font-size="16" fill="#d4ddce" font-weight="400">Export notes and media</text>
+<text x="1152" y="466" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
+<text x="1177" y="466" font-size="16" fill="#d4ddce" font-weight="400">Include chats and links</text>
+<text x="1152" y="503" font-size="18" fill="#c2dca1" font-weight="600">✓</text>
+<text x="1177" y="503" font-size="16" fill="#d4ddce" font-weight="400">Import into a fresh profile</text>
+<text x="1152" y="540" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="1177" y="540" font-size="16" fill="#b6c1af" font-weight="400">Continue on another device</text>
+<text x="1152" y="590" font-size="13" fill="#a3b49b" font-weight="400">Mac + Windows; transfer ahead</text>
 </g>
 <g data-phase="P4">
-<circle cx="1158" cy="224" r="5" fill="#17201a" stroke="#73836c" stroke-width="1.5"/>
-<text x="1152" y="269" font-size="12" letter-spacing="1.5" font-weight="600" fill="#a3b49b">LATER</text>
-<text x="1152" y="316" dy="0" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">Cloud sync</text>
-<text x="1152" y="392" font-size="18" fill="#9fac99" font-weight="600">○</text>
-<text x="1177" y="392" font-size="16" fill="#b6c1af" font-weight="400">Work offline, sync later</text>
-<text x="1152" y="429" font-size="18" fill="#9fac99" font-weight="600">○</text>
-<text x="1177" y="429" font-size="16" fill="#b6c1af" font-weight="400">Reconcile device edits</text>
-<text x="1152" y="466" font-size="18" fill="#9fac99" font-weight="600">○</text>
-<text x="1177" y="466" font-size="16" fill="#b6c1af" font-weight="400">Resolve edit/delete overlap</text>
-<text x="1152" y="503" font-size="18" fill="#9fac99" font-weight="600">○</text>
-<text x="1177" y="503" font-size="16" fill="#b6c1af" font-weight="400">Respect access changes</text>
-<text x="1152" y="540" font-size="18" fill="#9fac99" font-weight="600">○</text>
-<text x="1177" y="540" font-size="16" fill="#b6c1af" font-weight="400">Keep sync optional</text>
-<text x="1152" y="590" font-size="13" fill="#a3b49b" font-weight="400">Two-device proof still ahead</text>
+<circle cx="1430" cy="224" r="5" fill="#17201a" stroke="#73836c" stroke-width="1.5"/>
+<text x="1424" y="269" font-size="12" letter-spacing="1.5" font-weight="600" fill="#a3b49b">MERGED · NOT ACCEPTED</text>
+<text x="1424" y="316" dy="0" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">Cloud sync</text>
+<text x="1424" y="392" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="1449" y="392" font-size="16" fill="#b6c1af" font-weight="400">Work offline, sync later</text>
+<text x="1424" y="429" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="1449" y="429" font-size="16" fill="#b6c1af" font-weight="400">Reconcile device edits</text>
+<text x="1424" y="466" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="1449" y="466" font-size="16" fill="#b6c1af" font-weight="400">Resolve edit/delete overlap</text>
+<text x="1424" y="503" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="1449" y="503" font-size="16" fill="#b6c1af" font-weight="400">Respect access changes</text>
+<text x="1424" y="540" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="1449" y="540" font-size="16" fill="#b6c1af" font-weight="400">Keep sync optional</text>
+<text x="1424" y="590" font-size="13" fill="#a3b49b" font-weight="400">Two real devices still ahead</text>
 </g>
 <g data-phase="P6">
-<rect x="1406" y="197" width="260" height="410" rx="8" fill="url(#focus)"/>
-<circle cx="1430" cy="224" r="12" fill="#17201a" stroke="#73836c" stroke-width="1.5"/>
-<circle cx="1430" cy="224" r="5" fill="#c2dca1"/>
-<text x="1424" y="269" font-size="12" letter-spacing="1.5" font-weight="600" fill="#c2dca1">BUILDING NOW</text>
-<text x="1424" y="316" dy="0" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">The agent’s</text>
-<text x="1424" y="316" dy="33" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">browser</text>
-<text x="1424" y="392" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
-<text x="1449" y="392" font-size="16" fill="#b6c1af" font-weight="400">Your sessions, signed in</text>
-<text x="1424" y="429" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
-<text x="1449" y="429" font-size="16" fill="#b6c1af" font-weight="400">Claude and Codex use your tabs</text>
-<text x="1424" y="466" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
-<text x="1449" y="466" font-size="16" fill="#b6c1af" font-weight="400">Pauses on sensitive actions</text>
-<text x="1424" y="503" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
-<text x="1449" y="503" font-size="16" fill="#b6c1af" font-weight="400">Bench vs the two desktops</text>
-<text x="1424" y="540" font-size="18" fill="#9fac99" font-weight="600">○</text>
-<text x="1449" y="540" font-size="16" fill="#b6c1af" font-weight="400">A day without Chrome</text>
-<text x="1424" y="590" font-size="13" fill="#a3b49b" font-weight="400">Sessions first, then the agent</text>
+<rect x="1678" y="197" width="260" height="410" rx="8" fill="url(#focus)"/>
+<circle cx="1702" cy="224" r="12" fill="#17201a" stroke="#73836c" stroke-width="1.5"/>
+<circle cx="1702" cy="224" r="5" fill="#c2dca1"/>
+<text x="1696" y="269" font-size="12" letter-spacing="1.5" font-weight="600" fill="#c2dca1">BUILDING NOW</text>
+<text x="1696" y="316" dy="0" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">The agent’s</text>
+<text x="1696" y="316" dy="33" font-family="Georgia, serif" font-size="29" letter-spacing="-.4" fill="#e2e6da">browser</text>
+<text x="1696" y="392" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="1721" y="392" font-size="16" fill="#b6c1af" font-weight="400">Your sessions, signed in</text>
+<text x="1696" y="429" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="1721" y="429" font-size="16" fill="#b6c1af" font-weight="400">Claude and Codex use your tabs</text>
+<text x="1696" y="466" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="1721" y="466" font-size="16" fill="#b6c1af" font-weight="400">Pauses on sensitive actions</text>
+<text x="1696" y="503" font-size="18" fill="#e2ca93" font-weight="600">◐</text>
+<text x="1721" y="503" font-size="16" fill="#b6c1af" font-weight="400">Bench vs the two desktops</text>
+<text x="1696" y="540" font-size="18" fill="#9fac99" font-weight="600">○</text>
+<text x="1721" y="540" font-size="16" fill="#b6c1af" font-weight="400">A day without Chrome</text>
+<text x="1696" y="590" font-size="13" fill="#a3b49b" font-weight="400">Sessions first, then the agent</text>
 </g>
-<path d="M64 624H1696" stroke="#344435"/>
+<path d="M64 624H1968" stroke="#344435"/>
 <text x="64" y="669" font-size="28" fill="#f0eee2" font-weight="600">Inside “Migrate with a way back”</text>
 <text x="64" y="698" font-size="16" fill="#afbcaa" font-weight="400">Progress within the current stage · demonstrated parts stay visible while the complete journey is unfinished.</text>
 <g data-migration-step="1"><rect x="64" y="718" width="416" height="128" rx="8" fill="#1c271e" stroke="#344435"/>
@@ -158,8 +178,8 @@
 <text x="978" y="971" font-size="16" fill="#b6c1af" font-weight="400">Real library on Windows still to run.</text>
 </g>
 <text x="64" y="1030" font-size="12" fill="#c2dca1" font-weight="600">LATEST</text>
-<text x="150" y="1030" font-size="17" fill="#d4ddce" font-weight="400">Held undo preserves the checked-out document, cache and original.</text>
+<text x="150" y="1030" font-size="17" fill="#d4ddce" font-weight="400">Two-way cloud sync merged (#7); signed, notarized Mac nightly v0.6.0-nightly.20261214.1.</text>
 <text x="64" y="1068" font-size="12" fill="#a3b49b" font-weight="600">NEXT PROOF</text>
-<text x="150" y="1068" font-size="17" fill="#b6c1af" font-weight="400">Trace pending deletion against the combined release path.</text>
-<text x="64" y="1110" font-size="15" fill="#a3b49b" font-weight="400">Reviewed 16 October · Cache and checkout gaps remain unrepaired. Installation, real-library and cross-machine acceptance remain open.</text>
+<text x="150" y="1068" font-size="17" fill="#b6c1af" font-weight="400">Record two-device sync proof for A4; sign Windows and test it on a clean machine.</text>
+<text x="64" y="1110" font-size="15" fill="#a3b49b" font-weight="400">Reviewed 14 December 2026 · Mac nightlies are signed and notarized. Windows installation, real-library, cross-machine and two-device sync acceptance remain open.</text>
 </g></svg>

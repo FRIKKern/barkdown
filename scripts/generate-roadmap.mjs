@@ -21,15 +21,23 @@ export const summaries = {
     ['done', 'Save and draft recovery', 'docs/cycles/C085-portable-profile.md'],
     ['done', 'Export notes and media', 'docs/cycles/C085-portable-profile.md'], ['done', 'Include chats and links', 'docs/cycles/C085-portable-profile.md'],
     ['done', 'Import into a fresh profile', 'docs/cycles/C085-portable-profile.md'], ['active', 'Continue on another device', 'docs/cycles/C085-portable-profile.md'],
-  ], scope: 'Groundwork while P2 waits for its Windows exits, rehearsed in the app on one Mac: draft retention (C076); export under the hold and import as a new profile with its own database, from Settings; a crash mid-export, mid-import or mid-switch survived; a database that dies under an open note; a quit with unsaved words; an export carried between two installations and into a later Barkdown version. C097 repeats recovery and two-installation export/import on Windows. Actual transfer between machines or operating systems remains unverified.'},
-  P4: {reviewedStageStatus: 'todo', title: ['Cloud sync'], items: [
-    ['todo', 'Work offline, sync later'], ['todo', 'Reconcile device edits'],
-    ['todo', 'Resolve edit/delete overlap'], ['todo', 'Respect access changes'], ['todo', 'Keep sync optional'],
-  ], scope: 'Existing cloud access is not two-way synchronization. Two real devices must demonstrate convergence, overlap handling and permission changes without reorganizing human Pages.'},
-  P5: {reviewedStageStatus: 'blocked', title: ['Installation'], items: [
-    ['active', 'Install without a checkout', 'docs/cycles/C098-windows-packaging.md'], ['active', 'Update without losing work', 'docs/RELEASE.md'],
-    ['todo', 'Recover a failed upgrade'], ['todo', 'Keep data on uninstall'], ['active', 'Keyboard, zoom, a real terminal', 'docs/cycles/C090-real-terminal.md'],
-  ], scope: 'Groundwork on macOS (C086): a profile runs on a packaged Barkpark release with no checkout and no Elixir on the machine. The Mac application builds with that runtime and its own Postgres inside and starts a profile with nothing else installed; it is signed ad hoc, 420 MB, and remains separate from Windows installation. C098 now builds a pinned Windows release and PostgreSQL bundle; the actual application driver proves loopback, Paper restart and owned crash recovery under system-only PATH. Actual unsigned Windows packaged Electron now proves save/search/restart/forced-host reclaim, carried reader assets and native webview rendering. Earlier launcher and before-start billing failures are superseded by passing hosted Windows/Verify checks on merged PR76; current installer and clean-machine gates remain separate. The corrected static prerequisite audit preserves module names and load stages and confirms three unbundled VC runtime DLLs. Reader builds now disable inherited parent VCS stamping and reproduce exact assets across two disposable Git parents; the currently tested package remains unchanged. The offline runtime audit now binds nineteen reader originals and sixteen locked modules to both reviewed asset variants, retaining all previous notice bytes. The complete carried LiveView client now reproduces from nineteen immutable source files and the published morphdom module using upstream compiler/configuration, with both original notices retained. The offline runtime auditor now binds this client/source/reproduction association to both original texts and refuses changed or unknown inputs before output. The offline auditor also binds the reviewed whole Phoenix/xterm bundles and three original package texts, preserving earlier notices and source-versus-dist limits. The offline auditor also binds all three measured Paper assets, six fonts and both player assets to their selected source/package/dist graph and 51 whole originals; nested highlight.js versions remain distinct. The fixed VC candidate static graph resolves internal table references while retaining external UCRT/API-set/loader requirements. Strict offline registry-version interpretation now retains missing, unreadable and conflicting states; the developer host has a newer runtime, which cannot establish a clean installation. Full native/static import-table comparison now identifies loader and directory-policy references; actual calls and flags remain unproven, with the clean-machine cases explicitly planned. Owned carried-package BEAM/PostgreSQL module snapshots now show system CRT and carried citext/pg_trgm/pgcrypto paths through disposable Paper write/read/restart; this developer-host observation does not establish complete dynamic closure or clean installation. Actual carried Argon2 hash/correct-and-wrong verification and ExPTY keyboard/112x34 geometry now associate with both loaded NIFs; Windows ExPTY kill is a stub and the exit callback is still absent, so lifecycle acceptance remains false. Repeated carried child exits and explicit wrapper stops retain observed BEAM handles/threads; an isolated owned-resource prototype now proves natural/forced exit, wrapper death, blocked-write cancellation and failed-spawn cleanup. A preserving private full-runtime candidate now passes ordinary production boot lifecycle/Argon2 and actual SourceDriver Paper restart/owned recovery; a fresh unsigned package candidate now carries the repair and passes actual Electron/native/Desktop plus fresh inspected visuals; installer and stage acceptance remain open. Sustained CPU-spinning and exhaustive leak freedom are not claimed. A baseline-only Sandbox harness now records developer-host OS/CRT/capability and prepares mappings without guest launch; this host has Sandbox disabled. Local Hyper-V management explicitly denies this session; no guest or clean image is confirmed. The reviewed engineering package checkpoint is published b15064e8; the Windows checkpoint is merged through PR76 with passing hosted checks; a permitted clean-machine environment and installer/prerequisite proof still block release advancement. C099 now follows the owner order into independent P2 data safety. Complete notices, prerequisite deployment and clean installer acceptance remain open. Nightlies are cut from this Mac on a schedule with an updater feed; the install step and clean-machine installation wait for a signing identity; the daily-use checks pass on one Mac, not yet with a person.'},
+  ], scope: 'Groundwork while P2 waits for its Windows exits, rehearsed in the app on one Mac: draft retention (C076); export under the hold and import as a new profile with its own database, from Settings; a crash mid-export, mid-import or mid-switch survived; a database that dies under an open note; a quit with unsaved words; an export carried between two installations and into a later Barkdown version. C097 repeats recovery and two-installation export/import on Windows. Since 12 December (#229) an exported profile also carries its cloud sync connection and ledger, so a moved profile asks only for the token; automated tests cover it, not two physical machines. Actual transfer between machines or operating systems remains unverified.'},
+  P4: {reviewedStageStatus: 'todo', badge: 'MERGED · NOT ACCEPTED', heading: 'merged, not accepted', note: 'Two real devices still ahead', title: ['Cloud sync'], items: [
+    ['active', 'Work offline, sync later', 'app/tests/sync-two-way.integration.mjs'], ['active', 'Reconcile device edits', 'app/tests/sync-run.test.mjs'],
+    ['active', 'Resolve edit/delete overlap', 'app/tests/sync-removed-paper.test.mjs'], ['active', 'Respect access changes', 'app/tests/sync-pull.test.mjs'],
+    ['active', 'Keep sync optional', 'app/tests/sync-service.test.mjs'],
+  ], scope: 'Reviewed 14 December 2026. Two-way sync with a Barkpark cloud is merged (issue #7, closed 11 December; PRs #210–#212, #217–#225, #229 and #231): incremental pull, push under ifRev, a conflict card that keeps both versions, offline and reconnect, papers through Bulldocs, a Settings connection with the token kept out of plain text, a moved profile that keeps its sync, and pictures that cross between computers. Its automated tests run in CI when sync code changes, including a two-way test against two local Barkpark runtimes, one standing in for the cloud. A4 asks for two real devices, credential expiry and permission loss without leaks; that proof is not yet recorded in VALIDATION.md, so the rows stay in progress and the stage is not accepted.'},
+  P5: {reviewedStageStatus: 'blocked', title: ['Installation'], tracks: [
+    {id: 'mac', badge: 'SIGNED NIGHTLY OUT', heading: 'signed nightly out', marker: 'active', note: 'Apple silicon and Intel', title: ['Mac', 'distribution'], items: [
+      ['done', 'Signed, notarized download', 'docs/RELEASE.md'], ['done', 'Install, reinstall rehearsed', 'docs/RELEASE.md'],
+      ['done', 'Signed update to next nightly', 'docs/RELEASE.md'], ['active', 'Recover a failed upgrade', 'docs/RELEASE.md'],
+      ['active', 'Keyboard, zoom, a real terminal', 'docs/cycles/C090-real-terminal.md'],
+    ], scope: 'Reviewed 14 December 2026; latest verified build: v0.6.0-nightly.20261214.1 (14 December 2026, Apple silicon and Intel). Nightlies are built on GitHub’s hosted Macs, signed with a Developer ID and notarized; each image passes install, uninstall, reinstall and failed-upgrade rehearsals and the daily-use checks before it is published. A signed update from one nightly to the next through Settings › About is rehearsed after every release, with a first run on a Mac without developer tools. Restoring from the pre-update snapshot is still a manual import, and no stable (non-nightly) release has been published yet.'},
+    {id: 'windows', badge: 'BLOCKED', heading: 'blocked', marker: 'blocked', note: 'Signing and a clean machine', title: ['Windows', 'installer'], items: [
+      ['active', 'Install without a checkout', 'docs/cycles/C098-windows-packaging.md'], ['active', 'Build the installer', 'docs/cycles/C106-windows-installer.md'],
+      ['todo', 'Sign the installer'], ['todo', 'Install on a clean machine'], ['todo', 'Upgrade, uninstall keep data'],
+    ], scope: 'Blocked on two things: a Windows signing identity and a permitted clean-machine test environment. Separate from the Mac nightlies above. C098 now builds a pinned Windows release and PostgreSQL bundle; the actual application driver proves loopback, Paper restart and owned crash recovery under system-only PATH. Actual unsigned Windows packaged Electron now proves save/search/restart/forced-host reclaim, carried reader assets and native webview rendering. Earlier launcher and before-start billing failures are superseded by passing hosted Windows/Verify checks on merged PR76; current installer and clean-machine gates remain separate. The corrected static prerequisite audit preserves module names and load stages and confirms three unbundled VC runtime DLLs. Reader builds now disable inherited parent VCS stamping and reproduce exact assets across two disposable Git parents; the currently tested package remains unchanged. The offline runtime audit now binds nineteen reader originals and sixteen locked modules to both reviewed asset variants, retaining all previous notice bytes. The complete carried LiveView client now reproduces from nineteen immutable source files and the published morphdom module using upstream compiler/configuration, with both original notices retained. The offline runtime auditor now binds this client/source/reproduction association to both original texts and refuses changed or unknown inputs before output. The offline auditor also binds the reviewed whole Phoenix/xterm bundles and three original package texts, preserving earlier notices and source-versus-dist limits. The offline auditor also binds all three measured Paper assets, six fonts and both player assets to their selected source/package/dist graph and 51 whole originals; nested highlight.js versions remain distinct. The fixed VC candidate static graph resolves internal table references while retaining external UCRT/API-set/loader requirements. Strict offline registry-version interpretation now retains missing, unreadable and conflicting states; the developer host has a newer runtime, which cannot establish a clean installation. Full native/static import-table comparison now identifies loader and directory-policy references; actual calls and flags remain unproven, with the clean-machine cases explicitly planned. Owned carried-package BEAM/PostgreSQL module snapshots now show system CRT and carried citext/pg_trgm/pgcrypto paths through disposable Paper write/read/restart; this developer-host observation does not establish complete dynamic closure or clean installation. Actual carried Argon2 hash/correct-and-wrong verification and ExPTY keyboard/112x34 geometry now associate with both loaded NIFs; Windows ExPTY kill is a stub and the exit callback is still absent, so lifecycle acceptance remains false. Repeated carried child exits and explicit wrapper stops retain observed BEAM handles/threads; an isolated owned-resource prototype now proves natural/forced exit, wrapper death, blocked-write cancellation and failed-spawn cleanup. A preserving private full-runtime candidate now passes ordinary production boot lifecycle/Argon2 and actual SourceDriver Paper restart/owned recovery; a fresh unsigned package candidate now carries the repair and passes actual Electron/native/Desktop plus fresh inspected visuals; installer and stage acceptance remain open. Sustained CPU-spinning and exhaustive leak freedom are not claimed. A baseline-only Sandbox harness now records developer-host OS/CRT/capability and prepares mappings without guest launch; this host has Sandbox disabled. Local Hyper-V management explicitly denies this session; no guest or clean image is confirmed. The reviewed engineering package checkpoint is published b15064e8; the Windows checkpoint is merged through PR76 with passing hosted checks; a permitted clean-machine environment and installer/prerequisite proof still block release advancement. C099 now follows the owner order into independent P2 data safety. Complete notices, prerequisite deployment and clean installer acceptance remain open. C106 assembles an unsigned per-user NSIS engineering installer; signing, prerequisite deployment, complete notices and clean install, upgrade, failed-upgrade rollback and uninstall remain A5 gates.'},
+  ]},
   P6: {reviewedStageStatus: 'active', title: ['The agent’s', 'browser'], items: [
     ['active', 'Your sessions, signed in', 'docs/cycles/C089-agent-browser.md'], ['active', 'Claude and Codex use your tabs', 'docs/cycles/C089-agent-browser.md'],
     ['active', 'Pauses on sensitive actions', 'docs/cycles/C089-agent-browser.md'], ['active', 'Bench vs the two desktops', 'docs/cycles/C089-bench.md'], ['todo', 'A day without Chrome'],
@@ -44,8 +52,8 @@ export const migrationProgress = [
   {status:'active', title:'Switch and recover', lines:['Settings switch on Mac and Windows.', 'Interruption and Resume rehearsed.'], evidence:'docs/cycles/C083-writer-admission.md', detail:'The switch runs from Settings › Barkpark in the real app on macOS, is interrupted at every phase and resumes without duplicate Papers, and the switched profile creates, edits, finds, deletes and recovers notes on Paper with agent edits and Undo. C097 repeats bounded switch, rollback and Resume journeys on disposable Windows profiles. A real library and comprehensive writer-effect reconciliation remain.'},
   {status:'active', title:'Prove the way back', lines:['Rollback keeps later Paper edits.', 'Real library on Windows still to run.'], evidence:'docs/cycles/C083-writer-admission.md', detail:'Rollback restores the legacy navigation exactly, keeps Papers and later edits on Paper, names every changed Paper, and lets a person compare, keep or restore each one; its own interruption resumes. C087 retired legacy editing on Mac; originals and rollback evidence remain, and a rolled-back library is read-only until switched again.'},
 ];
-const latestAdvance = 'Held undo preserves the checked-out document, cache and original.';
-const nextOutcome = 'Trace pending deletion against the combined release path.';
+const latestAdvance = 'Two-way cloud sync merged (#7); signed, notarized Mac nightly v0.6.0-nightly.20261214.1.';
+const nextOutcome = 'Record two-device sync proof for A4; sign Windows and test it on a clean machine.';
 const marks = {done: '✓', active: '◐', todo: '○'};
 const meanings = {done: 'Demonstrated', active: 'In progress', todo: 'Remaining'};
 const escape = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -59,23 +67,36 @@ export function validateSummaries(plan, labels, exists) {
   for (const stage of plan.stages) {
     const summary = labels[stage.id];
     if (stage.status !== summary.reviewedStageStatus) throw new Error(`Review roadmap claims after ${stage.id} status changes`);
-    if (summary.items.length !== 5) throw new Error(`Review roadmap rows for ${stage.id}`);
-    for (const [status, label, evidence = summary.evidence] of summary.items) {
-      if (!marks[status]) throw new Error(`Unknown item status: ${status}`);
-      if (stage.status === 'done' && status !== 'done') throw new Error(`Accepted stage ${stage.id} has unfinished items`);
-      if (status !== 'todo' && (!evidence || !exists(evidence))) throw new Error(`Missing evidence for ${label}`);
+    for (const group of summary.tracks || [summary]) {
+      if (group.items.length !== 5) throw new Error(`Review roadmap rows for ${stage.id}`);
+      for (const [status, label, evidence = group.evidence ?? summary.evidence] of group.items) {
+        if (!marks[status]) throw new Error(`Unknown item status: ${status}`);
+        if (stage.status === 'done' && status !== 'done') throw new Error(`Accepted stage ${stage.id} has unfinished items`);
+        if (status !== 'todo' && (!evidence || !exists(evidence))) throw new Error(`Missing evidence for ${label}`);
+      }
     }
   }
 }
 
+// A stage may show separate tracks (Installation: Mac distribution and Windows installer), so one
+// platform's blocker does not hide what the other already ships. Each track is its own column.
+const columnsOf = (plan, labels) => plan.stages.flatMap(stage => {
+  const summary = labels[stage.id];
+  return (summary.tracks || [summary]).map(group => ({stage, summary, group}));
+});
+const docLink = evidence => evidence.startsWith('docs/') ? evidence.slice(5) : '../' + evidence;
+
 export function renderRoadmap(plan, labels = summaries) {
   const next = plan.stages.find(s => s.status === 'todo')?.id;
   const stageStatus = stage => ({done: 'ACCEPTED', active: 'BUILDING NOW', todo: stage.id === next ? 'UP NEXT' : 'LATER', blocked: 'BLOCKED'}[stage.status]);
-  // One 272 px column per stage; the illustration grows with the plan.
-  const W = 128 + 272 * plan.stages.length;
+  const columns = columnsOf(plan, labels);
+  const badgeOf = ({stage, group}) => group.badge || stageStatus(stage);
+  const headingOf = ({stage, group}) => group.heading || stageStatus(stage).toLowerCase();
+  // One 272 px column per stage or track; the illustration grows with the plan.
+  const W = 128 + 272 * columns.length;
   const parts = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="1130" viewBox="0 0 ${W} 1130" role="img" aria-labelledby="title desc">
 <title id="title">Barkdown roadmap — demonstrated, in progress and remaining</title>
-<desc id="desc">${escape(plan.stages.map(s => `${labels[s.id].title.join(' ')}: ${stageStatus(s)}. ${labels[s.id].items.map(([status, label]) => `${label}: ${meanings[status]}`).join('; ')}`).join('. '))}. Checkmarks describe bounded demonstrated journeys, not completion of the whole stage. Profiles are accepted for the Windows source prototype.</desc>
+<desc id="desc">${escape(columns.map(c => `${c.group.title.join(' ')}: ${badgeOf(c)}. ${c.group.items.map(([status, label]) => `${label}: ${meanings[status]}`).join('; ')}`).join('. '))}. Checkmarks describe bounded demonstrated journeys, not completion of the whole stage. Profiles are accepted for the Windows source prototype.</desc>
 <defs>
   <radialGradient id="background" cx="28%" cy="0%" r="95%"><stop stop-color="#243025"/><stop offset="1" stop-color="#111915"/></radialGradient>
   <linearGradient id="focus" x2="0" y2="1"><stop stop-color="#a9c787" stop-opacity=".09"/><stop offset="1" stop-color="#a9c787" stop-opacity="0"/></linearGradient>
@@ -90,14 +111,16 @@ ${text(275, 174, '◐  In progress', 16, '#e2ca93')}
 ${text(458, 174, '○  Remaining', 16, '#b6c1af')}
 ${text(870, 174, 'Ticks show proven parts, not whole-stage completion.', 16, '#a3b49b')}
 <path d="M70 224H${W - 282}" stroke="#475747" stroke-width="1"/>`];
-  for (const [i, stage] of plan.stages.entries()) {
+  for (const [i, column] of columns.entries()) {
+    const {stage, group} = column;
     const x = 64 + i * 272;
-    const active = stage.status === 'active';
-    const done = stage.status === 'done';
-    const status = stageStatus(stage);
-    if (!status) throw new Error(`Unknown phase status: ${stage.status}`);
-    const {title, items} = labels[stage.id];
-    parts.push(`<g data-phase="${stage.id}">`);
+    const marker = group.marker || stage.status;
+    const active = marker === 'active';
+    const done = marker === 'done';
+    if (!stageStatus(stage)) throw new Error(`Unknown phase status: ${stage.status}`);
+    const status = badgeOf(column);
+    const {title, items} = group;
+    parts.push(`<g data-phase="${stage.id}"${group.id ? ` data-track="${group.id}"` : ''}>`);
     if (active) parts.push(`<rect x="${x - 18}" y="197" width="260" height="410" rx="8" fill="url(#focus)"/>`);
     parts.push(`<circle cx="${x + 6}" cy="224" r="${done || active ? 12 : 5}" fill="${done ? '#c2dca1' : '#17201a'}" stroke="#73836c" stroke-width="1.5"/>`);
     if (done) parts.push(text(x - 1, 229, '✓', 17, '#17201a', 600));
@@ -110,7 +133,7 @@ ${text(870, 174, 'Ticks show proven parts, not whole-stage completion.', 16, '#a
       parts.push(text(x, y, marks[itemStatus], 18, color, 600));
       parts.push(text(x + 25, y, item, 16, itemStatus === 'done' ? '#d4ddce' : '#b6c1af'));
     });
-    const note = done ? 'Windows source prototype' : stage.id === 'P2' ? 'Real library still to switch' : stage.id === 'P3' ? 'Mac + Windows; transfer ahead' : stage.id === 'P5' ? 'Local pilot can precede sync' : stage.id === 'P6' ? 'Sessions first, then the agent' : 'Two-device proof still ahead';
+    const note = group.note || (done ? 'Windows source prototype' : stage.id === 'P2' ? 'Real library still to switch' : stage.id === 'P3' ? 'Mac + Windows; transfer ahead' : stage.id === 'P6' ? 'Sessions first, then the agent' : 'Two-device proof still ahead');
     parts.push(text(x, 590, note, 13, '#a3b49b'), '</g>');
   }
   parts.push(`<path d="M64 624H${W - 64}" stroke="#344435"/>`);
@@ -130,21 +153,21 @@ ${text(870, 174, 'Ticks show proven parts, not whole-stage completion.', 16, '#a
   parts.push(text(150, 1030, latestAdvance, 17, '#d4ddce'));
   parts.push(text(64, 1068, 'NEXT PROOF', 12, '#a3b49b', 600));
   parts.push(text(150, 1068, nextOutcome, 17, '#b6c1af'));
-  parts.push(text(64, 1110, 'Reviewed 16 October · Cache and checkout gaps remain unrepaired. Installation, real-library and cross-machine acceptance remain open.', 15, '#a3b49b'));
+  parts.push(text(64, 1110, 'Reviewed 14 December 2026 · Mac nightlies are signed and notarized. Windows installation, real-library, cross-machine and two-device sync acceptance remain open.', 15, '#a3b49b'));
   parts.push('</g></svg>');
-  const markdown = ['# Roadmap at a glance', '', '<!-- Generated by scripts/generate-roadmap.mjs. Edit its summaries, not this file. -->', '', '![Roadmap with checks for demonstrated journeys, in-progress markers and remaining work.](images/roadmap.svg)', '', '**✓ Demonstrated** · **◐ In progress / partial proof** · **○ Remaining**', '', 'Checks refer to the bounded journeys linked below. Stage acceptance comes from [the plan](PLAN.md) and [acceptance gates](ACCEPTANCE.md), not a count of ticks. This is the Windows source prototype, not an installable release.', '', `**Latest advance:** ${latestAdvance}`, '', `**Next observable result:** ${nextOutcome} See the [current handoff](NEXT-AGENT.md) for the delivery gate.`, '', '## Inside migration', '', 'Since C078, navigation ownership improved in C080, the write controller merged in C082, and C083 put its doors on the note, Paper and media writers in production. No real library has switched. These checkpoints show distinct results, not equal-sized units or a completion percentage.', '', '| Checkpoint | State | What this means |', '|---|---|---|'];
+  const markdown = ['# Roadmap at a glance', '', '<!-- Generated by scripts/generate-roadmap.mjs. Edit its summaries, not this file. -->', '', '![Roadmap with checks for demonstrated journeys, in-progress markers and remaining work.](images/roadmap.svg)', '', '**✓ Demonstrated** · **◐ In progress / partial proof** · **○ Remaining**', '', 'Checks refer to the bounded journeys linked below. Stage acceptance comes from [the plan](PLAN.md) and [acceptance gates](ACCEPTANCE.md), not a count of ticks. Mac nightlies are signed, notarized and installable; Windows remains a source prototype with an unsigned engineering installer.', '', `**Latest advance:** ${latestAdvance}`, '', `**Next observable result:** ${nextOutcome} See the [current handoff](NEXT-AGENT.md) for the delivery gate.`, '', '## Inside migration', '', 'Since C078, navigation ownership improved in C080, the write controller merged in C082, and C083 put its doors on the note, Paper and media writers in production. No real library has switched. These checkpoints show distinct results, not equal-sized units or a completion percentage.', '', '| Checkpoint | State | What this means |', '|---|---|---|'];
   for (const item of migrationProgress) {
     markdown.push(`| ${item.title} | ${marks[item.status]} ${meanings[item.status]} | ${item.detail} [Evidence / exit](${item.evidence.replace(/^docs\//, '')}) |`);
   }
   markdown.push('');
-  for (const stage of plan.stages) {
-    const summary = labels[stage.id];
-    markdown.push(`## ${summary.title.join(' ')} · ${stageStatus(stage).toLowerCase()}`, '', '| State | Journey | Evidence / acceptance |', '|---|---|---|');
-    for (const [status, label, evidence = summary.evidence] of summary.items) {
-      const link = evidence ? `[${status === 'done' ? 'Demonstrated scope' : 'Work and limits'}](${evidence.replace(/^docs\//, '')})` : `[${stage.acceptance} gate](ACCEPTANCE.md#${{P3:'a3--recovery-and-portability',P4:'a4--optional-sync-two-real-devices',P5:'a5--install-and-daily-use'}[stage.id]})`;
+  for (const column of columns) {
+    const {stage, summary, group} = column;
+    markdown.push(`## ${group.title.join(' ')} · ${headingOf(column)}`, '', '| State | Journey | Evidence / acceptance |', '|---|---|---|');
+    for (const [status, label, evidence = group.evidence ?? summary.evidence] of group.items) {
+      const link = evidence ? `[${status === 'done' ? 'Demonstrated scope' : 'Work and limits'}](${docLink(evidence)})` : `[${stage.acceptance} gate](ACCEPTANCE.md#${{P3:'a3--recovery-and-portability',P4:'a4--optional-sync-two-real-devices',P5:'a5--install-and-daily-use'}[stage.id]})`;
       markdown.push(`| ${marks[status]} ${meanings[status]} | ${label} | ${link} |`);
     }
-    markdown.push('', summary.scope, '');
+    markdown.push('', group.scope, '');
   }
   markdown.push('Stage order and release gates remain in [PLAN.md](PLAN.md); [the current cycle](NEXT-AGENT.md) owns the next action. This view summarizes that plan and is not another backlog.', '');
   return {svg: parts.join('\n') + '\n', markdown: markdown.join('\n')};
