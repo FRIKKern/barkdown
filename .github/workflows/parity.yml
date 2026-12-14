@@ -187,7 +187,15 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q libvips-dev xvfb libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 libgtk-3-0 || sudo apt-get install -y -q libvips-dev xvfb libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 libpango-1.0-0 libcairo2 libgtk-3-0
       - name: Boot Barkpark
+        # The rows run against a stripped core: only the plugins Barkdown's own runtime boots
+        # (main/local-barkpark-source.js), every other plugin left out. This is Barkpark decision 0020's
+        # Barkdown test: what Barkdown needs works with the rest removed. tests/ci/stripped-core.mjs
+        # fails the job if this list and Barkdown's differ.
+        env:
+          BARKPARK_PLUGINS: bulldocs,media
         run: bash app/tests/ci/boot-barkpark.sh "$GITHUB_WORKSPACE/barkpark"
+      - name: Stripped core (the server runs only Barkdown's plugins)
+        run: node app/tests/ci/stripped-core.mjs http://localhost:4000 "$GITHUB_WORKSPACE/barkpark"
       - name: Barkdown app (root holds playwright; app holds electron and the app's deps)
         run: |
           npm ci
