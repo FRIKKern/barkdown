@@ -59,6 +59,7 @@ export const LIVE = Object.freeze([
   'tests/terminal-ownership.live.mjs',
   'tests/original-history.live.mjs',
   'tests/sync-settings-locked.live.mjs',
+  'tests/toast-narrow-layout.live.mjs',
 ]);
 
 const onDisk = (dir, file) => path.join(dir, ...file.split('/'));

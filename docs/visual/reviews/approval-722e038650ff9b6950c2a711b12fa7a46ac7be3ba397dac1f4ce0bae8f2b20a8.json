@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-13T04-45-27-693Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-13T04-45-27-693Z/comparison.json",
+  "manifestHash": "d4996f3bff0de6c156c288678460adca7b60f84ff20f51be1d94cbb2345f9bd2",
+  "reportHash": "efe0da5aaf3ca650fd7fe8c268f2d3085ef97616162e2c408f29157376cd4645",
+  "reviewer": "Air",
+  "note": "#272 at f7400d4d (open sidebar ends above the toast row at 760 px and below) against the darwin train/4 baseline (2026-12-13T02-10-51): 47 of 47 frames within tolerance with 0 changed pixels (largest mean error 1.2e-04, pixel noise); no geometry change, environment unchanged. No captured frame shows the open narrow sidebar with a toast, so the expected change is not in the frames; it was checked separately on the Air at 390x760 light/dark: with one error toast the sidebar ends at 703.9 and the toast row starts at 711.9, below the account row (ends 693.9), covering neither the badge nor the focused Try again; with 0 toasts the sidebar reaches the window bottom (760). Status shots: editing.gif, paper-light.png and settings-barkpark.png re-shot; manifest updated.",
+  "reviewedAt": "2026-12-13T04:46:33.815Z"
+}
