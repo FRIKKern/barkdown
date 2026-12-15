@@ -1,5 +1,7 @@
 # Current handoff
 
+[README and Paper illustration](cycles/C111-readme.md) covers the documentation review. The desktop acceptance stages are unchanged.
+
 ## Paper tab reconnect — #126, PR #192
 
 An open Paper reloads in place after a port move when the connection’s other identity fields match. The banner opens the Paper from a different library in a new tab. A successful assistant read refreshes the matching tab or replaces a clean stale view in that chat. Pending edits stay with their original connection.

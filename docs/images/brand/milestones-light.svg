@@ -1,9 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="246" viewBox="0 0 760 246" role="img" aria-labelledby="bp-title bp-desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="126" viewBox="0 0 830 126" role="img" aria-labelledby="bp-title bp-desc">
   <title id="bp-title">Barkdown · Milestones</title>
-  <desc id="bp-desc">1 of 6 stages accepted. Profiles (accepted), Installation (blocked), Paper notes (building), Recovery &amp; portability (next), Cloud sync (upcoming), The agent’s browser (building).</desc>
+  <desc id="bp-desc">Mac nightlies are signed. The Windows installer is unsigned. Paper supports agent edits. Recovery has been rehearsed. Sync and the agent browser are in testing.</desc>
   <style>
 text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
-.bp-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .bp-halo { animation: bp-halo-breathe 3.2s steps(1, end) infinite; }
 @keyframes bp-halo-breathe {
   0%, 100% { opacity: .32; }
@@ -50,74 +49,10 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Ar
 }
 </style>
   <g shape-rendering="crispEdges" aria-hidden="true">
-    <path d="M6 0h748v2h4v4h2v234h-2v4h-4v2H6v-2H2v-4H0V6h2V2h4z" fill="#faf8f4" />
-    <path d="M6 0h748v2h4v4h2v234h-2v4h-4v2H6v-2H2v-4H0V6h2V2h4zM6 1h748v2h4v3h1v234h-1v3h-4v2H6v-2H2v-3H1V6h1V3h4z" fill="#e5dfd5" fill-rule="evenodd" />
-    <rect x="28" y="27" width="6" height="6" fill="#e5577a" />
-    <rect x="78" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="88" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="98" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="108" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="118" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="128" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="138" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="148" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="158" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="168" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="204" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="214" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="224" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="234" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="244" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="254" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="264" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="274" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="284" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="294" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="329" y="148" width="34" height="2" fill="#e5577a" />
-    <rect x="369" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="379" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="389" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="399" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="409" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="419" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="455" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="465" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="475" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="485" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="495" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="505" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="515" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="525" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="535" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="545" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="580" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="590" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="600" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="610" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="620" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="630" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="640" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="650" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="660" y="148" width="4" height="2" fill="#a3998e" />
-    <rect x="670" y="148" width="4" height="2" fill="#a3998e" />
-    <path d="M60 141h12v2h2v12h-2v2h-12v-2h-2v-12h2z" fill="#1c1917" />
-    <rect x="64" y="147" width="4" height="4" fill="#faf8f4" />
-    <path d="M186 141h12v2h2v12h-2v2h-12v-2h-2v-12h2z" fill="#1c1917" />
-    <path d="M188 143h8v2h2v8h-2v2h-8v-2h-2v-8h2z" fill="#faf8f4" />
-    <rect x="190" y="147" width="4" height="4" fill="#61584f" />
-    <path d="M307 135h20v4h4v20h-4v4h-20v-4h-4v-20h4zM309 137h16v4h4v16h-4v4h-16v-4h-4v-16h4z" fill="#e5577a" class="bp-halo" fill-rule="evenodd" />
-    <path d="M311 141h12v2h2v12h-2v2h-12v-2h-2v-12h2z" fill="#1c1917" />
-    <path d="M313 143h8v2h2v8h-2v2h-8v-2h-2v-8h2z" fill="#faf8f4" />
-    <rect x="315" y="147" width="4" height="4" fill="#e5577a" />
-    <path d="M437 141h12v2h2v12h-2v2h-12v-2h-2v-12h2z" fill="#a3998e" />
-    <path d="M439 143h8v2h2v8h-2v2h-8v-2h-2v-8h2z" fill="#faf8f4" />
-    <path d="M562 141h12v2h2v12h-2v2h-12v-2h-2v-12h2z" fill="#a3998e" />
-    <path d="M564 143h8v2h2v8h-2v2h-8v-2h-2v-8h2z" fill="#faf8f4" />
-    <path d="M688 141h12v2h2v12h-2v2h-12v-2h-2v-12h2z" fill="#1c1917" />
-    <path d="M690 143h8v2h2v8h-2v2h-8v-2h-2v-8h2z" fill="#faf8f4" />
-    <rect x="692" y="147" width="4" height="4" fill="#61584f" />
+    <path d="M4 0H826v2h2v2h2v118h-2v2h-2v2H4v-2H2v-2H0V4h2V2h2Z" fill="#faf8f4"/>
+    <path d="M78 58H748" fill="none" stroke="#968b81" stroke-width="2" stroke-dasharray="4 6"/>
   </g>
-  <g data-emblem="" shape-rendering="crispEdges" aria-hidden="true" transform="translate(287 73) scale(3)">
+  <g data-emblem="" shape-rendering="crispEdges" aria-hidden="true" transform="translate(316 -4) scale(3)">
     <g class="paper">
       <path fill="#182415" d="M5 7h4v1H5z" />
       <path fill="#5d8051" d="M5 9h2v1H5z" />
@@ -180,35 +115,39 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Ar
       </g>
     </g>
   </g>
-  <text x="42" y="34" fill="#1c1917" font-size="14" font-weight="700" text-anchor="start">Barkdown · Milestones</text>
-  <text x="732" y="35" fill="#1c1917" font-size="18" font-weight="700" text-anchor="end" class="bp-mono">1<tspan fill="#61584f" font-weight="400"> / 6</tspan>
-  </text>
-  <text x="732" y="52" fill="#61584f" font-size="11.5" font-weight="400" text-anchor="end">stages accepted</text>
-  <g data-milestone-labels="">
-    <g data-milestone="Profiles">
-      <text x="66" y="194" fill="#1c1917" font-size="12.5" font-weight="600" text-anchor="middle">Profiles</text>
-      <text x="66" y="225" fill="#61584f" font-size="10.5" font-weight="400" text-anchor="middle">accepted</text>
+  <g text-anchor="middle" fill="#1c1917" font-size="15" font-weight="600">
+    <g transform="translate(78 58)">
+      <path d="M-6 -8H6v2h2V6H6v2H-6V6h-2V-6h2Z" fill="#faf8f4" stroke="#1c1917" stroke-width="2"/>
+      <path d="M-4 0l3 3 5-6" fill="none" stroke="#1c1917" stroke-width="2"/>
+      <text y="33">Mac</text>
+      <text y="53" fill="#61584f" font-size="14" font-weight="400">Signed nightly</text>
     </g>
-    <g data-milestone="Installation">
-      <text x="192" y="194" fill="#1c1917" font-size="12.5" font-weight="600" text-anchor="middle">Installation</text>
-      <text x="192" y="225" fill="#61584f" font-size="10.5" font-weight="400" text-anchor="middle">blocked</text>
+    <g transform="translate(212 58)">
+      <path d="M-6 -8H6v2h2V6H6v2H-6V6h-2V-6h2Z" fill="#faf8f4" stroke="#1c1917" stroke-width="2"/>
+      <text y="33">Windows</text>
+      <text y="53" fill="#61584f" font-size="14" font-weight="400">Unsigned</text>
     </g>
-    <g data-milestone="Paper notes">
-      <text x="317" y="194" fill="#1c1917" font-size="12.5" font-weight="700" text-anchor="middle">Paper notes</text>
-      <text x="317" y="225" fill="#a6274c" font-size="10.5" font-weight="600" text-anchor="middle">building</text>
+    <g transform="translate(346 58)">
+      <path d="M-14 -14h28v28h-28z" fill="none" stroke="#e5577a" stroke-width="2" class="bp-halo"/>
+      <path d="M-6 -8H6v2h2V6H6v2H-6V6h-2V-6h2Z" fill="#faf8f4" stroke="#e5577a" stroke-width="2"/>
+      <rect x="-3" y="-3" width="6" height="6" fill="#e5577a"/>
+      <text y="33">Paper</text>
+      <text y="53" fill="#61584f" font-size="14" font-weight="400">Agent edits</text>
     </g>
-    <g data-milestone="Recovery &amp;&#10;portability">
-      <text x="443" y="194" fill="#61584f" font-size="12.5" font-weight="600" text-anchor="middle">Recovery &amp;</text>
-      <text x="443" y="208" fill="#61584f" font-size="12.5" font-weight="600" text-anchor="middle">portability</text>
-      <text x="443" y="225" fill="#61584f" font-size="10.5" font-weight="400" text-anchor="middle">next</text>
+    <g transform="translate(480 58)">
+      <path d="M-6 -8H6v2h2V6H6v2H-6V6h-2V-6h2Z" fill="#faf8f4" stroke="#1c1917" stroke-width="2"/>
+      <text y="33">Recovery</text>
+      <text y="53" fill="#61584f" font-size="14" font-weight="400">Rehearsed</text>
     </g>
-    <g data-milestone="Cloud sync">
-      <text x="568" y="194" fill="#61584f" font-size="12.5" font-weight="600" text-anchor="middle">Cloud sync</text>
+    <g transform="translate(614 58)">
+      <path d="M-6 -8H6v2h2V6H6v2H-6V6h-2V-6h2Z" fill="#faf8f4" stroke="#1c1917" stroke-width="2"/>
+      <text y="33">Cloud sync</text>
+      <text y="53" fill="#61584f" font-size="14" font-weight="400">In testing</text>
     </g>
-    <g data-milestone="The agent’s&#10;browser">
-      <text x="694" y="194" fill="#1c1917" font-size="12.5" font-weight="600" text-anchor="middle">The agent’s</text>
-      <text x="694" y="208" fill="#1c1917" font-size="12.5" font-weight="600" text-anchor="middle">browser</text>
-      <text x="694" y="225" fill="#61584f" font-size="10.5" font-weight="400" text-anchor="middle">building</text>
+    <g transform="translate(748 58)">
+      <path d="M-6 -8H6v2h2V6H6v2H-6V6h-2V-6h2Z" fill="#faf8f4" stroke="#1c1917" stroke-width="2"/>
+      <text y="33">Browser</text>
+      <text y="53" fill="#61584f" font-size="14" font-weight="400">In testing</text>
     </g>
   </g>
 </svg>
