@@ -12,13 +12,13 @@
   ],
   "checkpoint": "2026-12-15",
   "handoff": "docs/cycles/C111-readme.md",
-  "nextAction": "Keep the draft open for two independent reviews and hosted checks.",
+  "nextAction": "Keep PR #277 in draft for a second review of the corrected layout and hosted checks.",
   "evidence": ["docs/images/hero.svg", "scripts/check-readme.test.mjs"],
   "truthReview": "Checked the README against the app guide, Paper evidence, release guide, roadmap and plan. No change in migration scope or stage acceptance.",
-  "screenshotReview": "Air light and dark contact sheets and both mobile stills inspected after fixing caret escaping and light bubble contrast.",
+  "screenshotReview": "Both Air contact sheets and both 390 px stills show the sidebar, wider center chat and right Paper tab with no text collisions. The light reply border and dark eye highlights are visible.",
   "delivery": {
     "phase": "integrating",
     "owner": "Barkdown README maintainers",
-    "remaining": ["Two independent reviews, hosted checks and the repository owner’s integration decision."]
+    "remaining": ["Second review of the revised illustration, hosted checks and the repository owner’s integration decision."]
   }
 }

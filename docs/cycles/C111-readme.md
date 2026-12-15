@@ -4,9 +4,15 @@ The scope ends at a draft for independent review, with a 45-minute planning budg
 
 ## What to review
 
-The [illustration](../images/hero.svg) uses the requested note-first layout and BarkBot character. The [desktop recording](../visual/agent-notes/README.md#readme-demo) shows actual Paper with scripted responses. The app’s [provider choices](../../app/README.md#providers), its [release guide](../RELEASE.md) and the [roadmap](../ROADMAP.md) govern the claims. The illustration adds no agent integration. No desktop visual input changed.
+The [illustration](../images/hero.svg) follows the [workspace layout](../DESIGN-DECISIONS.md) with Pages on the left, chat in the center and a Paper tab on the right. The [desktop recording](../visual/agent-notes/README.md#readme-demo) shows actual Paper with scripted responses. The app’s [provider choices](../../app/README.md#providers), its [release guide](../RELEASE.md) and the [roadmap](../ROADMAP.md) govern the claims. The illustration adds no agent integration. No desktop visual input changed.
 
-## Air checks
+## Second review
+
+- The first review caught reversed panes at `9355d8413`. The generator and descriptions now follow the default split with 390 px for chat and 260 px for Q4 Launch Notes. BarkBot looks right while reading. The completed edit and Undo hold for 3.2 seconds.
+- After regeneration, `node scripts/generate-hero.mjs --check`, all 13 `npm run check:readme` tests, the five repository scans and `npm run check:cycle` passed. The timeline keeps the summary text with its background throughout the 20.6–20.88 s reset.
+- The Air proof again needed CommonJS `require` at launch. Both contact sheets and both 390 px stills show clear text, a 1 px light reply outline and white eye highlights. Each 830 px reduced-motion image held byte-for-byte for three seconds. No errors or external requests were reported.
+
+## Initial Air checks
 
 - Both locked installs, Electron, Chromium and `npm run doctor` passed with Node 22.23.5. The first launch inherited `ELECTRON_RUN_AS_NODE`. With it unset, a disposable profile opened a window, reported its local library ready and quit cleanly.
 - `npm run check:readme` passed all 13 tests. Altering each of the three generated files in turn failed `--check` in a disposable copy. The CLI scan first interpreted three byte sequences in compressed fonts as commands. The unchanged fonts and license now live with the artwork. All five repository-wide scans passed.
@@ -15,4 +21,4 @@ The [illustration](../images/hero.svg) uses the requested note-first layout and 
 
 ## Handoff
 
-Keep the PR in draft for independent judging and CI. The repository owner should check tips and local work before retiring lanes after review. Before publication Air had 17 worktrees and 14 local branches including this temporary documentation lane. The remote had 160 heads before publication. No other checkout or branch was retired.
+Keep [PR #277](https://github.com/FRIKKern/barkdown/pull/277) in draft for another review and CI. Air has 17 worktrees and 14 local branches including this temporary documentation lane. The remote has 161 heads. The repository owner should check tips, open PRs and local work before retiring lanes after review.

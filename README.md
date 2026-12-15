@@ -29,7 +29,7 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/hero-dark.svg">
       <source media="(prefers-color-scheme: light)" srcset="docs/images/brand/hero-light.svg">
-      <img src="docs/images/brand/hero-light.svg" width="830" alt="BarkBot checks four tasks in Q4 Launch Notes and adds a summary. Three are done. The launch email still needs Mia’s approval. Undo is available in chat.">
+      <img src="docs/images/brand/hero-light.svg" width="830" alt="Pages in the left sidebar, BarkBot chat in the center and Q4 Launch Notes on the right. BarkBot adds a summary to the note. Three of four tasks are done. Mia still needs to approve the launch email. Undo is available in chat.">
     </picture>
   </a>
 </p>
