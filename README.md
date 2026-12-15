@@ -6,118 +6,103 @@
   </picture>
 </h1>
 
-**Barkdown is a desktop app for notes, agent chat and browsing.** Use it as a local notebook or work with Claude Code or Codex beside your notes and browser tabs.
+**Barkdown brings notes and agents together in one desktop workspace.** Write offline in Barkpark’s Paper editor, or ask an agent to turn your checklist into a summary right in the note.
 
-**[Download Barkdown for Mac](https://frikkern.github.io/barkdown/)**. Signed and notarized builds for Apple silicon and Intel.
+<p align="center">
+  <a href="docs/ROADMAP.md">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/milestones-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="docs/images/brand/milestones-light.svg">
+      <img src="docs/images/brand/milestones-light.svg" width="830" alt="Signed Mac nightlies, an unsigned Windows installer, agent edits in Paper, recovery rehearsals, and sync and browser testing.">
+    </picture>
+  </a>
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/milestones-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/brand/milestones-light.svg">
-  <img src="docs/images/brand/milestones-light.svg" width="760" alt="Barkdown milestones. Profiles are accepted. Paper notes and the agent browser are in progress. Recovery and portability are next, cloud sync is upcoming, and installation is blocked.">
-</picture>
+### Three things matter most
 
-1. **Write in Paper.** On Mac, edit a note yourself or ask an agent to revise it, with Undo for agent edits. [See the notebook demo](#the-notebook-in-use).
-2. **Keep each chat’s work together.** Reopen a conversation with its own tabs and working folder. [See the workspace](#how-it-fits-together).
-3. **Keep notes local.** The Mac app carries Barkpark, so Paper works offline. [Read the release guide](docs/RELEASE.md).
+1. **[Keep writing offline.](docs/visual/paper-notes/README.md)** Create a note, close the app and find it again on your Mac.
+2. **[See what changed.](#the-notebook-in-use)** The agent edits the open note. Undo checks the revision so it won’t overwrite newer work.
+3. **[Pick up a conversation.](docs/visual/workspace/README.md)** Each chat remembers its own tabs, draft and working folder.
 
-## How it fits together
+<p align="center">
+  <a href="docs/images/hero.svg">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/hero-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="docs/images/brand/hero-light.svg">
+      <img src="docs/images/brand/hero-light.svg" width="830" alt="BarkBot checks four tasks in Q4 Launch Notes and adds a summary. Three are done. The launch email still needs Mia’s approval. Undo is available in chat.">
+    </picture>
+  </a>
+</p>
+
+*BarkBot illustrates the edit. In the app, you [choose your own agent](app/README.md#providers).*
+
+## Run it
+
+**[Download the Mac nightly](https://frikkern.github.io/barkdown/)** for Apple silicon or Intel. Open **New page** to write locally. You only need an agent login or API key for chat.
+
+To run from a clone on Apple silicon, use Node.js 22.13.1 or later and npm 11. The first check downloads the local Barkpark runtime once per version (about 150 MB).
+
+```sh
+npm ci
+npm --prefix app ci
+(cd app && npx install-electron --no)
+npm run doctor
+npm run desktop
+```
+
+[Other source setups](docs/LOCAL-BARKPARK.md) · [Development and tests](CONTRIBUTING.md)
+
+## Where we are
+
+| Area | What you can use | What remains |
+| --- | --- | --- |
+| [Mac](docs/RELEASE.md) | Signed, notarized nightlies for both architectures | A stable release |
+| [Windows](docs/cycles/evidence/C098/pty-package-review.md) | The source app and a tested engineering build | [Installer signing and a clean-machine test](docs/ROADMAP.md#windows-installer--blocked) |
+| [Notes](docs/ROADMAP.md#inside-migration) | Paper editing, search, [deleted-note recovery](docs/visual/paper-deletions/README.md) and agent Undo | Moving a real library to Paper and proving rollback |
+| [Transfer](docs/ROADMAP.md) | Profile export and import rehearsed on Mac and Windows | A transfer between the two machines |
+| [Optional sync](docs/ROADMAP.md#cloud-sync--merged-not-accepted) | Two local servers exchange edits, pictures and removals in tests | Repeating the journey on two devices |
+
+The [migration estimate](docs/PLAN.md#migration-effort-estimate) from 7 October 2026 was about 75% of the effort, with low confidence and a 30–90% range. A real library rollback is the biggest uncertainty.
+
+## The notebook in use
+
+<details>
+<summary>Watch a Paper edit and Undo in the desktop app</summary>
+
+![An agent revises the opening, Undo restores it, and the writer checks a task, edits a table and finds a note.](docs/visual/agent-notes/runs/2026-11-19T10-34-17-290Z-notebook/readme-notebook.gif)
+
+The [recording](docs/visual/agent-notes/README.md#readme-demo) uses scripted agent responses. The [still](docs/images/status/manifest.json) shows live Paper and a sample conversation in an isolated library.
+
+![A sample chat beside a live Paper note with a checklist and a table.](docs/images/status/paper-dark.fe94c8a8.png)
+
+</details>
+
+## How we build it
+
+Barkdown runs in Electron. Each profile has its own library, and Barkpark handles document revisions and local storage. [Design decisions](docs/DESIGN-DECISIONS.md) · [Architecture](docs/ARCHITECTURE.md) · [Tested journeys](docs/VALIDATION.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/architecture-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/images/brand/architecture-light.svg">
-  <img src="docs/images/brand/architecture-light.svg" width="880" alt="Barkdown’s file tree sits beside agent chat and work tabs for Paper and browsing. Claude Code or Codex runs agent sessions, and the carried Barkpark runtime backs Paper and local note storage.">
+  <img src="docs/images/brand/architecture-light.svg" width="830" alt="Pages and recent chats sit beside agent chat and work tabs. The chosen agent runs the chat and local Barkpark stores Paper notes.">
 </picture>
 
 ## News
 
 <!-- news:start -->
-**Sunday 13 December.** 25 pull requests merged in Barkdown, and two merge trains brought 24 reviewed changes to main. Across the app, places that showed a raw error or nothing at all now say why and offer Try again: the file explorer, the website tab, the account badge, backlinks, Quick open and the @ picker. Dialogs, work tabs, the chat list, the terminal and the chat transcript now work from the keyboard and with a screen reader, and a profile switch can no longer reload over unsaved typing. All of it is in Sunday’s nightly, 0.6.0-nightly.20261213.1. [The full day](docs/news/2026-12-13.md)
-- **Errors that say why:** See why a folder, page, search, save or delete failed, press Try again, and never be told something landed when Barkdown cannot know. ([#247](https://github.com/FRIKKern/barkdown/pull/247), [#248](https://github.com/FRIKKern/barkdown/pull/248), [#256](https://github.com/FRIKKern/barkdown/pull/256), [#257](https://github.com/FRIKKern/barkdown/pull/257), [#259](https://github.com/FRIKKern/barkdown/pull/259), [#262](https://github.com/FRIKKern/barkdown/pull/262), [#246](https://github.com/FRIKKern/barkdown/pull/246), [#249](https://github.com/FRIKKern/barkdown/pull/249), [#261](https://github.com/FRIKKern/barkdown/pull/261), [#241](https://github.com/FRIKKern/barkdown/pull/241))
-- **Keyboard and screen readers:** Cross the work tabs in one Tab stop, close dialogs back to where you were, and hear toasts, chat replies, goal changes and terminal copies. ([#243](https://github.com/FRIKKern/barkdown/pull/243), [#254](https://github.com/FRIKKern/barkdown/pull/254), [#245](https://github.com/FRIKKern/barkdown/pull/245), [#252](https://github.com/FRIKKern/barkdown/pull/252), [#251](https://github.com/FRIKKern/barkdown/pull/251), [#255](https://github.com/FRIKKern/barkdown/pull/255), [#271](https://github.com/FRIKKern/barkdown/pull/271))
-- **Profile switch, trains and tests:** Switch profiles without losing typed text, add a test without editing a shared line, and read Saturday’s recap. ([#263](https://github.com/FRIKKern/barkdown/pull/263), [#265](https://github.com/FRIKKern/barkdown/pull/265), [#267](https://github.com/FRIKKern/barkdown/pull/267), [#244](https://github.com/FRIKKern/barkdown/pull/244), [#260](https://github.com/FRIKKern/barkdown/pull/260), [#270](https://github.com/FRIKKern/barkdown/pull/270), [#269](https://github.com/FRIKKern/barkdown/pull/269), [#273](https://github.com/FRIKKern/barkdown/pull/273))
-
-**Saturday 12 December.** 18 pull requests merged in Barkdown, and its first merge train carried nine reviewed changes at once. Cloud sync grew up: a profile moved to another computer keeps its sync and asks only for the token, a cloud edit now reaches Pages and the open Paper, a note removed elsewhere shows as removed with unsaved words kept, and pictures cross between computers. The Pages sidebar and Quick open now work from the keyboard and with a screen reader. Only the moved-profile change is in a build, Saturday’s nightly; the rest is merged, not yet in a build. [The full day](docs/news/2026-12-12.md)
-- **Cloud sync:** Move a profile to another computer and keep syncing with only the token, see cloud edits and removals in Pages and the open Paper, and have pictures show on the other computer. ([#229](https://github.com/FRIKKern/barkdown/pull/229), [#224](https://github.com/FRIKKern/barkdown/pull/224), [#225](https://github.com/FRIKKern/barkdown/pull/225), [#231](https://github.com/FRIKKern/barkdown/pull/231), [#232](https://github.com/FRIKKern/barkdown/pull/232))
-- **Keyboard and screen readers:** Open sub-pages and the page menu in the Pages sidebar by keys, and hear Quick open’s chosen row and result count. ([#237](https://github.com/FRIKKern/barkdown/pull/237), [#233](https://github.com/FRIKKern/barkdown/pull/233), [#250](https://github.com/FRIKKern/barkdown/pull/250))
-- **Tests, captures and CI:** Make the status pictures without ImageMagick, keep capture frames still, pass tests on a stock Mac, install with strict peers, and run macOS on PRs only for trains or a macos label. ([#227](https://github.com/FRIKKern/barkdown/pull/227), [#228](https://github.com/FRIKKern/barkdown/pull/228), [#239](https://github.com/FRIKKern/barkdown/pull/239), [#235](https://github.com/FRIKKern/barkdown/pull/235), [#242](https://github.com/FRIKKern/barkdown/pull/242), [#236](https://github.com/FRIKKern/barkdown/pull/236), [#240](https://github.com/FRIKKern/barkdown/pull/240), [#264](https://github.com/FRIKKern/barkdown/pull/264), [#226](https://github.com/FRIKKern/barkdown/pull/226), [#230](https://github.com/FRIKKern/barkdown/pull/230))
+[Keyboard navigation and recovery after errors](docs/news/2026-12-13.md) · [Syncing pictures and reopening moved profiles](docs/news/2026-12-12.md)
 <!-- news:end -->
 
-## Where we are
+## The Barkpark family
 
-- **Mac.** Signed, notarized [nightlies](https://github.com/FRIKKern/barkdown/releases) are available for Apple silicon and Intel; the newest on 14 December 2026 is [v0.6.0-nightly.20261214.1](https://github.com/FRIKKern/barkdown/releases/tag/v0.6.0-nightly.20261214.1). The release workflow rehearses installation, reinstall, failed-upgrade rollback and signed updates on both. No stable release yet. [Release guide](docs/RELEASE.md).
-- **Windows.** The merged source supports isolated profiles, Paper, guarded agent Undo, per-chat work tabs, browser tools and a PowerShell terminal. An unsigned engineering build passed note saving, search, restart and recovery after a forced exit on the tested Windows 11 machine. An unsigned installer has been built. Windows installation is blocked on a signing identity and a clean-machine test; this does not affect the Mac nightlies. [Engineering checkpoint](https://github.com/FRIKKern/barkdown/pull/76) · [Source results](docs/cycles/evidence/C097/README.md) · [Package results](docs/cycles/evidence/C098/pty-package-review.md) · [Installer PR #79](https://github.com/FRIKKern/barkdown/pull/79).
-- **Cloud sync.** Two-way sync with a Barkpark cloud is merged ([#7](https://github.com/FRIKKern/barkdown/issues/7), closed 11 December): offline edits, conflicts with both versions kept, removals, moved profiles and pictures. CI tests it against two local Barkpark runtimes; proof on two real devices is still to record. [Roadmap rows](docs/ROADMAP.md#cloud-sync--merged-not-accepted).
-- **Still being built.** Safe media cleanup, migration of real libraries, Mac-to-Windows transfer and two-device sync acceptance. Barkpark’s server-side deletion change is deployed. Private tests preserve media across interruptions and block release while a document still holds it. The server still reports an unavailable renderer as 404. The safeguards need wider testing and an adoption decision. [Server deletion](docs/cycles/C105-server-delete-transaction.md) · [Windows media recovery](docs/cycles/C108-windows-media-custody.md) · [Combined tests](docs/cycles/evidence/C108/guard-compose-01/README.md) · [Held-asset refusal](docs/cycles/evidence/C108/guard-held-01/README.md) · [HTTP trace](docs/cycles/evidence/C108/controller-return-01/README.md) · [Workspace checks](docs/cycles/evidence/C108/controller-scope-01/README.md) · [Project checks](docs/cycles/evidence/C108/controller-project-01/README.md) · [Ordinary-mode checks](docs/cycles/evidence/C108/project-ordinary-01/README.md).
-
-**Status by checkpoint (reviewed 14 December 2026).**
-
-| Checkpoint | State |
-|---|---|
-| Profiles | Accepted for the Windows source prototype. |
-| Paper notes | Create, edit, search, agent Undo, deleted-note recovery and original history demonstrated. Migration: 3 of 6 checkpoints demonstrated, 3 in progress; no real library has switched. |
-| Recovery & portability | Export, import and draft recovery demonstrated on Mac and Windows; transfer between real machines unverified. |
-| Cloud sync | Merged and tested in CI; two-device acceptance (A4) still to record. |
-| Mac distribution | Signed, notarized nightlies for Apple silicon and Intel, newest v0.6.0-nightly.20261214.1. |
-| Windows installer | Blocked: signing identity and a clean-machine test. |
-| The agent’s browser | In progress: 8 of 8 automated bench tasks pass; the owner’s desktop comparison and a day without Chrome remain. |
-
-The effort percentage in the plan was last reviewed in the autumn and is not restated here. [Effort basis and scenarios](docs/PLAN.md#migration-effort-estimate) · [Roadmap](docs/ROADMAP.md).
-
-[Current work](docs/NEXT-AGENT.md) · [Plan](docs/PLAN.md) · [Verified results](docs/VALIDATION.md) · [Screenshots and recordings](docs/visual/README.md)
-
-[![Barkdown roadmap: profiles accepted, Paper migration in progress, recovery and portability rehearsed on Mac and Windows, cloud sync merged but not yet accepted, signed Mac nightlies out, the Windows installer blocked, and the agent's browser now building.](docs/images/roadmap.svg)](docs/ROADMAP.md)
-
-## The notebook in use
-
-![A working notebook with a checklist, table and callout: an agent rewrites the opening, Undo restores it, and a person checks a task, edits a cell and finds a note.](docs/visual/agent-notes/runs/2026-11-19T10-34-17-290Z-notebook/readme-notebook.gif)
-
-The recording uses the real app and scripted agent responses. The still shows live Paper beside a labeled sample conversation in an isolated local library. [Recording details](docs/visual/agent-notes/README.md#readme-demo) · [Capture provenance](docs/images/status/manifest.json).
-
-<details>
-<summary>Still view</summary>
-
-![Barkdown: a conversation beside a Paper document in dark mode.](docs/images/status/paper-dark.fe94c8a8.png)
-
-</details>
-
-## Run from source
-
-Use Node 22.13.1 or later, npm 11 and a desktop session on macOS or Windows.
-
-```sh
-git clone https://github.com/FRIKKern/barkdown.git
-cd barkdown
-npm ci
-npm --prefix app ci
-cd app
-npx install-electron --no
-cd ..
-npm run doctor
-npm run desktop
-```
-
-On Apple silicon, the first check or launch downloads the pinned Barkpark runtime (about 150 MB). A new profile can then open its local library without a separate Elixir or PostgreSQL install. On Intel Macs and Windows, supply a local runtime for the runtime check. Windows source builds use a built Barkpark checkout selected in Settings for Paper editing. [Local Barkpark setup](docs/LOCAL-BARKPARK.md).
-
-For agent chat, use your Claude Code or Codex login, or configure an API key in Settings.
-
-[Contributing](CONTRIBUTING.md) · [Agent instructions](AGENTS.md) · [Docs](docs/README.md) · [Third-party notices](THIRD-PARTY.md)
-
-## Dreams for Barkdown
-
-We want folders for notes, spreadsheets and media, with optional sync and a say in who can access each file, folder or workspace. You should be able to invite people and agents into a conversation, share a browser session and follow the pages and files an agent uses as it works.
-
-We want to keep the notebook usable offline as we add collaboration, and make it easy to publish to a server you own.
-
-## Barkpark ecosystem
-
-[barkpark](https://github.com/FRIKKern/barkpark) · [agility-editor](https://github.com/FRIKKern/agility-editor) · [portable-doc](https://github.com/FRIKKern/portable-doc) · [barkpark-studio](https://github.com/FRIKKern/barkpark-studio) · [fluid-editor](https://github.com/FRIKKern/fluid-editor) · [barkever](https://github.com/FRIKKern/barkever) · [barkbot](https://github.com/FRIKKern/barkbot) · [barkdown](https://github.com/FRIKKern/barkdown) · [minmacs](https://github.com/FRIKKern/minmacs) · [barkpark-supervision](https://github.com/FRIKKern/barkpark-supervision) (private)
-
-Wordmark and milestone art by the Barkpark brand kit, with knitted lettering and the rose stitch.
+[Barkpark](https://github.com/FRIKKern/barkpark) · [Agility Editor](https://github.com/FRIKKern/agility-editor) · [PortableDoc](https://github.com/FRIKKern/portable-doc) · [Barkpark Studio](https://github.com/FRIKKern/barkpark-studio) · [Fluid Editor](https://github.com/FRIKKern/fluid-editor) · [Barkever](https://github.com/FRIKKern/barkever) · [BarkBot](https://github.com/FRIKKern/barkbot) · [Barkdown](https://github.com/FRIKKern/barkdown) · [Minmacs](https://github.com/FRIKKern/minmacs) · [Supervision](https://github.com/FRIKKern/barkpark-supervision) (private)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/brand/park-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/images/brand/park-light.svg">
-  <img src="docs/images/brand/park-light.svg" width="768" alt="Pixel art of a walker and a llama passing stone terraces beneath the Andes.">
+  <img src="docs/images/brand/park-light.svg" width="830" alt="A walker leads a llama past terraced hills inspired by Cusco, Peru.">
 </picture>
 
-Barkdown’s Cultural World Park draws on the terraces of Cusco, Peru, and the Inca Chakana.
+Barkpark’s house art pairs knitted letters with a rose stitch. Barkdown’s park draws on the terraces of Cusco and the Inca Chakana.
+
+Barkdown grants no open-source license for its original work. [Third-party notices](THIRD-PARTY.md) · [Geist and Geist Mono license](docs/images/brand/fonts/Geist-OFL.txt)

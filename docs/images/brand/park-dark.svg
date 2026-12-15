@@ -1,6 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="768" height="192" viewBox="0 0 384 96" shape-rendering="crispEdges" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="208" viewBox="0 0 830 208" shape-rendering="crispEdges" role="img" aria-labelledby="title desc">
 <title id="title">Cusco Andean Terraced Park · Night</title>
 <desc id="desc">Maske pauses by a cantuta flower. A poncho-clad walker leads a llama past stone terraces and a fountain beneath misty Andean peaks.</desc>
+  <style>@media (prefers-reduced-motion: reduce) { * { animation: none !important } }</style>
+  <g transform="translate(31 8) scale(2)">
 <style>
 .motion{display:none}
 .frame,.wing,.beam{opacity:0}
@@ -109,4 +111,5 @@
 <g class="motion"><g transform="translate(45 59)"><g class="mote-0"><path fill="#aba291" d="M0 0h2v1h-2z"/><path fill="#7a8b8d" d="M-2 0h1v1h-1z"/></g></g><g transform="translate(117 48)"><g class="mote-1"><path fill="#aba291" d="M0 0h2v1h-2z"/><path fill="#7a8b8d" d="M-2 0h1v1h-1z"/></g></g><g transform="translate(226 51)"><g class="mote-2"><path fill="#aba291" d="M0 0h2v1h-2z"/><path fill="#7a8b8d" d="M-2 0h1v1h-1z"/></g></g><g transform="translate(268 66)"><g class="mote-3"><path fill="#aba291" d="M0 0h2v1h-2z"/><path fill="#7a8b8d" d="M-2 0h1v1h-1z"/></g></g><g transform="translate(326 60)"><g class="mote-4"><path fill="#aba291" d="M0 0h2v1h-2z"/><path fill="#7a8b8d" d="M-2 0h1v1h-1z"/></g></g></g>
 <path fill="#172436" d="M0 87h384v9H0z"/><pattern id="frieze" width="24" height="9" x="0" y="87" patternUnits="userSpaceOnUse"><path fill="#98a4ac" d="M5 1h3v2h-3zM5 6h3v2h-3zM17 2h1v1h-1zM17 6h1v1h-1zM3 3h2v1h-2zM3 5h2v1h-2zM8 3h2v1h-2zM8 5h2v1h-2zM16 3h1v1h-1zM16 5h1v1h-1zM19 3h1v3h-1zM1 4h3v1h-3zM9 4h3v1h-3zM15 4h1v1h-1z"/><path fill="#758a95" d="M17 1h1v1h-1zM17 4h1v1h-1zM17 7h1v1h-1zM3 2h2v1h-2zM3 6h2v1h-2zM8 2h2v1h-2zM8 6h2v1h-2zM16 0h1v1h-1zM16 2h1v1h-1zM16 6h1v1h-1zM18 2h1v2h-1zM18 5h1v2h-1zM1 3h2v1h-2zM1 5h2v1h-2zM10 3h2v1h-2zM10 5h2v1h-2zM15 3h1v1h-1zM15 5h1v1h-1zM15 8h1v1h-1zM6 4h1v1h-1zM14 4h1v1h-1zM20 0h1v1h-1zM20 4h1v1h-1zM0 0h1v1h-1zM4 0h1v1h-1zM8 0h1v1h-1zM12 0h1v1h-1zM3 8h1v1h-1zM7 8h1v1h-1zM11 8h1v1h-1zM19 8h1v1h-1zM23 8h1v1h-1z"/><path fill="#4e6677" d="M1 8h1v1h-1zM5 8h1v1h-1zM9 8h1v1h-1zM13 8h1v1h-1zM17 8h1v1h-1zM21 8h1v1h-1zM2 0h1v1h-1zM6 0h1v1h-1zM10 0h1v1h-1zM14 0h1v1h-1zM18 0h1v1h-1zM22 0h1v1h-1z"/></pattern><path fill="url(#frieze)" d="M0 87h384v9H0z"/>
 </g>
+  </g>
 </svg>

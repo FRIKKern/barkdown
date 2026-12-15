@@ -1,6 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="500" viewBox="0 0 880 500" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="472" viewBox="0 0 830 472" role="img" aria-labelledby="title description">
   <title id="title">The Barkdown workspace</title>
-  <desc id="description">A file tree sits beside agent chat and work tabs for Paper notes and browsing. Claude Code or Codex runs agent sessions. The carried local Barkpark runtime backs Paper and the note library.</desc>
+  <desc id="description">Pages and recent chats sit beside agent chat and work tabs for Paper notes and browsing. The selected provider runs the agent. The carried local Barkpark runtime backs Paper and the note library.</desc>
+  <style>@media (prefers-reduced-motion: reduce) { * { animation: none !important } }</style>
+  <g transform="scale(.943)">
   <style>
     .ground { fill: #1c1917; }
     .panel { fill: #251f1d; }
@@ -31,9 +33,9 @@
   <text class="small muted" x="102" y="102">Barkdown</text>
 
   <g>
-    <text class="label" x="55" y="148">Files</text>
+    <text class="label" x="55" y="148">Pages</text>
     <path class="icon" d="M55 171h5l2 3h8v10H55z"/>
-    <text x="79" y="184">Notes</text>
+    <text x="79" y="184">Notebook</text>
     <path class="rule" d="M62 190v42h10 M62 204h10"/>
     <rect class="inset" x="72" y="191" width="106" height="25" rx="4"/>
     <text class="small" x="81" y="208">Field notes</text>
@@ -73,13 +75,14 @@
   <g>
     <rect class="panel" x="226" y="405" width="326" height="72" rx="7"/>
     <rect class="rule" x="226" y="405" width="326" height="72" rx="7"/>
-    <text class="label" x="244" y="436">Claude Code / Codex</text>
-    <text class="small muted" x="244" y="458">Agent sessions</text>
+    <text class="label" x="244" y="436">Your chosen agent</text>
+    <text class="small muted" x="244" y="458">Chat and editing tools</text>
   </g>
   <g>
     <rect class="panel" x="580" y="405" width="264" height="72" rx="7"/>
     <rect class="rule" x="580" y="405" width="264" height="72" rx="7"/>
-    <text class="label" x="599" y="436">Carried Barkpark runtime</text>
+    <text class="label" x="599" y="436">Local Barkpark</text>
     <text class="small muted" x="599" y="458">Paper editor and local note storage</text>
+  </g>
   </g>
 </svg>

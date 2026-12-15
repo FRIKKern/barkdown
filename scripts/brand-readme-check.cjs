@@ -116,7 +116,7 @@ const title = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\]
 const inlineEnd = new RegExp(`^(?:\\s+${title})?\\s*\\)`);
 const definitionEnd = new RegExp(`^(?:[ \\t]+${title})?[ \\t]*$`);
 
-function markdownImages(source, markdownOnly) {
+function markdownTargets(source, markdownOnly, images) {
   const definitions = new Map();
   for (const match of markdownOnly.matchAll(/^ {0,3}\[((?:\\.|[^\[\]\\\r\n])+)\]:[ \t]*/gm)) {
     const destination = destinationAt(source, match.index + match[0].length);
@@ -129,10 +129,10 @@ function markdownImages(source, markdownOnly) {
   }
 
   const urls = [];
-  const imageSpans = [];
-  for (const match of markdownOnly.matchAll(/!\[/g)) {
-    if (match.index < (imageSpans.at(-1)?.end ?? 0)) continue;
-    const altStart = match.index + 2;
+  const spans = [];
+  for (const match of markdownOnly.matchAll(images ? /!\[/g : /\[/g)) {
+    if (match.index < (spans.at(-1)?.end ?? 0)) continue;
+    const altStart = match.index + match[0].length;
     const altEnd = bracketEnd(markdownOnly, altStart);
     if (altEnd < 0) continue;
     let end = altEnd + 1;
@@ -157,9 +157,9 @@ function markdownImages(source, markdownOnly) {
     }
     if (url === undefined) continue;
     urls.push(unescapeMarkdown(url));
-    imageSpans.push({ start: match.index, end });
+    spans.push({ start: match.index, end });
   }
-  return { urls, imageSpans };
+  return { urls, spans };
 }
 
 function maskImages(text, imageSpans) {
@@ -197,13 +197,14 @@ function localPath(url) {
   return relative;
 }
 
-function isRepositoryFile(root, relative) {
-  const parts = relative.split('/');
+function isRepositoryPath(root, relative, allowDirectory = false) {
+  if (allowDirectory && relative === '.') return true;
+  const parts = (allowDirectory ? relative.replace(/\/$/, '') : relative).split('/');
   let directory = root;
   for (const [i, part] of parts.entries()) {
     // Directory entries enforce exact spelling on case-insensitive filesystems, too.
     const entry = fs.readdirSync(directory, { withFileTypes: true }).find(item => item.name === part);
-    if (i === parts.length - 1) return entry?.isFile();
+    if (i === parts.length - 1) return entry?.isFile() || (allowDirectory && entry?.isDirectory());
     if (!entry?.isDirectory()) return false;
     directory = path.join(directory, part);
   }
@@ -211,7 +212,7 @@ function isRepositoryFile(root, relative) {
 
 function checkReadme(root, readme) {
   const { source, markdownOnly, html, news } = readmeMarkup(readme);
-  const { urls, imageSpans } = markdownImages(source, markdownOnly);
+  const { urls, spans: imageSpans } = markdownTargets(source, markdownOnly, true);
   const $ = cheerio.load(maskImages(html, imageSpans), {}, false);
   $('img[src]').each((_, element) => urls.push($(element).attr('src')));
   $('source[srcset], img[srcset]').each((_, element) => {
@@ -233,9 +234,22 @@ function checkReadme(root, readme) {
     }
     if (!relative || images.has(relative)) continue;
     images.add(relative);
-    if (!isRepositoryFile(root, relative)) problems.push(`Missing local image in README.md: ${relative}`);
+    if (!isRepositoryPath(root, relative)) problems.push(`Missing local image in README.md: ${relative}`);
   }
-  return { problems, images: [...images], links: maskImages(markdownOnly, imageSpans) };
+  // Mask images first so an outer [![alt](image)](link) still contributes its destination.
+  const links = maskImages(markdownOnly, imageSpans);
+  const { urls: hrefs } = markdownTargets(source, links, false);
+  $('a[href]').each((_, element) => hrefs.push($(element).attr('href').trim()));
+  const pictures = $('picture').toArray().map(element => {
+    const picture = $(element);
+    const fallback = picture.children('img');
+    const sources = picture.children('source').toArray().map(node => ({
+      media: $(node).attr('media') || '',
+      urls: srcsetUrls($(node).attr('srcset') || ''),
+    }));
+    return { sources, alt: fallback.attr('alt')?.trim(), src: fallback.attr('src')?.trim(), href: picture.closest('a').attr('href') };
+  });
+  return { problems, images: [...images], links, hrefs, pictures };
 }
 
 function checkBrandSvgs(root) {
@@ -281,4 +295,4 @@ function checkBrandSvgs(root) {
   return problems;
 }
 
-module.exports = { checkReadme, checkBrandSvgs };
+module.exports = { checkReadme, checkBrandSvgs, localPath, isRepositoryPath };

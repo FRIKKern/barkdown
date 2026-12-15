@@ -1,5 +1,6 @@
 # Third-party material
 
+- The README illustration embeds Geist and Geist Mono from The Geist Project Authors under the [SIL Open Font License 1.1](docs/images/brand/fonts/Geist-OFL.txt).
 - Portable previews embed the Lucide UMD icon library from the exact npm version in `package-lock.json`. Its license is reproduced in `preview/LUCIDE-LICENSE.txt`. Build tools and browser test dependencies retain their own installed notices.
 - The desktop renderer bundles Lucide icons separately, at its own locked version in `app/package-lock.json`, under the same ISC license. The renderer build keeps Lucide's `@license` header in `app/renderer/dist/app.js`; the full license text is kept in the installed package (`app/node_modules/lucide/LICENSE`) and is not yet reproduced in the repository. Its text differs from the preview copy, so `preview/LUCIDE-LICENSE.txt` does not cover it.
 - T3 Code is a proposed runtime foundation. No T3 runtime source is included in this initial handoff. Before importing it, retain its MIT license and copyright notice from the selected revision and audit its dependency notices and distribution requirements.
