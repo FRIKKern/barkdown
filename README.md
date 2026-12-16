@@ -90,15 +90,14 @@ Barkdown runs in Electron. Each profile has its own library, and Barkpark handle
 ## News
 
 <!-- news:start -->
+**Tuesday 15 December.** Two merges, both in the README and the news. The README now follows one checklist from a writer’s request to a summary in Paper, and a new check guards its pictures and links on every pull request. No app or release behaviour changed. [The full day](docs/news/2026-12-15.md)
+- **README:** See a Paper edit from request to summary, the Mac and Windows release paths, and the limits of sync and migration. ([#277](https://github.com/FRIKKern/barkdown/pull/277))
+- **News:** Monday’s recap reached the README. ([#278](https://github.com/FRIKKern/barkdown/pull/278))
+
 **Monday 14 December.** At 760 pixels wide or less, the open sidebar now ends above error messages so Try again stays in view. The roadmap separates signed Mac downloads from the Windows installer, which still needs signing and a clean-machine test. [The full day](docs/news/2026-12-14.md)
 - **Sidebar:** The account row stays above a library error, and the sidebar uses the full height when the message clears. ([#272](https://github.com/FRIKKern/barkdown/pull/272))
 - **Installation:** The roadmap records a signed Mac nightly for Apple silicon and Intel. ([#275](https://github.com/FRIKKern/barkdown/pull/275))
 - **Barkpark:** The comparison tests start two add-ons, down from 13. ([#276](https://github.com/FRIKKern/barkdown/pull/276))
-
-**Sunday 13 December.** 25 pull requests merged in Barkdown, and two merge trains brought 24 reviewed changes to main. Across the app, places that showed a raw error or nothing at all now say why and offer Try again: the file explorer, the website tab, the account badge, backlinks, Quick open and the @ picker. Dialogs, work tabs, the chat list, the terminal and the chat transcript now work from the keyboard and with a screen reader, and a profile switch can no longer reload over unsaved typing. All of it is in Sunday’s nightly, 0.6.0-nightly.20261213.1. [The full day](docs/news/2026-12-13.md)
-- **Errors that say why:** See why a folder, page, search, save or delete failed, press Try again, and never be told something landed when Barkdown cannot know. ([#247](https://github.com/FRIKKern/barkdown/pull/247), [#248](https://github.com/FRIKKern/barkdown/pull/248), [#256](https://github.com/FRIKKern/barkdown/pull/256), [#257](https://github.com/FRIKKern/barkdown/pull/257), [#259](https://github.com/FRIKKern/barkdown/pull/259), [#262](https://github.com/FRIKKern/barkdown/pull/262), [#246](https://github.com/FRIKKern/barkdown/pull/246), [#249](https://github.com/FRIKKern/barkdown/pull/249), [#261](https://github.com/FRIKKern/barkdown/pull/261), [#241](https://github.com/FRIKKern/barkdown/pull/241))
-- **Keyboard and screen readers:** Cross the work tabs in one Tab stop, close dialogs back to where you were, and hear toasts, chat replies, goal changes and terminal copies. ([#243](https://github.com/FRIKKern/barkdown/pull/243), [#254](https://github.com/FRIKKern/barkdown/pull/254), [#245](https://github.com/FRIKKern/barkdown/pull/245), [#252](https://github.com/FRIKKern/barkdown/pull/252), [#251](https://github.com/FRIKKern/barkdown/pull/251), [#255](https://github.com/FRIKKern/barkdown/pull/255), [#271](https://github.com/FRIKKern/barkdown/pull/271))
-- **Profile switch, trains and tests:** Switch profiles without losing typed text, add a test without editing a shared line, and read Saturday’s recap. ([#263](https://github.com/FRIKKern/barkdown/pull/263), [#265](https://github.com/FRIKKern/barkdown/pull/265), [#267](https://github.com/FRIKKern/barkdown/pull/267), [#244](https://github.com/FRIKKern/barkdown/pull/244), [#260](https://github.com/FRIKKern/barkdown/pull/260), [#270](https://github.com/FRIKKern/barkdown/pull/270), [#269](https://github.com/FRIKKern/barkdown/pull/269), [#273](https://github.com/FRIKKern/barkdown/pull/273))
 <!-- news:end -->
 
 ## The Barkpark family
