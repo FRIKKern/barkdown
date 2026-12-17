@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const self = path.basename(fileURLToPath(import.meta.url));
@@ -41,82 +42,28 @@ export function workflowRuns(yaml) {
 const namesAsArgument = (text, file) =>
   new RegExp(`(?:^|[\\s'"=])(?:\\.\\.?/)*scripts/${escape(file)}(?=$|[\\s'";&|)\\\\])`, 'm').test(text);
 
-// Splits JavaScript into code tokens: identifiers, punctuation and whole string literals. Comments are dropped;
-// a template with `${` and a regex literal become one opaque token, so text inside any literal is never code.
-const keywordsBeforeRegex = new Set(['return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete', 'void',
-  'throw', 'instanceof', 'yield', 'await']);
-export function jsTokens(source) {
-  const tokens = [], n = source.length;
-  let i = source.startsWith('#!') ? source.indexOf('\n') + 1 || n : 0;
-  const regexMayStart = () => {
-    const last = tokens.at(-1);
-    if (!last) return true;
-    if (last.type === 'id') return keywordsBeforeRegex.has(last.value);
-    if (last.type === 'punct') return !')]}'.includes(last.value);
-    return false;
+// What a script loads, read from its syntax tree (TypeScript's parser, already a root devDependency): modules named
+// by import and export ... from declarations, import() and require(), and file names handed to
+// path.join/resolve(__dirname, '<file>') (scripts/test.cjs starts host-profile.test.mjs that way). A name in a
+// string, template, regex or comment is data, and x.require() is a method, not a load.
+export function scriptLoads(source, fileName = 'script.mjs') {
+  const tree = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+  const modules = new Set(), dirnameFiles = new Set();
+  const text = node => node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : undefined;
+  const visit = node => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && text(node.moduleSpecifier) !== undefined) {
+      modules.add(text(node.moduleSpecifier));
+    } else if (ts.isCallExpression(node)) {
+      const callee = node.expression, [first, second] = node.arguments;
+      const loads = callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require');
+      if (loads && node.arguments.length === 1 && text(first) !== undefined) modules.add(text(first));
+      if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === 'path' &&
+        ['join', 'resolve'].includes(callee.name.text) && node.arguments.length === 2 &&
+        ts.isIdentifier(first) && first.text === '__dirname' && text(second) !== undefined) dirnameFiles.add(text(second));
+    }
+    ts.forEachChild(node, visit);
   };
-  while (i < n) {
-    const c = source[i];
-    if (/\s/.test(c)) { i++; continue; }
-    if (c === '/' && source[i + 1] === '/') { while (i < n && source[i] !== '\n') i++; continue; }
-    if (c === '/' && source[i + 1] === '*') { const end = source.indexOf('*/', i + 2); i = end === -1 ? n : end + 2; continue; }
-    if (c === '"' || c === "'") {
-      let value = '', j = i + 1;
-      for (; j < n && source[j] !== c && source[j] !== '\n'; j++) value += source[j] === '\\' ? source[++j] ?? '' : source[j];
-      tokens.push({ type: 'string', value }); i = j + 1; continue;
-    }
-    if (c === '`') {
-      let value = '', j = i + 1, plain = true;
-      while (j < n && source[j] !== '`') {
-        if (source[j] === '\\') { value += source[j + 1] ?? ''; j += 2; continue; }
-        if (source[j] === '$' && source[j + 1] === '{') {
-          plain = false;
-          let depth = 1; j += 2;
-          while (j < n && depth) {
-            if (source[j] === '\\') j++;
-            else if (source[j] === '{') depth++;
-            else if (source[j] === '}') depth--;
-            j++;
-          }
-          continue;
-        }
-        value += source[j++];
-      }
-      tokens.push(plain ? { type: 'string', value } : { type: 'opaque' }); i = j + 1; continue;
-    }
-    if (c === '/' && regexMayStart()) {
-      let j = i + 1, inClass = false;
-      for (; j < n && source[j] !== '\n'; j++) {
-        if (source[j] === '\\') { j++; continue; }
-        if (source[j] === '[') inClass = true;
-        else if (source[j] === ']') inClass = false;
-        else if (source[j] === '/' && !inClass) break;
-      }
-      j++; while (j < n && /[a-z]/i.test(source[j])) j++;
-      tokens.push({ type: 'opaque' }); i = j; continue;
-    }
-    const word = /^[\w$]+/.exec(source.slice(i, i + 200));
-    if (word) { tokens.push({ type: 'id', value: word[0] }); i += word[0].length; continue; }
-    tokens.push({ type: 'punct', value: c }); i++;
-  }
-  return tokens;
-}
-
-// What a script loads, read from code tokens only: modules named by import ... from, import '...', import(),
-// require() and export ... from, and file names handed to path.join/resolve(__dirname, '...') (scripts/test.cjs
-// starts host-profile.test.mjs that way). A name inside a string, template, regex or comment is data.
-export function scriptLoads(source) {
-  const t = jsTokens(source), modules = new Set(), dirnameFiles = new Set();
-  const is = (k, type, value) => t[k]?.type === type && (value === undefined || t[k].value === value);
-  const member = k => is(k - 1, 'punct', '.');
-  for (let k = 0; k < t.length; k++) {
-    if (is(k, 'id', 'import') && !member(k) && is(k + 1, 'punct', '(') && is(k + 2, 'string') && is(k + 3, 'punct', ')')) modules.add(t[k + 2].value);
-    if (is(k, 'id', 'import') && !member(k) && is(k + 1, 'string')) modules.add(t[k + 1].value);
-    if (is(k, 'id', 'from') && !member(k) && is(k + 1, 'string')) modules.add(t[k + 1].value);
-    if (is(k, 'id', 'require') && !member(k) && is(k + 1, 'punct', '(') && is(k + 2, 'string') && is(k + 3, 'punct', ')')) modules.add(t[k + 2].value);
-    if (is(k, 'id', 'path') && !member(k) && is(k + 1, 'punct', '.') && (is(k + 2, 'id', 'join') || is(k + 2, 'id', 'resolve')) &&
-      is(k + 3, 'punct', '(') && is(k + 4, 'id', '__dirname') && is(k + 5, 'punct', ',') && is(k + 6, 'string') && is(k + 7, 'punct', ')')) dirnameFiles.add(t[k + 6].value);
-  }
+  visit(tree);
   return { modules, dirnameFiles };
 }
 
@@ -145,11 +92,11 @@ export function unreachedScriptTests(repositoryRoot) {
   const reached = new Set(files.filter(file => entries.some(text => namesAsArgument(text, file))));
   const queue = [...reached].filter(file => file !== self);
   while (queue.length) {
-    const { modules, dirnameFiles } = scriptLoads(fs.readFileSync(path.join(scripts, queue.pop()), 'utf8'));
-    for (const file of files) {
-      if (reached.has(file) || !(modules.has(`./${file}`) || dirnameFiles.has(file))) continue;
-      reached.add(file);
-      if (file !== self) queue.push(file);
+    const file = queue.pop(), { modules, dirnameFiles } = scriptLoads(fs.readFileSync(path.join(scripts, file), 'utf8'), file);
+    for (const sibling of files) {
+      if (reached.has(sibling) || !(modules.has(`./${sibling}`) || dirnameFiles.has(sibling))) continue;
+      reached.add(sibling);
+      if (sibling !== self) queue.push(sibling);
     }
   }
   return files.filter(name => /\.test\.(?:mjs|cjs)$/.test(name) && !reached.has(name)).sort();
@@ -172,7 +119,7 @@ test('workflow commands are run: values only, without comments', () => {
     'node --test\nscripts/folded.test.mjs\n']);
 });
 
-test('script loads are read from code, never from inside strings, templates, regexes or comments', () => {
+test('script loads are read from the syntax tree, never from strings, templates, regexes or comments', () => {
   const none = { modules: new Set(), dirnameFiles: new Set() };
   assert.deepEqual(scriptLoads(`const example = "import('./foo.test.mjs')";`), none);
   assert.deepEqual(scriptLoads("const t = `require('./foo.test.cjs')`, u = `${a} import('./foo.test.mjs')`;"), none);
@@ -180,6 +127,11 @@ test('script loads are read from code, never from inside strings, templates, reg
   assert.deepEqual(scriptLoads("x.require('./foo.test.cjs'); y.import('./foo.test.mjs');"), none);
   assert.deepEqual(scriptLoads(String.raw`const r = /'/; import('./after-regex.test.mjs'); path.resolve(__dirname, 'r.test.mjs');`),
     { modules: new Set(['./after-regex.test.mjs']), dirnameFiles: new Set(['r.test.mjs']) });
+  assert.deepEqual(scriptLoads(String.raw`if (ok) /import('.\/foo.test.mjs')/.test(s); while (x) /require('.\/foo.test.cjs')/.test(s);`), none);
+  assert.deepEqual(scriptLoads('const t = `${"{"}`; import(\'./after-template.test.mjs\');'),
+    { modules: new Set(['./after-template.test.mjs']), dirnameFiles: new Set() });
+  assert.deepEqual(scriptLoads("import a from './a.mjs'; export { b } from './b.mjs'; const c = require(`./c.cjs`);"),
+    { modules: new Set(['./a.mjs', './b.mjs', './c.cjs']), dirnameFiles: new Set() });
 });
 
 test('only live loads and exact arguments from a reached command count', t => {
