@@ -32,7 +32,7 @@ Run each from the repository root with `npm run <command>` (`npm test` for `test
 
 `npm run check` runs these through `check-plan.mjs` and `check:cycle`.
 
-[script-tests-wired.test.mjs](script-tests-wired.test.mjs), run by `npm run check`, fails when a `scripts/*.test.mjs` or `*.test.cjs` file is named by no npm script, workflow or other script, so a new test cannot sit unrun.
+[script-tests-wired.test.mjs](script-tests-wired.test.mjs), run by `npm run check`, fails when a `scripts/*.test.mjs` or `*.test.cjs` file is not wired into `npm run verify` or a workflow: named as `scripts/<file>` on a live (uncommented) command line of an npm script `verify` or a workflow runs, or of a workflow step, or imported by exact name from a script that is. It reads those lines as text and does not prove a step executes.
 
 - [plan.mjs](plan.mjs) loads and validates `docs/plan.json` (IDs, statuses, evidence, dependencies, no cycles) and picks the next ready stage. `plan`, `cycle` and the checks share it.
 - [check-plan.mjs](check-plan.mjs) checks every stage and gate has its acceptance and roadmap entry and in-repo evidence, tests stage selection, then runs `generate-roadmap.mjs --check`.
