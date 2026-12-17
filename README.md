@@ -90,14 +90,12 @@ Barkdown runs in Electron. Each profile has its own library, and Barkpark handle
 ## News
 
 <!-- news:start -->
+**Wednesday 16 December.** One merge, and it was the news: Tuesday’s recap reached the README. No app, release or check changed on Wednesday. [The full day](docs/news/2026-12-16.md)
+- **News:** Tuesday’s recap reached the README. ([#279](https://github.com/FRIKKern/barkdown/pull/279))
+
 **Tuesday 15 December.** Two merges, both in the README and the news. The README now follows one checklist from a writer’s request to a summary in Paper, and a new check guards its pictures and links on every pull request. No app or release behaviour changed. [The full day](docs/news/2026-12-15.md)
 - **README:** See a Paper edit from request to summary, the Mac and Windows release paths, and the limits of sync and migration. ([#277](https://github.com/FRIKKern/barkdown/pull/277))
 - **News:** Monday’s recap reached the README. ([#278](https://github.com/FRIKKern/barkdown/pull/278))
-
-**Monday 14 December.** At 760 pixels wide or less, the open sidebar now ends above error messages so Try again stays in view. The roadmap separates signed Mac downloads from the Windows installer, which still needs signing and a clean-machine test. [The full day](docs/news/2026-12-14.md)
-- **Sidebar:** The account row stays above a library error, and the sidebar uses the full height when the message clears. ([#272](https://github.com/FRIKKern/barkdown/pull/272))
-- **Installation:** The roadmap records a signed Mac nightly for Apple silicon and Intel. ([#275](https://github.com/FRIKKern/barkdown/pull/275))
-- **Barkpark:** The comparison tests start two add-ons, down from 13. ([#276](https://github.com/FRIKKern/barkdown/pull/276))
 <!-- news:end -->
 
 ## The Barkpark family
