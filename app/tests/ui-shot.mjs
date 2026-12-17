@@ -1,3 +1,4 @@
+import './lib/demo-entry.mjs';
 // Visual audit of the chrome: every popup menu, the ask dialog and each settings pane, light and
 // dark, at desktop and narrow widths. Writes PNGs to test-results/ui for a human to look at; it
 // asserts nothing. Uses a throwaway userData folder.

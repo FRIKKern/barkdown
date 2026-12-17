@@ -1,3 +1,4 @@
+import '../app/tests/lib/demo-entry.mjs';
 // The download page's link preview (og:image, 1200 x 630): its headline on Barkdown's dark paper with the line an
 // agent's edit leaves under it. Rendered in Chromium so the page's own typeface is used; the PNG is committed.
 //   node scripts/site-social.mjs
