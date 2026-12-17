@@ -9,6 +9,7 @@ import { assertBrowserAllowed } from '../app/tests/lib/no-browser.mjs';
 
 const mini = 'db98299b-fcf7-4b9c-919c-94c34c583881';
 const parity = '/private/tmp/o2i7parity/barkdown/app/tests/editor-images.live.mjs';
+const shots = 'app/tests/status-shots.mjs';
 const url = new URL('../app/tests/lib/no-browser.mjs', import.meta.url).href;
 
 function fixture(t, id) {
@@ -51,7 +52,7 @@ for (const [host, id] of [['Air', 'e38ca825-bbd8-425e-b189-c3fb0f3d0e69'], ['Stu
     const config = fixture(t, id);
     const renamed = path.join(config.home, 'parity.mjs');
     fs.writeFileSync(renamed, 'await electron' + '.launch({});');
-    for (const file of [parity, 'other.live.mjs', renamed]) {
+    for (const file of [parity, shots, 'other.live.mjs', renamed]) {
       const result = probe(config, file);
       assert.equal(result.status, 1, result.stderr);
       assert.match(result.stderr, /REFUSED: Mac mini only/);
@@ -78,20 +79,39 @@ test('hosted CI without a fleet identity runs live and visual tests through the 
   assert.equal(marked.stdout, '');
 });
 
-test('a missing identity outside Actions or a dedicated demo still waits', t => {
+test('hosted status-shots and other capture scripts reach the ordinary marker check', t => {
+  const config = fixture(t);
+  const marker = path.join(config.home, '.config/fleet/no-browser');
+  fs.mkdirSync(path.dirname(marker), { recursive: true });
+  for (const file of [shots, 'scripts/site-capture.mjs']) {
+    const result = probe(config, file);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), 'allowed');
+    fs.writeFileSync(marker, '');
+    const marked = probe(config, file);
+    assert.equal(marked.status, 1, marked.stderr);
+    assert.match(marked.stderr, /FLEET_NO_BROWSER/);
+    assert.equal(marked.stdout, '');
+    fs.unlinkSync(marker);
+  }
+});
+
+test('a missing identity outside Actions still waits', t => {
   const config = fixture(t);
   assert.equal(probe(config, 'x.live.mjs', 'false').status, 75);
-  assert.equal(probe(config, 'scripts/site-capture.mjs').status, 75);
+  assert.equal(probe(config, shots, 'false').status, 75);
 });
 
 test('Actions cannot turn a missing, busy or unverified Mini lock into marker-only access', t => {
   const config = fixture(t, mini);
   for (const info of [null, 'owner=other\npid=42\n', 'owner=desktop-demo\npid=42\n']) {
     if (info) fs.writeFileSync(path.join(config.lock, 'info'), info);
-    const result = probe(config, parity);
-    // A Mini identity on a non-Mac is invalid. On macOS even a demo lock needs the verifier.
-    assert.equal(result.status, process.platform === 'darwin' ? 75 : 1, result.stderr);
-    assert.equal(result.stdout, '');
+    for (const file of [parity, shots]) {
+      const result = probe(config, file);
+      // A Mini identity on a non-Mac is invalid. On macOS even a demo lock needs the verifier.
+      assert.equal(result.status, process.platform === 'darwin' ? 75 : 1, result.stderr);
+      assert.equal(result.stdout, '');
+    }
   }
 });
 

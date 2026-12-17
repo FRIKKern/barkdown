@@ -8,7 +8,7 @@ import { join } from 'node:path';
 export const DEMO_HOST = 'mac-mini';
 const MINI = 'db98299b-fcf7-4b9c-919c-94c34c583881';
 const LOCK = '/tmp/fleet-visual.lock';
-// These produce demo assets. visual-capture.mjs also runs as an ordinary hosted CI check.
+// Classify capture scripts on every host. Hosted CI still checks ordinary browser markers.
 const DIRECT_CAPTURE = /(?:^|[/\\])(?:site-capture|site-social|app-icon|status-shots(?:-isolated)?|ui-shot|paper-shot)\.mjs$/i;
 const wait = { status: 75, message: 'WAIT: Mac mini only. Run under ~/fleet-ops/demo-route on an available, unlocked Mini with existing permissions. No fallback.' };
 const refused = { status: 1, message: 'REFUSED: Mac mini only. Never Air or Studio.' };
@@ -22,7 +22,7 @@ export function demoDecision({ home = userInfo().homedir, platform = process.pla
   } catch (error) {
     // Only an absent identity on a hosted test runner permits the ordinary marker
     // check. A missing lock or failed verification on a known Mini must still wait.
-    if (error.code === 'ENOENT' && process.env.GITHUB_ACTIONS === 'true' && !DIRECT_CAPTURE.test(process.argv[1] ?? '')) {
+    if (error.code === 'ENOENT' && process.env.GITHUB_ACTIONS === 'true') {
       return { status: 0, route: 'markers' };
     }
     return wait;
