@@ -36,6 +36,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   assert.throws(() => validateAgentGuidance({ ...guidance, texts: { ...guidance.texts, 'docs/NEXT-AGENT.md': '[Old cycle](cycles/old.md)' } }), /current cycle handoff/);
   assert.throws(() => validateAgentGuidance({ ...guidance, texts: { ...guidance.texts, '.claude/skills/plan-followup/SKILL.md': '# Start an old stage' } }), /planning skill/);
   assert.throws(() => validateAgentGuidance({ ...guidance, texts: { ...guidance.texts, 'AGENTS.md': '# Missing routes' } }), /AGENTS.md is missing/);
+  const broken = guidance.texts['AGENTS.md'] + '\n[Stale](docs/CYCLES.md#missing-checkpoint)';
+  assert.throws(() => validateAgentGuidance({ ...guidance, texts: { ...guidance.texts, 'AGENTS.md': broken } }), /missing cycle section.*missing-checkpoint/);
   const complete = { ...cycle, status: 'done', evidence: ['docs/local-only-proof.log'] };
   assert.throws(() => validateAgentGuidance({ ...guidance, cycle: complete, tracked: new Set([cycle.handoff]) }), /not tracked/);
   validateAgentGuidance({ ...guidance, cycle: complete, tracked: new Set([cycle.handoff, 'docs/local-only-proof.log']) });
