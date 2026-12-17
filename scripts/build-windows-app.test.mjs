@@ -2,14 +2,34 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { after, afterEach, test } from 'node:test';
 import { prepareWindowsApp, assertWindowsPackageSources } from './build-windows-app.mjs';
 import { execFileSync } from 'node:child_process';
 import { inventory, programs } from './runtime-postgres-bundle.mjs';
 import { npmSealedSources } from './npm-notices-windows.mjs';
 
+const roots = new Set();
+function cleanup() {
+  for (const root of roots) {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+    roots.delete(root);
+  }
+}
+// Synchronous subprocesses can otherwise starve pending signal callbacks.
+afterEach(() => new Promise(resolve => setImmediate(resolve)));
+after(cleanup);
+process.once('exit', cleanup);
+process.once('uncaughtExceptionMonitor', cleanup);
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    cleanup();
+    process.kill(process.pid, signal);
+  });
+}
+
 function sourceFixture() {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-package-input-'));
+  roots.add(root);
   for (const dir of ['main', 'shared', 'renderer']) fs.mkdirSync(path.join(root, 'app', dir), { recursive: true });
   fs.writeFileSync(path.join(root, 'app/shared/kept.js'), 'tracked source\n');
   fs.writeFileSync(path.join(root, '.gitignore'), '*.log\napp/renderer/dist/\n');
@@ -76,6 +96,7 @@ test('a package directory junction refuses even when its tracked bytes remain eq
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-installer-'));
+  roots.add(root);
   const runtime = path.join(root, 'Runtime spaced ø'), output = path.join(root, 'installer');
   fs.mkdirSync(runtime);
   const pin = 'a'.repeat(40);
