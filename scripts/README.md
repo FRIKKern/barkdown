@@ -32,6 +32,8 @@ Run each from the repository root with `npm run <command>` (`npm test` for `test
 
 `npm run check` runs these through `check-plan.mjs` and `check:cycle`.
 
+[script-tests-wired.test.mjs](script-tests-wired.test.mjs), run by `npm run check`, fails when a `scripts/*.test.mjs` or `*.test.cjs` file is named by no npm script, workflow or other script, so a new test cannot sit unrun.
+
 - [plan.mjs](plan.mjs) loads and validates `docs/plan.json` (IDs, statuses, evidence, dependencies, no cycles) and picks the next ready stage. `plan`, `cycle` and the checks share it.
 - [check-plan.mjs](check-plan.mjs) checks every stage and gate has its acceptance and roadmap entry and in-repo evidence, tests stage selection, then runs `generate-roadmap.mjs --check`.
 - [agent-guidance.mjs](agent-guidance.mjs) checks `CLAUDE.md` stays a thin import of `AGENTS.md`, the entry files route to their targets, `docs/NEXT-AGENT.md` links the current handoff and a done cycle's evidence is tracked. `check-cycle.mjs` calls it.
