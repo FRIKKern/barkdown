@@ -1,5 +1,13 @@
 # Scripts
 
+## Desktop demos
+
+On `mac-mini` only, prefix the entire foreground job with `~/fleet-ops/demo-route --`. For example, from the repository root use `~/fleet-ops/demo-route -- node scripts/site-capture.mjs`. This needs the fleet installation of `demo-route` and `visual-lock`. The same rule covers any screenshot or desktop demo, including browser demos, live Electron runs and nested commands regardless of task name.
+
+The wrapper holds `/tmp/fleet-visual.lock` for one PID. The existing `no.fleet.no-browser-watch` watcher admits descendants of this PID (`allowed-lock`). The [guard](../app/tests/lib/demo-guard.mjs) checks the local Mini identity and asks the fleet gate to verify ancestry, session and permissions. Air and Studio refuse. On WAIT (75), including an unavailable, busy or locked Mini or missing permissions, retry later on Mini only. Never change privacy settings, remove either no-browser marker or disable the watcher.
+
+Ordinary browser tests still honor `/Users/Shared/fleet/no-browser` and `~/.config/fleet/no-browser`. On GitHub Actions runners without a fleet identity, the same markers apply to live, Electron and visual checks, including direct invocations of capture scripts such as `status-shots.mjs`. A known fleet identity takes precedence over the CI flag. Dedicated desktop demos still require the Mini. The offline proof is `node --test scripts/demo-route.test.mjs` in `npm run check`.
+
 ## Root npm commands
 
 Run each from the repository root with `npm run <command>` (`npm test` for `test`).

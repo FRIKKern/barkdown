@@ -21,13 +21,14 @@ const guardUrl = pathToFileURL(path.join(here, 'lib/no-browser.mjs')).href;
 const hereSays = fs.existsSync(NO_BROWSER_MARKERS[0]) ? noBrowserMessage(NO_BROWSER_MARKERS[0]) : NO_BROWSER_MESSAGE;
 const scratch = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'no-browser-test-')));
 
-test('the markers are /Users/Shared/fleet/no-browser, then ~/.config/fleet/no-browser, and the message names the Mac mini and mac-run.sh', () => {
+test('the markers are /Users/Shared/fleet/no-browser, then ~/.config/fleet/no-browser, and the message names the Mini-only demo gate', () => {
   assert.equal(NO_BROWSER_MARKER, path.join(os.homedir(), '.config', 'fleet', 'no-browser'));
   assert.deepEqual(NO_BROWSER_MARKERS, ['/Users/Shared/fleet/no-browser', NO_BROWSER_MARKER]);
   assert.ok(Object.isFrozen(NO_BROWSER_MARKERS));
   assert.match(NO_BROWSER_MESSAGE, /^Nettleseren startes ikke her: maskinen er merket med ~\/\.config\/fleet\/no-browser /);
   assert.match(NO_BROWSER_MESSAGE, /^Nettleseren startes ikke her: /);
-  assert.match(NO_BROWSER_MESSAGE, /zsh ~\/rex-tailscale-setup\/scripts\/mac-run\.sh mac-mini '<kommando>'/);
+  assert.match(NO_BROWSER_MESSAGE, /demo-route kun på Mac mini/);
+  assert.match(NO_BROWSER_MESSAGE, /Ingen reservevert/);
 });
 
 test('with the marker the check refuses with FLEET_NO_BROWSER; without it the check returns', () => {
@@ -51,7 +52,7 @@ test('the machine-wide marker comes first and is named', () => {
       assert.equal(e.code, 'FLEET_NO_BROWSER');
       assert.equal(e.marker, shared);
       assert.ok(e.message.includes(`merket med ${shared} (eierens`), e.message);
-      assert.match(e.message, /mac-run\.sh mac-mini/);
+      assert.match(e.message, /demo-route kun på Mac mini/);
       return true;
     });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -125,7 +126,7 @@ test('on a marked machine the helper refuses every launch before anything starts
     for (const name of ['chromium', 'electron']) {
       assert.equal(out[name].code, 'FLEET_NO_BROWSER', `${name}: ${JSON.stringify(out[name])}`);
       assert.ok(out[name].message.includes(hereSays), `${name} names the Mac mini: ${out[name].message}`);
-      assert.match(out[name].message, /mac-run\.sh/);
+      assert.match(out[name].message, /demo-route/);
     }
     assert.equal(fs.existsSync(stamp), false, 'nothing was started');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }

@@ -1,7 +1,8 @@
+import '../app/tests/lib/demo-entry.mjs';
 // Recordings of the real app for the download page, made with sample content instead of test fixtures. Starts
 // Barkdown from source (no runtime needed: --legacy notes) with a throwaway profile, dark theme and a small sample
 // project, drives it the way a person would, records the window, and writes compact loops to site/media through
-// ffmpeg (same budget as scripts/site-media.mjs). Run on a Mac with a desktop session; outputs are committed.
+// ffmpeg (same budget as scripts/site-media.mjs). Run under demo-route on Mac mini; outputs are committed.
 //   node scripts/site-capture.mjs [settings-storage|goal-new|settings-providers|work-tabs ...]
 import fs from 'node:fs';
 import os from 'node:os';

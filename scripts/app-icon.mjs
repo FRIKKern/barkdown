@@ -1,6 +1,7 @@
+import '../app/tests/lib/demo-entry.mjs';
 // Barkdown's application icon, drawn from the app's own mark (the moss square with a lowercase b in the sidebar).
 // Renders app/build/icon.html in Chromium at 1024 px, then writes what electron-builder reads from app/build:
-// icon.png (1024, also used by the download page) and icon.icns (every macOS size). Run on a Mac after changing
+// icon.png (1024, also used by the download page) and icon.icns (every macOS size). Run under demo-route on Mac mini after changing
 // the drawing; the outputs are committed, so builds need neither the font nor this script.
 //   node scripts/app-icon.mjs
 import fs from 'node:fs';

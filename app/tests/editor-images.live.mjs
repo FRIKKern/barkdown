@@ -1,3 +1,4 @@
+import './lib/demo-entry.mjs';
 import { openFixturePaper } from './lib/paper-fixture.mjs';
 import { connectPaperFixture, paperFixtureScope } from './lib/paper-fixture.mjs';
 // Row 13 (plan #9, with #14): a picture pasted or dropped onto the canvas becomes an image block whose

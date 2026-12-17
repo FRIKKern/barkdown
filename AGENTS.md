@@ -66,6 +66,12 @@ Keep public-facing docs and replies short, direct and calm. Lead with the useful
 
 Use dark-mode screenshots and recordings by default. Light mode needs a specific purpose, such as contrast review, theme comparison or a light-theme bug; say why in the caption. Follow `docs/visual/RULES.md` for capture and evidence requirements.
 
+## Desktop demos (permanent, 17 Dec 2026 at 13:10 CET)
+
+Barkdown demos and all similar screenshot, screen recording or desktop-control demos run **only on Mac mini** (`mac-mini`). This includes windows, focus, mouse and keyboard, across projects and tools, even in a browser. Check the actual payload before dispatch. A task named `parity` running `node app/tests/editor-images.live.mjs` launches Electron. Use the [demo gate](scripts/README.md#desktop-demos) for the whole job.
+
+This rule supersedes previous Air routing and the Mini ban only for demos. Never fall back to Air or Studio. Wait if Mini is unavailable, busy, locked or lacks permissions. Leave the watcher, both no-browser markers and privacy settings untouched. Ordinary browser tests remain off Studio and Mini. Normal coding and MinMacs `mm` + `gui` routing to Air or hosted macOS are unchanged.
+
 ## Visual tripwires
 
 Follow `docs/visual/RULES.md`. App/dependency/capture changes require `visual:capture`, `visual:compare`, actual agent/human image inspection and explicit `visual:approve`, plus behavior tests. Never auto-accept a visual baseline or remove old evidence to pass CI. Review intermediate frames, geometry, narrow layouts and the code-area README changelogs. Keep live Paper evidence distinct from deterministic fixture tours. Existing `shots` freshness rules still apply.

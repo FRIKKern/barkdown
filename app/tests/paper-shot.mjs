@@ -1,3 +1,4 @@
+import './lib/demo-entry.mjs';
 import { openFixturePaper } from './lib/paper-fixture.mjs';
 import { ownedRuntime } from './lib/bp-runner.mjs';
 // Screenshot helper: open the scratch paper in the real window (light and dark) for a visual check.
