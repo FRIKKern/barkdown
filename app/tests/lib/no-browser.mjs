@@ -24,11 +24,11 @@ export const NO_BROWSER_MESSAGE = noBrowserMessage('~/.config/fleet/no-browser')
 // The shared client imports this module before starting anything and calls the
 // guard again for each launch. An ordinary browser never inherits demo permission.
 const demo = isDemoEntry();
-if (demo) requireDemo();
+if (demo) assertBrowserAllowed();
 
 // markerPath: one path or a list; tests pass a temp path. Default: both markers, machine-wide first.
 export function assertBrowserAllowed(markerPath = NO_BROWSER_MARKERS) {
-  if (demo) return requireDemo();
+  if (demo && requireDemo()) return;  // only verified Mini descendants skip the markers
   const markers = Array.isArray(markerPath) ? markerPath : [markerPath];
   const hit = markers.find((m) => existsSync(m));
   if (hit) {

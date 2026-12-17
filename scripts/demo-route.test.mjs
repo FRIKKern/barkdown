@@ -15,37 +15,85 @@ function fixture(t, id) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-route-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   fs.mkdirSync(path.join(home, '.t3/userdata'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.t3/userdata/environment-id'), id);
+  if (id !== undefined) fs.writeFileSync(path.join(home, '.t3/userdata/environment-id'), id);
   const lock = path.join(home, 'fleet-visual.lock');
   fs.mkdirSync(lock);
   return { home, lock, platform: 'darwin' };
 }
 
+// Pass the incident argv to the real startup guard, never to a live suite. Isolate
+// both markers, the account and the lock so a developer's machine cannot affect CI.
+function probe({ home, lock }, file, actions = 'true') {
+  const code = `
+    import fs from 'node:fs';
+    import os from 'node:os';
+    import path from 'node:path';
+    import { syncBuiltinESMExports } from 'node:module';
+    const home = ${JSON.stringify(home)};
+    os.userInfo = () => ({ homedir: home });
+    os.homedir = () => home;
+    const exists = fs.existsSync, read = fs.readFileSync;
+    fs.existsSync = path => path === '/Users/Shared/fleet/no-browser' ? false : exists(path);
+    fs.readFileSync = (file, ...options) => read(file === path.join('/tmp/fleet-visual.lock', 'info')
+      ? ${JSON.stringify(path.join(lock, 'info'))} : file, ...options);
+    syncBuiltinESMExports();
+    const guard = await import(${JSON.stringify(url)});
+    guard.assertBrowserAllowed();
+    console.log('allowed');
+  `;
+  return spawnSync(process.execPath, ['--input-type=module', '-e', code, file], {
+    encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: actions },
+  });
+}
+
 for (const [host, id] of [['Air', 'e38ca825-bbd8-425e-b189-c3fb0f3d0e69'], ['Studio', 'studio']]) {
-  test(host + ' refuses node parity before the live body and Electron even without markers', t => {
-    const { home } = fixture(t, id);
-    // Exercise the real module with the incident argv. Only the account lookup is a fixture.
-    // No actual live suite or GUI library is imported, even if a guard regresses.
-    const code = `
-      import os from 'node:os';
-      import { syncBuiltinESMExports } from 'node:module';
-      os.userInfo = () => ({ homedir: ${JSON.stringify(home)} });
-      syncBuiltinESMExports();
-      const guard = await import(${JSON.stringify(url)});
-      console.log('body');
-      guard.assertBrowserAllowed([]);
-      console.log('started');
-    `;
-    const renamed = path.join(home, 'parity.mjs');
+  test(host + ' refuses node parity and Electron even with GITHUB_ACTIONS=true', t => {
+    const config = fixture(t, id);
+    const renamed = path.join(config.home, 'parity.mjs');
     fs.writeFileSync(renamed, 'await electron' + '.launch({});');
     for (const file of [parity, 'other.live.mjs', renamed]) {
-      const result = spawnSync(process.execPath, ['--input-type=module', '-e', code, file], { encoding: 'utf8' });
+      const result = probe(config, file);
       assert.equal(result.status, 1, result.stderr);
       assert.match(result.stderr, /REFUSED: Mac mini only/);
       assert.equal(result.stdout.trim(), '');
     }
   });
 }
+
+test('hosted CI without a fleet identity runs live and visual tests through the browser markers', t => {
+  const config = fixture(t);
+  const desktop = path.join(config.home, 'run.mjs');
+  fs.writeFileSync(desktop, 'await electron' + '.launch({});');
+  for (const file of ['x.live.mjs', parity, desktop, 'app/tests/visual-capture.mjs']) {
+    const result = probe(config, file);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), 'allowed');
+  }
+  const marker = path.join(config.home, '.config/fleet/no-browser');
+  fs.mkdirSync(path.dirname(marker), { recursive: true });
+  fs.writeFileSync(marker, '');
+  const marked = probe(config, 'x.live.mjs');
+  assert.equal(marked.status, 1);
+  assert.match(marked.stderr, /FLEET_NO_BROWSER/);
+  assert.equal(marked.stdout, '');
+});
+
+test('a missing identity outside Actions or a dedicated demo still waits', t => {
+  const config = fixture(t);
+  assert.equal(probe(config, 'x.live.mjs', 'false').status, 75);
+  assert.equal(probe(config, 'scripts/site-capture.mjs').status, 75);
+});
+
+test('Actions cannot turn a missing, busy or unverified Mini lock into marker-only access', t => {
+  const config = fixture(t, mini);
+  for (const info of [null, 'owner=other\npid=42\n', 'owner=desktop-demo\npid=42\n']) {
+    if (info) fs.writeFileSync(path.join(config.lock, 'info'), info);
+    const result = probe(config, parity);
+    // A Mini identity on a non-Mac is invalid. On macOS even a demo lock needs the verifier.
+    assert.equal(result.status, process.platform === 'darwin' ? 75 : 1, result.stderr);
+    assert.equal(result.stdout, '');
+  }
+});
 
 test('only mac-mini with verified demo ancestry can run while ordinary browsers stay blocked', t => {
   const config = fixture(t, mini);
