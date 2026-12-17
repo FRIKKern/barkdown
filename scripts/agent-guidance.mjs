@@ -11,6 +11,14 @@ export function validateAgentGuidance({ texts, cycle, tracked }) {
   for (const target of ['docs/NEXT-AGENT.md', 'docs/PLAN.md', 'docs/DESIGN-DECISIONS.md', 'docs/ACCEPTANCE.md', 'docs/CYCLES.md', 'docs/visual/RULES.md']) {
     if (!texts['AGENTS.md']?.includes('`' + target + '`')) fail('AGENTS.md is missing its route to ' + target);
   }
+  // The workflow uses plain level-two headings. A valid file alone can still lead to a dead section.
+  const sections = new Set([...texts['docs/CYCLES.md'].matchAll(/^## (.+)$/gm)]
+    .map(([, title]) => title.trim().toLowerCase().replace(/ +/g, '-')));
+  const routes = [...texts['AGENTS.md'].matchAll(/docs\/CYCLES\.md#([^`\s)]*)/g)];
+  if (!routes.length) fail('AGENTS.md has no cycle section routes');
+  for (const [route, section] of routes) {
+    if (!sections.has(section)) fail('AGENTS.md links a missing cycle section: ' + route);
+  }
   for (const target of ['AGENTS.md', 'docs/CYCLES.md', 'docs/plan.json']) {
     if (!texts['.claude/skills/plan-followup/SKILL.md']?.includes('`' + target + '`')) fail('planning skill is missing its route to ' + target);
   }
@@ -28,7 +36,7 @@ export function validateAgentGuidance({ texts, cycle, tracked }) {
 }
 
 export function checkAgentGuidance(cycle) {
-  const files = ['CLAUDE.md', 'AGENTS.md', '.claude/skills/plan-followup/SKILL.md', 'docs/NEXT-AGENT.md'];
+  const files = ['CLAUDE.md', 'AGENTS.md', '.claude/skills/plan-followup/SKILL.md', 'docs/NEXT-AGENT.md', 'docs/CYCLES.md'];
   const texts = Object.fromEntries(files.map(file => [file, fs.readFileSync(root + '/' + file, 'utf8').replace(/\r\n/g, '\n')]));
   const tracked = new Set(execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0'));
   validateAgentGuidance({ texts, cycle, tracked });
