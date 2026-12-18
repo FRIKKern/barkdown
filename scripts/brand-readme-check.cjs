@@ -198,8 +198,10 @@ function localPath(url) {
 }
 
 function isRepositoryPath(root, relative, allowDirectory = false) {
+  // A link to the root can normalize to "./" (from "./" or "docs/../"), not only ".".
+  if (allowDirectory) relative = relative.replace(/\/$/, '');
   if (allowDirectory && relative === '.') return true;
-  const parts = (allowDirectory ? relative.replace(/\/$/, '') : relative).split('/');
+  const parts = relative.split('/');
   let directory = root;
   for (const [i, part] of parts.entries()) {
     // Directory entries enforce exact spelling on case-insensitive filesystems, too.

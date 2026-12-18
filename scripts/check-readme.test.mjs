@@ -48,6 +48,13 @@ test('checks destinations beyond inline Markdown and ignores examples', () => {
   });
 });
 
+test('accepts every spelling of a link to the repository root', () => {
+  for (const href of ['.', '/', './', './#top', 'docs/../', 'docs/..']) {
+    assert.doesNotThrow(() => checkPage(root, page + `[Repository](${href})\n`), href);
+  }
+  assert.throws(() => checkPage(root, page + '[Gone](missing-folder/)\n'), /Missing local link in README\.md: missing-folder\//);
+});
+
 test('the picture has both color sources, a fallback description and an automatic hero link', () => {
   for (const [before, after, why] of [
     ['scheme: dark', 'scheme: other', /missing dark source/],
