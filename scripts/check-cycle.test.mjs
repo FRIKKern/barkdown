@@ -50,3 +50,17 @@ test('cycle section routes use the anchors GitHub gives headings with punctuatio
   for (const anchor of ['local-authority-(windows', 'plan,-then-code', 'plan-then-code-2'])
     assert.throws(() => validateAgentGuidance(guidance(anchor)), /missing cycle section/, anchor);
 });
+
+test('cycle section routes ignore heading-like lines inside fenced code blocks', async () => {
+  const { headingAnchors } = await import('./agent-guidance.mjs');
+  // GitHub renders a fenced "## ..." line as code, so it gets no anchor and does not number a later repeat.
+  const markdown = [
+    '# Cycles', '', '## Plan', '',
+    '```sh', '## Shell comment', '```', '',
+    '  ~~~~markdown', '## Example section', '## Plan', '~~~', '~~~~', '',
+    '``` not a fence because the info string has a ` backtick', '## After inline code', '',
+    '## Plan', '',
+    '````', '## Unclosed fence runs to the end', '```', '## Still code'
+  ].join('\n');
+  assert.deepEqual([...headingAnchors(markdown)], ['plan', 'after-inline-code', 'plan-1']);
+});
