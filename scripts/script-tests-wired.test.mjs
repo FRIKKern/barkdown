@@ -10,8 +10,46 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const self = path.basename(fileURLToPath(import.meta.url));
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// A shell comment starts at `#` at a line start or after whitespace, so `${{ ... }}` and `a#b` stay.
-const shellCode = text => text.split('\n').map(line => line.replace(/(^|\s)#.*$/, '')).join('\n');
+// A shell comment starts at a `#` that begins a word: at a line start or after unquoted, unescaped whitespace.
+// So `${{ ... }}`, `a#b`, `"a #b"`, `'a #b'` and `a\ #b` stay.
+const shellCode = text => text.split('\n').map(line => {
+  let quote = '', wordStart = true;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    let next = false;
+    if (quote) { if (c === quote) quote = ''; else if (c === '\\' && quote === '"') i++; }
+    else if (/\s/.test(c)) next = true;
+    else if (c === '#' && wordStart) return line.slice(0, Math.max(0, i - 1));
+    else if (c === '\\') i++;
+    else if (c === '"' || c === "'") quote = c;
+    wordStart = next;
+  }
+  return line;
+}).join('\n');
+
+// Decode a one-line YAML scalar before handing it to shellCode: plain scalars stop at ` #`, while
+// double- and single-quoted scalars unwrap their outer YAML quotes (and drop any trailing YAML comment).
+const yamlScalar = value => {
+  if (value[0] === '"') {
+    let out = '';
+    for (let i = 1; i < value.length; i++) {
+      if (value[i] === '"') return out;
+      if (value[i] === '\\' && i + 1 < value.length) {
+        const next = value[++i];
+        out += next === 'n' ? '\n' : next === 't' ? '\t' : next;
+      } else out += value[i];
+    }
+  } else if (value[0] === "'") {
+    let out = '';
+    for (let i = 1; i < value.length; i++) {
+      if (value[i] === "'") {
+        if (value[i + 1] === "'") { out += "'"; i++; }
+        else return out;
+      } else out += value[i];
+    }
+  }
+  return value.replace(/(^|\s)#.*$/, '');
+};
 
 // The shell commands of a workflow: each `run:` value, one line or a `|`/`>` block, without its comments.
 // `name:` and every other key are metadata and never run.
@@ -21,7 +59,10 @@ export function workflowRuns(yaml) {
     const key = /^(\s*)(?:-\s+)?run:(?:\s+(.*))?$/.exec(lines[i]);
     if (!key) continue;
     const value = key[2] ?? '';
-    if (!/^[|>][-+0-9]*\s*(?:#.*)?$/.test(value)) { runs.push(shellCode(value)); continue; }
+    if (!/^[|>][-+0-9]*\s*(?:#.*)?$/.test(value)) {
+      runs.push(shellCode(yamlScalar(value)));
+      continue;
+    }
     const block = [];
     let indent = -1;
     for (i++; i < lines.length; i++) {
@@ -117,6 +158,41 @@ test('workflow commands are run: values only, without comments', () => {
   ].join('\n');
   assert.deepEqual(workflowRuns(yaml), ['node --test scripts/one.test.mjs', 'node a.mjs\n\nnode scripts/block.test.mjs',
     'node --test\nscripts/folded.test.mjs\n']);
+});
+
+test('a # inside quotes or after an escaped space does not start a comment in block or YAML-quoted runs', () => {
+  const yaml = [
+    'jobs:', '  a:', '    steps:',
+    '      - run: gh pr comment --body "build #1" && node --test scripts/plain-yaml.test.mjs',
+    '      - run: echo a\\ #b && node scripts/plain-escaped.test.mjs',
+    '      - run: echo "a" # scripts/after-quote.test.mjs',
+    '      - run: "node a.mjs # scripts/dq-comment.test.mjs"',
+    '      - run: "echo \\"a #1\\" && node scripts/dq-real.test.mjs # scripts/dq-dead.test.mjs" # trailing',
+    "      - run: 'node b.mjs # scripts/sq-comment.test.mjs'",
+    "      - run: 'echo ''a #1'' && node scripts/sq-real.test.mjs # scripts/sq-dead.test.mjs' # trailing",
+    '      - run: |',
+    '          gh pr comment --body "build #1" && node --test scripts/double.test.mjs',
+    "          echo 'step # 2'; node scripts/single.test.mjs",
+    '          echo a\\ #b && node scripts/escaped.test.mjs',
+    '          echo "#"',
+    "          node scripts/block.test.mjs # 'scripts/x.test.mjs", ''
+  ].join('\n');
+  assert.deepEqual(workflowRuns(yaml), [
+    'gh pr comment --body "build',
+    'echo a\\',
+    'echo "a"',
+    'node a.mjs',
+    'echo "a #1" && node scripts/dq-real.test.mjs',
+    'node b.mjs',
+    "echo 'a #1' && node scripts/sq-real.test.mjs",
+    [
+      'gh pr comment --body "build #1" && node --test scripts/double.test.mjs',
+      "echo 'step # 2'; node scripts/single.test.mjs",
+      'echo a\\ #b && node scripts/escaped.test.mjs',
+      'echo "#"',
+      'node scripts/block.test.mjs', ''
+    ].join('\n')
+  ]);
 });
 
 test('script loads are read from the syntax tree, never from strings, templates, regexes or comments', () => {
