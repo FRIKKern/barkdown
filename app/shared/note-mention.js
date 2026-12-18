@@ -77,12 +77,15 @@ function resolveMentions(text, ...sources) {
 }
 
 // The label a newly picked note gets: its title, numbered when another note already uses that label here.
+// The number goes inside MAX_LABEL (the title is shortened to make room), because a send cleans every label with
+// mentionLabel again: a longer one would lose its number there and no longer match its token.
 function uniqueLabel(title, ref, records) {
   const base = mentionLabel(title), key = noteKey(ref);
   const taken = label => (records || []).some(r => r && r.label === label && noteKey(r) !== key);
   if (!taken(base)) return base;
-  for (let n = 2; n < 100; n++) if (!taken(`${base} (${n})`)) return `${base} (${n})`;
-  return `${base} (${Date.now()})`;
+  const numbered = n => { const suffix = ` (${n})`; return `${base.slice(0, MAX_LABEL - suffix.length).trim()}${suffix}`; };
+  for (let n = 2; n < 100; n++) if (!taken(numbered(n))) return numbered(n);
+  return numbered(Date.now());
 }
 
 // One read note as dispatched: { title, id, source, paperOwner, text } or { ..., missing: true }.

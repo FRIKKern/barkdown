@@ -29,6 +29,20 @@ test('resolves picked records once each, draft first, unknown tokens stay text',
   assert.deepEqual(m.normaliseMentions([{ ...plan, source: 'web' }, { id: '' }, plan]).map(r => r.id), [plan.id]);
 });
 
+test('a numbered label for a long shared title still names its own note once sent', () => {
+  // Two notes whose title is longer than a label: the second pick's "(2)" must survive the cleaning a send does
+  // (normaliseMentions/resolveMentions re-cut every label), or its token resolves to nothing and the note is dropped.
+  const title = 'Quarterly planning notes for the whole product team, with every open question listed';
+  const first = { source: 'local', id: 'long-1', title }, second = { source: 'local', id: 'long-2', title };
+  const one = { ...first, label: m.uniqueLabel(title, first, []) };
+  const two = { ...second, label: m.uniqueLabel(title, second, [one]) };
+  assert.notEqual(one.label, two.label);
+  assert.ok(two.label.length <= 80 && two.label.endsWith(' (2)'), two.label);
+  assert.deepEqual(m.normaliseMentions([one, two]).map(r => r.label), [one.label, two.label]);
+  const text = `${m.mentionToken(two.label)} then ${m.mentionToken(one.label)}`;
+  assert.deepEqual(m.resolveMentions(text, [one, two]).map(r => r.id), ['long-2', 'long-1']);
+});
+
 test('builds the dispatch text: two notes fenced before the words, escaping, cap and missing line', () => {
   const words = 'Compare @[Launch plan] with @[Old notes].';
   const text = m.mentionDispatchText(words, [
