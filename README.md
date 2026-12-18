@@ -90,12 +90,13 @@ Barkdown runs in Electron. Each profile has its own library, and Barkpark handle
 ## News
 
 <!-- news:start -->
+**Thursday 17 December.** Five merges, none in the app. npm run check now runs six script tests that nothing ran before, with a guard that catches the next such file, and it passed 157 tests where it passed 147. Desktop and screenshot demos must now start on one dedicated Mac under a shared lock, and installer temp folders are checked to go away even after an interrupt. Wednesday’s recap reached the README. [The full day](docs/news/2026-12-17.md)
+- **Checks and tests:** Six forgotten script tests run, AGENTS.md links to cycle sections that must exist, and 15 installer tests check temp folder clean-up. ([#281](https://github.com/FRIKKern/barkdown/pull/281), [#282](https://github.com/FRIKKern/barkdown/pull/282), [#284](https://github.com/FRIKKern/barkdown/pull/284))
+- **Demos:** Live desktop and capture runs wait for one dedicated Mac instead of starting elsewhere. ([#283](https://github.com/FRIKKern/barkdown/pull/283))
+- **News:** Wednesday’s recap reached the README. ([#280](https://github.com/FRIKKern/barkdown/pull/280))
+
 **Wednesday 16 December.** One merge, and it was the news: Tuesday’s recap reached the README. No app, release or check changed on Wednesday. [The full day](docs/news/2026-12-16.md)
 - **News:** Tuesday’s recap reached the README. ([#279](https://github.com/FRIKKern/barkdown/pull/279))
-
-**Tuesday 15 December.** Two merges, both in the README and the news. The README now follows one checklist from a writer’s request to a summary in Paper, and a new check guards its pictures and links on every pull request. No app or release behaviour changed. [The full day](docs/news/2026-12-15.md)
-- **README:** See a Paper edit from request to summary, the Mac and Windows release paths, and the limits of sync and migration. ([#277](https://github.com/FRIKKern/barkdown/pull/277))
-- **News:** Monday’s recap reached the README. ([#278](https://github.com/FRIKKern/barkdown/pull/278))
 <!-- news:end -->
 
 ## The Barkpark family
