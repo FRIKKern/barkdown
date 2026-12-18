@@ -18,7 +18,8 @@ export function headingAnchors(markdown) {
       continue;
     }
     if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) { fence = marker[1]; continue; }
-    const title = /^## (.+)$/.exec(line)?.[1];
+    // An ATX heading may end in a closing run of #s after a space or tab; it is not part of the heading text.
+    const title = /^## (.+)$/.exec(line)?.[1]?.replace(/(?:^|[ \t]+)#+[ \t]*$/, '');
     if (title === undefined) continue;
     const base = title.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
     let anchor = base;

@@ -64,3 +64,10 @@ test('cycle section routes ignore heading-like lines inside fenced code blocks',
   ].join('\n');
   assert.deepEqual([...headingAnchors(markdown)], ['plan', 'after-inline-code', 'plan-1']);
 });
+
+test('cycle section routes drop the closing #s of a heading, as GitHub does', async () => {
+  const { headingAnchors } = await import('./agent-guidance.mjs');
+  // "## Plan ##" renders as "Plan": the closing run after a space is not heading text. "## C#" keeps its #.
+  const markdown = ['# Cycles', '', '## Plan ##', '', '## Local authority (Windows) ###  ', '', '## C#', '', '## Plan', ''].join('\n');
+  assert.deepEqual([...headingAnchors(markdown)], ['plan', 'local-authority-windows', 'c', 'plan-1']);
+});
