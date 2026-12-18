@@ -43,6 +43,9 @@ const plants = {
   'script byline': { script: parts.script.replace('Barkdown</div>', `${other}</div>`) },
   'script byline by concatenation': { script: `<script>const r=()=>'<div class="bw-byline">'+'${other}'+'</div>';</script>` + parts.script },
   'script attribution branch': { script: parts.script.replace("'Ada is writing…'", `'${other} is writing…'`) },
+  // A regex after a keyword such as return is a regex, so its quote must not swallow the HTML after it.
+  'script byline after a regex after return': { script: `<script>const q=s=>{return /'/.test(s)};const r=()=>'<div class="bw-byline">${other}</div>';</script>` + parts.script },
+  'script byline after a division after a .return property': { script: `<script>const n=a.return / 2;const r=()=>'<div class="bw-byline">${other}</div>';</script>` + parts.script },
 };
 for (const [name, swap] of Object.entries(plants)) {
   const found = problems({ pages: { [PAGE]: page(swap) } });
