@@ -148,7 +148,7 @@ export function bundle(root, output, {head,capture,compare}) {
       try { visit(runsRoot+'/'+run); } catch { /* Keep only the diagnostics that were read safely. */ }
     }
   }
-  const heading=status==='review-ready'?'Visual candidate review â€” not approved':'Visual diagnostics â€” not a review candidate';
+  const heading=status==='review-ready'?'Visual candidate review — not approved':'Visual diagnostics — not a review candidate';
   files.set('README.md',Buffer.from(`# ${heading}
 
 Source: \`${head}\`. Capture: ${capture}; comparison: ${compare}.
