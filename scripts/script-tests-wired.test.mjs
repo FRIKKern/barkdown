@@ -35,7 +35,12 @@ export function workflowRuns(yaml) {
     const key = /^(\s*)(?:-\s+)?run:(?:\s+(.*))?$/.exec(lines[i]);
     if (!key) continue;
     const value = key[2] ?? '';
-    if (!/^[|>][-+0-9]*\s*(?:#.*)?$/.test(value)) { runs.push(shellCode(value)); continue; }
+    if (!/^[|>][-+0-9]*\s*(?:#.*)?$/.test(value)) {
+      // Plain one-line YAML scalars are cut at ` #` by YAML before the shell sees them.
+      const scalar = /^["']/.test(value) ? value : value.replace(/(^|\s)#.*$/, '');
+      runs.push(shellCode(scalar));
+      continue;
+    }
     const block = [];
     let indent = -1;
     for (i++; i < lines.length; i++) {
@@ -133,21 +138,30 @@ test('workflow commands are run: values only, without comments', () => {
     'node --test\nscripts/folded.test.mjs\n']);
 });
 
-test('a # inside quotes or after an escaped space does not start a comment', () => {
+test('a # inside quotes or after an escaped space does not start a comment in block runs', () => {
   const yaml = [
     'jobs:', '  a:', '    steps:',
-    '      - run: gh pr comment --body "build #1" && node --test scripts/double.test.mjs',
-    "      - run: echo 'step # 2'; node scripts/single.test.mjs",
-    '      - run: echo a\\ #b && node scripts/escaped.test.mjs',
+    '      - run: gh pr comment --body "build #1" && node --test scripts/plain-yaml.test.mjs',
+    '      - run: echo a\\ #b && node scripts/plain-escaped.test.mjs',
     '      - run: echo "a" # scripts/after-quote.test.mjs',
-    '      - run: |', '          echo "#"', "          node scripts/block.test.mjs # 'scripts/x.test.mjs", ''
+    '      - run: |',
+    '          gh pr comment --body "build #1" && node --test scripts/double.test.mjs',
+    "          echo 'step # 2'; node scripts/single.test.mjs",
+    '          echo a\\ #b && node scripts/escaped.test.mjs',
+    '          echo "#"',
+    "          node scripts/block.test.mjs # 'scripts/x.test.mjs", ''
   ].join('\n');
   assert.deepEqual(workflowRuns(yaml), [
-    'gh pr comment --body "build #1" && node --test scripts/double.test.mjs',
-    "echo 'step # 2'; node scripts/single.test.mjs",
-    'echo a\\ #b && node scripts/escaped.test.mjs',
+    'gh pr comment --body "build',
+    'echo a\\',
     'echo "a"',
-    'echo "#"\nnode scripts/block.test.mjs\n'
+    [
+      'gh pr comment --body "build #1" && node --test scripts/double.test.mjs',
+      "echo 'step # 2'; node scripts/single.test.mjs",
+      'echo a\\ #b && node scripts/escaped.test.mjs',
+      'echo "#"',
+      'node scripts/block.test.mjs', ''
+    ].join('\n')
   ]);
 });
 
