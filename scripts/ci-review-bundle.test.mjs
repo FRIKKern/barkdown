@@ -121,3 +121,12 @@ test('an interrupted artifact write leaves the preparation reusable', t => {
   mock.mock.restore();
   assert.equal(f.pack().status, 'review-ready');
 });
+
+test('the bundle README heading uses a real em dash, not mis-decoded bytes', () => {
+  const heading = directory => fs.readFileSync(path.join(directory, 'README.md'), 'utf8').split('\n', 1)[0];
+  const ready = fixture(); ready.fresh();
+  assert.equal(heading(ready.pack().directory), '# Visual candidate review — not approved');
+  const failure = fixture(); failure.fresh();
+  const diagnostics = bundle(failure.source, failure.out, { head: 'new', capture: 'failure', compare: 'skipped' });
+  assert.equal(heading(diagnostics.directory), '# Visual diagnostics — not a review candidate');
+});
