@@ -7,7 +7,9 @@ export function validateCycle(c, plan = loadPlan()) {
   if (c.version !== 1 || !/^C\d+$/.test(c.id) || !['planned','active','blocked','done'].includes(c.status)) fail('invalid identity/status');
   if (![...plan.stages,...plan.gates].some(s => s.id === c.stage)) fail('unknown parent stage');
   for (const key of ['goal','checkpoint','handoff','nextAction']) if (typeof c[key] !== 'string' || !c[key].trim()) fail('missing ' + key);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(c.checkpoint) || Number.isNaN(Date.parse(c.checkpoint))) fail('invalid checkpoint date');
+  // Date.parse rolls an impossible day over (2026-02-30 is 2 March), so the date must read back unchanged.
+  const checkpoint = new Date(c.checkpoint + 'T00:00:00Z');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(c.checkpoint) || Number.isNaN(checkpoint.getTime()) || checkpoint.toISOString().slice(0, 10) !== c.checkpoint) fail('invalid checkpoint date');
   for (const key of ['scope','acceptance','evidence']) if (!Array.isArray(c[key]) || c[key].some(v => typeof v !== 'string' || !v.trim()) || (key !== 'evidence' && !c[key].length)) fail('invalid ' + key);
   for (const key of ['truthReview','screenshotReview']) if (typeof c[key] !== 'string') fail('missing review field ' + key);
   if (c.status === 'blocked' && !c.reason?.trim()) fail('blocked without reason');
