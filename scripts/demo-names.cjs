@@ -83,7 +83,9 @@ function judge($, out, label, seen) {
 function scriptStrings(code) {
   let out = '', i = 0, mode = 'code', last = '';
   const holes = []; // brace depth of each open ${ ... } inside a template
-  const regexMayStart = () => /^$|[(,=:[!&|?{};+\-*%<>~^]$/.test(last);
+  // `last` is the previous token: one punctuator, or a whole word, so `return /'/` opens a regex, not a string.
+  const regexMayStart = () => /^$|[(,=:[!&|?{};+\-*%<>~^]$/.test(last) ||
+    /^(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/.test(last);
   while (i < code.length) {
     const ch = code[i], next = code[i + 1];
     if (mode === 'code') {
@@ -97,7 +99,7 @@ function scriptStrings(code) {
       if (ch === "'" || ch === '"' || ch === '`') { mode = ch; i++; continue; }
       if (holes.length && ch === '{') holes[holes.length - 1]++;
       if (holes.length && ch === '}') { if (holes[holes.length - 1] === 0) { holes.pop(); mode = '`'; i++; continue; } holes[holes.length - 1]--; }
-      if (!/\s/.test(ch)) last = ch;
+      if (!/\s/.test(ch)) last = /[\w$]/.test(ch) && /[\w$]/.test(code[i - 1] || '') && /[\w$]$/.test(last) ? last + ch : ch;
       i++; continue;
     }
     if (ch === '\\') { out += next ?? ''; i += 2; continue; }
