@@ -14,9 +14,18 @@ const SOURCES = new Set(['barkpark', 'local']);
 // A mention starts the text or follows white space or an opening bracket, so "ann@example.com" is never one.
 const TOKEN = /(^|[\s([{])@\[([^\[\]\r\n]{1,120})\]/g;
 
+// The first `max` UTF-16 code units of `text`, one fewer when the last would be half of a surrogate pair (an
+// emoji cut in two), trimmed of white space at either end.
+function clipLabel(text, max) {
+  let end = Math.min(text.length, max);
+  const code = text.charCodeAt(end - 1);
+  if (end < text.length && code >= 0xd800 && code <= 0xdbff) end--;
+  return text.slice(0, end).trim();
+}
+
 // The text a token shows: the title without brackets or line breaks.
 function mentionLabel(title) {
-  const label = String(title || '').replace(/[\[\]\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL).trim();
+  const label = clipLabel(String(title || '').replace(/[\[\]\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim(), MAX_LABEL);
   return label || 'Untitled';
 }
 const mentionToken = label => `@[${label}]`;
@@ -83,7 +92,7 @@ function uniqueLabel(title, ref, records) {
   const base = mentionLabel(title), key = noteKey(ref);
   const taken = label => (records || []).some(r => r && r.label === label && noteKey(r) !== key);
   if (!taken(base)) return base;
-  const numbered = n => { const suffix = ` (${n})`; return `${base.slice(0, MAX_LABEL - suffix.length).trim()}${suffix}`; };
+  const numbered = n => { const suffix = ` (${n})`; return `${clipLabel(base, MAX_LABEL - suffix.length)}${suffix}`; };
   for (let n = 2; n < 100; n++) if (!taken(numbered(n))) return numbered(n);
   return numbered(Date.now());
 }
