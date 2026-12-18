@@ -51,6 +51,9 @@ function parseDiff(raw) {
   const files = [];
   let file = null;
   let hunk = null;
+  // Lines the current hunk still holds on each side, from its header. A hunk's body is read by these counts,
+  // never by prefix alone: a removed '---' rule or '-- comment' line reads '----' or '--- comment' in the diff.
+  let oldLeft = 0, newLeft = 0;
   for (const line of raw.split('\n')) {
     if (line.startsWith('diff --git')) {
       const quoted = /"b\/((?:[^"\\]|\\.)*)"$/.exec(line);
@@ -63,13 +66,17 @@ function parseDiff(raw) {
     } else if (line.startsWith('Binary files')) {
       file.binary = true;
     } else if (line.startsWith('@@')) {
-      const m = /@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)/.exec(line);
-      hunk = { header: line, oldStart: m ? Number(m[1]) : 0, newStart: m ? Number(m[2]) : 0, context: m ? m[3].trim() : '', lines: [] };
+      const m = /@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)/.exec(line);
+      hunk = { header: line, oldStart: m ? Number(m[1]) : 0, newStart: m ? Number(m[3]) : 0, context: m ? m[5].trim() : '', lines: [] };
+      // An omitted count means one line; a header this cannot read leaves the body to the line prefixes.
+      oldLeft = m ? Number(m[2] ?? 1) : Infinity;
+      newLeft = m ? Number(m[4] ?? 1) : Infinity;
       file.hunks.push(hunk);
-    } else if (hunk && (line.startsWith('+') || line.startsWith('-') || line.startsWith(' '))) {
+    } else if (hunk && (oldLeft > 0 || newLeft > 0) && (line.startsWith('+') || line.startsWith('-') || line.startsWith(' '))) {
       // Git writes a blank context line as ' '; a bare '' is only the text after the final newline.
-      if (line.startsWith('+++') || line.startsWith('---')) continue;
       const kind = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : 'ctx';
+      if (kind !== 'add') oldLeft--;
+      if (kind !== 'del') newLeft--;
       if (kind === 'add') file.additions++;
       if (kind === 'del') file.deletions++;
       hunk.lines.push({ kind, text: line.slice(1) });

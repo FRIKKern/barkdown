@@ -64,3 +64,36 @@ test('a diff\'s final newline adds no blank context line to the last hunk', () =
   assert.equal(lines.length, 2);
   assert.deepEqual(lines.map(line => line.kind), ['del', 'add']);
 });
+
+test('a removed or added line that itself starts with -- or ++ stays in its hunk', () => {
+  const raw = [
+    'diff --git a/note.md b/note.md', 'index 1111111..2222222 100644', '--- a/note.md', '+++ b/note.md',
+    '@@ -1,4 +1,3 @@', ' Title', '----', '--- old comment', '+++ new comment', ' end',
+    'diff --git a/x.c b/x.c', '--- a/x.c', '+++ b/x.c', '@@ -1 +1,2 @@', '-a', '+++i;', '+b', '',
+  ].join('\n');
+  const [note, x] = git.parseDiff(raw);
+  assert.equal(note.path, 'note.md');
+  assert.deepEqual(note.hunks[0].lines.map(line => `${line.kind}:${line.text}`),
+    ['ctx:Title', 'del:---', 'del:-- old comment', 'add:++ new comment', 'ctx:end']);
+  assert.equal(note.deletions, 2);
+  assert.equal(note.additions, 1);
+  assert.deepEqual(x.hunks[0].lines.map(line => `${line.kind}:${line.text}`), ['del:a', 'add:++i;', 'add:b']);
+  assert.equal(x.additions, 2);
+});
+
+test('diff counts a removed Markdown rule as a deletion', async t => {
+  const root = tempFolder('barkdown-git-rule-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const run = args => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+  run(['init', '-q']);
+  run(['config', 'user.email', 'test@example.invalid']);
+  run(['config', 'user.name', 'Test']);
+  fs.writeFileSync(path.join(root, 'note.md'), 'above\n---\nbelow\n');
+  run(['add', 'note.md']);
+  run(['commit', '-q', '-m', 'base']);
+  fs.writeFileSync(path.join(root, 'note.md'), 'above\nbelow\n');
+
+  const [file] = (await git.diff(root)).files;
+  assert.equal(file.deletions, 1, 'the removed rule is counted');
+  assert.deepEqual(file.hunks[0].lines.filter(line => line.kind === 'del').map(line => line.text), ['---']);
+});
