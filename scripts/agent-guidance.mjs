@@ -5,9 +5,21 @@ import { root } from './plan.mjs';
 // The anchors GitHub gives the level-two headings of a Markdown file, as github-slugger makes them: lower case,
 // every character but letters, marks, digits, connectors, spaces and hyphens dropped, each space a hyphen, and a
 // repeated heading suffixed -1, -2 and so on. "## Local authority (Windows)" is #local-authority-windows.
+// A "## ..." line inside a fenced code block is code: it gets no anchor and does not number a later repeat.
 export function headingAnchors(markdown) {
   const anchors = new Set(), counts = new Map();
-  for (const [, title] of markdown.matchAll(/^## (.+)$/gm)) {
+  let fence;
+  for (const line of markdown.split(/\r?\n/)) {
+    // CommonMark fences: up to three spaces, then three or more backticks or tildes. A backtick fence's info string
+    // has no backtick; the closing fence uses the same character, is at least as long and has nothing after it.
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
+      continue;
+    }
+    if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) { fence = marker[1]; continue; }
+    const title = /^## (.+)$/.exec(line)?.[1];
+    if (title === undefined) continue;
     const base = title.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
     let anchor = base;
     while (anchors.has(anchor)) { counts.set(base, (counts.get(base) ?? 0) + 1); anchor = `${base}-${counts.get(base)}`; }
