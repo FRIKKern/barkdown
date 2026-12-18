@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { checkEvidenceLink, checkPlanRecords } from './check-plan.mjs';
+import { migrationProgress, validateSummaries } from './generate-roadmap.mjs';
 
 test('plan evidence must resolve to an owned file or a valid HTTPS link', t => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-plan-'));
@@ -33,4 +34,16 @@ test('plan checks require stage headings and roadmap rows at the start of a line
   assert.throws(() => checkPlanRecords(plan, 'Example: ' + acceptance, roadmap), /Missing acceptance/);
   assert.throws(() => checkPlanRecords(plan, acceptance, 'Example: ' + roadmap), /Missing roadmap stage/);
   assert.throws(() => checkPlanRecords(plan, acceptance, '| P1 | G1: mentioned only here |'), /Missing roadmap gate/);
+});
+
+test('roadmap item evidence may link a section of an existing file', () => {
+  const stages = ['P1', 'P2', 'P3', 'P4', 'P5'].map((id, i) => ({ id, status: 'todo', acceptance: 'A' + (i + 1) }));
+  const items = evidence => [['done', 'Linked', evidence], ...Array.from({ length: 4 }, () => ['todo', 'Later'])];
+  const summaries = evidence => Object.fromEntries(stages.map(s => [s.id, { reviewedStageStatus: 'todo', items: items(evidence) }]));
+  const files = new Set(['docs/RELEASE.md', ...migrationProgress.map(item => item.evidence.split('#')[0])]);
+  const exists = file => files.has(file);
+  const plan = { stages };
+  assert.doesNotThrow(() => validateSummaries(plan, summaries('docs/RELEASE.md'), exists));
+  assert.doesNotThrow(() => validateSummaries(plan, summaries('docs/RELEASE.md#the-schedule'), exists));
+  assert.throws(() => validateSummaries(plan, summaries('docs/ABSENT.md#the-schedule'), exists), /Missing evidence for Linked/);
 });
