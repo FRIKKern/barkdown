@@ -114,3 +114,20 @@ test('CI collection refuses malformed job envelopes and records and propagates c
   assert.equal(summarize(snapshot).workflows.Verify.finishedJobSeconds, 10);
   assert.deepEqual((await collect('a/b', 'main', 12, async () => [])).runs, []);
 });
+
+test('a re-run measures pre-job delay from its latest attempt, not the original run creation', () => {
+  const rerun = { name: 'Verify', headSha: 'rerun', event: 'push', databaseId: 4, attempt: 2,
+    createdAt: t(0), startedAt: t(30), jobs: [job('completed', 'success', t(33), t(39))] };
+  assert.deepEqual(summarize({ capturedAt: t(40), runs: [rerun] }).workflows.Verify.preJobDelaySeconds, [3]);
+  // A retained snapshot from before startedAt was collected cannot place the attempt; leave it out.
+  const { startedAt: _startedAt, ...older } = rerun;
+  assert.deepEqual(summarize({ capturedAt: t(40), runs: [older] }).workflows.Verify.preJobDelaySeconds, []);
+  // A first attempt still measures from creation.
+  assert.deepEqual(summarize({ capturedAt: t(40), runs: [{ ...rerun, attempt: 1 }] }).workflows.Verify.preJobDelaySeconds, [33]);
+});
+
+test('CI collection asks for the latest attempt start time', async () => {
+  const calls = [];
+  await collect('a/b', 'main', 12, async args => { calls.push(args); return []; });
+  assert.ok(calls[0].at(-1).split(',').includes('startedAt'));
+});
