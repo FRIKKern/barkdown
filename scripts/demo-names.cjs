@@ -99,7 +99,7 @@ function scriptStrings(code) {
       if (ch === "'" || ch === '"' || ch === '`') { mode = ch; i++; continue; }
       if (holes.length && ch === '{') holes[holes.length - 1]++;
       if (holes.length && ch === '}') { if (holes[holes.length - 1] === 0) { holes.pop(); mode = '`'; i++; continue; } holes[holes.length - 1]--; }
-      if (!/\s/.test(ch)) last = /[\w$]/.test(ch) && /[\w$]/.test(code[i - 1] || '') && /[\w$]$/.test(last) ? last + ch : ch;
+      if (!/\s/.test(ch)) last = /[\w$]/.test(ch) ? (last === '.' ? '.' + ch : /[\w$]/.test(code[i - 1] || '') && /[\w$]$/.test(last) ? last + ch : ch) : ch;
       i++; continue;
     }
     if (ch === '\\') { out += next ?? ''; i += 2; continue; }
