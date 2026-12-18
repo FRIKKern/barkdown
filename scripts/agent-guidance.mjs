@@ -2,6 +2,20 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { root } from './plan.mjs';
 
+// The anchors GitHub gives the level-two headings of a Markdown file, as github-slugger makes them: lower case,
+// every character but letters, marks, digits, connectors, spaces and hyphens dropped, each space a hyphen, and a
+// repeated heading suffixed -1, -2 and so on. "## Local authority (Windows)" is #local-authority-windows.
+export function headingAnchors(markdown) {
+  const anchors = new Set(), counts = new Map();
+  for (const [, title] of markdown.matchAll(/^## (.+)$/gm)) {
+    const base = title.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
+    let anchor = base;
+    while (anchors.has(anchor)) { counts.set(base, (counts.get(base) ?? 0) + 1); anchor = `${base}-${counts.get(base)}`; }
+    anchors.add(anchor);
+  }
+  return anchors;
+}
+
 // Structural routing and delivery guards, not semantic instruction compliance.
 export function validateAgentGuidance({ texts, cycle, tracked }) {
   const fail = message => { throw new Error('Agent guidance: ' + message); };
@@ -12,8 +26,7 @@ export function validateAgentGuidance({ texts, cycle, tracked }) {
     if (!texts['AGENTS.md']?.includes('`' + target + '`')) fail('AGENTS.md is missing its route to ' + target);
   }
   // The workflow uses plain level-two headings. A valid file alone can still lead to a dead section.
-  const sections = new Set([...texts['docs/CYCLES.md'].matchAll(/^## (.+)$/gm)]
-    .map(([, title]) => title.trim().toLowerCase().replace(/ +/g, '-')));
+  const sections = headingAnchors(texts['docs/CYCLES.md']);
   const routes = [...texts['AGENTS.md'].matchAll(/docs\/CYCLES\.md#([^`\s)]*)/g)];
   if (!routes.length) fail('AGENTS.md has no cycle section routes');
   for (const [route, section] of routes) {
