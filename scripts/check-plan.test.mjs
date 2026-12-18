@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { checkEvidenceLink, checkPlanRecords } from './check-plan.mjs';
+import { validatePlan } from './plan.mjs';
 import { migrationProgress, validateSummaries } from './generate-roadmap.mjs';
 
 test('plan evidence must resolve to an owned file or a valid HTTPS link', t => {
@@ -48,4 +49,13 @@ test('roadmap item evidence may link a section of an existing file', () => {
   assert.throws(() => validateSummaries(plan, summaries('docs/ABSENT.md#the-schedule'), exists), /Missing evidence for Linked/);
   const existsWithRoot = file => file === '' || files.has(file);
   assert.throws(() => validateSummaries(plan, summaries('#the-schedule'), existsWithRoot), /Missing evidence for Linked/);
+});
+
+test('a blocked stage or gate needs a reason with words in it', () => {
+  const plan = reason => ({ version: 1, goal: 'fixture', gates: [],
+    stages: [{ id: 'X', title: 'first', status: 'blocked', reason, dependsOn: [], issues: [], acceptance: 'A1', evidence: [] }] });
+  assert.doesNotThrow(() => validatePlan(plan('waiting for a signing identity')));
+  for (const reason of [undefined, '', '   ', '\n\t', true, 1, ['waiting']]) {
+    assert.throws(() => validatePlan(plan(reason)), /X is blocked without a reason/, JSON.stringify(reason));
+  }
 });
