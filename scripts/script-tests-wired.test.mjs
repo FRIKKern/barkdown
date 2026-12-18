@@ -27,6 +27,30 @@ const shellCode = text => text.split('\n').map(line => {
   return line;
 }).join('\n');
 
+// Decode a one-line YAML scalar before handing it to shellCode: plain scalars stop at ` #`, while
+// double- and single-quoted scalars unwrap their outer YAML quotes (and drop any trailing YAML comment).
+const yamlScalar = value => {
+  if (value[0] === '"') {
+    let out = '';
+    for (let i = 1; i < value.length; i++) {
+      if (value[i] === '"') return out;
+      if (value[i] === '\\' && i + 1 < value.length) {
+        const next = value[++i];
+        out += next === 'n' ? '\n' : next === 't' ? '\t' : next;
+      } else out += value[i];
+    }
+  } else if (value[0] === "'") {
+    let out = '';
+    for (let i = 1; i < value.length; i++) {
+      if (value[i] === "'") {
+        if (value[i + 1] === "'") { out += "'"; i++; }
+        else return out;
+      } else out += value[i];
+    }
+  }
+  return value.replace(/(^|\s)#.*$/, '');
+};
+
 // The shell commands of a workflow: each `run:` value, one line or a `|`/`>` block, without its comments.
 // `name:` and every other key are metadata and never run.
 export function workflowRuns(yaml) {
@@ -36,9 +60,7 @@ export function workflowRuns(yaml) {
     if (!key) continue;
     const value = key[2] ?? '';
     if (!/^[|>][-+0-9]*\s*(?:#.*)?$/.test(value)) {
-      // Plain one-line YAML scalars are cut at ` #` by YAML before the shell sees them.
-      const scalar = /^["']/.test(value) ? value : value.replace(/(^|\s)#.*$/, '');
-      runs.push(shellCode(scalar));
+      runs.push(shellCode(yamlScalar(value)));
       continue;
     }
     const block = [];
@@ -138,12 +160,16 @@ test('workflow commands are run: values only, without comments', () => {
     'node --test\nscripts/folded.test.mjs\n']);
 });
 
-test('a # inside quotes or after an escaped space does not start a comment in block runs', () => {
+test('a # inside quotes or after an escaped space does not start a comment in block or YAML-quoted runs', () => {
   const yaml = [
     'jobs:', '  a:', '    steps:',
     '      - run: gh pr comment --body "build #1" && node --test scripts/plain-yaml.test.mjs',
     '      - run: echo a\\ #b && node scripts/plain-escaped.test.mjs',
     '      - run: echo "a" # scripts/after-quote.test.mjs',
+    '      - run: "node a.mjs # scripts/dq-comment.test.mjs"',
+    '      - run: "echo \\"a #1\\" && node scripts/dq-real.test.mjs # scripts/dq-dead.test.mjs" # trailing',
+    "      - run: 'node b.mjs # scripts/sq-comment.test.mjs'",
+    "      - run: 'echo ''a #1'' && node scripts/sq-real.test.mjs # scripts/sq-dead.test.mjs' # trailing",
     '      - run: |',
     '          gh pr comment --body "build #1" && node --test scripts/double.test.mjs',
     "          echo 'step # 2'; node scripts/single.test.mjs",
@@ -155,6 +181,10 @@ test('a # inside quotes or after an escaped space does not start a comment in bl
     'gh pr comment --body "build',
     'echo a\\',
     'echo "a"',
+    'node a.mjs',
+    'echo "a #1" && node scripts/dq-real.test.mjs',
+    'node b.mjs',
+    "echo 'a #1' && node scripts/sq-real.test.mjs",
     [
       'gh pr comment --body "build #1" && node --test scripts/double.test.mjs',
       "echo 'step # 2'; node scripts/single.test.mjs",
