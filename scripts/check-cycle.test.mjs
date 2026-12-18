@@ -27,3 +27,26 @@ test('validateCycle rejects checkpoint dates that do not exist on the calendar',
     assert.throws(() => validateCycle({ ...cycle, checkpoint }), /invalid checkpoint date/, checkpoint);
   for (const checkpoint of ['2024-02-29', '2026-12-31']) assert.doesNotThrow(() => validateCycle({ ...cycle, checkpoint }), checkpoint);
 });
+
+test('cycle section routes use the anchors GitHub gives headings with punctuation', async () => {
+  const { validateAgentGuidance } = await import('./agent-guidance.mjs');
+  const routes = ['docs/NEXT-AGENT.md', 'docs/PLAN.md', 'docs/DESIGN-DECISIONS.md', 'docs/ACCEPTANCE.md', 'docs/CYCLES.md', 'docs/visual/RULES.md']
+    .map(file => '`' + file + '`').join(' ');
+  const guidance = anchor => ({
+    texts: {
+      'CLAUDE.md': '# Claude repository entry\n\n@AGENTS.md\n',
+      'AGENTS.md': `${routes}\n[Section](docs/CYCLES.md#${anchor})\n`,
+      'docs/CYCLES.md': '# Cycles\n\n## Local authority (Windows)\n\n## Plan, then code\n\n## Plan, then code\n',
+      '.claude/skills/plan-followup/SKILL.md': '`AGENTS.md` `docs/CYCLES.md` `docs/plan.json`',
+      'docs/NEXT-AGENT.md': '[Handoff](cycles/now.md)'
+    },
+    cycle: { status: 'active', handoff: 'docs/cycles/now.md', evidence: [] },
+    tracked: new Set()
+  });
+  // GitHub drops the punctuation, so these links open the section.
+  for (const anchor of ['local-authority-windows', 'plan-then-code', 'plan-then-code-1'])
+    assert.doesNotThrow(() => validateAgentGuidance(guidance(anchor)), anchor);
+  // These keep punctuation GitHub drops, or name a repeat that does not exist: dead links.
+  for (const anchor of ['local-authority-(windows', 'plan,-then-code', 'plan-then-code-2'])
+    assert.throws(() => validateAgentGuidance(guidance(anchor)), /missing cycle section/, anchor);
+});
