@@ -72,7 +72,9 @@ export function validateSummaries(plan, labels, exists) {
       for (const [status, label, evidence = group.evidence ?? summary.evidence] of group.items) {
         if (!marks[status]) throw new Error(`Unknown item status: ${status}`);
         if (stage.status === 'done' && status !== 'done') throw new Error(`Accepted stage ${stage.id} has unfinished items`);
-        if (status !== 'todo' && (!evidence || !exists(evidence))) throw new Error(`Missing evidence for ${label}`);
+        // The link may point at a section (docs/RELEASE.md#the-schedule); the file is what must exist.
+        const file = evidence?.split('#')[0];
+        if (status !== 'todo' && (!file || !exists(file))) throw new Error(`Missing evidence for ${label}`);
       }
     }
   }
