@@ -27,7 +27,9 @@ export function summarize(snapshot) {
     const row = workflows.get(run.name);
     row.runs++;
     const starts = run.jobs.map(j => j.started_at).filter(v => typeof v === 'string' && Number.isFinite(Date.parse(v))).sort((a,b) => Date.parse(a)-Date.parse(b));
-    const delay = duration(run.createdAt, starts[0]);
+    // A re-run keeps the run's original createdAt, while filter=latest returns the new attempt's jobs.
+    // Measuring from createdAt would count the earlier attempts and the wait before the re-run as delay.
+    const delay = duration(run.attempt > 1 ? run.startedAt : run.createdAt, starts[0]);
     if (delay !== null) row.preJobDelaySeconds.push(delay);
     for (const job of run.jobs) {
       if (job.status !== 'completed') {
@@ -58,12 +60,12 @@ export function summarize(snapshot) {
   return { capturedAt: snapshot.capturedAt, workflows: Object.fromEntries(workflows),
     pushAndPrCandidates: [...groups.values()].filter(g => g.some(r => r.event === 'push') && g.some(r => r.event === 'pull_request')).map(g => ({ workflow: g[0].name, head: g[0].headSha, runs: g.map(r => ({ id: r.databaseId, event: r.event, url: r.url })) })),
     longestAggregateSteps: [...steps.values()].sort((a,b) => b.seconds-a.seconds).slice(0, 10),
-    limits: ['Job elapsed time includes setup and teardown; it is not CPU time, billed cost or agent idle time.', 'Parallel job durations are summed, not added to delivery latency.', 'Pre-job delay includes scheduling/setup latency, not a measured queue-only interval.', 'Cancelled time and same-head push/PR pairs are investigation candidates, not automatically wasted or equivalent proof.', 'Unfinished jobs are censored observations, not zero-duration successes; missing timestamps are counted separately.', 'Bounded recent-run sample; latest attempt jobs only. No CI result is reused or changed.'] };
+    limits: ['Job elapsed time includes setup and teardown; it is not CPU time, billed cost or agent idle time.', 'Parallel job durations are summed, not added to delivery latency.', 'Pre-job delay includes scheduling/setup latency, not a measured queue-only interval; a re-run is measured from its latest attempt start, or omitted without one.', 'Cancelled time and same-head push/PR pairs are investigation candidates, not automatically wasted or equivalent proof.', 'Unfinished jobs are censored observations, not zero-duration successes; missing timestamps are counted separately.', 'Bounded recent-run sample; latest attempt jobs only. No CI result is reused or changed.'] };
 }
 
 async function gh(args) { return JSON.parse((await exec('gh', args, { maxBuffer: 8 * 1024 * 1024 })).stdout); }
 export async function collect(repo, branch, limit, request = gh) {
-  const runs = await request(['run','list','--repo',repo,'--branch',branch,'--limit',String(limit),'--json','databaseId,name,event,status,conclusion,headSha,createdAt,url,attempt']);
+  const runs = await request(['run','list','--repo',repo,'--branch',branch,'--limit',String(limit),'--json','databaseId,name,event,status,conclusion,headSha,createdAt,startedAt,url,attempt']);
   if (!Array.isArray(runs) || runs.some(run => !Number.isSafeInteger(run?.databaseId) || run.databaseId < 1)) {
     throw Error('Invalid CI run list');
   }
