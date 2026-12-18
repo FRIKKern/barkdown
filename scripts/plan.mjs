@@ -13,7 +13,8 @@ export function validatePlan(plan) {
     if (!item.title || !['todo', 'active', 'blocked', 'done'].includes(item.status)) fail(item.id + ' has invalid title/status');
     if (!Array.isArray(item.evidence) || item.evidence.some(e => typeof e !== 'string' || !e.trim())) fail(item.id + ' has invalid evidence');
     if (item.status === 'done' && !item.evidence.length) fail(item.id + ' is done without evidence');
-    if (item.status === 'blocked' && !item.reason) fail(item.id + ' is blocked without a reason');
+    // A reason is words: "   " or a non-string says nothing about what blocks the item (cycle.mjs asks the same of a blocked cycle).
+    if (item.status === 'blocked' && (typeof item.reason !== 'string' || !item.reason.trim())) fail(item.id + ' is blocked without a reason');
   }
   const stages = new Map(plan.stages.map(s => [s.id, s]));
   for (const stage of plan.stages) {
