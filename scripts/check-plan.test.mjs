@@ -46,4 +46,6 @@ test('roadmap item evidence may link a section of an existing file', () => {
   assert.doesNotThrow(() => validateSummaries(plan, summaries('docs/RELEASE.md'), exists));
   assert.doesNotThrow(() => validateSummaries(plan, summaries('docs/RELEASE.md#the-schedule'), exists));
   assert.throws(() => validateSummaries(plan, summaries('docs/ABSENT.md#the-schedule'), exists), /Missing evidence for Linked/);
+  const existsWithRoot = file => file === '' || files.has(file);
+  assert.throws(() => validateSummaries(plan, summaries('#the-schedule'), existsWithRoot), /Missing evidence for Linked/);
 });
