@@ -43,5 +43,12 @@
       "file": "editing.d5967065.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
     }
+  ],
+  "uiExemptions": [
+    {
+      "commit": "589e837354b9b9713ef4dfa901f65c621491264d",
+      "reason": "Main-process-only parseDiff hunk line-count fix in app/main/git.js; no renderer or visual change",
+      "date": "2026-12-18"
+    }
   ]
 }
