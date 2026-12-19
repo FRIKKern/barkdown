@@ -51,9 +51,13 @@ function record(base, name, expected) {
   if (expected && (row.bytes !== expected.bytes || row.sha256 !== expected.sha256)) throw Error('Changed notice/payload input: ' + name);
   return { bytes, row };
 }
+// One order on every machine. localeCompare without a locale follows the host's language: a Czech host sorts "ch"
+// after "h" (America/Chicago after America/Hermosillo), so the payload, native and gap rows of a reviewed audit from one
+// machine would not match the same payload on another. English collation is the order audits already have on English hosts.
+const byName = new Intl.Collator('en').compare;
 function walk(base, dir = base) {
   noLinks(dir);
-  return fs.readdirSync(dir, { withFileTypes: true }).sort((a,b) => a.name.localeCompare(b.name)).flatMap(e => {
+  return fs.readdirSync(dir, { withFileTypes: true }).sort((a,b) => byName(a.name, b.name)).flatMap(e => {
     const file = path.join(dir, e.name);
     if (e.isSymbolicLink()) throw Error('Linked payload entry: ' + file);
     if (e.isDirectory()) return walk(base, file);
