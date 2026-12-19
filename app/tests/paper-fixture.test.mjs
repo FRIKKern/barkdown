@@ -108,6 +108,26 @@ test('a tag publish that succeeds at once sends no review and no second publish'
   } finally { await own.close(); }
 });
 
+// Every parity row shares one server and runs in the order tests/parity.mjs lists. A row that registers the tags
+// itself with a bare tag publish gets 428 publish_approval_required. Its paper is then refused 422 unknown_tag
+// until a later row registers the tags through ensureTags (FRIKKern/barkpark#37203: tables, multiblock and opaque
+// went red, images and every row after it went green). So no parity row publishes a tag itself. Each one that
+// publishes a paper first registers the tags through the shared helper.
+test('every parity row registers its fixture tags through ensureTags, never with a bare tag publish', () => {
+  const testsDir = path.join(appDir, 'tests');
+  const rows = [...fs.readFileSync(path.join(testsDir, 'parity.mjs'), 'utf8').matchAll(/'([\w-]+\.live\.mjs)'/g)].map(m => m[1]);
+  assert.ok(rows.length >= 20, `tests/parity.mjs lists its rows (${rows.length})`);
+  const barePublish = /\[\s*['"]doc['"]\s*,\s*['"]publish['"]\s*,\s*['"]tag['"]/;
+  const own = [], unregistered = [];
+  for (const row of rows) {
+    const source = fs.readFileSync(path.join(testsDir, row), 'utf8');
+    if (barePublish.test(source)) own.push(row);
+    if (/['"]bulldocs['"]\s*,\s*['"]publish['"]/.test(source) && !/\bensureTags\(\)/.test(source)) unregistered.push(row);
+  }
+  assert.deepEqual(own, [], 'these parity rows publish a tag without the review and confirmation');
+  assert.deepEqual(unregistered, [], 'these parity rows publish a paper before registering its tags');
+});
+
 test('any other tag publish refusal is reported as before and never approved', { skip: SKIP, timeout: 60_000 }, async () => {
   const own = await barkpark();
   try {

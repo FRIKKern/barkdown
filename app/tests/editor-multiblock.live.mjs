@@ -1,4 +1,4 @@
-import { openFixturePaper } from './lib/paper-fixture.mjs';
+import { openFixturePaper, ensureTags } from './lib/paper-fixture.mjs';
 import { connectPaperFixture } from './lib/paper-fixture.mjs';
 // Row 11 of docs/EDITOR-PARITY.md: multi-block edits across the ops round trip. The continuous canvas gives
 // cross-block selection, copy, paste and undo for free; the ops diff and the echo reconciliation are where the
@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url);
 const SLUG = 'barkdown-editor-multiblock';
 import { runOwned } from './lib/bp-runner.mjs';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
-for (const [id, title] of [['barkdown', 'Barkdown'], ['scratch', 'Scratch']]) { try { runOwned(['doc', 'create-or-replace', 'tag', '--set', `_id=${id}`, '--set', `title=${title}`]); runOwned(['doc', 'publish', 'tag', id]); } catch (e) { console.error(`tag ${id}: ${(e.stdout || e.message).toString().slice(0, 200)}`); } }
+ensureTags(); // a current Barkpark answers a bare tag publish 428 publish_approval_required; the shared helper reviews and confirms it
 const text = value => [{ type: 'text', value }];
 runOwned(['bulldocs', 'publish', SLUG, '--file', '-', '--yes'], JSON.stringify({ slug: SLUG, title: 'Multi-block probe', description: 'Scratch paper for the Barkdown multi-block parity probe; rewritten on every run of tests/editor-multiblock.live.mjs.', tags: [{ tag: 'barkdown', strength: 90, rationale: 'owned by the Barkdown editor suite' }, { tag: 'scratch', strength: 40, rationale: 'disposable test fixture' }], blocks: [
   { type: 'heading', level: 1, text: 'Multi-block probe' },

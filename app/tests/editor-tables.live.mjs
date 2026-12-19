@@ -1,4 +1,4 @@
-import { openFixturePaper } from './lib/paper-fixture.mjs';
+import { openFixturePaper, ensureTags } from './lib/paper-fixture.mjs';
 import { connectPaperFixture } from './lib/paper-fixture.mjs';
 // Row 10 of docs/EDITOR-PARITY.md: tables. What the Tiptap tab gives an author (TableKit: cells you type in,
 // Tab / Shift+Tab between cells, Tab past the last cell adds a row, GFM tables from markdown) the canvas must give
@@ -14,7 +14,7 @@ const SLUG = 'barkdown-editor-tables';
 import { runOwned } from './lib/bp-runner.mjs';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
 // Newer servers run a publish wall: a new paper needs a description and registered, weighted tags.
-for (const [id, title] of [['barkdown', 'Barkdown'], ['scratch', 'Scratch']]) { try { runOwned(['doc', 'create-or-replace', 'tag', '--set', `_id=${id}`, '--set', `title=${title}`]); runOwned(['doc', 'publish', 'tag', id]); } catch (e) { console.error(`tag ${id}: ${(e.stdout || e.message).toString().slice(0, 200)}`); } }
+ensureTags(); // a current Barkpark answers a bare tag publish 428 publish_approval_required; the shared helper reviews and confirms it
 runOwned(['bulldocs', 'publish', SLUG, '--file', '-', '--yes'], JSON.stringify({ slug: SLUG, title: 'Table probe', description: 'Scratch paper for the Barkdown table parity probe; rewritten on every run of tests/editor-tables.live.mjs.', tags: [{ tag: 'barkdown', strength: 90, rationale: 'owned by the Barkdown editor suite' }, { tag: 'scratch', strength: 40, rationale: 'disposable test fixture' }], blocks: [{ type: 'heading', level: 1, text: 'Table probe' }, { type: 'paragraph', content: [{ type: 'text', value: 'Start here.' }] }] }));
 const userData = fixtureFolder('bd-tables-');
 const app = await electron.launch({ executablePath: require('electron'), args: [path.resolve('.'), '--legacy', `--user-data=${userData}`], env: { ...process.env, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: '' } });

@@ -1,4 +1,4 @@
-import { openFixturePaper } from './lib/paper-fixture.mjs';
+import { openFixturePaper, ensureTags } from './lib/paper-fixture.mjs';
 import { connectPaperFixture, paperFixtureScope } from './lib/paper-fixture.mjs';
 // Row 12 of docs/EDITOR-PARITY.md: the opaque set for note content. Barkdown mounts the WHOLE paper in the
 // canvas, so any block the canvas projector cannot dispatch shows the author a read-only bpOpaque chip. This row
@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 const SLUG = 'barkdown-editor-opaque';
 import { runOwned } from './lib/bp-runner.mjs';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
-for (const [id, title] of [['barkdown', 'Barkdown'], ['scratch', 'Scratch']]) { try { runOwned(['doc', 'create-or-replace', 'tag', '--set', `_id=${id}`, '--set', `title=${title}`]); runOwned(['doc', 'publish', 'tag', id]); } catch (e) { console.error(`tag ${id}: ${(e.stdout || e.message).toString().slice(0, 200)}`); } }
+ensureTags(); // a current Barkpark answers a bare tag publish 428 publish_approval_required; the shared helper reviews and confirms it
 const text = value => [{ type: 'text', value }];
 
 // Every block type a note can contain, with the minimal shape the server accepts. The expectation is the canvas
