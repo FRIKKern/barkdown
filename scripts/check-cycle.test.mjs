@@ -273,3 +273,23 @@ test('cycle section routes keep a fence line inside an HTML block as HTML, and a
   ].join('\n');
   assert.deepEqual([...headingAnchors(code)], ['plan', 'checks', 'plan-1']);
 });
+
+test('NEXT-AGENT.md links a handoff outside docs/ up a level, as it resolves from docs/', async () => {
+  const { validateAgentGuidance } = await import('./agent-guidance.mjs');
+  const routes = ['docs/NEXT-AGENT.md', 'docs/PLAN.md', 'docs/DESIGN-DECISIONS.md', 'docs/ACCEPTANCE.md', 'docs/CYCLES.md', 'docs/visual/RULES.md']
+    .map(file => '`' + file + '`').join(' ');
+  const guidance = (handoff, link) => ({
+    texts: {
+      'CLAUDE.md': '# Claude repository entry\n\n@AGENTS.md\n', 'AGENTS.md': `${routes}\n[Plan](docs/CYCLES.md#plan)\n`,
+      'docs/CYCLES.md': '# Cycles\n\n## Plan\n',
+      '.claude/skills/plan-followup/SKILL.md': '`AGENTS.md` `docs/CYCLES.md` `docs/plan.json`', 'docs/NEXT-AGENT.md': `[Handoff](${link})`
+    },
+    cycle: { status: 'active', handoff, evidence: [] }, tracked: new Set()
+  });
+  // From docs/NEXT-AGENT.md these open the handoff.
+  for (const [handoff, link] of [['docs/cycles/now.md', 'cycles/now.md'], ['notes/now.md', '../notes/now.md'], ['HANDOFF.md', '../HANDOFF.md']])
+    assert.doesNotThrow(() => validateAgentGuidance(guidance(handoff, link)), handoff);
+  // These open docs/notes/now.md and docs/HANDOFF.md, not the handoff: dead links.
+  for (const [handoff, link] of [['notes/now.md', 'notes/now.md'], ['HANDOFF.md', 'HANDOFF.md']])
+    assert.throws(() => validateAgentGuidance(guidance(handoff, link)), /current cycle handoff: \.\.\//, handoff);
+});

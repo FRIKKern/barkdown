@@ -189,7 +189,9 @@ export function validateAgentGuidance({ texts, cycle, tracked }) {
   for (const target of ['AGENTS.md', 'docs/CYCLES.md', 'docs/plan.json']) {
     if (!texts['.claude/skills/plan-followup/SKILL.md']?.includes('`' + target + '`')) fail('planning skill is missing its route to ' + target);
   }
-  const handoffTarget = cycle.handoff.replace(/^docs\//, '');
+  // docs/NEXT-AGENT.md links the handoff relative to docs/: one under docs/ drops that prefix, and one elsewhere in the
+  // repository goes up a level first ("notes/C1.md" is "../notes/C1.md"; "notes/C1.md" from docs/ is docs/notes/C1.md).
+  const handoffTarget = cycle.handoff.startsWith('docs/') ? cycle.handoff.slice('docs/'.length) : '../' + cycle.handoff;
   if (!texts['docs/NEXT-AGENT.md']?.includes('](' + handoffTarget + ')')) {
     fail('NEXT-AGENT.md must link the current cycle handoff: ' + handoffTarget);
   }
