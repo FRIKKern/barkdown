@@ -168,3 +168,14 @@ test('an unsupported path or malformed Line table exits nonzero and leaves the o
     assert.deepEqual(fs.readFileSync(file), contents);
   }
 });
+
+test('a path in a chunk the tool cannot rewrite is refused whatever byte precedes it', () => {
+  const account = '/Users/Fíctûre. A-Test/file.ex';
+  // An atom table entry whose length (65) is an ASCII A, and a string table where the previous string ends in a letter.
+  const atom = Buffer.from(account + 'x'.repeat(65 - Buffer.byteLength(account)));
+  for (const [id, body] of [['AtU8', Buffer.concat([size(4, 1), prefixed(1, atom)])], ['StrT', Buffer.from('name' + account)]]) {
+    assert.throws(() => redact(build([[id, body]])), new RegExp(`path in chunk ${id}`));
+  }
+  // A path-like word that is not a home folder still passes, and so does a neutral account.
+  assert.equal(redact(build([['StrT', Buffer.from('name/Users/Shared/x relative/home')]])).replaced, 0);
+});
