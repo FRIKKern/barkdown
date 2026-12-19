@@ -18,6 +18,10 @@ const json = p => JSON.parse(readFile(p));
 const relative = (base, p) => path.relative(base, p).split(path.sep).join('/');
 const OTP = new Set(['asn1', 'compiler', 'crypto', 'inets', 'kernel', 'os_mon', 'public_key', 'runtime_tools', 'sasl', 'ssl', 'stdlib', 'syntax_tools', 'xmerl']);
 const ELIXIR = new Set(['elixir', 'eex', 'iex', 'logger', 'mix', 'ex_unit']);
+// One order on every machine. localeCompare without a locale follows the host's language: a Czech host sorts "ch"
+// after "h" (chacha20 after hpax), so the same runtime would give a reordered audit there. English collation is the
+// order the audit already has on English hosts.
+const byName = new Intl.Collator('en').compare;
 
 function safePath(file) {
   let current = path.resolve(file);
@@ -35,7 +39,7 @@ function readFile(file) {
 }
 function walk(base, dir = base) {
   safePath(dir);
-  return fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap(e => {
+  return fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => byName(a.name, b.name)).flatMap(e => {
     const p = path.join(dir, e.name);
     if (e.isSymbolicLink()) throw Error('Linked payload: ' + p);
     if (e.isDirectory()) return walk(base, p);
@@ -113,7 +117,7 @@ export function auditWindowsNotices({ runtime, checkout, provenance, output }) {
   }
   const gaps = [], applications = [], names = new Set();
   const lib = within(runtime, 'lib');
-  for (const entry of fs.readdirSync(lib, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const entry of fs.readdirSync(lib, { withFileTypes: true }).sort((a, b) => byName(a.name, b.name))) {
     const dir = entry.name;
     const parsed = /^([a-z][a-z0-9_]*)-([0-9][\w.+-]*)$/.exec(dir);
     if (!parsed || !entry.isDirectory()) throw Error('Unrecognized carried application: ' + dir);

@@ -270,3 +270,42 @@ test('the imports audit lists files and dependencies in one order whatever the h
     assert.deepEqual(czech.skipped, order, 'a Czech-language host walks the package in the same order');
   }
 });
+
+// One runtime gives one notice audit, whatever language the machine is set to. A Czech host sorts "ch" after "h", so an
+// order taken from the host's language lists chacha20 after hpax there and before it elsewhere, and a reviewed audit.json
+// (its applications, payload inventory and notice list) no longer matches another machine's.
+test('the notice audit lists applications, payload and notices in one order whatever the host language', () => {
+  const order = ['chacha20', 'hpax'], base = path.join(fixture, 'notice-language');
+  const languageRuntime = path.join(base, 'runtime'), languageTexts = path.join(base, 'texts');
+  write(path.join(languageRuntime, 'barkdown-release.json'), JSON.stringify(release));
+  write(path.join(languageRuntime, 'postgres/license.txt'), 'Original vendor copyright\r\nTerms\r\n');
+  for (const name of ['hpax', 'chacha20']) write(path.join(languageRuntime, `lib/${name}-1.0.0/ebin/${name}.beam`), 'fixture beam');
+  const rows = order.map(name => ({ name, version: '1.0.0', repo: 'fixture/' + name, commit: 'b'.repeat(40), tag: 'v1.0.0',
+    files: [{ path: name + '-LICENSE', sha256: sha(original), bytes: original.length, url: `https://raw.githubusercontent.com/fixture/${name}/${'b'.repeat(40)}/LICENSE` }] }));
+  for (const row of rows) write(path.join(languageTexts, row.files[0].path), original);
+  write(path.join(languageTexts, 'result.json'), JSON.stringify({ results: rows }));
+  // A Hex package with no text of its own takes the retained original, so the notice list follows the application order.
+  for (const name of order) write(path.join(checkout, `api/deps/${name}/hex_metadata.config`),
+    `{<<"name">>,<<"${name}">>}.\n{<<"version">>,<<"1.0.0">>}.\n{<<"GitHub">>,<<"https://github.com/fixture/${name}">>}.\n`);
+  const runIn = locale => {
+    const env = { ...process.env, LC_ALL: locale, LC_COLLATE: locale, LANG: locale };
+    return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+      `import { auditWindowsNotices } from ${JSON.stringify(new URL('./audit-runtime-notices-windows.mjs', import.meta.url).href)};
+       const report = auditWindowsNotices(${JSON.stringify({ runtime: languageRuntime, checkout, provenance: languageTexts, output: path.join(base, 'audit-' + locale) })});
+       console.log(JSON.stringify({ locale: Intl.Collator().resolvedOptions().locale, applications: report.applications.map(app => app.name),
+         payload: report.payload.map(file => file.path), notices: report.notices.map(file => file.path) }));`], { encoding: 'utf8', env }));
+  };
+  const payload = ['barkdown-release.json', ...order.map(name => `lib/${name}-1.0.0/ebin/${name}.beam`), 'postgres/license.txt'];
+  const notices = [...order.map(name => `licenses/retained/${name}-LICENSE`), 'licenses/postgres/license.txt'];
+  const english = runIn('en_US.UTF-8');
+  assert.deepEqual(english.applications, order);
+  assert.deepEqual(english.payload, payload);
+  assert.deepEqual(english.notices, notices);
+  const czech = runIn('cs_CZ.UTF-8');
+  // Windows takes its language from the system, not the environment; there the host's own run above is the check.
+  if (czech.locale.startsWith('cs')) {
+    assert.deepEqual(czech.applications, order, 'a Czech-language host lists the same applications in the same order');
+    assert.deepEqual(czech.payload, payload, 'a Czech-language host inventories the payload in the same order');
+    assert.deepEqual(czech.notices, notices, 'a Czech-language host lists the same notices in the same order');
+  }
+});
