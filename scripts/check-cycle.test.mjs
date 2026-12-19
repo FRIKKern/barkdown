@@ -208,3 +208,29 @@ test('cycle section routes see a setext (underlined) heading, as GitHub does', a
   assert.doesNotThrow(() => validateAgentGuidance(guidance('preflight-checks')));
   assert.throws(() => validateAgentGuidance(guidance('item')), /missing cycle section/);
 });
+
+test('cycle section routes ignore heading-like lines inside an HTML block, as GitHub does', async () => {
+  const { headingAnchors, validateAgentGuidance } = await import('./agent-guidance.mjs');
+  // An open HTML block takes every line up to its end: a comment to "-->", a <details> block to a blank line. GitHub
+  // renders a "## ..." line inside one as HTML, so it gets no anchor and does not number a later repeat. A heading
+  // after the block ends is a heading again.
+  const markdown = [
+    '# Cycles', '', '<!--', '## Plan', '', '## Old section', '-->', '', '<details>', '## Draft', '</details>', '',
+    '<!-- one line -->', '## Plan', '', '## Draft', ''
+  ].join('\n');
+  assert.deepEqual([...headingAnchors(markdown)], ['plan', 'draft']);
+  const routes = ['docs/NEXT-AGENT.md', 'docs/PLAN.md', 'docs/DESIGN-DECISIONS.md', 'docs/ACCEPTANCE.md', 'docs/CYCLES.md', 'docs/visual/RULES.md']
+    .map(file => '`' + file + '`').join(' ');
+  const guidance = anchor => ({
+    texts: {
+      'CLAUDE.md': '# Claude repository entry\n\n@AGENTS.md\n', 'AGENTS.md': `${routes}\n[Section](docs/CYCLES.md#${anchor})\n`,
+      'docs/CYCLES.md': markdown,
+      '.claude/skills/plan-followup/SKILL.md': '`AGENTS.md` `docs/CYCLES.md` `docs/plan.json`', 'docs/NEXT-AGENT.md': '[Handoff](cycles/now.md)'
+    },
+    cycle: { status: 'active', handoff: 'docs/cycles/now.md', evidence: [] }, tracked: new Set()
+  });
+  // #plan opens the live section; a commented-out section and a repeat number that only the comment made are dead links.
+  for (const anchor of ['plan', 'draft']) assert.doesNotThrow(() => validateAgentGuidance(guidance(anchor)), anchor);
+  for (const anchor of ['old-section', 'plan-1', 'draft-1'])
+    assert.throws(() => validateAgentGuidance(guidance(anchor)), /missing cycle section/, anchor);
+});

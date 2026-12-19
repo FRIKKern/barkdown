@@ -98,7 +98,8 @@ const tableDelimiter = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?
 // every character but letters, marks, digits, connectors, spaces and hyphens dropped, each space a hyphen, and a
 // repeated heading suffixed -1, -2 and so on. "## Local authority (Windows)" is #local-authority-windows.
 // Repeats are counted across every heading level, so "## Plan" after "### Plan" is #plan-1; only the level-two
-// anchors are returned. A "#..." line inside a fenced code block is code: it gets no anchor and numbers nothing.
+// anchors are returned. A "#..." line inside a fenced code block is code, and inside an HTML block (a comment, a
+// <details> block) it is HTML: either way it gets no anchor and numbers nothing.
 // A setext heading is a heading too: a paragraph underlined with "-" is level two and with "=" level one, so
 // "Plan" over "----" is #plan. Only a paragraph takes an underline; after a list item, quote, table, HTML block or
 // indented code, or alone, "---" is a thematic break. A multi-line paragraph is one heading, its lines joined.
@@ -124,12 +125,14 @@ export function headingAnchors(markdown) {
       continue;
     }
     if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) { fence = marker[1]; block = null; paragraph = []; continue; }
+    // An open HTML block takes every line up to its end, so a "## ..." line in a comment or a <details> block is HTML:
+    // GitHub gives it no anchor and it numbers nothing.
+    const blank = /^[ \t]*$/.test(line);
+    if (html) { if (html === true ? blank : html.test(line)) html = null; continue; }
     // An ATX heading may start after up to three spaces, and its #s are followed by a space or a tab (four spaces
     // make indented code). It may end in a closing run of #s after a space or tab; that is not part of the text.
     const heading = /^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(line);
     if (heading) add(heading[1].length, heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, ''));
-    const blank = /^[ \t]*$/.test(line);
-    if (html) { if (html === true ? blank : html.test(line)) html = null; continue; }
     if (blank || heading) { block = null; paragraph = []; continue; }
     const indented = indentedCode.test(line);
     const opensHtml = () => {
