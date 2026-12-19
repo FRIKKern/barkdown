@@ -19,7 +19,8 @@ function readExportImage(bytes) {
     const virtualEnd = rva + Math.max(size, virtualSize);
     if (rva < headerSize || virtualEnd > imageSize || virtualEnd > 0x100000000 || (size && offset < headerSize)) throw Error('Invalid PE section bounds');
     if (sections.some(s => rva < s.virtualEnd && s.rva < virtualEnd || size && s.size && offset < s.offset + s.size && s.offset < offset + size)) throw Error('Overlapping PE sections');
-    sections.push({ rva, virtualEnd, size, offset, flags });
+    // Raw bytes past VirtualSize are file-alignment padding, not part of the loaded section.
+    sections.push({ rva, virtualEnd, size: Math.min(size, virtualSize), offset, flags });
   }
   const locate = (rva, length = 1, kind = 'data') => {
     if (!Number.isSafeInteger(rva) || rva < 0 || !Number.isSafeInteger(length) || length <= 0 || rva + length > 0x100000000) throw Error('Invalid PE data address');
