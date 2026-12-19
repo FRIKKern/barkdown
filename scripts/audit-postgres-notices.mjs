@@ -36,8 +36,9 @@ function noLinks(file) {
 }
 function relativeFile(base, name) {
   // Notice paths must also be safe when later copied to Windows. A colon can
-  // name an NTFS alternate data stream rather than a delivered notice file.
-  if (typeof name !== 'string' || !name || name.split('/').some(p => !p || p === '.' || p === '..' || /[\\:<>"|?*\x00-\x1f\x7f]/.test(p) || /[. ]$/.test(p) || /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(p))) throw Error('Unsafe notice path: ' + name);
+  // name an NTFS alternate data stream rather than a delivered notice file, and
+  // Windows opens a device for a reserved name with spaces before an extension ("NUL .txt").
+  if (typeof name !== 'string' || !name || name.split('/').some(p => !p || p === '.' || p === '..' || /[\\:<>"|?*\x00-\x1f\x7f]/.test(p) || /[. ]$/.test(p) || /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)/i.test(p))) throw Error('Unsafe notice path: ' + name);
   const file = path.resolve(base, name);
   if (!contains(base, file) || file === base) throw Error('Escaped notice path: ' + name);
   noLinks(file); return file;
