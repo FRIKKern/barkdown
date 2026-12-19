@@ -9,7 +9,9 @@ import { unusedDestination } from './runtime-postgres-bundle.mjs';
 
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const machines = new Map([[0x8664, 'x64'], [0xaa64, 'arm64'], [0x14c, 'x86']]);
-const debugCrt = name => /^(?:msvcp|msvcr|vcruntime|concrt).*d\.dll$|^ucrtbased\.dll$/i.test(name);
+// A debug name ends in d (msvcp140d, vcruntime140_1d) or carries the d after its version, before a satellite or app
+// suffix: msvcp140d_atomic_wait.dll, msvcp140d_codecvt_ids.dll, vcruntime140d_app.dll (microsoft/STL stl/CMakeLists.txt).
+const debugCrt = name => /^(?:msvcp|msvcr|vcruntime|concrt)(?:.*d|\d+(?:_\d+)?d_\w+)\.dll$|^ucrtbased\.dll$/i.test(name);
 const ordinaryCrt = name => /^(?:msvcp|msvcr|vcruntime|concrt)\d+(?:_[\w]+)?\.dll$/i.test(name);
 const contains = (base, child) => {
   if (process.platform === 'win32') { base = base.toLowerCase(); child = child.toLowerCase(); }
