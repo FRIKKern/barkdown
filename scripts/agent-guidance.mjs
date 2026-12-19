@@ -3,13 +3,17 @@ import { execFileSync } from 'node:child_process';
 import { root } from './plan.mjs';
 
 // GitHub slugs a heading's rendered text: an inline link gives its text, not its destination, so
-// "## See [the plan](PLAN.md)" is #see-the-plan. A code span is literal, so a link written inside one stays as written.
-const inlineLink = /(?<![\\!])\[((?:\\.|[^[\]\\])*)\]\((?:<[^<>\n]*>|(?:\\.|[^()\s\\]|\((?:\\.|[^()\s\\])*\))*)(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?\s*\)/g;
+// "## See [the plan](PLAN.md)" is #see-the-plan. Code spans bind first, as in CommonMark: a code span inside a link's
+// text stays in it ("## See [`plan`](PLAN.md)" is #see-plan), and a link written inside a code span stays literal.
+// So code spans are masked with placeholders, links are replaced by their text, then the spans are put back.
+// A bracket, backtick or bang after an odd run of backslashes is escaped; after an even run it is not.
+const codeSpan = /(?<!(?<!\\)(?:\\\\)*\\)(?<!`)(`+)(?!`)[^]*?(?<!`)\1(?!`)/g;
+const inlineLink = /(?<!(?<!\\)(?:\\\\)*[\\!])\[((?:\\.|[^[\]\\])*)\]\((?:<[^<>\n]*>|(?:\\.|[^()\s\\]|\((?:\\.|[^()\s\\])*\))*)(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?\s*\)/g;
 function headingText(text) {
-  return text.split(/((?<![`\\])(`+)(?!`)[^]*?(?<!`)\2(?!`))/).map((part, i) => {
-    if (i % 3) return i % 3 === 1 ? part : '';
-    return part.replace(inlineLink, '$1');
-  }).join('');
+  const spans = [];
+  return text.replace(codeSpan, span => `\uE000${spans.push(span) - 1}\uE001`)
+    .replace(inlineLink, '$1')
+    .replace(/\uE000(\d+)\uE001/g, (_, i) => spans[i]);
 }
 
 // The anchors GitHub gives the level-two headings of a Markdown file, as github-slugger makes them: lower case,
