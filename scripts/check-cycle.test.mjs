@@ -130,3 +130,19 @@ test('cycle section routes keep a code span in a link and a link in a code span,
     'empty--link', 'pair-ac', 'parens-a'
   ]);
 });
+
+test('cycle section routes slug a heading by the characters its entity references stand for, as GitHub does', async () => {
+  const { headingAnchors } = await import('./agent-guidance.mjs');
+  // GitHub slugs the rendered text, so "## Notes &amp; checks" reads "Notes & checks" and is #notes--checks, not
+  // #notes-amp-checks. Named, decimal and hex references are decoded once. A reference inside a code span, after an
+  // escaping backslash, or with an unknown name stays literal text.
+  const markdown = [
+    '# Cycles', '', '## Notes &amp; checks', '', '## Caf&eacute; rules', '', '## Step&#32;one', '', '## Hex &#x41;BC', '',
+    '## A&nbsp;B', '', '## Twice &amp;amp; once', '', '## Keep `&amp;` in code', '', '## Escaped \\&amp; stays', '',
+    '## Unknown &bogus; name', '', '## Notes & checks', ''
+  ].join('\n');
+  assert.deepEqual([...headingAnchors(markdown)], [
+    'notes--checks', 'café-rules', 'step-one', 'hex-abc', 'ab', 'twice-amp-once',
+    'keep-amp-in-code', 'escaped-amp-stays', 'unknown-bogus-name', 'notes--checks-1'
+  ]);
+});
