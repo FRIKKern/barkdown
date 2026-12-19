@@ -59,5 +59,21 @@ test('a device name with spaces before its extension is refused in the key and t
   for (const expectedKey of ['2026/10/nullable .png', '2026/com10 .png']) assert.equal(validateMediaDeleteIntent({ ...input, expectedKey }).expectedKey, expectedKey);
   // The server-side checks refuse the same names.
   assert.match(mediaDeleteIntentMigrationSql, /lpt\[1-9¹²³\]\) \*\(\[\.\]\|\$\)'\) OR/);
-  assert.match(mediaDeleteIntentMigrationSql, /lpt\[1-9\]\) \*\(\[\.\]\|\$\)'\)\n/);
+  assert.match(mediaDeleteIntentMigrationSql, /lpt\[1-9¹²³\]\) \*\(\[\.\]\|\$\)'\)\n/);
+});
+
+test('every SQL device-name check refuses the same names as the JS check, superscript digits included', () => {
+  const patterns = [...mediaDeleteIntentMigrationSql.matchAll(/s ~\* '([^']+)'/g)].map(m => m[1]);
+  assert.equal(patterns.length, 2, 'one check for root path segments, one for key segments');
+  const names = ['COM¹', 'COM²', 'COM³', 'LPT¹', 'LPT²', 'LPT³', 'com¹ .png', 'lpt³.txt', 'COM² .tar.gz',
+    'NUL', 'com1', 'LPT9 .x', 'com10', 'nullable', 'com⁴', 'lpt0'];
+  const js = name => validateMediaDeleteIntent({ ...input, root: { ...input.root, path: `C:\\${name}\\media` } }) && false;
+  for (const pattern of patterns) {
+    const sqlCheck = new RegExp(pattern, 'i');
+    for (const name of names) {
+      let jsRefuses = false;
+      try { js(name); } catch { jsRefuses = true; }
+      assert.equal(sqlCheck.test(name), jsRefuses, `${pattern} vs JS on ${name}`);
+    }
+  }
 });

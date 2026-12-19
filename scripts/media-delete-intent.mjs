@@ -114,7 +114,7 @@ BEGIN
   IF length(physical_key) NOT BETWEEN 1 AND 4096 OR physical_key !~ '^[ -~]+$' OR
      physical_key ~ '[\\\\:<>"|?*]' OR physical_key LIKE '/%' OR
      EXISTS (SELECT FROM unnest(string_to_array(physical_key,'/')) s
-       WHERE s IN ('','.','..') OR s ~ '[. ]$' OR s ~* '^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *([.]|$)')
+       WHERE s IN ('','.','..') OR s ~ '[. ]$' OR s ~* '^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *([.]|$)')
   THEN RAISE EXCEPTION 'unsafe deletion intent key'; END IF;
   -- Serialize capture with every media table writer for this transaction only.
   -- This lock is NOT a durable address reservation after commit.
