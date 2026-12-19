@@ -77,3 +77,13 @@ test('every SQL device-name check refuses the same names as the JS check, supers
     }
   }
 });
+
+test('year 0000 is refused, since PostgreSQL has no year 0 and the server check would fail', () => {
+  for (const observedAt of ['0000-01-01T00:00:00.000Z', '0000-12-31T23:59:59.999Z']) {
+    assert.throws(() => validateMediaDeleteIntent({ ...input, file: { ...input.file, observedAt } }), /Unsupported file observation/, observedAt);
+    assert.throws(() => prepareMediaDeleteIntentSql({ ...input, file: { ...input.file, observedAt } }), /Unsupported file observation/, observedAt);
+  }
+  assert.throws(() => parsePreparedMediaDeleteIntent({ ...receipt, preparedAt: '0000-06-01T00:00:00.000Z' }, input), /Intent receipt binding differs/);
+  const first = '0001-01-01T00:00:00.000Z';
+  assert.equal(validateMediaDeleteIntent({ ...input, file: { ...input.file, observedAt: first } }).file.observedAt, first);
+});
