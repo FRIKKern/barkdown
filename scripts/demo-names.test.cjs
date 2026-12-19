@@ -46,7 +46,14 @@ const plants = {
   // A regex after a keyword such as return is a regex, so its quote must not swallow the HTML after it.
   'script byline after a regex after return': { script: `<script>const q=s=>{return /'/.test(s)};const r=()=>'<div class="bw-byline">${other}</div>';</script>` + parts.script },
   'script byline after a division after a .return property': { script: `<script>const n=a.return / 2;const r=()=>'<div class="bw-byline">${other}</div>';</script>` + parts.script },
+  // A string's escapes are read as JavaScript reads them, so HTML written with escaped < still opens a place.
+  'script byline written with \\x3c': { script: String.raw`<script>const r=()=>'\x3cdiv class="bw-byline">${other}\x3c/div>';</script>` + parts.script },
+  'script byline written with \\u003c': { script: String.raw`<script>const r=()=>'\u003cdiv class="bw-byline">${other}\u{3c}/div>';</script>` + parts.script },
 };
+// An escaped apostrophe, line break or line continuation is the text a reader sees, not a stray letter.
+const escapedScript = String.raw`<script>const t=()=>'<div class="bw-brand"><span class="bw-mark">b</span>{{demo.first}}\u2019s Barkdown</div>';const b=()=>'<div class="bw-byline"><span class="bw-avatar">b</span>\nBark\
+down</div>';</script>`;
+assert.deepEqual(problems({ pages: { [PAGE]: page({ script: escapedScript }) } }), []);
 for (const [name, swap] of Object.entries(plants)) {
   const found = problems({ pages: { [PAGE]: page(swap) } });
   assert.ok(found.length >= 1, `${name}: not refused`);
