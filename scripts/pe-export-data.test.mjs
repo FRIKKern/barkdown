@@ -26,6 +26,7 @@ refuse('executable-data',b=>b.writeUInt32LE(0x3000,0x480),/non-executable/);
 refuse('pointer-below-base',b=>b.writeBigUInt64LE(1n,0x800),/outside preferred/);
 refuse('pointer-overflow',b=>b.writeBigUInt64LE(0x280000000n,0x800),/outside preferred/);
 refuse('virtual-zero-fill',b=>{b.writeUInt32LE(0x400,0x98+240+40+8);b.writeBigUInt64LE(0x180002300n,0x800);},/not backed/);
+refuse('raw-alignment-padding',b=>b.writeUInt32LE(0x10,0x98+240+40+8),/not backed/);
 refuse('unterminated',b=>b.fill(65,0x700,0x740),/Unterminated/);
 refuse('integer-mismatch',b=>b.writeUInt32LE(10144,0x810),/versions disagree/);
 refuse('non-release-text',b=>b.write('1.1.45-GIT\0',0x700),/version string/);
