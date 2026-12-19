@@ -6,6 +6,12 @@ test('explicit request is immutable and unknown/unsafe paths, identities, region
  for(const change of [v=>v.root='C:\\Owned root\\..\\outside',v=>v.root='c:\\Owned root',v=>v.root='\\\\server\\share',v=>v.root='C:\\Owned root.',v=>v.key='../outside',v=>v.key='inside\\outside',v=>v.key='CON.png',v=>v.key='COM¹.bin',v=>v.key='x:stream',v=>v.region='owned',v=>v.rootIdentity.inode='0',v=>v.rootIdentity.volume='4294967296',v=>v.rootIdentity.inode='18446744073709551616',v=>v.maxBytes=0,v=>v.maxBytes=67108865,v=>v.maxBytes='1',v=>v.extra=true]){const v=structuredClone(request);change(v);assert.throws(()=>validateWindowsFileRequest(v));}
 });
 
+test('device names with spaces before an extension refuse in the key and the root',()=>{
+ for(const key of ['originals/COM1 .png','originals/NUL  .txt','AUX .tar.gz','originals/COM¹ .bin','lpt³ .x','prn .md'])assert.throws(()=>validateWindowsFileRequest({...request,key}),/Reserved native device segment/,key);
+ assert.throws(()=>validateWindowsFileRequest({...request,root:'C:\\CON .d'}),/Reserved native device segment/);
+ for(const key of ['originals/COM1x .png','originals/NULL .txt','originals/com10 .png','originals/lpt0 .png','originals/CON-1.png'])assert.equal(validateWindowsFileRequest({...request,key}).key,key);
+});
+
 test('paused native handle guards ordinary mutations and detects metadata/hardlink changes',{skip:process.platform!=='win32'},async()=>{
  const require=createRequire(import.meta.url),{powershell,systemRoot,systemTool}=require('../app/main/windows-system-tools');
  const control=fs.mkdtempSync(path.join(os.tmpdir(),'Barkdown C103 mutation ')),env={PATH:[systemTool(''),systemRoot()].join(';'),SystemRoot:systemRoot(),WINDIR:systemRoot(),ComSpec:systemTool('cmd.exe'),USERPROFILE:control,APPDATA:control,LOCALAPPDATA:control,TEMP:control,TMP:control};

@@ -16,7 +16,8 @@ export function validateWindowsFileRequest(v) {
   // Reuse conservative physical-key rules for root segments and the supplied key.
   for (const key of [...parts, v.key]) {
     compareMediaObservations({ version: 1, source: { id: 'file-request-validation', platform: 'win32' }, bounds: { maxRows: 1, maxFiles: 1 }, rows: [], files: [{ key, region: v.region, state: 'unsupported', bytes: null, sha256: null, identity: null }] });
-    if (key.split('/').some(s => /^(?:COM|LPT)[¹²³](?:\.|$)/i.test(s))) throw Error('Reserved native device segment');
+    // Windows also opens a device name followed by spaces before an extension or the end ("COM1 .png").
+    if (key.split('/').some(s => /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)/i.test(s))) throw Error('Reserved native device segment');
   }
   for (const field of ['volume', 'inode']) if (typeof v.rootIdentity[field] !== 'string' || v.rootIdentity[field].length > 20 || !/^(0|[1-9]\d*)$/.test(v.rootIdentity[field])) throw Error('Invalid root identity');
   if (BigInt(v.rootIdentity.volume) > 0xffffffffn || BigInt(v.rootIdentity.inode) < 1n || BigInt(v.rootIdentity.inode) > 0xffffffffffffffffn) throw Error('Unsupported root identity');
