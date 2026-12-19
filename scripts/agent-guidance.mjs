@@ -1,19 +1,29 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { root } from './plan.mjs';
+import namedCharacterReferences from './html-named-character-references.cjs';
 
 // GitHub slugs a heading's rendered text: an inline link gives its text, not its destination, so
 // "## See [the plan](PLAN.md)" is #see-the-plan. Code spans bind first, as in CommonMark: a code span inside a link's
 // text stays in it ("## See [`plan`](PLAN.md)" is #see-plan), and a link written inside a code span stays literal.
 // So code spans are masked with placeholders, links are replaced by their text, then the spans are put back.
-// A bracket, backtick or bang after an odd run of backslashes is escaped; after an even run it is not.
+// A bracket, backtick, bang or ampersand after an odd run of backslashes is escaped; after an even run it is not.
+// Entity references outside code spans render as the characters they stand for ("&amp;" is "&"), decoded once
+// as CommonMark does: a known name, or 1-7 decimal or 1-6 hex digits, with 0, surrogates and out-of-range as U+FFFD.
+// They are decoded in the same pass that restores the spans, so neither output is read again.
 const codeSpan = /(?<!(?<!\\)(?:\\\\)*\\)(?<!`)(`+)(?!`)[^]*?(?<!`)\1(?!`)/g;
 const inlineLink = /(?<!(?<!\\)(?:\\\\)*[\\!])\[((?:\\.|[^[\]\\])*)\]\((?:<[^<>\n]*>|(?:\\.|[^()\s\\]|\((?:\\.|[^()\s\\])*\))*)(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?\s*\)/g;
+const spanOrReference = /\uE000(\d+)\uE001|(?<!(?<!\\)(?:\\\\)*\\)&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z][a-zA-Z0-9]*));/g;
 function headingText(text) {
   const spans = [];
   return text.replace(codeSpan, span => `\uE000${spans.push(span) - 1}\uE001`)
     .replace(inlineLink, '$1')
-    .replace(/\uE000(\d+)\uE001/g, (_, i) => spans[i]);
+    .replace(spanOrReference, (reference, span, decimal, hex, name) => {
+      if (span !== undefined) return spans[span];
+      if (name !== undefined) return Object.hasOwn(namedCharacterReferences, name) ? namedCharacterReferences[name] : reference;
+      const codePoint = decimal !== undefined ? Number.parseInt(decimal, 10) : Number.parseInt(hex, 16);
+      return !codePoint || codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF) ? '\uFFFD' : String.fromCodePoint(codePoint);
+    });
 }
 
 // The anchors GitHub gives the level-two headings of a Markdown file, as github-slugger makes them: lower case,
