@@ -148,6 +148,16 @@ assert.equal(dependency('winpty.dll').lackingSameArchitectureCandidate.length, 1
 assert.equal(dependency('vcruntime140.dll').category, 'visual-c-runtime');
 assert.equal(dependency('ucrtbased.dll').category, 'forbidden-debug-crt');
 assert.equal(dependency('msvcrtd.dll').category, 'forbidden-debug-crt');
+// The debug STL satellites and the debug app (UWP) CRT put the d after the version, before a suffix
+// (microsoft/STL stl/CMakeLists.txt: msvcp140${D_SUFFIX}_atomic_wait${VCLIBS_SUFFIX}); their release twins stay ordinary.
+{
+  const debug = ['msvcp140d_atomic_wait.dll', 'MSVCP140D_CODECVT_IDS.dll', 'msvcp140d_app.dll', 'vcruntime140d_app.dll', 'vcruntime140_1d_app.dll', 'msvcp140d_atomic_wait_app.dll', 'concrt140d_app.dll'];
+  const release = ['msvcp140_atomic_wait.dll', 'msvcp140_codecvt_ids.dll', 'msvcp140_app.dll', 'vcruntime140_1_app.dll'];
+  const rows = classifyImports([{ path: 'runtime/bin/probe.exe', arch: 'x64', sha256: 'd'.repeat(64), imports: { direct: [...debug, ...release], delayed: [] } }]);
+  const category = name => rows.find(row => row.name === name.toLowerCase()).category;
+  for (const name of debug) assert.equal(category(name), 'forbidden-debug-crt', name);
+  for (const name of release) assert.equal(category(name), 'visual-c-runtime', name);
+}
 assert.equal(dependency('kernel32.dll').category, 'external-unclassified');
 assert.equal(dependency('api-ms-win-crt-heap-l1-1-0.dll').category, 'windows-api-set');
 assert.equal(dependency('winpty.dll').importers[0].kind, 'delayed');
