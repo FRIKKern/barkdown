@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 import { auditPostgresNotices, parseModuleDeclarations, parsePgxsPrograms } from './audit-postgres-notices.mjs';
 import { readLibxsltIdentity, readIcuToolIdentity } from './pe-export-data.mjs';
 import { libxsltImage, icuToolImage } from './pe-export-fixture.mjs';
@@ -121,4 +122,37 @@ test('case-folded stamp entries cannot stand in for a different physical spellin
     assert.throws(() => auditPostgresNotices(args), /Payload roster differs/);
     assert.equal(fs.existsSync(args.output), false);
   } finally { write(marker, markBytes); }
+});
+
+// One payload gives one audit, whatever language the machine is set to. A Czech host sorts "ch" after "h", so an order
+// taken from the host's language lists the carried America/Chicago zone after America/Hermosillo there and before it
+// elsewhere, and a reviewed audit.json (its payload, native and gap rows) no longer matches another machine's.
+test('the notice audit lists the payload in one order whatever the host language', () => {
+  const zones = ['share/timezone/America/Hermosillo', 'share/timezone/America/Chicago', 'share/timezone/America/Indiana/Knox'];
+  const order = ['share/timezone/America/Chicago', 'share/timezone/America/Hermosillo', 'share/timezone/America/Indiana/Knox'];
+  const marker = path.join(runtime, 'barkdown-postgres.json'), zoneBytes = Buffer.from('TZif fixture');
+  for (const zone of zones) write(path.join(runtime, zone), zoneBytes);
+  const stamped = structuredClone(mark);
+  stamped.files.push(...zones.map(zone => ({ path: zone, bytes: zoneBytes.length, sha256: sha(zoneBytes) })));
+  json(marker, stamped);
+  savePrepared({ ...prepared, postgresMarker: { ...prepared.postgresMarker, sha256: sha(fs.readFileSync(marker)) } });
+  const runIn = locale => {
+    const env = { ...process.env, LC_ALL: locale, LC_COLLATE: locale, LANG: locale };
+    return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+      `import { auditPostgresNotices } from ${JSON.stringify(new URL('./audit-postgres-notices.mjs', import.meta.url).href)};
+       const report = auditPostgresNotices(${JSON.stringify(options('host-language-' + locale))});
+       console.log(JSON.stringify({ locale: Intl.Collator().resolvedOptions().locale,
+         zones: report.payload.map(row => row.path).filter(file => file.startsWith('share/timezone/')) }));`],
+      { encoding: 'utf8', env }));
+  };
+  try {
+    assert.deepEqual(runIn('en_US.UTF-8').zones, order);
+    const czech = runIn('cs_CZ.UTF-8');
+    // Windows takes its language from the system, not the environment; there the host's own run above is the check.
+    if (czech.locale.startsWith('cs')) assert.deepEqual(czech.zones, order, 'a Czech-language host lists the payload in the same order');
+  } finally {
+    for (const zone of zones) fs.rmSync(path.join(runtime, zone));
+    fs.rmSync(path.join(runtime, 'share'), { recursive: true });
+    write(marker, markBytes); savePrepared(prepared);
+  }
 });
