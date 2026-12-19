@@ -79,3 +79,11 @@ test('cycle section routes number a repeat after a heading of any level, as GitH
   const markdown = ['# Cycles', '', '## Plan', '', '### Checks', '', '## Checks', '', '## Cycles', '', '#### Plan ##', '', '## Plan', ''].join('\n');
   assert.deepEqual([...headingAnchors(markdown)], ['plan', 'checks-1', 'cycles-1', 'plan-2']);
 });
+
+test('cycle section routes see a heading indented up to three spaces or opened with a tab, as GitHub does', async () => {
+  const { headingAnchors } = await import('./agent-guidance.mjs');
+  // CommonMark opens an ATX heading after up to three spaces, with a space or a tab after the #s, so GitHub gives
+  // "   ## Checks" and "##<tab>Plan" anchors and numbers repeats after them. Four spaces make indented code.
+  const markdown = ['# Cycles', '', '## Plan', '', '   ## Checks', '', '##\tPlan', '', '    ## Code, not a heading', '', '## Plan', ''].join('\n');
+  assert.deepEqual([...headingAnchors(markdown)], ['plan', 'checks', 'plan-1', 'plan-2']);
+});
