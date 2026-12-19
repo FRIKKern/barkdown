@@ -48,3 +48,16 @@ test('intent timestamps are exact ISO text and invalid dates stay validation err
     assert.throws(() => validateMediaDeleteIntent({ ...input, file: { ...input.file, observedAt } }), /Unsupported file observation/);
   }
 });
+
+test('a device name with spaces before its extension is refused in the key and the root', () => {
+  for (const expectedKey of ['2026/10/NUL .png', 'con  .txt', '2026/Lpt1 .tar.gz']) {
+    assert.throws(() => validateMediaDeleteIntent({ ...input, expectedKey }), /Unsafe physical key/, expectedKey);
+  }
+  for (const path of ['C:\\media\\aux .d', 'C:\\COM¹ .x\\media']) {
+    assert.throws(() => validateMediaDeleteIntent({ ...input, root: { ...input.root, path } }), /Unsupported root path/, path);
+  }
+  for (const expectedKey of ['2026/10/nullable .png', '2026/com10 .png']) assert.equal(validateMediaDeleteIntent({ ...input, expectedKey }).expectedKey, expectedKey);
+  // The server-side checks refuse the same names.
+  assert.match(mediaDeleteIntentMigrationSql, /lpt\[1-9¹²³\]\) \*\(\[\.\]\|\$\)'\) OR/);
+  assert.match(mediaDeleteIntentMigrationSql, /lpt\[1-9\]\) \*\(\[\.\]\|\$\)'\)\n/);
+});

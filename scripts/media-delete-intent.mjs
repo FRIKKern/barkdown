@@ -4,6 +4,8 @@ import { observationKey, compareMediaObservations } from './media-ownership-obse
 // Internal, unadopted preparation primitive. It never removes a row, document
 // or file, nor grants deletion/recovery authority. The caller owns the database
 // connection, transaction and trust in the supplied native observation.
+// Windows opens a device for these names, also with spaces before an extension ("NUL .png").
+const device = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function exact(value, fields) {
   if (!value || Object.getPrototypeOf(value) !== Object.prototype ||
@@ -27,12 +29,13 @@ export function validateMediaDeleteIntent(input) {
   // display names and root paths are retained; arbitrary imported key aliases
   // require a separately proven reservation/normalization contract.
   if (!/^[\x20-\x7e]+$/.test(input.expectedKey)) throw Error('Imported non-ASCII key is unsupported');
+  if (input.expectedKey.split('/').some(s => device.test(s))) throw Error('Unsafe physical key');
   exact(input.root, ['path', 'device', 'inode']);
   const root = input.root.path;
   if (typeof root !== 'string' || root.length > 4096 || !root.isWellFormed() ||
       !/^[A-Z]:\\/.test(root) || /[\x00-\x1f\x7f<>"|?*]/.test(root) ||
       root.slice(2).includes(':') || path.win32.normalize(root) !== root ||
-      root.split('\\').slice(1).some(s => !s || /[. ]$/.test(s) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(s))) throw Error('Unsupported root path');
+      root.split('\\').slice(1).some(s => !s || /[. ]$/.test(s) || device.test(s))) throw Error('Unsupported root path');
   decimal(input.root.device); decimal(input.root.inode, false);
   if (BigInt(input.root.device) > 4294967295n) throw Error('Unsupported native volume');
   exact(input.file, ['bytes', 'sha256', 'device', 'inode', 'links', 'observedAt']);
@@ -86,7 +89,7 @@ BEGIN
      strpos(p_request->'root'->>'path','/') > 0 OR
      substring(p_request->'root'->>'path',3) ~ '[:<>"|?*[:cntrl:]]' OR
      EXISTS (SELECT FROM unnest(string_to_array(substring(p_request->'root'->>'path',4),chr(92))) s
-       WHERE s IN ('','.','..') OR s ~ '[. ]$' OR s ~* '^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])([.]|$)') OR
+       WHERE s IN ('','.','..') OR s ~ '[. ]$' OR s ~* '^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *([.]|$)') OR
      jsonb_typeof(p_request->'file'->'bytes') <> 'number' OR
      (p_request->'file'->>'bytes') !~ '^(0|[1-9][0-9]*)$' OR
      (p_request->'file'->>'bytes')::numeric NOT BETWEEN 0 AND 67108864 OR
@@ -111,7 +114,7 @@ BEGIN
   IF length(physical_key) NOT BETWEEN 1 AND 4096 OR physical_key !~ '^[ -~]+$' OR
      physical_key ~ '[\\\\:<>"|?*]' OR physical_key LIKE '/%' OR
      EXISTS (SELECT FROM unnest(string_to_array(physical_key,'/')) s
-       WHERE s IN ('','.','..') OR s ~ '[. ]$' OR s ~* '^(con|prn|aux|nul|com[1-9]|lpt[1-9])([.]|$)')
+       WHERE s IN ('','.','..') OR s ~ '[. ]$' OR s ~* '^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *([.]|$)')
   THEN RAISE EXCEPTION 'unsafe deletion intent key'; END IF;
   -- Serialize capture with every media table writer for this transaction only.
   -- This lock is NOT a durable address reservation after commit.
