@@ -120,15 +120,17 @@ export function headingAnchors(markdown) {
     // CommonMark fences: up to three spaces, then three or more backticks or tildes. A backtick fence's info string
     // has no backtick; the closing fence uses the same character, is at least as long and has nothing after it.
     const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    // An open fence takes every line up to its closing fence, so "<!--" in code opens no HTML block.
     if (fence) {
       if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
       continue;
     }
-    if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) { fence = marker[1]; block = null; paragraph = []; continue; }
     // An open HTML block takes every line up to its end, so a "## ..." line in a comment or a <details> block is HTML:
-    // GitHub gives it no anchor and it numbers nothing.
+    // GitHub gives it no anchor and it numbers nothing. A ``` or ~~~ line in one is HTML too and opens no fence, so it
+    // cannot swallow the end marker and hide the headings after the block.
     const blank = /^[ \t]*$/.test(line);
     if (html) { if (html === true ? blank : html.test(line)) html = null; continue; }
+    if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) { fence = marker[1]; block = null; paragraph = []; continue; }
     // An ATX heading may start after up to three spaces, and its #s are followed by a space or a tab (four spaces
     // make indented code). It may end in a closing run of #s after a space or tab; that is not part of the text.
     const heading = /^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(line);

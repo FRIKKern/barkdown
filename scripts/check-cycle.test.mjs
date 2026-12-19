@@ -234,3 +234,22 @@ test('cycle section routes ignore heading-like lines inside an HTML block, as Gi
   for (const anchor of ['old-section', 'plan-1', 'draft-1'])
     assert.throws(() => validateAgentGuidance(guidance(anchor)), /missing cycle section/, anchor);
 });
+
+test('cycle section routes keep a fence line inside an HTML block as HTML, and an HTML opener inside a fence as code', async () => {
+  const { headingAnchors } = await import('./agent-guidance.mjs');
+  // An open HTML block takes every line up to its end, a fence line too: an unbalanced ``` or ~~~ inside a comment or
+  // a <details> block opens no code block, so it cannot swallow the "-->" or hide the headings after the block.
+  const html = [
+    '# Cycles', '', '<!--', '```', '## Hidden', '-->', '', '## Plan', '',
+    '<!-- ~~~', '-->', '', '## Checks', '', '<details>', '~~~~', '## Draft', '', '## Notes', '',
+    '<div>', '```sh', '', '## Plan', ''
+  ].join('\n');
+  assert.deepEqual([...headingAnchors(html)], ['plan', 'checks', 'notes', 'plan-1']);
+  // An open fence takes every line up to its closing fence, an HTML opener too: "<!--" or "<details>" in code opens no
+  // HTML block, so the headings after the fence closes are headings.
+  const code = [
+    '# Cycles', '', '```html', '<!--', '## Hidden', '```', '', '## Plan', '',
+    '~~~', '<details>', '~~~', '## Checks', '', '## Plan', ''
+  ].join('\n');
+  assert.deepEqual([...headingAnchors(code)], ['plan', 'checks', 'plan-1']);
+});
