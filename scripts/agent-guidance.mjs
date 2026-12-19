@@ -2,6 +2,16 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { root } from './plan.mjs';
 
+// GitHub slugs a heading's rendered text: an inline link gives its text, not its destination, so
+// "## See [the plan](PLAN.md)" is #see-the-plan. A code span is literal, so a link written inside one stays as written.
+const inlineLink = /(?<![\\!])\[((?:\\.|[^[\]\\])*)\]\((?:<[^<>\n]*>|(?:\\.|[^()\s\\]|\((?:\\.|[^()\s\\])*\))*)(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?\s*\)/g;
+function headingText(text) {
+  return text.split(/((?<![`\\])(`+)(?!`)[^]*?(?<!`)\2(?!`))/).map((part, i) => {
+    if (i % 3) return i % 3 === 1 ? part : '';
+    return part.replace(inlineLink, '$1');
+  }).join('');
+}
+
 // The anchors GitHub gives the level-two headings of a Markdown file, as github-slugger makes them: lower case,
 // every character but letters, marks, digits, connectors, spaces and hyphens dropped, each space a hyphen, and a
 // repeated heading suffixed -1, -2 and so on. "## Local authority (Windows)" is #local-authority-windows.
@@ -23,7 +33,7 @@ export function headingAnchors(markdown) {
     // make indented code). It may end in a closing run of #s after a space or tab; that is not part of the text.
     const heading = /^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(line);
     if (!heading) continue;
-    const title = heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '');
+    const title = headingText(heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, ''));
     const base = title.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
     let anchor = base;
     while (used.has(anchor)) { counts.set(base, (counts.get(base) ?? 0) + 1); anchor = `${base}-${counts.get(base)}`; }
