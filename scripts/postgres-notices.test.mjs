@@ -98,7 +98,8 @@ savePrepared({...prepared,postgresMarker:{...prepared.postgresMarker,archiveSha2
 savePrepared({...prepared,versionEvidence:null});assert.throws(()=>auditPostgresNotices(options('unbound-version')),/Missing byte-bound native version evidence/);savePrepared(prepared);
 const bad=structuredClone(prepared);bad.sources[0].tag='main';savePrepared(bad);assert.throws(()=>auditPostgresNotices(options('mutable-ref')),/exact upstream/);savePrepared(prepared);
 const broken=structuredClone(prepared);broken.sources[0].tagChain[0].body.object.sha='e'.repeat(40);savePrepared(broken);assert.throws(()=>auditPostgresNotices(options('wrong-tag-commit')),/Source commit/);savePrepared(prepared);
-for(const sourcePath of ['../escape','LICENSE:stream','NUL.txt','LICENSE.']){
+// Windows opens the device for a reserved name with spaces before its extension, too.
+for(const sourcePath of ['../escape','LICENSE:stream','NUL.txt','LICENSE.','NUL .txt','licenses/com1  .txt','LPT³ .md']){
   const escaped=structuredClone(prepared);escaped.sources[0].files[0].sourcePath=sourcePath;savePrepared(escaped);assert.throws(()=>auditPostgresNotices(options('unsafe-'+sha(Buffer.from(sourcePath)).slice(0,8))),/Unsafe notice path/);
 }savePrepared(prepared);
 write(path.join(provenance,'icu/LICENSE'),'Changed text');assert.throws(()=>auditPostgresNotices(options('changed-license')),/Changed notice\/payload/);write(path.join(provenance,'icu/LICENSE'),original);
