@@ -109,7 +109,8 @@ function writeNotices(runtime, deps, stamp, stage, staged) {
     const key = id.startsWith('apache') ? 'Apache-2.0' : 'MIT';
     if (!standardTexts.has(key)) {
       const marker = key === 'Apache-2.0' ? /^\s*Apache License\s*\n\s*Version 2\.0/ : /^\s*(The )?MIT License/i;
-      for (const name of fs.readdirSync(deps)) { const file = licenseFile(path.join(deps, name)); if (!file) continue; const text = fs.readFileSync(file, 'utf8'); if (marker.test(text)) { fs.mkdirSync(path.join(texts, 'standard'), { recursive: true }); const target = path.join(texts, 'standard', key + '.txt'); fs.writeFileSync(target, key === 'MIT' ? text.replace(/^.*Copyright.*$/m, 'Copyright (c) the package authors') : text); standardTexts.set(key, 'licenses/standard/' + key + '.txt'); break; } }
+      // By name, not the order the disk lists the folder in, so every machine picks the same package's text.
+      for (const name of fs.readdirSync(deps).sort(byName)) { const file = licenseFile(path.join(deps, name)); if (!file) continue; const text = fs.readFileSync(file, 'utf8'); if (marker.test(text)) { fs.mkdirSync(path.join(texts, 'standard'), { recursive: true }); const target = path.join(texts, 'standard', key + '.txt'); fs.writeFileSync(target, key === 'MIT' ? text.replace(/^.*Copyright.*$/m, 'Copyright (c) the package authors') : text); standardTexts.set(key, 'licenses/standard/' + key + '.txt'); break; } }
       if (!standardTexts.has(key)) standardTexts.set(key, null);
     }
     return standardTexts.get(key);

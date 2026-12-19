@@ -102,3 +102,36 @@ test('notice rows keep one order whatever language the host is set to', t => {
     assert.deepEqual(czech.rows, rowsIn('en_US.UTF-8').rows);
   }
 });
+
+// A package that ships no licence text of its own gets the standard text of its declared licence, copied from another
+// package in the same deps folder. Which one must not depend on the order the disk lists the folder in (APFS and ext4
+// list by hash, not name), or the same checkout writes a different licenses/standard/MIT.txt on another machine.
+test('the standard licence text comes from the same package whatever order the disk lists deps in', t => {
+  const { root, runtime, checkout } = fixture(t);
+  fs.rmSync(path.join(runtime, 'lib/example-1.2.3-beta.1'), { recursive: true });
+  const deps = path.join(checkout, 'api/deps');
+  fs.rmSync(path.join(deps, 'example'), { recursive: true });
+  const texts = { alpha: 'The MIT License (MIT)\n\nCopyright (c) Alpha\n\nPermission is hereby granted, alpha wording.\n',
+    beta: 'MIT License\n\nCopyright (c) Beta\n\nPermission is hereby granted, beta wording.\n' };
+  for (const [name, text] of Object.entries(texts)) {
+    fs.mkdirSync(path.join(deps, name), { recursive: true });
+    fs.writeFileSync(path.join(deps, name, 'LICENSE'), text);
+  }
+  fs.mkdirSync(path.join(runtime, 'lib/gamma-1.0.0'));
+  fs.mkdirSync(path.join(deps, 'gamma'));
+  fs.writeFileSync(path.join(deps, 'gamma', 'hex_metadata.config'), '{<<"licenses">>,[<<"MIT">>]}.\n');
+  const standardWith = (output, reorder) => {
+    const readdir = fs.readdirSync;
+    const mock = t.mock.method(fs, 'readdirSync', (dir, options) => {
+      const entries = readdir(dir, options);
+      return dir === deps && options === undefined ? reorder(entries) : entries;
+    });
+    try { collectRuntimeNotices(runtime, checkout, path.join(root, output)); }
+    finally { mock.mock.restore(); }
+    return fs.readFileSync(path.join(root, output, 'licenses/standard/MIT.txt'), 'utf8');
+  };
+  const listed = standardWith('notices-listed', entries => entries);
+  const reversed = standardWith('notices-reversed', entries => entries.reverse());
+  assert.equal(reversed, listed, 'one deps folder gives one standard MIT text');
+  assert.equal(listed, texts.alpha.replace('Copyright (c) Alpha', 'Copyright (c) the package authors'));
+});
