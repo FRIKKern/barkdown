@@ -5,9 +5,10 @@ import { root } from './plan.mjs';
 // The anchors GitHub gives the level-two headings of a Markdown file, as github-slugger makes them: lower case,
 // every character but letters, marks, digits, connectors, spaces and hyphens dropped, each space a hyphen, and a
 // repeated heading suffixed -1, -2 and so on. "## Local authority (Windows)" is #local-authority-windows.
-// A "## ..." line inside a fenced code block is code: it gets no anchor and does not number a later repeat.
+// Repeats are counted across every heading level, so "## Plan" after "### Plan" is #plan-1; only the level-two
+// anchors are returned. A "#..." line inside a fenced code block is code: it gets no anchor and numbers nothing.
 export function headingAnchors(markdown) {
-  const anchors = new Set(), counts = new Map();
+  const anchors = new Set(), used = new Set(), counts = new Map();
   let fence;
   for (const line of markdown.split(/\r?\n/)) {
     // CommonMark fences: up to three spaces, then three or more backticks or tildes. A backtick fence's info string
@@ -19,12 +20,14 @@ export function headingAnchors(markdown) {
     }
     if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) { fence = marker[1]; continue; }
     // An ATX heading may end in a closing run of #s after a space or tab; it is not part of the heading text.
-    const title = /^## (.+)$/.exec(line)?.[1]?.replace(/(?:^|[ \t]+)#+[ \t]*$/, '');
-    if (title === undefined) continue;
+    const heading = /^(#{1,6}) (.+)$/.exec(line);
+    if (!heading) continue;
+    const title = heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '');
     const base = title.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
     let anchor = base;
-    while (anchors.has(anchor)) { counts.set(base, (counts.get(base) ?? 0) + 1); anchor = `${base}-${counts.get(base)}`; }
-    anchors.add(anchor);
+    while (used.has(anchor)) { counts.set(base, (counts.get(base) ?? 0) + 1); anchor = `${base}-${counts.get(base)}`; }
+    used.add(anchor);
+    if (heading[1] === '##') anchors.add(anchor);
   }
   return anchors;
 }

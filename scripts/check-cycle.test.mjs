@@ -71,3 +71,11 @@ test('cycle section routes drop the closing #s of a heading, as GitHub does', as
   const markdown = ['# Cycles', '', '## Plan ##', '', '## Local authority (Windows) ###  ', '', '## C#', '', '## Plan', ''].join('\n');
   assert.deepEqual([...headingAnchors(markdown)], ['plan', 'local-authority-windows', 'c', 'plan-1']);
 });
+
+test('cycle section routes number a repeat after a heading of any level, as GitHub does', async () => {
+  const { headingAnchors } = await import('./agent-guidance.mjs');
+  // GitHub numbers repeats across every heading level: after "# Cycles" and "### Checks", "## Cycles" is
+  // #cycles-1 and "## Checks" is #checks-1, so #checks opens the level-three heading, not the section.
+  const markdown = ['# Cycles', '', '## Plan', '', '### Checks', '', '## Checks', '', '## Cycles', '', '#### Plan ##', '', '## Plan', ''].join('\n');
+  assert.deepEqual([...headingAnchors(markdown)], ['plan', 'checks-1', 'cycles-1', 'plan-2']);
+});
