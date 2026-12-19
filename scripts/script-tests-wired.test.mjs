@@ -78,6 +78,9 @@ export function workflowRuns(yaml) {
   return runs;
 }
 
+const npmOption = String.raw`(?:-s|--silent|-q|--quiet|-d{1,3}|--verbose|--if-present|--ignore-scripts|--foreground-scripts|--loglevel=\w+)`;
+const npmRun = new RegExp(String.raw`\bnpm(?:[ \t]+${npmOption})*[ \t]+(?:run(?:-script)?(?:[ \t]+${npmOption})*[ \t]+([\w:.-]+)|(test)\b)`, 'g');
+
 // `scripts/<file>` as a whole command argument: after a line start, space or quote (optionally behind ./ or ../),
 // and ending at a space, quote, shell operator or line end. `app/scripts/x` and `scripts/old-x` do not count.
 const namesAsArgument = (text, file) =>
@@ -120,7 +123,10 @@ export function unreachedScriptTests(repositoryRoot) {
     .flatMap(name => workflowRuns(fs.readFileSync(path.join(workflowDir, name), 'utf8'))) : [];
 
   // npm scripts that run: verify, those a workflow runs, and those they run in turn (not `npm --prefix app`).
-  const npmRuns = text => [...text.matchAll(/\bnpm (?:run(?:-script)? ([\w:.-]+)|(test)\b)/g)].map(m => m[1] || m[2]);
+  // npm's own options may stand before or after `run`: `npm run -s check`, `npm --silent run check` and
+  // `npm run --if-present check` all run check. Only options that take no separate value are skipped, so
+  // `npm --prefix app run x` still names another package's script, never this one's.
+  const npmRuns = text => [...text.matchAll(npmRun)].map(m => m[1] || m[2]);
   const pending = ['verify', ...runs.flatMap(npmRuns)], commands = new Map();
   while (pending.length) {
     const name = pending.pop();
@@ -282,4 +288,20 @@ test('only live loads and exact arguments from a reached command count', t => {
     'foo.test.mjs', 'from-unreached.test.mjs', 'in-string.test.mjs', 'in-template.test.cjs', 'name-only.test.mjs', 'npm-comment.test.mjs', 'other-tree.test.mjs',
     'quoted.test.mjs', 'self-named.test.mjs', 'trailing.test.mjs', 'unused-npm.test.mjs'
   ]);
+});
+
+test('npm options before the script name still run that script, as npm reads them', t => {
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-script-tests-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(tmp, 'scripts'));
+  fs.mkdirSync(path.join(tmp, '.github/workflows'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ scripts: {
+    verify: 'npm run -s check && npm --silent run lint && npm run --if-present docs && npm -s test && npm --prefix app run other',
+    check: 'node scripts/check.test.mjs', lint: 'node scripts/lint.test.mjs', docs: 'node scripts/docs.test.mjs',
+    test: 'node scripts/unit.test.mjs', ci: 'node scripts/ci.test.mjs', other: 'node scripts/other.test.mjs'
+  } }));
+  fs.writeFileSync(path.join(tmp, '.github/workflows/ci.yml'), ['jobs:', '  a:', '    steps:', '      - run: npm run --silent ci', ''].join('\n'));
+  for (const name of ['check', 'lint', 'docs', 'unit', 'ci', 'other']) fs.writeFileSync(path.join(tmp, 'scripts', `${name}.test.mjs`), '');
+  // `npm --prefix app run other` runs app's script, not this package's: its test stays unreached.
+  assert.deepEqual(unreachedScriptTests(tmp), ['other.test.mjs']);
 });
