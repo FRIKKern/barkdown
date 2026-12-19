@@ -76,6 +76,21 @@ function judge($, out, label, seen) {
   }
 }
 
+// A literal's escapes read as JavaScript reads them: '\x3cdiv class="byline">' writes a tag, 'Robin\u2019s' an
+// apostrophe, '\n' a line break. Kept as bare letters, a name written in escaped HTML would pass unseen.
+const ESCAPE = /\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]+)\}|(\r\n|[\n\r\u2028\u2029])|([^]))/y;
+const SIMPLE = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0' };
+function unescape(code, i) {
+  ESCAPE.lastIndex = i;
+  const match = ESCAPE.exec(code);
+  if (!match) return ['', 1]; // a lone backslash at the very end
+  const [all, hex, unit, point, line, other] = match;
+  if (line !== undefined) return ['', all.length]; // a line continuation writes nothing
+  if (other !== undefined) return [SIMPLE[other] ?? other, all.length];
+  const value = parseInt(hex ?? unit ?? point, 16);
+  return [value <= 0x10ffff ? String.fromCodePoint(value) : '', all.length];
+}
+
 // The text of a script's string and template literals, in order, with the code between them dropped: the
 // HTML a script writes, without the comparisons and regexes that would confuse an HTML parser. Strings used
 // inside a template's ${...} stay where they are, so a computed attribution still shows its words; a value
@@ -102,7 +117,7 @@ function scriptStrings(code) {
       if (!/\s/.test(ch)) last = /[\w$]/.test(ch) ? (last === '.' ? '.' + ch : /[\w$]/.test(code[i - 1] || '') && /[\w$]$/.test(last) ? last + ch : ch) : ch;
       i++; continue;
     }
-    if (ch === '\\') { out += next ?? ''; i += 2; continue; }
+    if (ch === '\\') { const [text, length] = unescape(code, i); out += text; i += length; continue; }
     if (mode === '`' && ch === '$' && next === '{') { holes.push(0); mode = 'code'; last = '{'; i += 2; continue; }
     if (ch === mode) { if (mode !== '`') out += ALT; mode = 'code'; last = 'x'; i++; continue; }
     out += ch; i++;
