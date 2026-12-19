@@ -115,6 +115,12 @@ function destinationAt(text, start) {
 const title = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\))`;
 const inlineEnd = new RegExp(`^(?:\\s+${title})?\\s*\\)`);
 const definitionEnd = new RegExp(`^(?:[ \\t]+${title})?[ \\t]*$`);
+// "\[" is a literal bracket, not a link; "\\[" is an escaped backslash before a real one.
+const escaped = (text, index) => {
+  let slashes = 0;
+  while (text[index - slashes - 1] === '\\') slashes++;
+  return slashes % 2 === 1;
+};
 
 function markdownTargets(source, markdownOnly, images) {
   const definitions = new Map();
@@ -131,7 +137,7 @@ function markdownTargets(source, markdownOnly, images) {
   const urls = [];
   const spans = [];
   for (const match of markdownOnly.matchAll(images ? /!\[/g : /\[/g)) {
-    if (match.index < (spans.at(-1)?.end ?? 0)) continue;
+    if (match.index < (spans.at(-1)?.end ?? 0) || escaped(markdownOnly, match.index + match[0].length - 1)) continue;
     const altStart = match.index + match[0].length;
     const altEnd = bracketEnd(markdownOnly, altStart);
     if (altEnd < 0) continue;

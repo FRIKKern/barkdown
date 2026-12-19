@@ -48,6 +48,14 @@ test('checks destinations beyond inline Markdown and ignores examples', () => {
   });
 });
 
+test('a backslash-escaped bracket is text, not a link', () => {
+  // GitHub shows these as the literal text "[draft](notes.md)" and "![shot](shot.png)".
+  assert.doesNotThrow(() => checkPage(root, page + 'Write \\[draft](notes.md) by hand.\n!\\[shot](shot.png)\n'));
+  // An escaped backslash leaves the bracket open, and an escaped bracket inside link text keeps the link.
+  assert.throws(() => checkPage(root, page + '\\\\[real](missing-after-backslash.md)\n'), /missing-after-backslash\.md/);
+  assert.throws(() => checkPage(root, page + '[a \\[b](missing-inner.md)\n'), /missing-inner\.md/);
+});
+
 test('accepts every spelling of a link to the repository root', () => {
   for (const href of ['.', '/', './', './#top', 'docs/../', 'docs/..']) {
     assert.doesNotThrow(() => checkPage(root, page + `[Repository](${href})\n`), href);
