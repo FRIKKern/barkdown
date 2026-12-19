@@ -101,3 +101,25 @@ test('cycle section routes slug a link in a heading by its text, as GitHub does'
   assert.deepEqual([...headingAnchors(markdown)],
     ['see-the-plan', 'closeout-acceptance', 'write-xy-literally', 'escaped-nota-link', 'see-the-plan-1']);
 });
+
+test('cycle section routes keep a code span in a link and a link in a code span, as GitHub does', async () => {
+  const { headingAnchors } = await import('./agent-guidance.mjs');
+  // Code spans bind before links: "## See [`plan`](PLAN.md)" is #see-plan, not #see-planplanmd, while
+  // "## Keep `[a](b)` literal" stays #keep-ab-literal. A backslash escapes the next bracket, backtick or bang, so
+  // after "\\" (an escaped backslash) a link or code span is real again. Empty, consecutive and parenthesised links
+  // give their text too.
+  const markdown = [
+    '# Cycles', '', '## See [`plan`](PLAN.md)', '',
+    '## Run [`npm test`](docs/test.md) now', '',
+    '## Keep `[a](b)` literal', '',
+    '## Split [a `]` b](c)', '', '## Open [a `b](c)` d', '',
+    '## Escaped \\[a](b)', '', '## Backslash \\\\[a](b)', '', '## Odd \\\\\\[a](b)', '',
+    '## Bang \\![a](b)', '', '## Tick \\\\`[a](b)`', '',
+    '## Empty [](x) link', '', '## Pair [a](b)[c](d)', '', '## Parens [a](b(c))', ''
+  ].join('\n');
+  assert.deepEqual([...headingAnchors(markdown)], [
+    'see-plan', 'run-npm-test-now', 'keep-ab-literal', 'split-a--b', 'open-a-bc-d',
+    'escaped-ab', 'backslash-a', 'odd-ab', 'bang-a', 'tick-ab',
+    'empty--link', 'pair-ac', 'parens-a'
+  ]);
+});
