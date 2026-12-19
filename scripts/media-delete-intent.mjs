@@ -17,6 +17,8 @@ function decimal(value, zero = true) {
 }
 function timestamp(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return false;
+  // JS Date accepts year 0000, but PostgreSQL has no year 0 and refuses it.
+  if (value.startsWith('0000-')) return false;
   const date = new Date(value);
   return Number.isFinite(date.getTime()) && date.toISOString() === value;
 }
