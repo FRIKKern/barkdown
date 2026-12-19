@@ -6,19 +6,19 @@
 //   * duplicate_of — title + tag-name tokens are scored against every published paper (Jaccard ≥ 0.55
 //     with ≥ 3 shared tokens refuses), so each fixture needs at least two title words of its own.
 // Republishing the SAME slug replaces the paper and is not a duplicate of itself.
-import { runOwned, ownedRuntime } from './bp-runner.mjs';
+import { execFileSync } from 'node:child_process';
+import { runOwned, ownedRuntime, ownedServer } from './bp-runner.mjs';
 export { runOwned };
-
 export const text = value => [{ type: 'text', value }];
 export const para = value => ({ type: 'paragraph', content: text(value) });
 
 const DEFAULT_TAGS = [['barkdown', 'Barkdown'], ['scratch', 'Scratch']];
 
-// Register (idempotently) the tags a fixture uses. A refusal is reported, not fatal: the publish below
-// says what is still missing.
+// Register (idempotently) the tags a fixture uses. A tag publish Barkpark answers 428 publish_approval_required
+// is reviewed and confirmed (approvePublish, below). A refusal is reported, not fatal: the publish below says what is still missing.
 export function ensureTags(tags = DEFAULT_TAGS) {
   for (const [id, title] of tags) {
-    try { runOwned(['doc', 'create-or-replace', 'tag', '--set', `_id=${id}`, '--set', `title=${title}`]); runOwned(['doc', 'publish', 'tag', id]); }
+    try { runOwned(['doc', 'create-or-replace', 'tag', '--set', `_id=${id}`, '--set', `title=${title}`]); publishApproved('tag', id); }
     catch (e) { console.error(`tag ${id}: ${(e.stdout || e.message).toString().slice(0, 160)}`); }
   }
 }
@@ -73,4 +73,49 @@ export async function openFixturePaper(page, id) {
     if (!paper?.paperOwner) throw new Error('Fixture Paper is missing from its owned catalog: ' + id);
     window.__barkdown.openTarget({ kind: 'doc', id, source: 'barkpark', title: paper.title, paperOwner: paper.paperOwner });
   }, id);
+}
+
+// Barkpark asks the publisher to review a publish (Barkpark docs/contracts/publish-approval.md): a publish with no
+// signed approval is answered 428 publish_approval_required and changes nothing. Then, as Barkpark's own contract
+// helpers and live check do, the fixture asks POST /v1/data/publish-review/<dataset> for the signed review of the
+// stored draft and sends that publish once more on POST /v1/data/mutate/<dataset> with
+// publishApproval: { review, confirm: true }. A server that publishes at once is sent neither request, and any
+// other refusal is thrown unchanged. One review, one confirmation: a refused confirmation is not retried.
+function publishApproved(type, id) {
+  try { return runOwned(['doc', 'publish', type, id]); }
+  catch (e) {
+    if (!/publish_approval_required/.test(`${e.stdout || ''}${e.stderr || ''}${e.message || ''}`)) throw e;
+    return approvePublish(type, id);
+  }
+}
+
+// Synchronous, as runOwned is: the two requests run in a child node process, and only to the server in this run's
+// runtime record (ownedServer). The token travels on stdin, never in an argument. A refusal is the child's stdout.
+function approvePublish(type, id) {
+  const own = ownedServer();
+  if (!own) throw new Error(`publish of ${type} ${id} needs approval, but this run recorded no Barkpark of its own`);
+  const answer = execFileSync(process.execPath, ['--input-type=module', '-e', `(${approveRequests})()`], {
+    input: JSON.stringify({ server: own.server, token: own.token, dataset: own.dataset, type, id }), encoding: 'utf8', timeout: 60_000, maxBuffer: 20e6,
+  });
+  return JSON.parse(answer);
+}
+
+// Runs in the child only (its source is the child's whole script).
+async function approveRequests() {
+  let raw = '';
+  for await (const chunk of process.stdin) raw += chunk;
+  const { server, token, dataset, type, id } = JSON.parse(raw);
+  const post = async (route, body) => {
+    const response = await fetch(`${server}/v1/data/${route}/${encodeURIComponent(dataset)}`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000),
+    });
+    const text = await response.text();
+    if (!response.ok) throw new Error(`${route} answered HTTP ${response.status}: ${text}`);
+    return JSON.parse(text);
+  };
+  try {
+    const { review } = await post('publish-review', { id, type });
+    if (typeof review !== 'string' || !review) throw new Error('publish-review answered no signed review');
+    process.stdout.write(JSON.stringify(await post('mutate', { mutations: [{ publish: { id, type, publishApproval: { review, confirm: true } } }] })));
+  } catch (error) { process.stdout.write(String(error.message)); process.exitCode = 1; }
 }
