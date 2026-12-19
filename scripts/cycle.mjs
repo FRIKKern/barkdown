@@ -12,7 +12,8 @@ export function validateCycle(c, plan = loadPlan()) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(c.checkpoint) || Number.isNaN(checkpoint.getTime()) || checkpoint.toISOString().slice(0, 10) !== c.checkpoint) fail('invalid checkpoint date');
   for (const key of ['scope','acceptance','evidence']) if (!Array.isArray(c[key]) || c[key].some(v => typeof v !== 'string' || !v.trim()) || (key !== 'evidence' && !c[key].length)) fail('invalid ' + key);
   for (const key of ['truthReview','screenshotReview']) if (typeof c[key] !== 'string') fail('missing review field ' + key);
-  if (c.status === 'blocked' && !c.reason?.trim()) fail('blocked without reason');
+  // A reason is words: a number, list or other non-string says nothing about what blocks the cycle, and must be refused, not crash.
+  if (c.status === 'blocked' && (typeof c.reason !== 'string' || !c.reason.trim())) fail('blocked without reason');
   if (c.status === 'done' && (!c.evidence.length || !c.truthReview.trim() || !c.screenshotReview.trim())) fail('done without evidence and reviews');
   const d = c.delivery;
   if (!d || !['implementing','validating','integrating','delivered'].includes(d.phase)) fail('missing/invalid delivery phase');
