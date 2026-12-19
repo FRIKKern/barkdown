@@ -15,17 +15,64 @@ import namedCharacterReferences from './html-named-character-references.cjs';
 // CommonMark defines them) renders as markup, not text: "## Press <kbd>Ctrl</kbd>" reads "Press Ctrl" and is
 // #press-ctrl. It is dropped before links are read, so a tag inside a link's text goes too. An escaped "<", or one
 // that starts no tag ("a < b", an autolink), stays text.
+// Emphasis renders as its text, so "## Use _one_ source" reads "Use one source" and is #use-one-source. A "_" is kept
+// where CommonMark keeps it: inside a word ("snake_case"), with no partner ("_draft"), escaped or in a code span.
+// Delimiter runs pair as cmark-gfm pairs them, by flanking and the rule of three; a link's text pairs on its own.
 const codeSpan = /(?<!(?<!\\)(?:\\\\)*\\)(?<!`)(`+)(?!`)[^]*?(?<!`)\1(?!`)/g;
 const inlineLink = /(?<!(?<!\\)(?:\\\\)*[\\!])\[((?:\\.|[^[\]\\])*)\]\((?:<[^<>\n]*>|(?:\\.|[^()\s\\]|\((?:\\.|[^()\s\\])*\))*)(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?\s*\)/g;
 const rawHtml = /(?<!(?<!\\)(?:\\\\)*\\)(?:<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>|<!---?>|<!--[^]*?-->|<\?[^]*?\?>|<![A-Za-z][^>]*>|<!\[CDATA\[[^]*?\]\]>)/g;
-const spanOrReference = /\uE000(\d+)\uE001|(?<!(?<!\\)(?:\\\\)*\\)&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z][a-zA-Z0-9]*));/g;
+const spanOrReference = /\uE000(\d+)\uE001|([\uE002-\uE004])|(?<!(?<!\\)(?:\\\\)*\\)&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z][a-zA-Z0-9]*));/g;
+// Placeholders: U+E000/U+E001 wrap a masked code span, U+E002 stands where a tag or a link's brackets were (punctuation
+// to its neighbours, as "<", ">", "[" and ")" are, and nothing in the text), U+E003/U+E004 are a "_"/"*" kept literal.
+const marks = { '\uE002': '', '\uE003': '_', '\uE004': '*' };
+const asciiPunctuation = /[!-\/:-@[-`{-~]/;
+const punctuation = /[!-\/:-@[-`{-~\uE000-\uE002]|\p{P}/u, whitespace = /[\t\n\v\f\r]|\p{Zs}/u;
+function emphasisText(text) {
+  const runs = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\' && asciiPunctuation.test(text[i + 1] ?? '')) { i++; continue; }
+    if (text[i] !== '*' && text[i] !== '_') continue;
+    let end = i;
+    while (text[end + 1] === text[i]) end++;
+    const before = [...text.slice(0, i)].at(-1) ?? ' ', after = [...text.slice(end + 1)][0] ?? ' ';
+    const left = !whitespace.test(after) && (!punctuation.test(after) || whitespace.test(before) || punctuation.test(before));
+    const right = !whitespace.test(before) && (!punctuation.test(before) || whitespace.test(after) || punctuation.test(after));
+    const underscore = text[i] === '_';
+    runs.push({ start: i, char: text[i], length: end - i + 1, count: end - i + 1, active: true,
+      open: left && (!underscore || !right || punctuation.test(before)), close: right && (!underscore || !left || punctuation.test(after)) });
+    i = end;
+  }
+  for (const [c, closer] of runs.entries()) {
+    while (closer.close && closer.active && closer.count) {
+      let o = c - 1;
+      for (; o >= 0; o--) {
+        const opener = runs[o];
+        if (!opener.active || !opener.open || opener.char !== closer.char || !opener.count) continue;
+        const both = opener.close || closer.open, sum = opener.length + closer.length;
+        if (!both || sum % 3 || (opener.length % 3 === 0 && closer.length % 3 === 0)) break;
+      }
+      if (o < 0) { if (!closer.open) closer.active = false; break; }
+      const used = runs[o].count >= 2 && closer.count >= 2 ? 2 : 1;
+      runs[o].count -= used; closer.count -= used;
+      for (let between = o + 1; between < c; between++) runs[between].active = false;
+      if (!runs[o].count) runs[o].active = false;
+    }
+  }
+  let result = '', from = 0;
+  for (const run of runs) {
+    result += text.slice(from, run.start) + (run.char === '_' ? '\uE003' : '\uE004').repeat(run.count);
+    from = run.start + run.length;
+  }
+  return result + text.slice(from);
+}
 function headingText(text) {
   const spans = [];
-  return text.replace(codeSpan, span => `\uE000${spans.push(span) - 1}\uE001`)
-    .replace(rawHtml, '')
-    .replace(inlineLink, '$1')
-    .replace(spanOrReference, (reference, span, decimal, hex, name) => {
+  return emphasisText(text.replace(codeSpan, span => `\uE000${spans.push(span) - 1}\uE001`)
+    .replace(rawHtml, '\uE002')
+    .replace(inlineLink, (link, linkText) => `\uE002${emphasisText(linkText)}\uE002`))
+    .replace(spanOrReference, (reference, span, mark, decimal, hex, name) => {
       if (span !== undefined) return spans[span];
+      if (mark !== undefined) return marks[mark];
       if (name !== undefined) return Object.hasOwn(namedCharacterReferences, name) ? namedCharacterReferences[name] : reference;
       const codePoint = decimal !== undefined ? Number.parseInt(decimal, 10) : Number.parseInt(hex, 16);
       return !codePoint || codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF) ? '\uFFFD' : String.fromCodePoint(codePoint);
