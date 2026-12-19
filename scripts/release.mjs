@@ -43,7 +43,9 @@ const manifest = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), '
 if (channel === 'nightly' && git('rev-parse', '--abbrev-ref', 'HEAD') !== 'main') fail('a nightly is cut from main');
 if (channel === 'nightly' && args.includes('--if-due')) {
   const lastTag = tags.find(t => /^v\d+\.\d+\.\d+-nightly\.\d{8}\.\d+$/.test(t)) || null;
-  const last = lastTag ? { tag: lastTag, sha: git('rev-list', '-n', '1', lastTag), at: git('log', '-1', '--format=%cI', lastTag) } : null;
+  // The gap counts from when the nightly was cut: its tag's date (the tagger date of the annotated tag release
+  // writes), not its commit's, which can be hours older. `git log` on a tag shows the commit's date.
+  const last = lastTag ? { tag: lastTag, sha: git('rev-list', '-n', '1', lastTag), at: git('for-each-ref', '--format=%(creatordate:iso-strict)', `refs/tags/${lastTag}`) } : null;
   const verdict = nightlyDue({ lastNightly: last, headSha: sha, isAncestor: (a, b) => spawnSync('git', ['merge-base', '--is-ancestor', a, b], { cwd: root }).status === 0 });
   console.log(`release: nightly ${verdict.due ? 'due' : 'not due'}: ${verdict.reason}`);
   // --due-only: the verdict alone, for a workflow that builds the runtime only when a nightly will be cut.

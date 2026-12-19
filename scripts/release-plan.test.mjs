@@ -92,3 +92,32 @@ test('blank, missing and conflicting release inputs fail closed', () => {
   assert.throws(() => mergeMacFeeds([feed('arm64'), feed('x64').replace(/20261027\.1/g, '20261027.2')]), /different versions/);
   console.log('Mac feeds: both architectures in one files list, the first feed\'s path kept, duplicates and mixed versions refused.');
 }
+
+test('the scheduled nightly gap counts from when the last nightly was tagged, not from its commit', async () => {
+  // A nightly cut an hour ago from a commit made ten hours ago is one hour old: a new commit since must wait.
+  const { spawnSync, execFileSync } = await import('node:child_process');
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'release-due-'));
+  try {
+    const origin = path.join(scratch, 'origin.git'), work = path.join(scratch, 'work'), now = Date.now();
+    const at = hoursAgo => new Date(now - hoursAgo * 3600000).toISOString();
+    const env = date => ({ ...process.env, GIT_CONFIG_GLOBAL: path.join(scratch, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1',
+      GIT_AUTHOR_NAME: 'Release test', GIT_AUTHOR_EMAIL: 'release@example.invalid', GIT_COMMITTER_NAME: 'Release test',
+      GIT_COMMITTER_EMAIL: 'release@example.invalid', GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
+    const git = (date, ...args) => execFileSync('git', args, { cwd: work, env: env(date), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    execFileSync('git', ['init', '--quiet', '--bare', origin], { env: env(at(11)) });
+    fs.mkdirSync(path.join(work, 'scripts'), { recursive: true }); fs.mkdirSync(path.join(work, 'app'));
+    for (const file of ['release.mjs', 'release-plan.mjs']) fs.copyFileSync(new URL(file, import.meta.url), path.join(work, 'scripts', file));
+    fs.writeFileSync(path.join(work, 'app', 'package.json'), '{ "version": "0.6.0" }\n');
+    git(at(10), 'init', '--quiet', '--initial-branch=main');
+    git(at(10), 'add', '.'); git(at(10), 'commit', '--quiet', '--no-gpg-sign', '-m', 'first');
+    git(at(1), 'tag', '--no-sign', '-a', 'v0.6.0-nightly.20261219.1', '-m', 'Barkdown 0.6.0-nightly.20261219.1');
+    fs.writeFileSync(path.join(work, 'app', 'package.json'), '{ "version": "0.6.0", "next": true }\n');
+    git(at(0.5), 'commit', '--quiet', '--no-gpg-sign', '-am', 'second');
+    git(at(0.5), 'remote', 'add', 'origin', origin); git(at(0.5), 'push', '--quiet', '--follow-tags', 'origin', 'main');
+    const result = spawnSync(process.execPath, [path.join(work, 'scripts', 'release.mjs'), 'nightly', '--if-due', '--due-only'],
+      { cwd: work, env: { ...env(at(0)), GITHUB_OUTPUT: '' }, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^release: nightly not due: the last nightly v0\.6\.0-nightly\.20261219\.1 is (?:59|60|61) minutes old; six hours must pass$/m);
+  } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
+});
