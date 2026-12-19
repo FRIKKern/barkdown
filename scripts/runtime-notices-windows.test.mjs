@@ -237,3 +237,36 @@ test('audit CLI retains failed tool status and raw streams', () => {
   assert.deepEqual(raw.map(file => file.stream), ['stdout', 'stderr']);
   for (const file of raw) assert.equal(sha(fs.readFileSync(path.join(output, file.output))), file.sha256);
 });
+
+// One package gives one imports report, whatever language the machine is set to. A Czech host sorts "ch" after "h",
+// so an order taken from the host's language lists chrome_elf.dll after hal.dll there and before it elsewhere, and a
+// reviewed report (its skipped files, its dependency rows and the raw/<n> numbering) no longer matches another machine's.
+test('the imports audit lists files and dependencies in one order whatever the host language', () => {
+  const names = ['icuuc77.dll', 'hal.dll', 'chrome_elf.dll'], order = ['chrome_elf.dll', 'hal.dll', 'icuuc77.dll'];
+  const bundle = path.join(fixture, 'pe-language-bundle'), tool = path.join(fixture, 'pe-language-tool', 'dumpbin.exe');
+  const valid = Buffer.from(image); valid.writeUInt16LE(0x8664, 68); valid.writeUInt16LE(0x20b, 88); valid.writeUInt32LE(0, 344);
+  write(path.join(bundle, 'image.exe'), valid);
+  for (const name of names) write(path.join(bundle, name), 'not a PE image');
+  write(tool, valid);
+  if (process.platform !== 'win32') fs.chmodSync(tool, 0o600);
+  const script = fileURLToPath(new URL('./audit-windows-imports.mjs', import.meta.url));
+  const runIn = locale => {
+    const env = { ...process.env, LC_ALL: locale, LC_COLLATE: locale, LANG: locale }, output = path.join(fixture, 'pe-language-' + locale);
+    spawnSync(process.execPath, [script, bundle, tool, output], { encoding: 'utf8', env });
+    const rows = execFileSync(process.execPath, ['--input-type=module', '-e',
+      `import { classifyImports } from ${JSON.stringify(new URL('./audit-windows-imports.mjs', import.meta.url).href)};
+       console.log(JSON.stringify({ locale: Intl.Collator().resolvedOptions().locale,
+         names: classifyImports([{ path: 'bin/probe.exe', arch: 'x64', sha256: 'e'.repeat(64), imports: { direct: ${JSON.stringify(names)}, delayed: [] } }]).map(row => row.name) }));`],
+      { encoding: 'utf8', env });
+    return { ...JSON.parse(rows), skipped: JSON.parse(fs.readFileSync(path.join(output, 'imports.json'))).skipped.map(row => row.path) };
+  };
+  const english = runIn('en_US.UTF-8');
+  assert.deepEqual(english.names, order);
+  assert.deepEqual(english.skipped, order);
+  const czech = runIn('cs_CZ.UTF-8');
+  // Windows takes its language from the system, not the environment; there the host's own run above is the check.
+  if (czech.locale.startsWith('cs')) {
+    assert.deepEqual(czech.names, order, 'a Czech-language host lists the same dependencies in the same order');
+    assert.deepEqual(czech.skipped, order, 'a Czech-language host walks the package in the same order');
+  }
+});

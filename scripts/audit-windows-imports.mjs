@@ -13,6 +13,10 @@ const machines = new Map([[0x8664, 'x64'], [0xaa64, 'arm64'], [0x14c, 'x86']]);
 // suffix: msvcp140d_atomic_wait.dll, msvcp140d_codecvt_ids.dll, vcruntime140d_app.dll (microsoft/STL stl/CMakeLists.txt).
 const debugCrt = name => /^(?:msvcp|msvcr|vcruntime|concrt)(?:.*d|\d+(?:_\d+)?d_\w+)\.dll$|^ucrtbased\.dll$/i.test(name);
 const ordinaryCrt = name => /^(?:msvcp|msvcr|vcruntime|concrt)\d+(?:_[\w]+)?\.dll$/i.test(name);
+// One order on every machine. localeCompare without a locale follows the host's language: a Czech host sorts "ch"
+// after "h" (chrome_elf.dll after hal.dll), so a reviewed report from one machine would not match the same package on
+// another. English collation is the order reports already have on English hosts.
+const byName = new Intl.Collator('en').compare;
 const contains = (base, child) => {
   if (process.platform === 'win32') { base = base.toLowerCase(); child = child.toLowerCase(); }
   return child === base || child.startsWith(base + path.sep);
@@ -101,7 +105,7 @@ export function classifyImports(files) {
     rows.push({ path: file.path, arch: file.arch, kind });
     dependencies.set(key, rows);
   }
-  return [...dependencies].sort(([a], [b]) => a.localeCompare(b)).map(([name, importers]) => {
+  return [...dependencies].sort(([a], [b]) => byName(a, b)).map(([name, importers]) => {
     const candidates = names.get(name) || [];
     const category = debugCrt(name) ? 'forbidden-debug-crt' : ordinaryCrt(name) ? 'visual-c-runtime'
       : /^(?:api|ext)-ms-win-/i.test(name) ? 'windows-api-set' : candidates.length ? 'packaged-candidate' : 'external-unclassified';
@@ -123,7 +127,7 @@ export function auditWindowsImports({ bundle, dumpbin, output }) {
   peArchitecture(toolBytes);
   const startedAt = new Date().toISOString(), start = Date.now(), files = [], skipped = [], raw = [], candidates = [];
   const visit = dir => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => byName(a.name, b.name))) {
       const file = path.join(dir, entry.name);
       if (entry.isSymbolicLink()) throw Error('Linked package entry: ' + file);
       if (entry.isDirectory()) { visit(file); continue; }
