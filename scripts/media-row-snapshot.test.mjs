@@ -81,3 +81,17 @@ test('duplicate physical claimants are retained; a row snapshot never chooses a 
   const r = parseMediaRowsSnapshot(snapshot([a, b]), expected()); assert.equal(r.rows.length, 2); assert.equal(r.rows[1].object_key, a.object_key);
   assert.equal(r.rows[1].dataset, 'drafts'); assert.equal(r.reconciled, false);
 });
+test('raw timestamps must name a real calendar date and clock time, as PostgreSQL prints them', () => {
+  // PostgreSQL folds 24:00:00 and a leap second into the next day or minute, so its timestamp output never holds them.
+  for (const value of ['2026-02-30T01:02:03', '2026-02-29T01:02:03', '2026-13-01T00:00:00', '2026-00-10T00:00:00', '2026-10-00T00:00:00',
+    '2026-04-31T00:00:00.5', '2026-10-09T24:00:00', '2026-10-09T23:60:00', '2026-10-09T23:59:60', '2026-10-09T23:59:60.999999']) {
+    for (const field of ['inserted_at', 'updated_at']) {
+      const r = row(1); r[field] = value;
+      assert.throws(() => parseMediaRowsSnapshot(snapshot([r]), expected()), /Unsupported raw media timestamp/, field + ' ' + value);
+    }
+  }
+  for (const value of ['2028-02-29T23:59:59.999999', '2000-02-29T00:00:00', '0001-01-01T00:00:00', '9999-12-31T23:59:59.1']) {
+    const r = row(1); r.inserted_at = r.updated_at = value;
+    assert.equal(parseMediaRowsSnapshot(snapshot([r]), expected()).rows[0].inserted_at, value);
+  }
+});
