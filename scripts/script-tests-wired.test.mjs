@@ -10,16 +10,16 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const self = path.basename(fileURLToPath(import.meta.url));
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// A shell comment starts at a `#` that begins a word: at a line start or after unquoted, unescaped whitespace.
-// So `${{ ... }}`, `a#b`, `"a #b"`, `'a #b'` and `a\ #b` stay.
+// A shell comment starts at a `#` that begins a word: at a line start or after an unquoted, unescaped space or
+// metacharacter (; & | ( ) < >), so `a;# x` is `a;`. `${{ ... }}`, `a#b`, `"a #b"`, `'a #b'`, `a\ #b` and `a\;#b` stay.
 const shellCode = text => text.split('\n').map(line => {
   let quote = '', wordStart = true;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     let next = false;
     if (quote) { if (c === quote) quote = ''; else if (c === '\\' && quote === '"') i++; }
-    else if (/\s/.test(c)) next = true;
-    else if (c === '#' && wordStart) return line.slice(0, Math.max(0, i - 1));
+    else if (/\s|[;&|()<>]/.test(c)) next = true;
+    else if (c === '#' && wordStart) return line.slice(0, i && /\s/.test(line[i - 1]) ? i - 1 : i);
     else if (c === '\\') i++;
     else if (c === '"' || c === "'") quote = c;
     wordStart = next;
@@ -193,6 +193,34 @@ test('a # inside quotes or after an escaped space does not start a comment in bl
       'node scripts/block.test.mjs', ''
     ].join('\n')
   ]);
+});
+
+test('a # right after an unquoted ; & | ( ) < or > starts a comment, as bash reads it', t => {
+  const yaml = [
+    'jobs:', '  a:', '    steps:',
+    '      - run: node a.mjs;# node scripts/semicolon.test.mjs',
+    '      - run: |',
+    '          node b.mjs&&# node scripts/and.test.mjs',
+    '          (node c.mjs)# node scripts/paren.test.mjs',
+    '          node d.mjs|# node scripts/pipe.test.mjs',
+    '          echo a\\;#b && node scripts/escaped.test.mjs',
+    "          echo ';#' \"(#\" && node scripts/quoted.test.mjs", ''
+  ].join('\n');
+  assert.deepEqual(workflowRuns(yaml), ['node a.mjs;', [
+    'node b.mjs&&', '(node c.mjs)', 'node d.mjs|',
+    'echo a\\;#b && node scripts/escaped.test.mjs',
+    "echo ';#' \"(#\" && node scripts/quoted.test.mjs", ''
+  ].join('\n')]);
+
+  // A test named only in such a comment never runs, so the guard must report it.
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-script-tests-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(tmp, 'scripts'));
+  fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ scripts: {
+    verify: 'node scripts/live.test.mjs;# node scripts/dead.test.mjs'
+  } }));
+  for (const name of ['live', 'dead']) fs.writeFileSync(path.join(tmp, 'scripts', `${name}.test.mjs`), '');
+  assert.deepEqual(unreachedScriptTests(tmp), ['dead.test.mjs']);
 });
 
 test('script loads are read from the syntax tree, never from strings, templates, regexes or comments', () => {
