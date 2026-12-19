@@ -58,6 +58,26 @@ test('cycle section routes use the anchors GitHub gives headings with punctuatio
     assert.throws(() => validateAgentGuidance(guidance(anchor)), /missing cycle section/, anchor);
 });
 
+test('a cycle section route ends where its link does: at the ] of a link text or the > of a <destination>', async () => {
+  const { validateAgentGuidance } = await import('./agent-guidance.mjs');
+  const routes = ['docs/NEXT-AGENT.md', 'docs/PLAN.md', 'docs/DESIGN-DECISIONS.md', 'docs/ACCEPTANCE.md', 'docs/CYCLES.md', 'docs/visual/RULES.md']
+    .map(file => '`' + file + '`').join(' ');
+  const guidance = link => ({
+    texts: {
+      'CLAUDE.md': '# Claude repository entry\n\n@AGENTS.md\n', 'AGENTS.md': `${routes}\n${link}\n`,
+      'docs/CYCLES.md': '# Cycles\n\n## Plan, then code\n',
+      '.claude/skills/plan-followup/SKILL.md': '`AGENTS.md` `docs/CYCLES.md` `docs/plan.json`', 'docs/NEXT-AGENT.md': '[Handoff](cycles/now.md)'
+    },
+    cycle: { status: 'active', handoff: 'docs/cycles/now.md', evidence: [] }, tracked: new Set()
+  });
+  // GitHub opens #plan-then-code from each of these: a link whose text shows the route, and a destination in <>.
+  for (const link of ['[docs/CYCLES.md#plan-then-code](docs/CYCLES.md#plan-then-code)', '[Plan](<docs/CYCLES.md#plan-then-code>)'])
+    assert.doesNotThrow(() => validateAgentGuidance(guidance(link)), link);
+  // A dead section is still dead in either form.
+  for (const link of ['[docs/CYCLES.md#plan](docs/CYCLES.md#plan-then-code)', '[Plan](<docs/CYCLES.md#plan>)'])
+    assert.throws(() => validateAgentGuidance(guidance(link)), /missing cycle section: docs\/CYCLES\.md#plan$/, link);
+});
+
 test('cycle section routes ignore heading-like lines inside fenced code blocks', async () => {
   const { headingAnchors } = await import('./agent-guidance.mjs');
   // GitHub renders a fenced "## ..." line as code, so it gets no anchor and does not number a later repeat.

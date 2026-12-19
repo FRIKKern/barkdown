@@ -178,8 +178,10 @@ export function validateAgentGuidance({ texts, cycle, tracked }) {
     if (!texts['AGENTS.md']?.includes('`' + target + '`')) fail('AGENTS.md is missing its route to ' + target);
   }
   // The workflow uses plain level-two headings. A valid file alone can still lead to a dead section.
+  // A route ends where its link does: at a space, backtick or ")", at the "]" of a link text that shows the route
+  // ("[docs/CYCLES.md#plan](docs/CYCLES.md#plan)") or the ">" of a <destination>. No anchor holds those characters.
   const sections = headingAnchors(texts['docs/CYCLES.md']);
-  const routes = [...texts['AGENTS.md'].matchAll(/docs\/CYCLES\.md#([^`\s)]*)/g)];
+  const routes = [...texts['AGENTS.md'].matchAll(/docs\/CYCLES\.md#([^`\s)\]>]*)/g)];
   if (!routes.length) fail('AGENTS.md has no cycle section routes');
   for (const [route, section] of routes) {
     if (!sections.has(section)) fail('AGENTS.md links a missing cycle section: ' + route);
