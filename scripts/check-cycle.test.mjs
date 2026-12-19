@@ -28,6 +28,13 @@ test('validateCycle rejects checkpoint dates that do not exist on the calendar',
   for (const checkpoint of ['2024-02-29', '2026-12-31']) assert.doesNotThrow(() => validateCycle({ ...cycle, checkpoint }), checkpoint);
 });
 
+test('validateCycle refuses a blocked cycle whose reason is not words, instead of crashing', () => {
+  const cycle = loadCycle();
+  for (const reason of [undefined, null, '', '   ', 42, 0, true, ['waiting'], { why: 'waiting' }])
+    assert.throws(() => validateCycle({ ...cycle, status: 'blocked', reason }), /^Error: Cycle: blocked without reason$/, JSON.stringify(reason));
+  assert.doesNotThrow(() => validateCycle({ ...cycle, status: 'blocked', reason: 'Waiting on review' }));
+});
+
 test('cycle section routes use the anchors GitHub gives headings with punctuation', async () => {
   const { validateAgentGuidance } = await import('./agent-guidance.mjs');
   const routes = ['docs/NEXT-AGENT.md', 'docs/PLAN.md', 'docs/DESIGN-DECISIONS.md', 'docs/ACCEPTANCE.md', 'docs/CYCLES.md', 'docs/visual/RULES.md']
