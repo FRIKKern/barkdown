@@ -24,11 +24,18 @@ export function swap(buf) {
   const { value, replaced } = redactUserFolders(buf.toString('latin1'), isNeutral);
   return { buf: replaced ? Buffer.from(value, 'latin1') : buf, n: replaced };
 }
-export const hasPath = buf => {
-  for (const [, , name] of userFolders(buf.toString('latin1'))) {
+const pathIn = text => {
+  for (const [, , name] of userFolders(text)) {
     if (!isNeutral(name)) return true;
   }
   return false;
+};
+export const hasPath = buf => pathIn(buf.toString('latin1'));
+// Bytes this tool does not parse have no string boundaries: the byte before a POSIX root may be a length field (an
+// atom of length 65 reads as "A") or the end of the previous string in StrT, so there a root counts whatever precedes it.
+const hasRawPath = buf => {
+  const text = buf.toString('latin1');
+  return pathIn(text) || [...text.matchAll(/\/(?:Users|home)[\\/]/gi)].some(({ index }) => pathIn(text.slice(index)));
 };
 
 class Refused extends Error {}
@@ -198,7 +205,7 @@ export function redact(bin) {
     if (id === 'LitT') neu = litt(d, st);
     else if (id === 'Line' && hasHomeRoot(d)) neu = line(d, st);
     else if (d[0] === 131 && (hasHomeRoot(d) || inflatedHas(d, hasHomeRoot))) neu = etf(d, st);
-    else if (hasPath(d)) throw new Refused(`path in chunk ${id}, which this tool cannot rewrite`);
+    else if (hasRawPath(d)) throw new Refused(`path in chunk ${id}, which this tool cannot rewrite`);
     else return [id, d];
     if (st.replaced > before) log.push(`${id} ${d.length} -> ${neu.length} bytes, ${st.replaced - before} replaced`);
     return [id, neu];
