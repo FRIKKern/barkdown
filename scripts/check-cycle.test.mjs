@@ -163,3 +163,19 @@ test('cycle section routes slug a heading by its text, not its raw HTML tags, as
     'backslash-x', 'compare-a--b-and-c--d', 'visit-httpsxtest', 'press-ctrlk-1'
   ]);
 });
+
+test('cycle section routes slug a heading by its emphasised text, as GitHub does', async () => {
+  const { headingAnchors } = await import('./agent-guidance.mjs');
+  // GitHub slugs the rendered text, and "_" is a connector it keeps, so "## Use _one_ source" reads "Use one source"
+  // and is #use-one-source, not #use-_one_-source. A "_" CommonMark does not pair stays: inside a word, with no
+  // partner, escaped, in a code span, or paired across a link's edge. Runs pair by flanking and the rule of three.
+  const markdown = [
+    '# Cycles', '', '## Use _one_ source', '', '## Keep __strong__ and ***both***', '', '## See [_the_ plan](PLAN.md)', '',
+    '## snake_case_name', '', '## _draft', '', '## Keep `_x_` code', '', '## Escaped \\_x\\_ stays', '',
+    '## _a [b_](x)', '', '## *a _b* c_', '', '## __a_b__', '', '## Use one source', ''
+  ].join('\n');
+  assert.deepEqual([...headingAnchors(markdown)], [
+    'use-one-source', 'keep-strong-and-both', 'see-the-plan', 'snake_case_name', '_draft', 'keep-_x_-code',
+    'escaped-_x_-stays', '_a-b_', 'a-_b-c_', 'a_b', 'use-one-source-1'
+  ]);
+});
