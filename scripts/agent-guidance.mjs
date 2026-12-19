@@ -11,12 +11,18 @@ import namedCharacterReferences from './html-named-character-references.cjs';
 // Entity references outside code spans render as the characters they stand for ("&amp;" is "&"), decoded once
 // as CommonMark does: a known name, or 1-7 decimal or 1-6 hex digits, with 0, surrogates and out-of-range as U+FFFD.
 // They are decoded in the same pass that restores the spans, so neither output is read again.
+// Raw HTML outside code spans (an open or closing tag, a comment, a processing instruction, a declaration or CDATA, as
+// CommonMark defines them) renders as markup, not text: "## Press <kbd>Ctrl</kbd>" reads "Press Ctrl" and is
+// #press-ctrl. It is dropped before links are read, so a tag inside a link's text goes too. An escaped "<", or one
+// that starts no tag ("a < b", an autolink), stays text.
 const codeSpan = /(?<!(?<!\\)(?:\\\\)*\\)(?<!`)(`+)(?!`)[^]*?(?<!`)\1(?!`)/g;
 const inlineLink = /(?<!(?<!\\)(?:\\\\)*[\\!])\[((?:\\.|[^[\]\\])*)\]\((?:<[^<>\n]*>|(?:\\.|[^()\s\\]|\((?:\\.|[^()\s\\])*\))*)(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?\s*\)/g;
+const rawHtml = /(?<!(?<!\\)(?:\\\\)*\\)(?:<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>|<!---?>|<!--[^]*?-->|<\?[^]*?\?>|<![A-Za-z][^>]*>|<!\[CDATA\[[^]*?\]\]>)/g;
 const spanOrReference = /\uE000(\d+)\uE001|(?<!(?<!\\)(?:\\\\)*\\)&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z][a-zA-Z0-9]*));/g;
 function headingText(text) {
   const spans = [];
   return text.replace(codeSpan, span => `\uE000${spans.push(span) - 1}\uE001`)
+    .replace(rawHtml, '')
     .replace(inlineLink, '$1')
     .replace(spanOrReference, (reference, span, decimal, hex, name) => {
       if (span !== undefined) return spans[span];

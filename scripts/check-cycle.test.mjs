@@ -146,3 +146,20 @@ test('cycle section routes slug a heading by the characters its entity reference
     'keep-amp-in-code', 'escaped-amp-stays', 'unknown-bogus-name', 'notes--checks-1'
   ]);
 });
+
+test('cycle section routes slug a heading by its text, not its raw HTML tags, as GitHub does', async () => {
+  const { headingAnchors } = await import('./agent-guidance.mjs');
+  // GitHub slugs the rendered text, so "## Press <kbd>Ctrl</kbd>+<kbd>K</kbd>" reads "Press Ctrl+K" and is
+  // #press-ctrlk, not #press-kbdctrlkbdkbdkkbd. Tags, comments and a tag inside a link's text leave only their text.
+  // A tag inside a code span, after an escaping backslash, a bare "<" and an autolink stay literal text.
+  const markdown = [
+    '# Cycles', '', '## Press <kbd>Ctrl</kbd>+<kbd>K</kbd>', '', '## Line<br/>break', '', '## Notes <!-- draft --> kept', '',
+    `## Go <a href="https://x.test/a?b=1" title='t'>home</a>`, '', '## See [<em>the</em> plan](PLAN.md)', '',
+    '## Keep `<b>` in code', '', '## Escaped \\<b> tag', '', '## Backslash \\\\<b>x</b>', '',
+    '## Compare a < b and c > d', '', '## Visit <https://x.test>', '', '## Press Ctrl+K', ''
+  ].join('\n');
+  assert.deepEqual([...headingAnchors(markdown)], [
+    'press-ctrlk', 'linebreak', 'notes--kept', 'go-home', 'see-the-plan', 'keep-b-in-code', 'escaped-b-tag',
+    'backslash-x', 'compare-a--b-and-c--d', 'visit-httpsxtest', 'press-ctrlk-1'
+  ]);
+});
