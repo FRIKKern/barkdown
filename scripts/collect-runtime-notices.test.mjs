@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 import { collectRuntimeNotices } from './collect-runtime-notices.mjs';
 
 function fixture(t) {
@@ -65,4 +66,39 @@ test('a failed PostgreSQL download cleans staging and keeps earlier output', { s
   assert.equal(fs.readFileSync(path.join(output, 'NOTICES.md'), 'utf8'), 'previous notices');
   assert.ok(fs.readdirSync(root).every(name => !name.startsWith('.runtime-notices-')));
   assert.equal(fs.existsSync(path.join(runtime, 'postgres/COPYRIGHT')), false);
+});
+
+// One runtime gives one NOTICES.md, whatever language the machine is set to. A Czech host sorts "ch" after "h", so an
+// order taken from the host's language lists chacha20 after hpax there and before it elsewhere, and regenerating the
+// committed notices on such a machine reorders every row without any component changing.
+test('notice rows keep one order whatever language the host is set to', t => {
+  const { root, runtime, checkout } = fixture(t);
+  fs.rmSync(path.join(runtime, 'lib/example-1.2.3-beta.1'), { recursive: true });
+  for (const [name, version] of [['hpax', '1.0.3'], ['chacha20', '1.0.4']]) {
+    fs.mkdirSync(path.join(runtime, 'lib', `${name}-${version}`));
+    const dep = path.join(checkout, 'api/deps', name);
+    fs.mkdirSync(dep, { recursive: true });
+    fs.writeFileSync(path.join(dep, 'hex_metadata.config'), '{<<"licenses">>,[<<"Apache-2.0">>]}.\n');
+    fs.writeFileSync(path.join(dep, 'LICENSE'), name + ' licence\n');
+  }
+  const rowsOf = output => fs.readFileSync(path.join(output, 'NOTICES.md'), 'utf8').split('\n')
+    .filter(line => /^\| [a-z]/.test(line)).map(line => line.split(' | ')[0].slice(2));
+  const rowsIn = locale => {
+    const output = path.join(root, 'notices-' + locale);
+    const reply = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+      `import { collectRuntimeNotices } from ${JSON.stringify(new URL('./collect-runtime-notices.mjs', import.meta.url).href)};
+       collectRuntimeNotices(${JSON.stringify(runtime)}, ${JSON.stringify(checkout)}, ${JSON.stringify(output)});
+       console.log(JSON.stringify({ locale: Intl.Collator().resolvedOptions().locale }));`],
+      { encoding: 'utf8', env: { ...process.env, LC_ALL: locale, LC_COLLATE: locale, LANG: locale } }));
+    return { locale: reply.locale, rows: rowsOf(output) };
+  };
+  const order = ['chacha20', 'hpax'];
+  collectRuntimeNotices(runtime, checkout, path.join(root, 'notices'));
+  assert.deepEqual(rowsOf(path.join(root, 'notices')), order);
+  const czech = rowsIn('cs_CZ.UTF-8');
+  // Windows takes its language from the system, not the environment; there the host's own run above is the check.
+  if (czech.locale.startsWith('cs')) {
+    assert.deepEqual(czech.rows, order, 'a Czech-language host lists the same components in the same order');
+    assert.deepEqual(czech.rows, rowsIn('en_US.UTF-8').rows);
+  }
 });

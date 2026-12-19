@@ -13,6 +13,10 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const destination = path.join(root, 'docs/third-party/runtime');
 const OTP = new Set(['asn1', 'compiler', 'crypto', 'inets', 'kernel', 'os_mon', 'public_key', 'runtime_tools', 'sasl', 'ssl', 'stdlib', 'syntax_tools', 'xmerl', 'erts', 'tools', 'mnesia', 'observer', 'wx', 'et', 'debugger', 'eunit', 'common_test', 'parsetools', 'ftp', 'tftp', 'ssh', 'snmp', 'edoc', 'erl_docgen', 'megaco', 'odbc', 'reltool', 'diameter', 'eldap', 'jinterface', 'dialyzer', 'erl_interface']);
 const ELIXIR = new Set(['elixir', 'eex', 'iex', 'logger', 'mix', 'ex_unit']);
+// One order on every machine. localeCompare without a locale follows the host's language: a Czech host sorts "ch"
+// after "h" (chacha20 after hpax), so the same runtime would give a reordered NOTICES.md there. English collation is
+// the order the notices already have on English hosts.
+const byName = new Intl.Collator('en').compare;
 
 export function collectRuntimeNotices(runtime, checkout, output = destination) {
   runtime = fs.realpathSync(runtime);
@@ -115,7 +119,7 @@ function writeNotices(runtime, deps, stamp, stage, staged) {
     fs.writeFileSync(path.join(texts, slug + '.txt'), bytes);
     return 'licenses/' + slug + '.txt';
   };
-  for (const entry of fs.readdirSync(path.join(runtime, 'lib'), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const entry of fs.readdirSync(path.join(runtime, 'lib'), { withFileTypes: true }).sort((a, b) => byName(a.name, b.name))) {
     if (!entry.isDirectory()) continue;
     const m = /^([a-z][a-z0-9_]*)-([0-9][\w.+-]*)$/.exec(entry.name); if (!m) continue;
     const [, name, version] = m;
