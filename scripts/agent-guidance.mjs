@@ -19,8 +19,9 @@ export function headingAnchors(markdown) {
       continue;
     }
     if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) { fence = marker[1]; continue; }
-    // An ATX heading may end in a closing run of #s after a space or tab; it is not part of the heading text.
-    const heading = /^(#{1,6}) (.+)$/.exec(line);
+    // An ATX heading may start after up to three spaces, and its #s are followed by a space or a tab (four spaces
+    // make indented code). It may end in a closing run of #s after a space or tab; that is not part of the text.
+    const heading = /^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(line);
     if (!heading) continue;
     const title = heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '');
     const base = title.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
