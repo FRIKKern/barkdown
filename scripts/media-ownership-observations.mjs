@@ -25,10 +25,11 @@ function count(value, label, maximum = Number.MAX_SAFE_INTEGER) {
 export function observationKey(value) {
   const key = text(value, 'physical key');
   // A physical key is never a URL or Windows device/ADS path. Keep exact spelling;
-  // aliases are reported conservatively rather than normalizing ownership.
+  // aliases are reported conservatively rather than normalizing ownership. Windows opens a device for
+  // these names, also with spaces before an extension ("NUL .png") and with a superscript port ("COM¹").
   if (/[\\:<>"|?*]/.test(key) || key.startsWith('/') || key.split('/').some(segment =>
     !segment || segment === '.' || segment === '..' || /[. ]$/.test(segment) ||
-    /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment))) refuse('Unsafe physical key');
+    /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(segment))) refuse('Unsafe physical key');
   return key;
 }
 function row(value) {

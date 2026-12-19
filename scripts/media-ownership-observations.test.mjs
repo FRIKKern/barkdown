@@ -98,6 +98,12 @@ test('path traversal, URL/device/ADS/reserved/ambiguous Windows segments refuse'
   for (const key of ['../a', 'a/../b', '/a', 'a//b', './a', 'C:/a', 'https://a/b', 'a\\b', 'a:stream', 'CON', 'a/aux.png', 'a.', 'a ', 'a\0b', 'a\nb', 'a/*', '\ud800.png']) assert.throws(() => observationKey(key), key);
   assert.equal(observationKey('d/ø/a.png'), 'd/ø/a.png');
 });
+test('device names with spaces before the extension, or a superscript port, refuse as Windows does', () => {
+  // Windows opens the device for "NUL .png" and "COM¹"; media-delete-intent.mjs already refuses both.
+  for (const key of ['d/nul .png', 'CON  .txt', 'a/aux .b.png', 'COM¹', 'd/lpt³.png', 'com² .png']) assert.throws(() => observationKey(key), /Unsafe physical key/, key);
+  for (const key of ['d/nul-x.png', 'd/console.png', 'd/com10.png', 'd/con_.png']) assert.equal(observationKey(key), key);
+  assert.throws(() => compareMediaObservations(input([row(1, 'd/nul .png')], [])), /Unsafe physical key/);
+});
 test('malformed source/schema/identity/bounds/duplicate IDs refuse before conclusions', () => {
   const bad = [];
   const add = fn => { const x = input([row(1, 'a.png')], [file('a.png')]); fn(x); bad.push(x); };
