@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { checkEvidenceLink, checkPlanRecords } from './check-plan.mjs';
 import { validatePlan } from './plan.mjs';
-import { migrationProgress, validateSummaries } from './generate-roadmap.mjs';
+import { migrationProgress, renderRoadmap, summaries as roadmapSummaries, validateSummaries } from './generate-roadmap.mjs';
 
 test('plan evidence must resolve to an owned file or a valid HTTPS link', t => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-plan-'));
@@ -58,4 +58,18 @@ test('a blocked stage or gate needs a reason with words in it', () => {
   for (const reason of [undefined, '', '   ', '\n\t', true, 1, ['waiting']]) {
     assert.throws(() => validatePlan(plan(reason)), /X is blocked without a reason/, JSON.stringify(reason));
   }
+});
+
+test('roadmap migration evidence outside docs/ links up from docs/ROADMAP.md, as stage rows do', t => {
+  const saved = migrationProgress.map(item => item.evidence);
+  t.after(() => migrationProgress.forEach((item, i) => { item.evidence = saved[i]; }));
+  migrationProgress[0].evidence = 'app/tests/sync-run.test.mjs';
+  migrationProgress[1].evidence = 'docs/cycles/C074-original-history.md#result';
+  const plan = { stages: Object.entries(roadmapSummaries).map(([id, s]) => ({ id, status: s.reviewedStageStatus, acceptance: 'A' + id.slice(1) })) };
+  const rows = renderRoadmap(plan).markdown.split('\n');
+  const row = item => rows.find(line => line.startsWith(`| ${item.title} |`));
+  assert.match(row(migrationProgress[0]), /\[Evidence \/ exit\]\(\.\.\/app\/tests\/sync-run\.test\.mjs\) \|$/);
+  assert.match(row(migrationProgress[1]), /\[Evidence \/ exit\]\(cycles\/C074-original-history\.md#result\) \|$/);
+  // A stage row already links the same file the same way.
+  assert.ok(rows.some(line => line.startsWith('| ◐ In progress |') && line.includes('](../app/tests/sync-run.test.mjs)')));
 });
