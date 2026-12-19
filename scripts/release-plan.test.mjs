@@ -56,6 +56,18 @@ test('a nightly refuses a version whose stable already shipped', () => {
   assert.equal(planRelease({ channel: 'nightly', tags: shipped, manifestVersion: '0.6.1', date: '20261002' }).tag, 'v0.6.1-nightly.20261002.1');
 });
 
+test('a release refuses a version below the latest stable, in any tag order', () => {
+  // The latest stable is the highest version, not the first tag listed: v0.10.0 is above v0.9.0, and it came first here.
+  const shipped = ['v0.9.0', 'v0.10.0', 'v0.10.0-nightly.20261001.1', 'v0.9.1-nightly.20261002.1', 'v0.8.0'];
+  // A nightly of 0.9.1 sorts below the v0.10.0 Macs run; app/package.json must name the patch after the latest stable.
+  assert.throws(() => planRelease({ channel: 'nightly', tags: shipped, manifestVersion: '0.9.1', date: '20261003' }), /0\.9\.1 is below the latest stable v0\.10\.0; set app\/package\.json to 0\.10\.1/);
+  assert.equal(planRelease({ channel: 'nightly', tags: shipped, manifestVersion: '0.10.1', date: '20261003' }).tag, 'v0.10.1-nightly.20261003.1');
+  // A stable is marked latest, so promoting the 0.9.1 nightly, or naming 0.9.5, would point releases/latest backwards.
+  assert.throws(() => planRelease({ channel: 'stable', tags: shipped, manifestVersion: '0.10.1', from: 'v0.9.1-nightly.20261002.1' }), /v0\.9\.1 is below the latest stable v0\.10\.0/);
+  assert.throws(() => planRelease({ channel: 'stable', tags: shipped, manifestVersion: '0.10.1', version: '0.9.5' }), /v0\.9\.5 is below the latest stable v0\.10\.0/);
+  assert.equal(planRelease({ channel: 'stable', tags: shipped, manifestVersion: '0.10.1', from: 'v0.9.1-nightly.20261002.1', version: '0.10.1' }).tag, 'v0.10.1');
+});
+
 test('blank, missing and conflicting release inputs fail closed', () => {
   const nightly = { channel: 'nightly', tags, manifestVersion: '0.6.0', date: '20261001' };
   const stable = { ...nightly, channel: 'stable' };
