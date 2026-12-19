@@ -50,6 +50,12 @@ for (const unsafe of ['NUL.txt', 'example-README.md.', 'example-README.md ']) {
   saveSource({ ...source, files: [{ ...source.files[0], path: unsafe }] });
   assert.throws(() => auditWindowsNotices(options('notice-alias-' + unsafe.length)), /Unsafe relative input/);
 }
+// Windows also opens a device for a reserved name with spaces before an extension.
+for (const [i, unsafe] of ['NUL .txt', 'com1  .txt', 'LPT³ .md', 'nested/aux .txt'].entries()) {
+  saveSource({ ...source, files: [{ ...source.files[0], path: unsafe }] });
+  assert.throws(() => auditWindowsNotices(options('notice-device-space-' + i)), /Unsafe relative input/, unsafe);
+  assert.equal(fs.existsSync(options('notice-device-space-' + i).output), false, unsafe);
+}
 saveSource(source);
 const report = auditWindowsNotices(options('audit'));
 assert.equal(report.distributionReady, false);

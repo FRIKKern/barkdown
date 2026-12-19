@@ -49,8 +49,9 @@ function inputRecord(base, file) {
 }
 function within(base, name) {
   // A Windows notice must be a delivered file, not a device, an alternate data
-  // stream or a trailing-dot/space alias of another retained input.
-  if (typeof name !== 'string' || !name || name.split('/').some(p => !p || p === '.' || p === '..' || /[\\:<>"|?*\x00-\x1f\x7f]/.test(p) || /[. ]$/.test(p) || /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(p)) || path.isAbsolute(name)) throw Error('Unsafe relative input: ' + name);
+  // stream or a trailing-dot/space alias of another retained input. Windows also
+  // opens a device for a reserved name with spaces before an extension ("NUL .txt").
+  if (typeof name !== 'string' || !name || name.split('/').some(p => !p || p === '.' || p === '..' || /[\\:<>"|?*\x00-\x1f\x7f]/.test(p) || /[. ]$/.test(p) || /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)/i.test(p)) || path.isAbsolute(name)) throw Error('Unsafe relative input: ' + name);
   const p = path.resolve(base, name);
   if (!p.startsWith(path.resolve(base) + path.sep)) throw Error('Escaped input: ' + name);
   safePath(p);

@@ -12,9 +12,10 @@ const read = (root, name) => {
   return fs.readFileSync(file);
 };
 const json = (root, name) => JSON.parse(read(root, name));
+// Windows opens a device for a reserved name, also with spaces before an extension ("NUL .png").
 function source(root, name) {
   if (typeof name !== 'string' || name.split('/').some(part => !part || part === '.' || part === '..' ||
-      /[\\:<>"|?*\x00-\x1f\x7f]|[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part))) {
+      /[\\:<>"|?*\x00-\x1f\x7f]|[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(part))) {
     throw Error('Unsafe artifact path: ' + name);
   }
   let cursor=fs.realpathSync(root);
