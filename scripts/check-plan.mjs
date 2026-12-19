@@ -15,8 +15,11 @@ export function checkEvidenceLink(root, entry, { remote = true } = {}) {
   assert.ok(valid, `Missing or outside-repo evidence: ${entry}`);
   let file = fs.realpathSync(root);
   for (const segment of segments) {
+    // Exact spelling: a case-insensitive disk (macOS, Windows) opens docs/Proof.md for docs/proof.md, but the
+    // repository's link to it does not resolve. The folder's own entries decide, as in brand-readme-check.cjs.
+    const listed = fs.lstatSync(file).isDirectory() && fs.readdirSync(file).includes(segment);
     file = path.join(file, segment);
-    const entryStat = fs.lstatSync(file, { throwIfNoEntry: false });
+    const entryStat = listed && fs.lstatSync(file, { throwIfNoEntry: false });
     assert.ok(entryStat && !entryStat.isSymbolicLink(), `Missing or linked evidence: ${entry}`);
   }
   assert.ok(fs.lstatSync(file).isFile(), `Evidence is not a file: ${entry}`);

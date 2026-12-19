@@ -28,6 +28,20 @@ test('plan evidence must resolve to an owned file or a valid HTTPS link', t => {
   assert.throws(() => checkEvidenceLink(root, 'directory'), /Evidence is not a file/);
 });
 
+test('plan evidence must name each folder and file with its exact spelling', t => {
+  // A case-insensitive disk (macOS, Windows) opens docs/Proof.md for docs/proof.md; GitHub's link to it does not.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'barkdown-plan-case-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'Docs'));
+  fs.writeFileSync(path.join(root, 'Docs', 'Proof.md'), 'fixture');
+  assert.doesNotThrow(() => checkEvidenceLink(root, 'Docs/Proof.md#result'));
+  for (const entry of ['Docs/proof.md', 'docs/Proof.md', 'DOCS/PROOF.MD#result']) {
+    assert.throws(() => checkEvidenceLink(root, entry), /Missing or linked evidence/, entry);
+  }
+  // A file in the middle of the path is not a folder: refused as evidence, not a raw ENOTDIR.
+  assert.throws(() => checkEvidenceLink(root, 'Docs/Proof.md/inner.md'), /Missing or linked evidence/);
+});
+
 test('plan checks require stage headings and roadmap rows at the start of a line', () => {
   const plan = { stages: [{ id: 'P1', acceptance: 'A1', evidence: [] }], gates: [{ id: 'G1', evidence: [] }] };
   const acceptance = '## A1 — Fixture', roadmap = '| P1 | First |\n| G1: gate | state |';
