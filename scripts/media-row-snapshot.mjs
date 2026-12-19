@@ -7,8 +7,9 @@ const columnTypes = { id: 'uuid', filename: 'varchar', original_name: 'varchar',
   dataset_id: 'uuid', object_key: 'varchar' };
 // PostgreSQL's JSON form of a timestamp without zone. It folds 24:00:00 and a leap second into the next day or minute,
 // so a real row always names a calendar date and clock time that exist; the shape alone would also pass 2026-02-30.
+// It has no year zero either: 1 BC prints as 0001 with a " BC" suffix, so year 0000, which Date accepts, never occurs.
 function timestamp(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?$/.test(value)) return false;
+  if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?$/.test(value)) return false;
   const date = new Date(value.slice(0, 19) + 'Z');
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value.slice(0, 19) + '.');
 }

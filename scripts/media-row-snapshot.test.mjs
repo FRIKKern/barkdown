@@ -95,3 +95,13 @@ test('raw timestamps must name a real calendar date and clock time, as PostgreSQ
     assert.equal(parseMediaRowsSnapshot(snapshot([r]), expected()).rows[0].inserted_at, value);
   }
 });
+test('raw timestamps refuse year 0000: PostgreSQL has no year zero and prints 1 BC as 0001 BC', () => {
+  for (const value of ['0000-01-01T00:00:00', '0000-12-31T23:59:59.999999', '0000-02-29T12:00:00']) {
+    for (const field of ['inserted_at', 'updated_at']) {
+      const r = row(1); r[field] = value;
+      assert.throws(() => parseMediaRowsSnapshot(snapshot([r]), expected()), /Unsupported raw media timestamp/, field + ' ' + value);
+    }
+  }
+  const r = row(1); r.inserted_at = r.updated_at = '0001-01-01T00:00:00';
+  assert.equal(parseMediaRowsSnapshot(snapshot([r]), expected()).rows[0].inserted_at, '0001-01-01T00:00:00');
+});
