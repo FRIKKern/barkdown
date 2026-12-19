@@ -179,3 +179,32 @@ test('cycle section routes slug a heading by its emphasised text, as GitHub does
     'escaped-_x_-stays', '_a-b_', 'a-_b-c_', 'a_b', 'use-one-source-1'
   ]);
 });
+
+test('cycle section routes see a setext (underlined) heading, as GitHub does', async () => {
+  const { headingAnchors, validateAgentGuidance } = await import('./agent-guidance.mjs');
+  // GitHub gives "Preflight checks" over "---" the same #preflight-checks as "## Preflight checks", and numbers a
+  // repeat after it; "Plan" over "===" is level one, so the "## Plan" after it is #plan-1. Only a paragraph takes an
+  // underline: after a list item, a quote, a table, indented code or nothing, "---" is a thematic break, and inside
+  // an HTML block or comment it is HTML. A line after indented code starts a paragraph again.
+  const markdown = [
+    '# Cycles', '', 'Preflight checks', '---', '', 'Plan', '========', '', '## Plan', '',
+    '   Indented title  ', '  ---  ', '', 'After `code` and *emphasis*', '-', '',
+    '- a list item', '---', '', '> a quote', '---', '', '| a | b |', '| - | - |', '---', '', '    indented code', '---', '',
+    '<div>', 'html', '---', '</div>', '', '<!--', '', 'Commented', '---', '-->', '', '---', '',
+    '    code', 'Ends code', '---', '', '## Preflight checks', ''
+  ].join('\n');
+  assert.deepEqual([...headingAnchors(markdown)],
+    ['preflight-checks', 'plan-1', 'indented-title', 'after-code-and-emphasis', 'ends-code', 'preflight-checks-1']);
+  const routes = ['docs/NEXT-AGENT.md', 'docs/PLAN.md', 'docs/DESIGN-DECISIONS.md', 'docs/ACCEPTANCE.md', 'docs/CYCLES.md', 'docs/visual/RULES.md']
+    .map(file => '`' + file + '`').join(' ');
+  const guidance = anchor => ({
+    texts: {
+      'CLAUDE.md': '# Claude repository entry\n\n@AGENTS.md\n', 'AGENTS.md': `${routes}\n[Section](docs/CYCLES.md#${anchor})\n`,
+      'docs/CYCLES.md': '# Cycles\n\nPreflight checks\n----------------\n\nItem\n\n- list\n---\n',
+      '.claude/skills/plan-followup/SKILL.md': '`AGENTS.md` `docs/CYCLES.md` `docs/plan.json`', 'docs/NEXT-AGENT.md': '[Handoff](cycles/now.md)'
+    },
+    cycle: { status: 'active', handoff: 'docs/cycles/now.md', evidence: [] }, tracked: new Set()
+  });
+  assert.doesNotThrow(() => validateAgentGuidance(guidance('preflight-checks')));
+  assert.throws(() => validateAgentGuidance(guidance('item')), /missing cycle section/);
+});

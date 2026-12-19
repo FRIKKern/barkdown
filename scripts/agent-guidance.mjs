@@ -79,14 +79,42 @@ function headingText(text) {
     });
 }
 
+// Which lines start a block other than a paragraph, as cmark-gfm reads them. An HTML block of types 1-5 runs to its
+// own end marker, across blank lines; types 6 and 7 run to a blank line, and type 7 (a lone complete tag) cannot
+// interrupt a paragraph. A bullet item, or an ordered item numbered 1, interrupts a paragraph only if it has content.
+const htmlBlockTags = 'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|' +
+  'fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|' +
+  'noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul';
+const htmlBlocks = [
+  [/^ {0,3}<(?:script|pre|style)(?:[\s>]|$)/i, /<\/(?:script|pre|style)>/i], [/^ {0,3}<!--/, /-->/], [/^ {0,3}<\?/, /\?>/],
+  [/^ {0,3}<![A-Z]/, />/], [/^ {0,3}<!\[CDATA\[/, /\]\]>/], [new RegExp(String.raw`^ {0,3}<\/?(?:${htmlBlockTags})(?:[\s>]|\/>|$)`, 'i'), null]
+];
+const loneTag = /^ {0,3}(?:<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>)[ \t]*$/;
+const thematicBreak = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/, blockQuote = /^ {0,3}>/, indentedCode = /^(?: {0,3}\t| {4})/;
+const tableCells = row => row.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).length;
+const tableDelimiter = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
 // The anchors GitHub gives the level-two headings of a Markdown file, as github-slugger makes them: lower case,
 // every character but letters, marks, digits, connectors, spaces and hyphens dropped, each space a hyphen, and a
 // repeated heading suffixed -1, -2 and so on. "## Local authority (Windows)" is #local-authority-windows.
 // Repeats are counted across every heading level, so "## Plan" after "### Plan" is #plan-1; only the level-two
 // anchors are returned. A "#..." line inside a fenced code block is code: it gets no anchor and numbers nothing.
+// A setext heading is a heading too: a paragraph underlined with "-" is level two and with "=" level one, so
+// "Plan" over "----" is #plan. Only a paragraph takes an underline; after a list item, quote, table, HTML block or
+// indented code, or alone, "---" is a thematic break. A multi-line paragraph is one heading, its lines joined.
 export function headingAnchors(markdown) {
   const anchors = new Set(), used = new Set(), counts = new Map();
-  let fence;
+  const add = (level, text) => {
+    const base = headingText(text).trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
+    let anchor = base;
+    while (used.has(anchor)) { counts.set(base, (counts.get(base) ?? 0) + 1); anchor = `${base}-${counts.get(base)}`; }
+    used.add(anchor);
+    if (level === 2) anchors.add(anchor);
+  };
+  // block: null between blocks, 'paragraph' (its lines in paragraph), 'code' (indented) or 'container' (a list,
+  // quote or table, which a blank line or a thematic break or HTML block at the margin ends); html: an open HTML
+  // block's end marker, or true for one that a blank line ends.
+  let fence, block = null, paragraph = [], html = null;
   for (const line of markdown.split(/\r?\n/)) {
     // CommonMark fences: up to three spaces, then three or more backticks or tildes. A backtick fence's info string
     // has no backtick; the closing fence uses the same character, is at least as long and has nothing after it.
@@ -95,17 +123,42 @@ export function headingAnchors(markdown) {
       if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
       continue;
     }
-    if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) { fence = marker[1]; continue; }
+    if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) { fence = marker[1]; block = null; paragraph = []; continue; }
     // An ATX heading may start after up to three spaces, and its #s are followed by a space or a tab (four spaces
     // make indented code). It may end in a closing run of #s after a space or tab; that is not part of the text.
     const heading = /^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(line);
-    if (!heading) continue;
-    const title = headingText(heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, ''));
-    const base = title.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
-    let anchor = base;
-    while (used.has(anchor)) { counts.set(base, (counts.get(base) ?? 0) + 1); anchor = `${base}-${counts.get(base)}`; }
-    used.add(anchor);
-    if (heading[1] === '##') anchors.add(anchor);
+    if (heading) add(heading[1].length, heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, ''));
+    const blank = /^[ \t]*$/.test(line);
+    if (html) { if (html === true ? blank : html.test(line)) html = null; continue; }
+    if (blank || heading) { block = null; paragraph = []; continue; }
+    const indented = indentedCode.test(line);
+    const opensHtml = () => {
+      const found = htmlBlocks.find(([start]) => start.test(line));
+      if (found) html = found[1] ? (found[1].test(line.replace(found[0], '')) ? null : found[1]) : true;
+      return Boolean(found);
+    };
+    if (block === 'paragraph') {
+      const underline = /^ {0,3}(=+|-+)[ \t]*$/.exec(line);
+      if (underline) { add(underline[1][0] === '=' ? 1 : 2, paragraph.join('\n')); block = null; paragraph = []; continue; }
+      if (!indented) {
+        if (thematicBreak.test(line)) { block = null; paragraph = []; continue; }
+        if (line.includes('|') && tableDelimiter.test(line) && /(?<!\\)\|/.test(paragraph.at(-1)) && tableCells(line) === tableCells(paragraph.at(-1)) ||
+            blockQuote.test(line) || /^ {0,3}(?:[-+*]|1[.)])[ \t]+\S/.test(line)) { block = 'container'; paragraph = []; continue; }
+        if (opensHtml()) { block = null; paragraph = []; continue; }
+      }
+      paragraph.push(line.trim());
+      continue;
+    }
+    if (block === 'container' && !thematicBreak.test(line) && !htmlBlocks.some(([start]) => start.test(line))) continue;
+    if (block === 'code' && indented) continue;
+    block = null; paragraph = [];
+    if (indented) block = 'code';
+    else if (thematicBreak.test(line)) continue;
+    else if (blockQuote.test(line) || /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/.test(line)) block = 'container';
+    else if (!opensHtml()) {
+      if (loneTag.test(line)) html = true;
+      else { block = 'paragraph'; paragraph = [line.trim()]; }
+    }
   }
   return anchors;
 }
