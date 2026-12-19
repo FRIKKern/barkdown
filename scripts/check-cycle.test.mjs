@@ -87,3 +87,17 @@ test('cycle section routes see a heading indented up to three spaces or opened w
   const markdown = ['# Cycles', '', '## Plan', '', '   ## Checks', '', '##\tPlan', '', '    ## Code, not a heading', '', '## Plan', ''].join('\n');
   assert.deepEqual([...headingAnchors(markdown)], ['plan', 'checks', 'plan-1', 'plan-2']);
 });
+
+test('cycle section routes slug a link in a heading by its text, as GitHub does', async () => {
+  const { headingAnchors } = await import('./agent-guidance.mjs');
+  // GitHub slugs the rendered text: "## See [the plan](PLAN.md)" is #see-the-plan, not #see-the-planplanmd. A title
+  // is not text either. A link written inside a code span, or after an escaped bracket, stays literal.
+  const markdown = [
+    '# Cycles', '', '## See [the plan](PLAN.md)', '',
+    '## Closeout ([acceptance](ACCEPTANCE.md#a1 "Gates"))', '',
+    '## Write `[x](y)` literally', '', '## Escaped \\[not](a-link)', '',
+    '## See the plan', ''
+  ].join('\n');
+  assert.deepEqual([...headingAnchors(markdown)],
+    ['see-the-plan', 'closeout-acceptance', 'write-xy-literally', 'escaped-nota-link', 'see-the-plan-1']);
+});
