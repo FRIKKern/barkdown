@@ -48,6 +48,14 @@ test('numbering advances past the highest existing nightly suffix even with gaps
   assert.equal(plan.tag, 'v0.6.0-nightly.20261001.4');
 });
 
+test('a nightly refuses a version whose stable already shipped', () => {
+  // app/package.json names the next stable: after v0.6.0 ships it moves to 0.6.1, and until then no nightly is cut.
+  // A 0.6.0 nightly would sort below the v0.6.0 Macs already run, and promoting it would fail on "v0.6.0 already exists".
+  const shipped = ['v0.6.0', 'v0.6.0-nightly.20261001.2', 'v0.5.0'];
+  assert.throws(() => planRelease({ channel: 'nightly', tags: shipped, manifestVersion: '0.6.0', date: '20261002' }), /v0\.6\.0 already exists; set app\/package\.json to 0\.6\.1/);
+  assert.equal(planRelease({ channel: 'nightly', tags: shipped, manifestVersion: '0.6.1', date: '20261002' }).tag, 'v0.6.1-nightly.20261002.1');
+});
+
 test('blank, missing and conflicting release inputs fail closed', () => {
   const nightly = { channel: 'nightly', tags, manifestVersion: '0.6.0', date: '20261001' };
   const stable = { ...nightly, channel: 'stable' };

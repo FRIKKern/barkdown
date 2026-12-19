@@ -23,6 +23,8 @@ export function planRelease(options) {
   if (channel === 'nightly') {
     if (from !== null || version !== null) throw new Error('--from and --version are only for stable releases');
     if (typeof manifestVersion !== 'string' || !VERSION.test(manifestVersion)) throw new Error('app/package.json version must be X.Y.Z');
+    // A nightly previews the next stable; one of a shipped version sorts below it and can never be promoted.
+    if (stables.includes('v' + manifestVersion)) throw new Error(`v${manifestVersion} already exists; set app/package.json to ${nextPatch(manifestVersion)}, the next stable`);
     if (!validDate(date)) throw new Error('a nightly date must be a valid YYYYMMDD date');
     const prefix = `${manifestVersion}-nightly.${date}.`;
     let latest = 0n;
