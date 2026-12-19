@@ -34,11 +34,15 @@ export function unusedDestination(destination) {
   }
   return absolute;
 }
+// One order on every machine. localeCompare without a locale follows the host's language: a Czech host sorts "ch"
+// after "h" (America/Chicago after America/Hermosillo), so a reviewed inventory from one machine would not match the
+// same files on another. English collation is the order inventories already have on English hosts.
+const byPath = new Intl.Collator('en').compare;
 export function inventory(directory) {
   return fs.readdirSync(directory, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => {
     const file = path.join(e.parentPath, e.name);
     return { path: path.relative(directory, file).split(path.sep).join('/'), bytes: fs.statSync(file).size, sha256: sha256(file) };
-  }).sort((a,b) => a.path.localeCompare(b.path));
+  }).sort((a,b) => byPath(a.path, b.path));
 }
 export function copyWindowsPayload(source, destination) {
   if (!fs.lstatSync(source).isDirectory()) throw new Error('Windows payload root must be a directory');

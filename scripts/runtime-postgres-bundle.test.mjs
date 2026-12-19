@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { programs, licenses, copyWindowsPayload, attachPostgres, unusedDestination, sha256 } from './runtime-postgres-bundle.mjs';
+import { execFileSync } from 'node:child_process';
+import { programs, licenses, copyWindowsPayload, attachPostgres, unusedDestination, sha256, inventory } from './runtime-postgres-bundle.mjs';
 import { checkArchive } from './build-runtime-postgres-windows.mjs';
 
 const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'barkdown-pg-bundle-test-'));
@@ -84,4 +85,21 @@ fs.mkdirSync(path.join(output, 'pg_wal'));
 assert.throws(() => attachPostgres(refusal, output), /Database state/);
 assert.equal(fs.existsSync(path.join(refusal, 'postgres')), false);
 assert.deepEqual(fs.readFileSync(path.join(refusal, 'barkdown-release.json')), before);
-console.log(JSON.stringify({ status: 'passed', retainedFixtures: root, coverage: ['archive hash refusal','license refusal before output','existing and linked output preservation','no data/log copy','Windows DLLs and extension resources','platform and arch refusal','Mac attachment regression'] }));
+// One runtime gives one inventory, whatever language the machine is set to. A Czech host sorts "ch" after "h", so an
+// order taken from the host's language puts America/Chicago after America/Hermosillo there and before it elsewhere,
+// and a reviewed inventory from one machine no longer matches the same files on another.
+const zones = path.join(root, 'zones');
+for (const name of ['Hermosillo', 'Costa_Rica', 'Chicago']) put(path.join(zones, 'share/timezone/America', name));
+const inventoryIn = locale => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
+  `import { inventory } from ${JSON.stringify(new URL('./runtime-postgres-bundle.mjs', import.meta.url).href)};
+   console.log(JSON.stringify({ locale: Intl.Collator().resolvedOptions().locale, files: inventory(${JSON.stringify(zones)}) }));`],
+  { encoding: 'utf8', env: { ...process.env, LC_ALL: locale, LC_COLLATE: locale, LANG: locale } }));
+const zoneOrder = ['share/timezone/America/Chicago', 'share/timezone/America/Costa_Rica', 'share/timezone/America/Hermosillo'];
+assert.deepEqual(inventory(zones).map(f => f.path), zoneOrder);
+const czech = inventoryIn('cs_CZ.UTF-8');
+// Windows takes its language from the system, not the environment; there the host's own run above is the check.
+if (czech.locale.startsWith('cs')) {
+  assert.deepEqual(czech.files.map(f => f.path), zoneOrder, 'a Czech-language host lists the same files in the same order');
+  assert.deepEqual(czech.files, inventoryIn('en_US.UTF-8').files);
+}
+console.log(JSON.stringify({ status: 'passed', retainedFixtures: root, coverage: ['archive hash refusal','license refusal before output','existing and linked output preservation','no data/log copy','Windows DLLs and extension resources','platform and arch refusal','Mac attachment regression','inventory order independent of the host language'] }));
