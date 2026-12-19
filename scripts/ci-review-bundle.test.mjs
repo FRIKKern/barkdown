@@ -133,3 +133,24 @@ test('the bundle README heading uses a real em dash, not mis-decoded bytes', () 
   const diagnostics = bundle(failure.source, failure.out, { head: 'new', capture: 'failure', compare: 'skipped' });
   assert.equal(heading(diagnostics.directory), '# Visual diagnostics — not a review candidate');
 });
+
+test('a linked image checks the destination of its link as well as its image', () => {
+  // [![After](screen.png)](full.png) shows screen.png and opens full.png; both must be safe and packaged.
+  for (const [readme, error] of [['[![After](screen.png)](missing.png)', /Unpackaged review link: docs\/visual\/runs\/candidate\/missing\.png/],
+    ['[![After](screen.png) and ![Motion](motion.gif)](missing.png)', /Unpackaged review link: docs\/visual\/runs\/candidate\/missing\.png/],
+    ['[![After](screen.png)](/etc/passwd)', /Unsafe review link: \/etc\/passwd/]]) {
+    const f = fixture(); f.fresh();
+    f.write('docs/visual/runs/candidate/README.md', readme);
+    assert.throws(() => f.pack(), error, readme);
+    assert.equal(verifyBundle(path.join(f.out, 'artifact')).status, 'diagnostic-only');
+  }
+  const linked = fixture(); linked.fresh();
+  linked.write('docs/visual/runs/candidate/README.md', '[![After](screen.png)](motion.gif)');
+  const { directory } = linked.pack(), filename = path.join(directory, 'bundle.json'), index = verifyBundle(directory);
+  assert.equal(index.status, 'review-ready');
+  // The extracted artifact refuses a linked image whose destination was left out of the index.
+  const readme = 'docs/visual/runs/candidate/README.md', bytes = Buffer.from('[![After](screen.png)](lost.png)');
+  fs.writeFileSync(path.join(directory, readme), bytes);
+  fs.writeFileSync(filename, JSON.stringify({ ...index, files: index.files.map(entry => entry.path === readme ? { ...entry, bytes: bytes.length, sha256: hash(bytes) } : entry) }));
+  assert.throws(() => verifyBundle(directory), /Missing review link: docs\/visual\/runs\/candidate\/lost\.png/);
+});

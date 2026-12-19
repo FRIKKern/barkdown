@@ -44,8 +44,12 @@ function outsideSource(root, output) {
   }
   return out;
 }
+// A linked image, [![After](screen.png)](full.png), is a link whose text holds an image: both destinations are
+// review links. Reading the text only up to its first ] would take the image and lose the outer destination.
+const reviewLink = /\[((?:[^[\]]|!\[[^[\]]*\]\([^)]+\))*)\]\(([^)]+)\)/g;
+const destinations = text => [...text.matchAll(reviewLink)].flatMap(([, label, link]) => [...destinations(label), link]);
 function reviewLinks(name, bytes) {
-  return [...bytes.toString('utf8').matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].flatMap(([, link]) => {
+  return destinations(bytes.toString('utf8')).flatMap(link => {
     if (/^https:\/\//.test(link) || link.startsWith('#')) return [];
     if (/^(?:\/|[\w+.-]+:)|[\\%]/.test(link)) throw Error('Unsafe review link: ' + link);
     return [path.posix.normalize(path.posix.join(path.posix.dirname(name), link.split('#')[0]))];
