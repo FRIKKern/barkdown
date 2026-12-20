@@ -52,8 +52,10 @@ async function request(config, method, route, body, { maxBytes, viewHeaders = fa
     error.status = response.status;
     error.code = data?.error?.code || data?.code;
     const details = data?.error?.details;
-    if (response.status === 412 && details?.expected != null && details.actual != null &&
-        String(details.expected) !== String(details.actual)) error.revisionMismatch = true;
+    if (response.status === 412) {
+      error.revisionMismatch = Number.isSafeInteger(details?.expected) && Number.isSafeInteger(details?.actual) &&
+        details.expected !== details.actual;
+    }
     throw error;
   }
   return data;
@@ -148,13 +150,9 @@ function samePaperRow(paper, other) {
 
 async function scopedPaper(config, id) {
   const server = config.server + '/w/' + config.workspace + '/p/' + config.project;
-  try {
-    let direct = false;
-    const scoped = await readPaperJson({ ...config, server }, id, () => { direct = true; });
-    return direct ? scoped : null;
-  } catch {
-    return null;
-  }
+  let direct = false;
+  const scoped = await readPaperJson({ ...config, server }, id, () => { direct = true; });
+  return direct ? scoped : null;
 }
 
 // Non-default workspaces can have an unresolved :project_slug in the
@@ -162,16 +160,16 @@ async function scopedPaper(config, id) {
 // same server for its projects and verify the exact row before using one.
 async function resolveProject(config, workspace, initial) {
   if (!initial.revision || typeof initial.revision !== 'string') return null;
-  try {
-    const list = await request(config, 'GET', '/api/workspaces/' + workspace + '/projects');
-    if (list?.workspace?.slug !== workspace || !Array.isArray(list.projects) || list.projects.length !== 1) return null;
-    const project = list.projects[0]?.slug;
-    if (!paperView.scoped({ workspace, project }) || (config.project && config.project !== project)) return null;
-    if (samePaperRow(initial, await scopedPaper({ ...config, workspace, project }, initial.id))) return project;
-  } catch {
-    // Discovery is optional. Keep the original read available for review.
-  }
-  return null;
+  const list = await request(config, 'GET', '/api/workspaces/' + workspace + '/projects');
+  if (list?.workspace?.slug !== workspace || !Array.isArray(list.projects) || list.projects.length !== 1) return null;
+  const project = list.projects[0]?.slug;
+  if (!paperView.scoped({ workspace, project }) || (config.project && config.project !== project)) return null;
+  return samePaperRow(initial, await scopedPaper({ ...config, workspace, project }, initial.id)) ? project : null;
+}
+
+// Keep the flat read available, but discard its proof if project verification failed.
+function unverifiedPaper(paper, id, error) {
+  return { ...paper, view: { id, rev: paper.rev, bpmlView: null, ...paperView.failedRead(id, error.status) } };
 }
 
 async function getPaper(config, id) {
@@ -192,7 +190,8 @@ async function getPaper(config, id) {
     });
     if (unresolved && initial.id === id) {
       captured.workspace = unresolved;
-      captured.project = await resolveProject(captured, unresolved, initial);
+      try { captured.project = await resolveProject(captured, unresolved, initial); }
+      catch (error) { return unverifiedPaper(initial, id, error); }
       verifiedRow = initial;
     }
     if (!paperView.scoped(captured)) return { ...initial, view: { id, rev: initial.rev, bpmlView: null } };
@@ -210,8 +209,11 @@ async function getPaper(config, id) {
     if (!paper.revision || flat.id !== id) {
       throw Object.assign(new Error('The selected library returned a different Paper. Reopen the Paper before editing.'), { code: 'paper_connection_changed' });
     }
-  } else if (paper.view.bpmlView && !samePaperRow(paper, verifiedRow ?? await scopedPaper(captured, id))) {
-    paper.view.bpmlView = null;
+  } else if (paper.view.bpmlView) {
+    let scoped;
+    try { scoped = verifiedRow ?? await scopedPaper(captured, id); }
+    catch (error) { return unverifiedPaper(paper, id, error); }
+    if (!samePaperRow(paper, scoped)) paper.view.bpmlView = null;
   }
   if (paperView.scoped(captured)) paper.view.scope = { workspace: captured.workspace, project: captured.project };
   return paper;
@@ -403,6 +405,18 @@ async function cliListAllPapers(config) {
   return catalogSummaries(documents);
 }
 
+// renderPaperAPIErr prints "code (status): message". Native pulls use
+// PaperAPIErr.Error, which may only include the code. Ignore prose and hints.
+function pullStatus(error) {
+  if (Number.isInteger(error.status)) return error.status;
+  const text = error.message.replace(/^(?:bp: )?paper pull \S+(?: --blocks)?: /, '');
+  const status = /^[\w-]+ \(([45]\d\d)\)(?=:|$)/.exec(text);
+  if (status) return Number(status[1]);
+  const code = error.code || text.split(':', 1)[0];
+  if (code === 'not_found') return 404;
+  return /^http_[45]\d\d$/.test(code) ? Number(code.slice(5)) : undefined;
+}
+
 // The CLI owns the credential. Its pull records x-bpml-view and x-paper-rev
 // in state.json, not stdout. Never overwrite the user's working copy. The
 // development document channel is read-only and cannot issue a patch.
@@ -415,15 +429,14 @@ async function cliPull(id, routing) {
   try {
     dir = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'barkdown-view-'));
     const result = await cli([...routing, 'paper', 'pull', id], undefined, dir);
-    if (result.ok !== true || result.slug !== id) return null;
+    if (result.ok !== true || result.slug !== id) return paperView.failedRead(id);
     const state = JSON.parse(await fs.readFile(path.join(dir, 'state.json'), 'utf8'));
     const anchor = state.papers?.[id];
-    if (!anchor || anchor.rev !== result.rev || anchor.server?.replace(/\/+$/, '') !== routing[1]) return null;
+    if (!anchor || anchor.rev !== result.rev || anchor.server?.replace(/\/+$/, '') !== routing[1]) return paperView.failedRead(id);
     return { id, rev: anchor.rev, bpmlView: anchor.view };
   } catch (error) {
-    // bp prints source errors as "code (status)" on stderr. Structured
-    // CLI errors can carry the code separately.
-    if (/\(422\)|bpml_unprintable|bpml_unshown/.test([error.code, error.message].join(' '))) {
+    const status = pullStatus(error);
+    if (status === 422 || (status == null && /bpml_unprintable|bpml_unshown/.test(error.code || error.message))) {
       try {
         const result = await cli([...routing, 'paper', 'pull', id, '--blocks']);
         return paperView.nativeView(id, result.ok === true && result.slug === id ? result.document : null,
@@ -431,11 +444,12 @@ async function cliPull(id, routing) {
       } catch (nativeError) {
         // The installed CLI reports a missing anchor or unsupported flag
         // without an HTTP status. Do not confuse either with a timeout.
-        if (/no matching block read and fingerprint|paper pull: exactly one <slug>|unknown flag.*--blocks/i.test(nativeError.message)) return null;
-        return paperView.failedRead(id, nativeError.status);
+        const nativeStatus = pullStatus(nativeError);
+        if (nativeStatus == null && /no matching block read and fingerprint|paper pull: exactly one <slug>|unknown flag.*--blocks/i.test(nativeError.message)) return null;
+        return paperView.failedRead(id, nativeStatus);
       }
     }
-    return null; // Older CLIs can still open Papers.
+    return paperView.failedRead(id, status);
   } finally {
     if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
   }

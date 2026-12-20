@@ -224,7 +224,14 @@ test('an interrupted source reread cannot authorize an edit or reuse the earlier
   assert.deepEqual(f.posts, []);
 });
 
-for (const status of [400, 404]) test('older native route ' + status + ' still warns and sends the original edit', async t => {
+for (const status of [401, 403, 409, 423, 425]) test('native refusal ' + status + ' cannot authorize a legacy save', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 422, native: [], nativeError: status });
+  await assert.rejects(f.save((await f.read()).binding), unavailable);
+  assert.deepEqual(f.posts, []);
+});
+
+for (const status of [400, 404, 405]) test('older native route ' + status + ' still warns and sends the original edit', async t => {
   const f = fixture(t);
   Object.assign(f.state, { status: 422, native: [], nativeError: status });
   const paper = await f.read();
@@ -260,6 +267,12 @@ test('legacy 412 revision mismatch is distinct from an unverified block edit', a
   delete f.state.details;
   const other = await f.read();
   await assert.rejects(f.save(other.binding), { code: 'precondition_failed', message: /could not verify/i });
+});
+
+test('fingerprints in 412 details are not integer Paper revisions', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 404, refuse: true, details: { expected: a, actual: b } });
+  await assert.rejects(f.save((await f.read()).binding), { code: 'precondition_failed', message: /could not verify/i });
 });
 
 test('a mismatched native revision stops locally without a server warning', async t => {
@@ -328,6 +341,12 @@ function cliFixture(t) {
         assert.deepEqual([...args.slice(0, routing.length)], routing);
         const [verb, action, id, flag] = args.slice(routing.length);
         commands.push(verb + ' ' + action + (flag === '--blocks' ? ' --blocks' : ''));
+        const failure = flag === '--blocks' ? state.blockStderr : state.pullStderr;
+        if (verb === 'paper' && failure) {
+          child.stderr.emit('data', failure);
+          child.emit('close', 1);
+          return;
+        }
         if (verb === 'paper' && state.image) {
           const document = { _id: id, rev: state.rev, blocks: [state.image] };
           response = flag === '--blocks' ? { ok: true, slug: id, rev: String(state.rev), bpmlView: state.hash, document }
@@ -364,6 +383,42 @@ function cliFixture(t) {
   t.after(() => { for (const dir of dirs) assert.ok(!fs.existsSync(dir)); });
   return { ...f, state, writes, commands };
 }
+
+for (const queued of [false, true]) test('initial CLI pull failure stops ' + (queued ? 'a queued edit' : 'the first edit'), async t => {
+  const f = cliFixture(t);
+  if (!queued) f.state.pullStderr = 'paper pull note: dial tcp: connection reset';
+  const paper = await f.read();
+  if (queued) {
+    f.state.pullStderr = 'The CLI timed out after 60 seconds';
+    assert.equal((await f.save(paper.binding, 2)).rev, 3);
+  }
+  await assert.rejects(f.save(paper.binding, queued ? 3 : 2), unavailable);
+  assert.deepEqual(f.writes, queued ? [{ ifRev: 2, bpmlView: a, ops }] : []);
+  assert.deepEqual(f.notices, []);
+});
+
+for (const [message, allowed] of [
+  ['not_found (404): missing', true], ['http_405: method not allowed', true], ['not_found: document not found', true],
+  ['forbidden (403): denied', false], ['server_error (503): unavailable', false],
+]) test('native CLI stderr ' + message, async t => {
+  const f = cliFixture(t);
+  f.state.pullStderr = 'paper pull note: bpml_unprintable (422): image';
+  f.state.blockStderr = 'bp: paper pull note --blocks: ' + message;
+  const paper = await f.read();
+  assert.ok(f.commands.includes('paper pull --blocks'));
+  const save = f.save(paper.binding, 2);
+  if (allowed) await save;
+  else await assert.rejects(save, unavailable);
+  assert.deepEqual(f.writes, allowed ? [{ ifRev: 2, ops }] : []);
+});
+
+test('CLI status takes precedence over a compatibility hint in the message', async t => {
+  const f = cliFixture(t);
+  f.state.image = { id: 'pic', type: 'image', src: 'https://example.org/a.png' };
+  f.state.nativeError = { status: 403, message: 'Access denied. Check for an unknown flag --blocks.' };
+  await assert.rejects(f.save((await f.read()).binding, 2), unavailable);
+  assert.deepEqual(f.writes, []);
+});
 
 test('CLI native timeout cannot silently authorize the queued patch after a null receipt', async t => {
   const f = cliFixture(t);
@@ -572,7 +627,21 @@ test('sync gets its own scoped view before editing and refreshes a proof-free re
   assert.deepEqual(calls, ['source', 'doc', { ifRev: 2, bpmlView: b, ops, dataset: 'test' }, 'source']);
 });
 
-for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different document', 'unavailable']) {
+for (const queued of [false, true]) test('scoped comparison timeout stops ' + (queued ? 'a queued edit' : 'the first edit'), async t => {
+  const f = fixture(t), fetchFixture = globalThis.fetch;
+  let offline = !queued;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (offline && url.includes('/w/one/p/notes/v1/data/doc/')) throw new DOMException('Timeout', 'TimeoutError');
+    return fetchFixture(url, options);
+  });
+  const paper = await f.read();
+  offline = true;
+  if (queued) assert.equal((await f.save(paper.binding, 2)).rev, 3);
+  await assert.rejects(f.save(paper.binding, queued ? 3 : 2), unavailable);
+  assert.equal(f.posts.length, queued ? 1 : 0);
+});
+
+for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different document', 'unavailable', 'offline', 'row outage']) {
   test('unresolved project in the document Link: ' + scenario, async t => {
     const f = fixture(t);
     delete f.config.workspace;
@@ -585,18 +654,25 @@ for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different doc
         lookups.push(pathname);
         assert.equal(options.headers.authorization === 'Bearer fixture', true);
         if (scenario === 'unavailable') return new Response(null, { status: 403 });
+        if (scenario === 'offline') throw new TypeError('Offline');
         return Response.json({ workspace: { slug: scenario === 'wrong workspace' ? 'other' : 'team' },
           projects: scenario === 'ambiguous' ? [{ slug: 'first' }, { slug: 'library' }] : [{ slug: 'library' }] });
       }
       if (pathname === '/w/team/p/library/v1/data/doc/production/paper/note') {
         lookups.push(pathname);
+        if (scenario === 'row outage') return new Response(null, { status: 503 });
         if (scenario === 'different document') return Response.json({ _id: 'note', _rev: 'different', rev: 2, blocks: [] });
       }
       return fetchFixture(url, options);
     });
     const paper = await f.read();
-    await f.save(paper.binding);
     assert.equal(lookups[0], '/api/workspaces/team/projects');
+    if (['unavailable', 'offline', 'row outage'].includes(scenario)) {
+      await assert.rejects(f.save(paper.binding), unavailable);
+      assert.deepEqual(f.posts, []);
+      return;
+    }
+    await f.save(paper.binding);
     if (scenario === 'unique') {
       assert.equal(lookups[1], '/w/team/p/library/v1/data/doc/production/paper/note');
       assert.deepEqual(f.pulls.map(p => p.pathname), Array(2).fill('/w/team/p/library/papers/note/source'));

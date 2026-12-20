@@ -89,6 +89,11 @@
       "commit": "646dc689c75caea4f642f55bff97bd0c3ca7453f",
       "reason": "Paper transport errors and save guards run in app/main. The existing conflict card retains the draft. No renderer or shared files changed.",
       "date": "2026-12-20"
+    },
+    {
+      "commit": "be60f757a2efbbc757c995a9c09cc4e28284d271",
+      "reason": "CLI pull errors, project verification and revision mismatch classification run in app/main. Existing draft and conflict UI unchanged.",
+      "date": "2026-12-20"
     }
   ]
 }
