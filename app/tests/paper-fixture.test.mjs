@@ -52,12 +52,11 @@ async function barkpark(reads = []) {
       requests.push({ method: req.method, url: req.url, authorization: req.headers.authorization, body: json });
       res.setHeader('content-type', 'application/json');
       if (req.method === 'GET' && reads.length) {
-        const { rev, blocks, proof } = reads.shift();
-        if (proof) {
-          res.setHeader('x-paper-rev', String(rev));
-          res.setHeader('x-bpml-view', proof);
-        }
-        return res.end(JSON.stringify({ result: { _id: 'note', rev, blocks } }));
+        const { proof, headerRev, ...doc } = reads.shift();
+        if (proof) res.setHeader('x-bpml-view', proof);
+        const rev = headerRev === undefined && proof ? doc.rev : headerRev;
+        if (rev != null) res.setHeader('x-paper-rev', String(rev));
+        return res.end(JSON.stringify({ result: { _id: 'note', ...doc } }));
       }
       if (req.url === '/v1/data/publish-review/production') return res.end(JSON.stringify({ id: json.id, type: json.type, review: `signed-${json.type}-${json.id}` }));
       if (req.url === '/v1/data/mutate/production') return res.end(JSON.stringify({ transactionId: 'tx', results: [{ id: json.mutations[0].publish.id, operation: 'publish' }] }));
@@ -190,6 +189,32 @@ test('a headerless older server keeps its original fixture publish', { skip: SKI
     const run = await runFixture('immediate', own, reset);
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(writes(run).map(([command, body]) => [command, body.ifRev, body.bpmlView]), [['publish', undefined, undefined]]);
+  } finally { await own.close(); }
+});
+
+for (const [reason, change] of [
+  ['another Paper', { _id: 'other' }], ['draft', { _draft: true }],
+  ['missing blocks', { blocks: null }], ['string revision', { rev: '2' }],
+  ['revision alone', { headerRev: 2, proof: null }], ['proof alone', { headerRev: null }],
+  ['stale header', { headerRev: 1 }], ['malformed proof', { proof: 'invalid' }],
+]) test('fixture refuses ' + reason + ' before any write', { skip: SKIP, timeout: 60_000 }, async () => {
+  const own = await barkpark([{ rev: 2, blocks: [image], proof: native, ...change }]);
+  try {
+    const run = await runFixture('immediate', own, reset);
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /row or fingerprint mismatch/);
+    assert.deepEqual(writes(run), []);
+  } finally { await own.close(); }
+});
+
+for (const missing of [false, true]) test('fixture stops after first paragraph if the Paper ' +
+  (missing ? 'disappeared' : 'changed'), { skip: SKIP, timeout: 60_000 }, async () => {
+  const own = await barkpark([{ rev: 1, blocks: [] }, ...(missing ? [] : [{ rev: 3, blocks: [image], proof: native }])]);
+  try {
+    const run = await runFixture('immediate', own, reset);
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /changed during fixture preparation/);
+    assert.deepEqual(writes(run), [['patch', { ifRev: 1, ops: [{ op: 'append-block', block: reset.blocks[0] }] }]]);
   } finally { await own.close(); }
 });
 

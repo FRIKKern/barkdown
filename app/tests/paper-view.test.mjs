@@ -28,7 +28,7 @@ function fixture(t, client = barkpark) {
     if (options.method === 'POST') {
       const body = JSON.parse(options.body);
       posts.push({ pathname, body });
-      if (state.refuse) return Response.json({ error: { code: 'precondition_failed', details: state.details } }, { status: 412 });
+      if (state.refuse) return Response.json({ error: { code: 'precondition_failed', message: state.message, details: state.details } }, { status: 412 });
       const verified = body.bpmlView === state.hash && body.ifRev === state.rev;
       state.rev++;
       state.hash = (verified && state.receipt) || state.afterSave || c;
@@ -269,6 +269,12 @@ test('legacy 412 revision mismatch is distinct from an unverified block edit', a
   await assert.rejects(f.save(other.binding), { code: 'precondition_failed', message: /could not verify/i });
 });
 
+test('legacy 412 without details still reports an explicit ifRev mismatch', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 404, refuse: true, message: 'ifRev did not match' });
+  await assert.rejects(f.save((await f.read()).binding), { code: 'precondition_failed', message: /revision changed/i });
+});
+
 test('fingerprints in 412 details are not integer Paper revisions', async t => {
   const f = fixture(t);
   Object.assign(f.state, { status: 404, refuse: true, details: { expected: a, actual: b } });
@@ -358,8 +364,8 @@ function cliFixture(t) {
           dirs.push(dir);
           const rev = String(state.rev);
           assert.equal(action, 'pull');
-          fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ papers: { [id]: { server, rev, view: state.hash } } }));
-          response = { ok: true, slug: id, rev };
+          fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ papers: { [id]: state.noAnchor ? undefined : { server, rev, view: state.hash, ...state.anchor } } }));
+          response = { ok: true, slug: id, rev, ...state.result };
         } else if (verb === 'doc') {
           response = { _id: args[routing.length + 3], rev: state.rev, ...(state.html ? { body_html: state.html } : { blocks: [] }) };
         } else {
@@ -383,6 +389,36 @@ function cliFixture(t) {
   t.after(() => { for (const dir of dirs) assert.ok(!fs.existsSync(dir)); });
   return { ...f, state, writes, commands };
 }
+
+for (const message of [
+  'bp: unknown command "paper" "pull"\nUsage: ...',
+  'bp: paper pull note: paper pull note: server sent no x-paper-rev anchor',
+]) test('legacy CLI warns once and keeps revision guards for ' + message.split('\n')[0], async t => {
+  const f = cliFixture(t);
+  f.state.pullStderr = message;
+  const paper = await f.read();
+  await f.save(paper.binding, 2);
+  await f.save(paper.binding, 3);
+  assert.deepEqual(f.writes, [{ ifRev: 2, ops }, { ifRev: 3, ops }]);
+  assert.equal(f.notices.length, 1);
+  assert.match(f.notices[0], /fingerprint.*may reject.*CLI.*server/i);
+  assert.ok(!f.commands.includes('paper pull --blocks'));
+});
+
+for (const [reason, state] of [
+  ['wrong slug', { result: { slug: 'elsewhere' } }],
+  ['missing success flag', { result: { ok: undefined } }],
+  ['missing record', { noAnchor: true }],
+  ['wrong revision', { anchor: { rev: '1' } }],
+  ['wrong server', { anchor: { server: 'https://elsewhere.invalid' } }],
+  ['explicit refusal', { pullStderr: JSON.stringify({ ok: false, error: { status: 403, message: 'server sent no x-paper-rev anchor' } }) }],
+]) test('invalid CLI pull stops dispatch: ' + reason, async t => {
+  const f = cliFixture(t);
+  Object.assign(f.state, state);
+  await assert.rejects(f.save((await f.read()).binding, 2), unavailable);
+  assert.deepEqual(f.writes, []);
+  assert.deepEqual(f.notices, []);
+});
 
 for (const queued of [false, true]) test('initial CLI pull failure stops ' + (queued ? 'a queued edit' : 'the first edit'), async t => {
   const f = cliFixture(t);
@@ -641,7 +677,7 @@ for (const queued of [false, true]) test('scoped comparison timeout stops ' + (q
   assert.equal(f.posts.length, queued ? 1 : 0);
 });
 
-for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different document', 'unavailable', 'offline', 'row outage']) {
+for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different document', 'unavailable', 'offline', 'row outage', 400, 404, 405]) {
   test('unresolved project in the document Link: ' + scenario, async t => {
     const f = fixture(t);
     delete f.config.workspace;
@@ -653,6 +689,7 @@ for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different doc
       if (pathname === '/api/workspaces/team/projects') {
         lookups.push(pathname);
         assert.equal(options.headers.authorization === 'Bearer fixture', true);
+        if (typeof scenario === 'number') return new Response(null, { status: scenario });
         if (scenario === 'unavailable') return new Response(null, { status: 403 });
         if (scenario === 'offline') throw new TypeError('Offline');
         return Response.json({ workspace: { slug: scenario === 'wrong workspace' ? 'other' : 'team' },
@@ -673,6 +710,7 @@ for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different doc
       return;
     }
     await f.save(paper.binding);
+    if (typeof scenario === 'number') assert.equal(f.notices.length, 1);
     if (scenario === 'unique') {
       assert.equal(lookups[1], '/w/team/p/library/v1/data/doc/production/paper/note');
       assert.deepEqual(f.pulls.map(p => p.pathname), Array(2).fill('/w/team/p/library/papers/note/source'));
