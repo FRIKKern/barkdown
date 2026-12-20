@@ -1,15 +1,15 @@
 {
   "version": 1,
   "purpose": "Synthetic preparation only; no Paper writes, save/reload, migration, retry or rollback was executed.",
-  "sourceCommit": "a047335ee81819f38f8d2e55cdd6e76a67097435",
+  "sourceCommit": "182d952ee348e1ad2a999f71a24cccbc3b2ce6e7",
   "inputs": {
-    "docs/migration/corpus.mjs": "77449a05e41555b4b664f44661eef8014ff9aab0c0282aee52e6f9b7dc269689",
+    "docs/migration/corpus.mjs": "0d273ca1527d91b90a41141703728955cdeaf1ffc6418264e88cb9a65f860d22",
     "docs/migration/audit.mjs": "4fb0ac6fedb30be5ef3741b1a6cc95265e6cbe29932db776be61e28aec1586fb",
-    "app/shared/portabledoc.js": "ed151516f2b7ef780fd63801bb0dffee6957ad9262f5cd9edf759592213820ad"
+    "app/shared/portabledoc.js": "20b6f153fb51e9a4b25f20dcd8d1d130d69e1966b889305303cfe7d358a7e9fe"
   },
   "summary": {
-    "representation-preserved": 21,
-    "lossy": 2,
+    "representation-preserved": 22,
+    "lossy": 1,
     "unresolved-reference": 2,
     "rejected": 7
   },
@@ -329,20 +329,18 @@
     },
     {
       "id": "heading-deep",
-      "classification": "lossy",
+      "classification": "representation-preserved",
       "sourceHash": "62d863d474a9d37de4b60d6daf7a723471dce95e30a9a11038272b61aa35ac64",
       "blocks": [
         {
           "type": "heading",
-          "level": 3,
+          "level": 6,
           "text": "Deep section"
         }
       ],
-      "outputHash": "1e259185fc4a8e1a97018bc49708777e5f6e46622655daf82c8a74eb58ad6471",
-      "concerns": [
-        "heading-level"
-      ],
-      "note": "Current converter clamps level 6 to 3 even though upstream retains source levels."
+      "outputHash": "11edeb7ab9130c094bd3082a26a86e731bacdf925627343e36c83d59a77d57f3",
+      "concerns": [],
+      "note": "The converter keeps H6. Native legacy migration proof still covers H1–H3."
     },
     {
       "id": "paragraph-alignment",
