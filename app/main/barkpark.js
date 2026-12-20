@@ -24,7 +24,7 @@ async function request(config, method, route, body, { maxBytes, viewHeaders = fa
     signal: AbortSignal.timeout(viewHeaders ? 4000 : 20000),
   });
   if (response.ok && !response.redirected) onHeaders?.(response.headers);
-  if (viewHeaders) {
+  if (viewHeaders && response.status !== 422) {
     await response.body?.cancel();
     return response.status === 200 ? response.headers : null;
   }
@@ -195,8 +195,16 @@ async function getPaper(config, id) {
     if (!paperView.scoped(captured)) return { ...initial, view: { id, rev: initial.rev, bpmlView: null } };
     // Read the displayed JSON after the pull, as on a known connection.
   }
-  const paper = await paperView.read(id, () => paperView.pull(request, captured, id), () => readPaperJson(captured, id));
-  if (paper.view.bpmlView && !samePaperRow(paper, verifiedRow ?? await scopedPaper(captured, id))) {
+  const paper = await paperView.read(id, () => paperView.pull(request, captured, id),
+    doc => doc ? paperFromDocument(doc) : readPaperJson(captured, id));
+  if (paper.view.mode === 'blocks' && paper.view.bpmlView) {
+    // /ops is flat. Check its identity, but never display a privileged flat
+    // row's blocks in place of the scoped response's redacted blocks.
+    const flat = verifiedRow ?? await readPaperJson(captured, id);
+    if (!paper.revision || flat.id !== id || flat.revision !== paper.revision || (flat.rev ?? 0) !== paper.rev) {
+      throw Object.assign(new Error('The selected library returned a different Paper. Reopen the Paper before editing.'), { code: 'paper_connection_changed' });
+    }
+  } else if (paper.view.bpmlView && !samePaperRow(paper, verifiedRow ?? await scopedPaper(captured, id))) {
     paper.view.bpmlView = null;
   }
   if (paperView.scoped(captured)) paper.view.scope = { workspace: captured.workspace, project: captured.project };
@@ -206,7 +214,10 @@ async function getPaper(config, id) {
 async function readPaperJson(config, id, onHeaders) {
   const { dataset } = normalise(config);
   const doc = unwrap(await request(config, 'GET', `/v1/data/doc/${encodeURIComponent(dataset)}/paper/${encodeURIComponent(id)}?perspective=raw`, undefined, { onHeaders }));
-  const paper = doc?.document || doc;
+  return paperFromDocument(doc?.document || doc);
+}
+
+function paperFromDocument(paper) {
   const view = markdownView(paper.blocks);
   return { ...paperToSummary(paper), raw: paper, ...view, html: paper.body_html || null, blocks: paper.blocks || null, revision: paper._rev, rev: paper.rev ?? null, description: paper.description || '' };
 }
@@ -244,7 +255,7 @@ async function applyOps(config, slug, ops, ifRev, view) {
     // A proof-free save must not reintroduce an unverified project's view.
     if (!captured.token || !paperView.scoped(captured)) return null;
     try { return (await getPaper(captured, slug)).view; } catch { return null; }
-  });
+  }, view);
   if (paperView.scoped(captured)) next.scope = { workspace: captured.workspace, project: captured.project };
   return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length,
     view: next };
@@ -403,7 +414,16 @@ async function cliPull(id, routing) {
     const anchor = state.papers?.[id];
     if (!anchor || anchor.rev !== result.rev || anchor.server?.replace(/\/+$/, '') !== routing[1]) return null;
     return { id, rev: anchor.rev, bpmlView: anchor.view };
-  } catch {
+  } catch (error) {
+    // bp prints source errors as "code (status)" on stderr. Structured
+    // CLI errors can carry the code separately.
+    if (/\(422\)|bpml_unprintable|bpml_unshown/.test([error.code, error.message].join(' '))) {
+      try {
+        const result = await cli([...routing, 'paper', 'pull', id, '--blocks']);
+        return paperView.nativeView(id, result.ok === true && result.slug === id ? result.document : null,
+          result.rev, result.bpmlView);
+      } catch { return paperView.nativeView(id); }
+    }
     return null; // Older CLIs can still open Papers.
   } finally {
     if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
@@ -411,10 +431,10 @@ async function cliPull(id, routing) {
 }
 
 async function cliGetPaper(id, routing = []) {
-  return paperView.read(id, () => cliPull(id, routing), async () => {
+  return paperView.read(id, () => cliPull(id, routing), async doc => {
+    if (doc) return paperFromDocument(doc);
     const data = unwrap(await cli([...routing, 'doc', 'get', 'paper', id, '--perspective', 'raw']));
-    const paper = data?.document || data;
-    return { ...paperToSummary(paper), raw: paper, ...markdownView(paper.blocks), html: paper.body_html || null, blocks: paper.blocks || null, revision: paper._rev, rev: paper.rev ?? null, description: paper.description || '' };
+    return paperFromDocument(data?.document || data);
   });
 }
 
@@ -424,7 +444,7 @@ async function cliApplyOps(slug, ops, ifRev, routing = [], view) {
   const result = await paperView.send(slug, ops, ifRev, view, body =>
     cli([...routing, 'bulldocs', 'patch', slug, '--file', '-', '--yes'], body));
   return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length,
-    view: await paperView.savedView(slug, result, () => cliPull(slug, routing)) };
+    view: await paperView.savedView(slug, result, () => cliPull(slug, routing), view) };
 }
 async function cliPatchTitle() {
   // Generic doc patch creates a draft twin; it does not rename the published

@@ -1,5 +1,7 @@
 # Main-process health
 
+When BPML cannot print a Paper, the desktop, managed drafts and sync use the scoped raw document with `bpmlView=blocks`. The CLI reads the same document with `paper pull <id> --blocks`. Keep the exact ID (including `drafts.`), visible blocks, revision and proof together. Only a block batch can use that proof. A missing receipt fingerprint needs a new read, and a refusal leaves the draft for review. See the [native view tests](../tests/paper-block-view.test.mjs).
+
 The Windows terminal now resolves the built-in PowerShell executable through the absolute OS tool helper. The optional PowerShell7 preference remains. This repairs the packaged fallback when its folder is last in PATH; node-pty's relative search omits that entry. The original failure and current validation are retained in [C098](../../docs/cycles/C098-windows-packaging.md); installer acceptance remains open.
 
 C098 Windows launcher diagnostics now record debugger setup and script invocation before compilation/containment phases. They run only after a failed test and cannot satisfy it. The production launcher and deadlines stay unchanged; the latest hosted timeout remains unresolved in the [current Windows checkpoint](../../docs/cycles/C098-windows-packaging.md).

@@ -130,6 +130,7 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
     // the ledger or a conflict record, or reuse it across sync runs.
     async readForEdit(id) {
       const view = await readView(id);
+      if (view?.document) return { current: view.document, view };
       return { current: await getDocument(PAPER, id), view };
     },
     // A new paper: 409 when the slug is taken.
@@ -146,11 +147,17 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       const ops = blocksChanged ? blockOps(from.blocks, to.blocks) : [];
       if (ops === null) unwritable('paper_blocks_without_ids', 'A paper block has no unique id');
       if (!ops.length && !fields.length) return { changed: false };
+      // A mixed native edit must fail before the first (block) write.
+      if (view?.mode === 'blocks' && fields.length && ops.length) {
+        fail('unwritable', 'This Paper view supports only block edits. No changes were saved.',
+          { status: 422, serverCode: 'paper_blocks_only', paperViewConflict: true });
+      }
       if (fields.length && (typeof current._rev !== 'string' || !current._rev)) unwritable('paper_rev_unreadable', 'The paper has no revision to fence on');
       const headers = idempotencyKey ? { 'idempotency-key': idempotencyKey } : {};
       let row = current;
       try {
         if (ops.length) {
+          if (view?.mode === 'blocks' && !paperView.match(view, id, current.rev)) viewConflict();
           const body = { ...paperView.batch(id, ops, current.rev, view), dataset: scope.dataset };
           // Even an append can succeed without proof on the server.
           if (!body.bpmlView) viewConflict();
