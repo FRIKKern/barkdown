@@ -74,6 +74,11 @@
       "commit": "7fe53019742046ab125185a4ce7de2677f95cfbe",
       "reason": "Mixed Paper sync writes and HTML conversion now check the originating view in app/main. The existing conflict card and error toast handle refusals. No renderer or shared code changed.",
       "date": "2026-12-20"
+    },
+    {
+      "commit": "db9b26e9a5588b984a1caad79dc7eba9c62336ba",
+      "reason": "Native Paper reads, write guards and receipt handling run in app/main. The existing conflict card displays refusals. No renderer or shared files changed.",
+      "date": "2026-12-20"
     }
   ]
 }
