@@ -68,9 +68,17 @@ function paragraphContent(nodes, context) {
   return (nodes || []).flatMap((node, index) => [...(index ? [{ type: 'text', value: '\n' }] : []), ...pmInlineToPd(node.content)]);
 }
 
+function listStart(start) {
+  if (start == null) return 1;
+  if (!Number.isSafeInteger(start) || start < 0) throw new Error('Cannot convert invalid ordered list start');
+  return start;
+}
+
 function pmListToPd(node) {
   const task = node.type === 'taskList';
-  return { type: 'list', ordered: node.type === 'orderedList', ...(task ? { task: true } : {}),
+  const ordered = node.type === 'orderedList';
+  const start = ordered ? listStart(node.attrs?.start) : 1;
+  return { type: 'list', ordered, ...(start !== 1 ? { start } : {}), ...(task ? { task: true } : {}),
     items: (node.content || []).map(item => {
       const [body, ...children] = item.content || [];
       if (item.type !== (task ? 'taskItem' : 'listItem') || body?.type !== 'paragraph' ||
@@ -166,11 +174,13 @@ function blocksToMarkdown(blocks) {
     switch (block.type) {
       case 'heading': return '#'.repeat(Math.min(6, block.level || 2)) + ' ' + (typeof block.text === 'string' ? block.text : pdInlineToMarkdown(inlineOf(block)));
       case 'paragraph': return pdInlineToMarkdown(inlineOf(block));
-      case 'list':
+      case 'list': {
         // The Markdown importer deliberately rejects nested syntax. Keep the
         // structured fallback instead of exporting only each parent's body.
         if ((block.items || []).some(item => item?.children != null)) throw new Error('Markdown export cannot preserve nested lists; use structured export.');
-        return (block.items || []).map((item, n) => (block.task ? (item && item.checked === true ? '- [x] ' : '- [ ] ') : block.ordered ? `${n + 1}. ` : '- ') + pdInlineToMarkdown(Array.isArray(item) ? item : typeof item === 'string' ? [{ type: 'text', value: item }] : inlineOf(item || {}))).join('\n');
+        const start = block.ordered ? listStart(block.start) : 1;
+        return (block.items || []).map((item, n) => (block.task ? (item && item.checked === true ? '- [x] ' : '- [ ] ') : block.ordered ? `${start + n}. ` : '- ') + pdInlineToMarkdown(Array.isArray(item) ? item : typeof item === 'string' ? [{ type: 'text', value: item }] : inlineOf(item || {}))).join('\n');
+      }
       case 'blockquote': return pdInlineToMarkdown(inlineOf(block)).split('\n').map(line => '> ' + line).join('\n');
       case 'callout': case 'note': return '> ' + (block.title ? '**' + block.title + '** ' : '') + pdInlineToMarkdown(inlineOf(block));
       case 'code': return '```' + (block.lang ?? block.language ?? '') + '\n' + (block.value || block.code || '') + '\n```';

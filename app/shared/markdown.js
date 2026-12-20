@@ -75,7 +75,7 @@ const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 function parseList(lines, start, legacy = false) {
   const first = LIST_ITEM.exec(lines[start]);
   const indent = first[1].length, ordered = /\d/.test(first[2]);
-  const node = ordered ? { type: 'orderedList', attrs: { start: parseInt(first[2], 10) || 1 }, content: [] } : { type: 'bulletList', content: [] };
+  const node = ordered ? { type: 'orderedList', attrs: { start: parseInt(first[2], 10) }, content: [] } : { type: 'bulletList', content: [] };
   let i = start;
   while (i < lines.length) {
     const m = LIST_ITEM.exec(lines[i]);
@@ -196,7 +196,7 @@ function blockToMarkdown(node, depth = 0) {
     case 'blockquote': return (node.content || []).map(n => blockToMarkdown(n, depth)).join('\n\n').split('\n').map(l => `> ${l}`).join('\n');
     case 'horizontalRule': return '---';
     case 'bulletList': return (node.content || []).map(item => `${indent}- ${listItemToMarkdown(item, depth)}`).join('\n');
-    case 'orderedList': return (node.content || []).map((item, n) => `${indent}${(node.attrs?.start || 1) + n}. ${listItemToMarkdown(item, depth)}`).join('\n');
+    case 'orderedList': return (node.content || []).map((item, n) => `${indent}${(node.attrs?.start ?? 1) + n}. ${listItemToMarkdown(item, depth)}`).join('\n');
     case 'taskList': return (node.content || []).map(item => `${indent}- [${item.attrs?.checked ? 'x' : ' '}] ${listItemToMarkdown(item, depth)}`).join('\n');
     case 'image': return `![${node.attrs?.alt || ''}](${node.attrs?.src || ''})`;
     case 'table': {
