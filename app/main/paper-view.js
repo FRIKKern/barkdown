@@ -12,7 +12,7 @@ function scoped(config) {
 // A missing route may be an older server. An interrupted read must never
 // authorize the legacy save path, even after a successful write.
 function failedRead(id, status) {
-  if (status >= 400 && status < 500 && ![408, 429].includes(status)) return null;
+  if ([400, 404, 405].includes(status)) return null;
   return { id, mode: 'blocks', bpmlView: null };
 }
 
@@ -111,7 +111,7 @@ async function send(id, ops, ifRev, view, post) {
     if (error.status === 412 || error.code === 'precondition_failed') {
       if (view) refused.add(view);
       error.code = 'precondition_failed';
-      if (error.revisionMismatch || /ifRev did not match|document revision mismatch/i.test(error.message)) {
+      if (error.revisionMismatch ?? /ifRev did not match|document revision mismatch/i.test(error.message)) {
         error.message = 'The Paper revision changed. Your changes were not saved. Review the current Paper before applying them again.';
       } else {
         error.message = match(view, id, ifRev)
