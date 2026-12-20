@@ -195,7 +195,7 @@ export function mountPaper(tab, host, ctx) {
   // heading is the title row (Notion's model) and the separate input would only duplicate it.
   function syncTitleRow() {
     const first = canvas?._editor?.state?.doc?.firstChild;
-    const headed = first ? first.type.name === 'heading' : /^heading$|^h[1-3]$/.test(canvas?.blocks?.[0]?.type || '');
+    const headed = first ? first.type.name === 'heading' : /^heading$|^h[1-6]$/.test(canvas?.blocks?.[0]?.type || '');
     q('#title').hidden = Boolean(headed);
     q('#canvas-host').classList.toggle('bp-paper-host--titled', Boolean(headed));
   }
