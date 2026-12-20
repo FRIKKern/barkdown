@@ -22,11 +22,17 @@ const server = http.createServer(async (req, res) => {
   if (failRead) { res.writeHead(503); return res.end(JSON.stringify({ error: { message: 'Paper server unavailable' } })); }
   if (req.url.startsWith('/v1/data/query/owned/')) return res.end(JSON.stringify({ documents: [paper] }));
   if (req.url.startsWith('/v1/data/search/owned?')) return res.end(JSON.stringify({ documents: [paper] }));
-  if (req.url.startsWith('/v1/data/doc/owned/paper/same')) return res.end(JSON.stringify(paper));
+  if (req.url.startsWith('/w/fixture/p/notes/papers/same/source?')) {
+    res.writeHead(200, { 'x-paper-rev': String(paper.rev), 'x-bpml-view': 'a'.repeat(64) });
+    return res.end('fixture');
+  }
+  if (/^(?:\/w\/fixture\/p\/notes)?\/v1\/data\/doc\/owned\/paper\/same/.test(req.url)) {
+    return res.end(JSON.stringify({ ...paper, _rev: 'r' + paper.rev }));
+  }
   if (req.url === '/v1/plugins/bulldocs/papers/same/ops?dataset=owned') {
     let body = ''; for await (const part of req) body += part;
     const input = JSON.parse(body);
-    if (input.ifRev !== paper.rev) { res.writeHead(412); return res.end(JSON.stringify({ error: { message: 'Stale revision' } })); }
+    if (input.bpmlView !== 'a'.repeat(64) || input.ifRev !== paper.rev) { res.writeHead(412); return res.end(JSON.stringify({ error: { message: 'Stale revision' } })); }
     writes++;
     for (const op of input.ops) {
       if (op.op === 'append-block') paper.blocks.push(op.block);
@@ -39,7 +45,7 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(404); res.end('{}');
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const config = { enabled: true, writes: true, server: `http://127.0.0.1:${server.address().port}`, token: 'fixture-A', dataset: 'owned' };
+const config = { enabled: true, writes: true, server: `http://127.0.0.1:${server.address().port}`, token: 'fixture-A', dataset: 'owned', workspace: 'fixture', project: 'notes' };
 const scope = captureScope({ storeDir: store.dir(), profileId: '11111111-1111-4111-8111-111111111111', connection: config, context: { chatId: 'a' } });
 const call = (name, input = {}) => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'tool-' + Math.random(), name, input }] });
 const done = () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] });

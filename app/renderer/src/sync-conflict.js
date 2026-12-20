@@ -8,11 +8,13 @@ import { el, esc } from './ui.js';
 let serial = 0;
 
 const LABEL = {
+  dismiss: () => 'Close',
   mine: view => (view.local.deleted ? 'Keep it deleted' : 'Keep my version'),
   theirs: view => (view.cloud.deleted ? 'Delete it here too' : 'Keep the cloud version'),
   both: () => 'Keep both',
 };
 const HELP = {
+  dismiss: () => 'Keep both copies where they are. Review again when either version changes.',
   mine: view => (view.local.deleted ? 'Deletes the note in the cloud as well.'
     : view.cloud.deleted ? 'Puts your version back in the cloud.'
       : 'Sends your version to the cloud. The cloud version stays in the note’s history.'),
@@ -22,6 +24,7 @@ const HELP = {
   both: view => `Keeps your version in this note and saves the cloud version as a new note, “${view.copyTitle}”.`,
 };
 const DONE = {
+  dismiss: () => 'Sync paused. Your draft is kept.',
   mine: view => (view.local.deleted ? 'Done. The note is deleted in the cloud too.' : 'Done. Your version is kept, here and in the cloud.'),
   theirs: view => (view.cloud.deleted ? 'Done. The note is deleted here too.' : 'Done. The cloud version is kept.'),
   both: (view, result) => `Done. Both are kept: the cloud version is now the note “${result.copy?.title || view.copyTitle}”.`,
@@ -61,12 +64,13 @@ export function syncConflictCard(view, { resolve, done = () => {}, named = false
   const card = el(`<section class="bw-conflict bw-sync-card" aria-labelledby="${id}-title" data-sync-conflict></section>`);
   const draw = (current, notice = null) => {
     card.dataset.syncConflict = current.key;
-    const heading = named ? `Two versions of “${current.title}”` : 'Two versions of this note';
+    const paused = current.choices.includes('dismiss');
+    const heading = paused ? (named ? `Sync paused for “${current.title}”` : 'Sync paused for this Paper') : named ? `Two versions of “${current.title}”` : 'Two versions of this note';
     const choices = current.choices.map(choice => `<div class="bw-sync-choice"><button type="button" class="bw-btn" data-choice="${choice}" aria-describedby="${id}-${choice}">${esc(LABEL[choice](current))}</button><small id="${id}-${choice}">${esc(HELP[choice](current))}</small></div>`).join('');
     card.innerHTML = `<h3 class="bw-sync-title" id="${id}-title" tabindex="-1">${esc(heading)}</h3>
-      <p class="bw-sync-explain">${esc(current.explain)} Nothing is lost: both versions are kept until you choose.</p>
+      <p class="bw-sync-explain">${esc(current.explain)}${paused ? '' : ' Nothing is lost: both versions are kept until you choose.'}</p>
       <div class="bw-sync-diff">${diffHtml(current)}</div>
-      <div class="bw-sync-choices" role="group" aria-label="Choose which version to keep">${choices}</div>
+      <div class="bw-sync-choices" role="group" aria-label="${paused ? 'Paused sync' : 'Choose which version to keep'}">${choices}</div>
       ${current.noCopy === 'paper' ? '<p class="bw-sync-nocopy">There is no “Keep both” for a paper: the cloud library won’t keep a second paper this close to the first.</p>' : ''}
       <p class="bw-sync-status" role="status" aria-live="polite"${notice ? ` data-kind="${notice.kind}"` : ''}>${notice ? esc(notice.text) : ''}</p>`;
     for (const button of card.querySelectorAll('[data-choice]')) button.onclick = () => choose(current, button.dataset.choice);
@@ -90,6 +94,7 @@ export function syncConflictCard(view, { resolve, done = () => {}, named = false
     }
     if (answer?.code === 'gone') { card.innerHTML = `<p class="bw-sync-status" role="status" data-kind="ok">${esc(answer.message)}</p>`; done({}, answer.message); return; }
     // Refused or unreachable: nothing changed, the card stays. A newer version is drawn before anyone chooses again.
+    if (answer?.view && answer.code === 'paper_view_unavailable') { draw(answer.view); card.querySelector('.bw-sync-title').focus(); return; }
     if (answer?.view && answer.code === 'moved') { draw(answer.view, { kind: 'error', text: answer.message + ' Choose again.' }); card.querySelector('.bw-sync-title').focus(); return; }
     for (const b of buttons) b.disabled = false;
     say(answer?.message || 'Your choice could not be saved. Nothing was changed on this computer.', 'error');

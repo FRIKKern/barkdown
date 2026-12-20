@@ -86,7 +86,7 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
       // A rendered HTML cache is never permission to append a second copy
       // of existing blocks, including the legacy body.blocks shape.
       const htmlOnly = Boolean(value.html && !value.blocks && !Array.isArray(value.raw?.body?.blocks));
-      remember(handle, { view: value.view, blocksKey, htmlOnly, review, warned: samePaper && prior.warned });
+      remember(handle, { view: value.view, blocksKey, htmlOnly, review });
       // The host adopts handle on Load server version. Re-apply instead
       // retains the draft's handle and submits the reviewed server rev.
       // Pin just that conflict read, never a subsequent background read.
@@ -127,14 +127,11 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
         } else if (entry?.review && view.id === slug) {
           throw Object.assign(new Error('Visible blocks changed. Review the current Paper before editing again.'), { code: 'precondition_failed' });
         }
-        if (!paperView.match(view, slug, ifRev) && !entry?.warned) {
-          notify('No view fingerprint is available. The server may reject changes to existing blocks.');
-          if (entry) entry.warned = true;
-        }
+        if (!paperView.match(view, slug, ifRev)) throw paperView.unavailable();
         const result = await operation(c, view);
         // Acknowledgement can immediately flush a queued edit before the
         // host's JSON echo arrives. Advance this read alone, never a sibling.
-        if (view?.id === slug && views.get(binding) === entry && result.view) remember(binding, { view: result.view, warned: entry.warned });
+        if (view?.id === slug && views.get(binding) === entry && result.view) remember(binding, { view: result.view });
         return result;
       } catch (error) {
         if (error.code === 'precondition_failed') {

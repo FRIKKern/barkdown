@@ -126,7 +126,10 @@ function device(runtime) {
     },
     async remove(type, id) { const doc = await api.get(type, id); return api.mutate([{ delete: { id, ifRevisionID: doc._rev } }], `delete ${id}`); },
     // Papers are written the way Barkdown writes them: Bulldocs block ops under the paper's integer rev.
-    async paperOps(slug, ops) { const doc = await api.get('paper', slug); return call('POST', `/v1/plugins/bulldocs/papers/${slug}/ops`, { ifRev: doc.rev, ops }); },
+    async paperOps(slug, ops, fence) {
+      const guard = fence ?? { ifRev: (await api.get('paper', slug)).rev };
+      return call('POST', `/v1/plugins/bulldocs/papers/${slug}/ops`, { ...guard, ops });
+    },
     paperCreate: (slug, fields) => call('POST', `/v1/plugins/bulldocs/papers/${slug}/create`, fields),
     // The draft-first route, where a tag is registered: a draft, then a publish.
     mutateDraftFirst: mutations => ok(call('POST', `${base}/v1/data/mutate/${SCOPE.dataset}`, { mutations }), 'draft-first mutate'),
@@ -398,7 +401,7 @@ test('papers, the laptop offline: written through Bulldocs on both sides, both e
     assert.equal(answer.ok, true, `${docId} ${choice}: ${JSON.stringify(answer)}`);
     return { answer, sent: link.requests.slice(mark).filter(r => r.method === 'POST').map(r => r.path) };
   };
-  // A paper has no "Keep both": its copy would be a near-duplicate, which this real Barkpark's publish
+  // A published paper has no "Keep both": its copy would be a near-duplicate, which this real Barkpark's publish
   // wall (E4) refuses. The card offers mine and theirs only, and asking for both writes nothing.
   const gardenView = card.conflict('paper', 'garden');
   assert.deepEqual([gardenView.choices, gardenView.noCopy], [['mine', 'theirs'], 'paper']);
@@ -422,6 +425,56 @@ test('papers, the laptop offline: written through Bulldocs on both sides, both e
   assert.equal(calm.status, 'synced', JSON.stringify(calm.error));
   assert.equal(link.writes(), writesChosen, `the next run sends nothing: ${JSON.stringify(link.requests.slice(-6))}`);
   assert.deepEqual(calm.refused ?? [], []);
+
+  // Each device makes a private note. Sync must insert the exact draft id
+  // on the other device without running either note through publication.
+  const drafts = [[laptop, 'train-draft', 'From the train'], [cloud, 'office-draft', 'From the office']];
+  for (const [source, slug, text] of drafts) {
+    await source.create('paper', 'drafts.' + slug, { title: text, blocks: [para('p1', text)] });
+  }
+  const syncedDrafts = await run();
+  assert.equal(syncedDrafts.status, 'synced', JSON.stringify(syncedDrafts.error));
+  assert.deepEqual(syncedDrafts.conflicts, []);
+  assert.deepEqual(syncedDrafts.refused ?? [], []);
+  for (const [, slug, text] of drafts) {
+    for (const side of [laptop, cloud]) {
+      const draft = await side.get('paper', 'drafts.' + slug);
+      assert.ok(draft, 'missing draft ' + slug);
+      assert.deepEqual(ptexts(draft), ['p1:' + text]);
+      assert.equal(await side.get('paper', slug), null, 'no published twin');
+    }
+  }
+
+  // Edit the draft that arrived from the cloud. Each side must supply
+  // the proof for its own view, including the first edit at revision zero.
+  const draftId = 'drafts.office-draft';
+  const draftFence = async runtime => {
+    const route = `/w/${SCOPE.workspace}/p/${SCOPE.project}/papers/${draftId}/source?format=bpml&perspective=raw&dataset=${SCOPE.dataset}`;
+    const response = await fetch(runtime.server + route, { headers: { authorization: 'Bearer ' + runtime.token } });
+    assert.equal(response.status, 200);
+    const rev = response.headers.get('x-paper-rev'), bpmlView = response.headers.get('x-bpml-view');
+    assert.match(rev, /^\d+$/);
+    assert.equal(bpmlView, crypto.createHash('sha256').update(new Uint8Array(await response.arrayBuffer())).digest('hex'));
+    return { ifRev: Number(rev), bpmlView };
+  };
+  const ops = [{ op: 'replace-block', id: 'p1', block: para('p1', 'Edited on the laptop') }];
+  const saved = await laptop.paperOps(draftId, ops, await draftFence(laptopRuntime));
+  assert.equal(saved.status, 200);
+  const expected = await draftFence(cloudRuntime);
+  assert.equal(expected.ifRev, 0);
+  const editMark = link.requests.length;
+  const edited = await run();
+  assert.equal(edited.status, 'synced', JSON.stringify(edited.error));
+  assert.deepEqual(edited.conflicts, []);
+  assert.deepEqual(edited.refused ?? [], []);
+  assert.equal(card.conflict('paper', draftId), null);
+  assert.equal(state().held[key('paper', draftId)], undefined);
+  const batches = link.requests.slice(editMark).filter(r => r.method === 'POST' && r.path === `/v1/plugins/bulldocs/papers/${draftId}/ops`);
+  assert.equal(batches.length, 1);
+  const { ifRev, bpmlView } = JSON.parse(batches[0].body);
+  assert.deepEqual({ ifRev, bpmlView }, expected);
+  assert.deepEqual(ptexts(await cloud.get('paper', draftId)), ['p1:Edited on the laptop']);
+  assert.equal(await cloud.get('paper', 'office-draft'), null);
 });
 
 // Paper fields (#7): a description, a tag and a style changed on each side while the laptop is offline.

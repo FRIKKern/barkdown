@@ -70,6 +70,11 @@ async function requestJson(fetchImpl, scope, token, method, route, body, extraHe
   } catch (error) { fail('transport', 'Barkpark could not be reached', { cause: error.name }); }
   if (viewHeaders) {
     await response.body?.cancel();
+    // An expired sign-in or an outage belongs to the runner. Neither
+    // establishes that this particular Paper cannot be printed.
+    if ([401, 403, 429].includes(response.status) || response.status >= 500) {
+      fail('http', 'Barkpark could not return the Paper view', { status: response.status });
+    }
     return response.status === 200 ? response.headers : null;
   }
   if (requireJson && response.ok && !paperView.jsonResponse(response)) {
@@ -91,16 +96,16 @@ async function requestJson(fetchImpl, scope, token, method, route, body, extraHe
   return data;
 }
 
-// Every published document of one type, as id -> _rev (system fields only).
+// Every exact document (including drafts) of one type, as id -> _rev (system fields only).
 // Papers need this: Bulldocs block ops bump a paper's _rev but add no event to
 // the changes feed, so sync also compares each paper's _rev with its ledger.
 async function listRevs(fetchImpl, scope, token, base, type) {
   const revs = new Map();
   for (let offset = 0, page = 0; page < 500; page++) {
-    const data = await requestJson(fetchImpl, scope, token, 'GET', `${base}/query/${enc(scope.dataset)}/${enc(type)}?limit=200&offset=${offset}&order=_createdAt:asc&perspective=published&fields=_rev`);
+    const data = await requestJson(fetchImpl, scope, token, 'GET', `${base}/query/${enc(scope.dataset)}/${enc(type)}?limit=200&offset=${offset}&order=_createdAt:asc&perspective=raw&fields=_rev`);
     const docs = data?.result?.documents;
     if (!Array.isArray(docs)) fail('invalid_response', 'The document listing does not match the contract');
-    for (const doc of docs) if (isObject(doc) && doc._type === type && typeof doc._id === 'string' && !doc._id.startsWith('drafts.') && typeof doc._rev === 'string') revs.set(doc._id, doc._rev);
+    for (const doc of docs) if (isObject(doc) && doc._type === type && typeof doc._id === 'string' && typeof doc._rev === 'string') revs.set(doc._id, doc._rev);
     if (data.result.hasMore !== true || !docs.length) return revs;
     offset += docs.length;
   }
@@ -150,11 +155,22 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
       } catch (error) { if (error.status === 404) return null; throw error; }
     },
     // The local server mints its own revision; the cloud's stays in the ledger.
-    // Papers and tags are refused by the exact-id route, so they take their own
+    // Published Papers and tags are refused by the exact-id route and use their own
     // writers (sync-paper.js, slice 5). `tagSource` reads a tag a paper names
     // that this runtime lacks, so it is registered as the cloud holds it.
     async write(doc, { tagSource, expectedRev } = {}) {
-      if (doc._type === PAPER && !String(doc._id).startsWith('drafts.')) {
+      if (doc._type === PAPER) {
+        if (doc._id.startsWith('drafts.') && expectedRev === null) {
+          try { return await papers().create(doc._id, doc); }
+          catch (error) {
+            if (error.status !== 409) throw error;
+            const winner = await target.getDocument(PAPER, doc._id);
+            if (winner && sameContent(winner, doc, PAPER)) return;
+            // A new local edit was never part of the reviewed base. Let
+            // the card collect both versions before any guarded retry.
+            fail('http', 'The local draft changed during sync.', { status: 412, serverCode: 'precondition_failed', paperViewConflict: true });
+          }
+        }
         const { current, view } = await papers().readForEdit(doc._id);
         if (expectedRev !== undefined && (current?._rev ?? null) !== expectedRev) {
           fail('http', 'The local Paper changed during sync.', { status: 412, serverCode: 'precondition_failed', paperViewConflict: true });
@@ -305,7 +321,8 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   const localIsOurs = localDoc => Boolean(entry && !entry.deleted && localDoc && localDoc._rev === entry.localRev);
   // An unreported revision can revisit the same paper in this very pull.
   // Only a conflict-card choice may authorize another attempt.
-  if (state.held[key]?.reason === 'paper_view_changed' || state.conflicts?.[key]?.reason === 'paper_view_changed') return tally.skipped++;
+  if (change.type === PAPER && (state.conflicts?.[key] ||
+      ['paper_view_changed', 'paper_view_unavailable', 'paper_view_dismissed'].includes(state.held[key]?.reason))) return tally.skipped++;
   // No cursor is compared here. The feed sends a document's changes in order,
   // and `deleted` is the row as it is now, so applying a change brings the row
   // to its current state even when a feed started over re-reads it. The
@@ -351,6 +368,7 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   if (localDoc && !localIsOurs(localDoc)) return hold(entry && !entry.deleted ? 'local_changed' : 'local_only', { cloudRev: remote._rev ?? null });
   if (!localDoc && entry && !entry.deleted) return hold('local_deleted', { cloudRev: remote._rev ?? null });
   try { await local.write(remote, { tagSource: id => cloud.getDocument(TAG, id), expectedRev: localDoc?._rev ?? null }); } catch (error) {
+    if (error.paperViewUnavailable) return hold('paper_view_unavailable', { cloudRev: remote._rev });
     if (error.paperViewConflict) return hold('paper_view_changed', { cloudRev: remote._rev });
     if (!isRefusedWrite(error)) throw error;
     return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error) });

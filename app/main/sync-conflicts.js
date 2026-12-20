@@ -50,8 +50,9 @@ const copyTitleOf = record => `${(typeof record.cloud?.content?.title === 'strin
 // A published paper has no "Keep both": its copy would be a second paper with the same tags and
 // nearly the same title, which a real Barkpark's publish wall (E4 dedup) always refuses as a
 // near-duplicate (409 duplicate_of). Notes and other kinds keep it.
-const noCopy = record => record.type === 'paper' && !String(record.docId).startsWith('drafts.');
+const noCopy = record => record.type === PAPER && !String(record.docId).startsWith('drafts.');
 function choicesFor(record) {
+  if (record.reason === 'paper_view_unavailable') return ['dismiss'];
   const localGone = sideMissing(record.local), cloudGone = sideMissing(record.cloud);
   if (localGone && cloudGone) return ['theirs'];
   if (localGone || cloudGone || noCopy(record)) return ['mine', 'theirs'];
@@ -59,6 +60,7 @@ function choicesFor(record) {
 }
 
 const EXPLAIN = {
+  paper_view_unavailable: 'Barkpark cannot verify this Paper view. Sync is paused for this Paper. Update Barkpark or check whether this Paper supports BPML. Your draft is kept.',
   paper_view_changed: 'The note or its visibility changed. Review both versions before syncing again.',
   overlap: 'This note was changed here and in the cloud, in the same place.',
   both_created: 'A note with this name was made here and in the cloud.',
@@ -181,7 +183,7 @@ function conflictView(record, key) {
     fields, blocks, sameBlocks: same, choices,
     copyTitle: choices.includes('both') ? copyTitleOf(record) : null,
     // Why there is no "Keep both" (the card says so), when both versions exist.
-    noCopy: noCopy(record) && !sideMissing(record.local) && !sideMissing(record.cloud) ? 'paper' : null,
+    noCopy: noCopy(record) && !choices.includes('dismiss') && !sideMissing(record.local) && !sideMissing(record.cloud) ? 'paper' : null,
   };
 }
 
@@ -228,8 +230,20 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   const { name, state } = readState({ store, profileId, scope: cloud.scope });
   const record = state.conflicts[key];
   if (!record) fail('not_found', 'This note is no longer in conflict');
-  if (!CHOICES.includes(choice) || !choicesFor(record).includes(choice)) fail('choice', 'That choice does not apply to this note');
+  if (!choicesFor(record).includes(choice)) fail('choice', 'That choice does not apply to this note');
   const { type, docId } = record;
+  if (choice === 'dismiss') {
+    state.held[key] = { type, docId, reason: 'paper_view_dismissed',
+      localRev: record.local?.rev ?? null, cloudRev: record.cloud?.rev ?? null };
+    delete state.conflicts[key];
+    store.writeJson(name, state);
+    return { choice, type, docId };
+  }
+  function pause() {
+    record.reason = 'paper_view_unavailable';
+    store.writeJson(name, state);
+    fail('paper_view_unavailable', EXPLAIN.paper_view_unavailable);
+  }
   const bases = baseStore(store, profileId, cloud.scope);
 
   // Phase 1: read both sides again; write only what the person was shown.
@@ -250,15 +264,17 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   if (choice !== 'theirs' && localDoc && localPictures(localDoc, cloud.scope.server).length) fail('picture_unsent', 'A picture in this note could not be sent to the cloud yet');
 
   const write = async (mutation, ifRev, id = docId) => {
-    if (type === PAPER && !String(id).startsWith('drafts.') && !mutation.delete) return writePaper(mutation, ifRev, id);
+    if (type === PAPER && !mutation.delete) {
+      try { return await writePaper(mutation, ifRev, id); }
+      catch (error) { if (error.paperViewUnavailable) pause(); throw error; }
+    }
     const result = await cloud.mutate([mutation], idempotencyKey(profileId, key, ifRev, mutation));
     const rev = writtenRev(result, id) ?? (mutation.delete ? null : (await cloud.getDocument(type, id))?._rev ?? null);
     if (!mutation.delete && !rev) fail('write_unverified', 'The cloud did not return the revision it just wrote');
     return rev;
   };
-  // A published paper is written as in the push (sync-paper.js): a real Barkpark refuses to
-  // create a paper on the exact-id route. A create is Bulldocs `create` (409 when the id is
-  // taken). Edits fence blocks and other fields separately, starting with the
+  // The push and card share insert-only creation for drafts and Bulldocs
+  // creation for published Papers. Edits fence blocks and other fields separately, starting with the
   // copy shown on the card. Deletes keep the fenced exact-id delete.
   // A tag the paper names that the cloud lacks is registered from the
   // local runtime's copy.
@@ -307,6 +323,12 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
     // The cloud version as a new note first, so it exists before the original is replaced.
     const copyId = copyIdOf(record), cloudContent = authored(contentOf(remote), type);
     const content = { ...cloudContent, title: copyTitleOf(record), ...(typeof cloudContent.slug === 'string' && cloudContent.slug ? { slug: `${cloudContent.slug}-copy-${copyId.slice(-6)}` } : {}) };
+    if (type === PAPER) {
+      const existing = await local.getDocument(type, copyId);
+      if (existing && !equal(authored(contentOf(existing), type), content)) {
+        fail('http', 'The local draft copy already exists.', { status: 409, serverCode: 'conflict' });
+      }
+    }
     let rev;
     try { rev = await write({ create: { ...content, _id: copyId, _type: type } }, null, copyId); } catch (error) {
       if (error.status !== 409) throw error;
@@ -327,8 +349,9 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   };
   const writeLocal = async (id, content) => {
     try {
-      await local.write({ ...content, _id: id, _type: type }, { expectedRev: id === docId ? localDoc?._rev ?? null : undefined });
+      await local.write({ ...content, _id: id, _type: type }, { expectedRev: id === docId ? localDoc?._rev ?? null : null });
     } catch (error) {
+      if (error.paperViewUnavailable) pause();
       if (error.paperViewConflict) refresh(sideNow(await local.getDocument(type, docId), type), null);
       throw error;
     }
@@ -359,6 +382,7 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
 // Errors in plain words, with what did not change. Never the token or a body.
 function plainError(error) {
   const code = String(error?.code || '');
+  if (code === 'sync_paper_view_unavailable') return { code: 'paper_view_unavailable', message: EXPLAIN.paper_view_unavailable };
   if (code === 'sync_moved') return { code: 'moved', message: error.message };
   if (code === 'sync_not_found') return { code: 'gone', message: 'This note is no longer in conflict.' };
   // Barkpark's publish wall refuses a paper that near-duplicates a published one (E4 dedup), so a

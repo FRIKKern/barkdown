@@ -9,7 +9,7 @@ function scoped(config) {
   return slug(config.workspace) && slug(config.project);
 }
 
-async function pull(request, config, id) {
+async function pull(request, config, id, { optional = true } = {}) {
   // Only the BPML source carries this proof. The document ETag and _rev are
   // unrelated. Raw addresses the exact row, including a drafts.* twin.
   // The flat browser route ignores Bearer and clamps raw to published.
@@ -18,7 +18,8 @@ async function pull(request, config, id) {
   try {
     const headers = await request(config, 'GET', route, undefined, { viewHeaders: true });
     return headers && { id, rev: headers.get('x-paper-rev'), bpmlView: headers.get('x-bpml-view') };
-  } catch {
+  } catch (error) {
+    if (!optional) throw error;
     // Older servers, unavailable views and unprintable Papers must still open.
     return null;
   }
@@ -42,9 +43,14 @@ function unconfirmed() {
   return Object.assign(new Error('The server did not acknowledge a valid Paper revision. Review the saved Paper before retrying.'), { code: 'paper_save_unconfirmed' });
 }
 
+function unavailable() {
+  return Object.assign(new Error('Barkpark cannot verify this Paper view. Your changes were not saved. Keep your draft and update Barkpark or reload the Paper.'), { code: 'bpml_unavailable' });
+}
+
 function batch(id, ops, ifRev, view) {
   const bpmlView = match(view, id, ifRev);
-  return { ...(ifRev != null ? { ifRev } : {}), ...(bpmlView ? { bpmlView } : {}), ops };
+  if (!bpmlView) throw unavailable();
+  return { ifRev, bpmlView, ops };
 }
 
 function apply(request, config, id, ops, ifRev, view) {
@@ -93,10 +99,10 @@ function receipt(id, ifRev, result) {
 
 async function savedView(id, result, readView) {
   // Both /sync and newer /ops can return a server-printed view. Older
-  // servers and proof-free batches require another source read.
+  // servers and null receipts require another source read.
   const { rev, slug, bpmlView } = result;
   if ((slug === undefined || slug === id) && fingerprint(bpmlView)) return { id, rev, bpmlView };
   return { id, rev, bpmlView: match(await readView(), id, rev) };
 }
 
-module.exports = { scoped, pull, read, match, batch, apply, send, jsonResponse, receipt, savedView, unconfirmed };
+module.exports = { scoped, pull, read, match, unavailable, batch, apply, send, jsonResponse, receipt, savedView, unconfirmed };
