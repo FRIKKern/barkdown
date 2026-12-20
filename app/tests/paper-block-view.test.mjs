@@ -23,20 +23,32 @@ async function setup(t) {
   return { server, config, row, reads, posts, save, paper: await getPaper(config, 'note') };
 }
 
-for (const [name, op, expected] of [
-  ['replace image', replace({ ...image, alt: 'New' }), [text, { ...image, alt: 'New' }]],
-  ['remove image', { op: 'remove-block', id: image.id }, [text]],
-  ['edit adjacent text', replace({ ...text, text: 'Edited' }), [{ ...text, text: 'Edited' }, image]],
-]) test('unprintable Paper can ' + name, async t => {
-  const f = await setup(t);
+async function checkEdit(f, op, expected) {
   assert.deepEqual(f.paper.blocks, [text, image]);
   await f.save(f.paper, op);
   assert.deepEqual(f.row().blocks, expected);
   assert.equal(f.reads().length, 1);
   assert.deepEqual(f.posts(), [{ ifRev: 1, bpmlView: f.paper.view.bpmlView, ops: [op] }]);
+}
+
+for (const [name, op, expected] of [
+  ['replace image', replace({ ...image, alt: 'New' }), [text, { ...image, alt: 'New' }]],
+  ['remove image', { op: 'remove-block', id: image.id }, [text]],
+  ['edit adjacent text', replace({ ...text, text: 'Edited' }), [{ ...text, text: 'Edited' }, image]],
+]) test('unprintable Paper can ' + name, async t => {
+  await checkEdit(await setup(t), op, expected);
 });
 
-test('native receipts advance queued edits, null triggers a fresh read, stale proof fails', async t => {
+test('negative control: removing the 422 fallback breaks the same image edit', async t => {
+  t.mock.method(require('../main/paper-view'), 'pull', async () => null);
+  const f = await setup(t);
+  const changed = { ...image, alt: 'New' };
+  await assert.rejects(checkEdit(f, replace(changed), [text, changed]),
+    error => ['precondition_failed', 'bpml_unavailable'].includes(error.code));
+  assert.deepEqual(f.row().blocks, [text, image]);
+});
+
+test('native receipts advance queued edits, null triggers a fresh read', async t => {
   const f = await setup(t);
   const first = await f.save(f.paper, replace({ ...image, alt: 'New' }));
   assert.notEqual(first.view.bpmlView, f.paper.view.bpmlView);
@@ -67,4 +79,64 @@ test('sync accepts native block edits and refuses mixed targets before writing e
   assert.equal(f.posts().length, 0);
   await writer.edit(current, { blocks }, null, { view });
   assert.deepEqual(f.row().blocks, blocks);
+});
+
+test('published and draft twins at the same revision keep their own blocks, targets and proofs', async t => {
+  const f = await setup(t);
+  const draftText = { ...text, text: 'Unpublished' };
+  f.server.put('paper', 'drafts.note', { blocks: [draftText, image] });
+  const draft = await getPaper(f.config, 'drafts.note');
+  assert.equal(draft.rev, f.paper.rev);
+  assert.deepEqual(draft.blocks, [draftText, image]);
+  assert.notEqual(draft.view.bpmlView, f.paper.view.bpmlView);
+  await assert.rejects(f.save(draft, replace(text)), { code: 'bpml_unavailable' });
+  assert.equal(f.posts().length, 0);
+  const edit = { ...image, alt: 'Draft only' };
+  await applyOps(f.config, draft.id, [replace(edit)], draft.rev, draft.view);
+  assert.deepEqual(f.row().blocks, [text, image]);
+  await f.save(f.paper, { op: 'remove-block', id: 'pic' });
+  assert.deepEqual(f.server.get('paper', 'drafts.note').blocks, [draftText, edit]);
+  assert.deepEqual(f.posts().map(p => p.bpmlView), [draft.view.bpmlView, f.paper.view.bpmlView]);
+  assert.deepEqual(f.reads().map(r => r.path.split('/').at(-1)), ['note', 'drafts.note']);
+});
+
+test('a 412 after another writer changes the image never retries or borrows a fresh proof', async t => {
+  const f = await setup(t);
+  const newer = { ...image, alt: 'Other writer' };
+  f.server.put('paper', 'note', { blocks: [text, newer] });
+  for (let i = 0; i < 2; i++) await assert.rejects(f.save(f.paper, replace(image)), { code: 'precondition_failed' });
+  assert.equal(f.posts().length, 1);
+  assert.deepEqual(f.row().blocks, [text, newer]);
+});
+
+test('flat identity check cannot substitute a different projection at the same revision', async t => {
+  const f = await setup(t);
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (new URL(url).pathname === '/v1/data/doc/library/paper/note') {
+      return Response.json({ result: { ...f.row(), blocks: [text, { ...image, private: 'invisible' }] } });
+    }
+    return fetch(url, options);
+  });
+  const visible = await getPaper(f.config, 'note');
+  assert.deepEqual(visible.blocks, [text, image]);
+  assert.deepEqual(visible.raw.blocks, visible.blocks);
+  await f.save(visible, replace({ ...visible.blocks[1], alt: 'Visible' }));
+  assert.equal(f.posts()[0].ops[0].block.private, undefined);
+});
+
+test('a broken native header pair cannot fall back to a previous proof or an unfenced append', async t => {
+  const f = await setup(t);
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const response = await fetch(url, options);
+    if (!url.endsWith('bpmlView=blocks')) return response;
+    const headers = new Headers(response.headers);
+    headers.set('x-paper-rev', '2');
+    return new Response(response.body, { headers });
+  });
+  const unverified = await getPaper(f.config, 'note');
+  assert.equal(unverified.view.bpmlView, null);
+  await assert.rejects(f.save(unverified, { op: 'append-block', block: { ...text, id: 'q' } }), { code: 'bpml_unavailable' });
+  assert.deepEqual(f.posts(), []);
 });

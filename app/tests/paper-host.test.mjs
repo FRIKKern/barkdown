@@ -664,8 +664,9 @@ await test('saved legacy Paper verifies its projection without claiming recovery
     assert.equal((await m.controller.settle({ timeoutMs: 0 })).kept, false);
   } finally { m.close(); }
 });
-for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412, false, true], [0, false, true]]) await test(native
-  ? status === 412 ? 'image Paper keeps the draft on a concurrent write' : 'native non-block edit shows a refusal and keeps the draft'
+for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412, false, true], [409, false, true], [0, false, true]]) await test(native
+  ? ({ 412: 'image Paper keeps the draft on a concurrent write', 409: 'removing the last image leaves only a heading and retains the refused draft',
+    0: 'native non-block edit shows a refusal and keeps the draft' })[status]
   : reapply
   ? 'two writers: the host re-applies only after Mine, using the conflict read and the second writer’s revision'
   : 'HTTP ' + status + ' keeps the draft through quit without retrying the write', async () => {
@@ -686,6 +687,7 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
         if (reapply && (posts[1].bpmlView !== 'b'.repeat(64) || posts[1].ifRev !== 2)) return Response.json({}, { status: 412 });
         return Response.json({ rev: 3, bpmlView: 'c'.repeat(64) });
       }
+      if (status === 409) return Response.json({ error: { code: 'halted', message: 'Keep some content below the heading.' } }, { status });
       if (status === 200) return new Response('<html>Login</html>', { headers: { 'content-type': 'text/html' } });
       return Response.json(status === 412 ? {} : { error: { code: 'bpml_unshown' } }, { status });
     }
@@ -698,6 +700,7 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
     if (new URL(url).pathname.startsWith('/v1/data/doc/')) reads++;
     const blocks = paper('A').blocks;
     if (native) {
+      if (status === 409) blocks[0] = { id: 'A-p', type: 'heading', level: 1, text: 'Title' };
       blocks.push({ id: 'pic', type: 'image', src: 'https://example.org/a.png' });
       if (url.endsWith('?perspective=raw&bpmlView=blocks')) {
         const hash = ++pulls === 1 ? 'a' : 'b';
@@ -715,6 +718,7 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
     },
     applyOps: async (slug, ops, ifRev, binding) => {
       try {
+        if (status === 409) ops = [{ op: 'remove-block', id: 'pic' }];
         if (!status) ops = [...ops, { op: 'set-title', title: 'Other' }];
         return await connection.save({ slug, ifRev, binding }, (c, view) => barkpark.applyOps(c, slug, ops, ifRev, view));
       } catch (error) { throw new Error(wireMessage(error)); } // Electron only preserves the message.
@@ -725,7 +729,7 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
   const m = mount();
   try {
     await tick(); await tick();
-    const canvas = m.canvas(), draft = paper('my exact unsaved words').blocks;
+    const canvas = m.canvas(), draft = status === 409 ? [canvas.blocks[0]] : paper('my exact unsaved words').blocks;
     canvas.snapshot = { mode: 'rich', blocks: draft };
     canvas.emit();
     await tick(); await tick();
@@ -734,7 +738,8 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
       assert.match(m.host.querySelector('#conflict').textContent, /unsaved edits are still on screen/i);
       assert.match(notices[0], /review/i);
     } else {
-      assert.match(m.host.querySelector('#conflict').textContent, !status ? /only block/i : status === 422 ? /hidden content/i : /did not acknowledge/i);
+      const refusal = { 0: /only block/i, 409: /keep some content/i, 422: /hidden content/i, 200: /did not acknowledge/i };
+      assert.match(m.host.querySelector('#conflict').textContent, refusal[status]);
       assert.deepEqual(retained[0].snapshot.blocks, draft);
     }
     assert.deepEqual(canvas.acknowledgements, []);

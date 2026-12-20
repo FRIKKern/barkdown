@@ -65,7 +65,7 @@ const PAPER_DERIVED = ['body', 'body_html', 'body_html_sv', 'preview', 'main_tag
 export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false } = {}) {
   const imagePaper = doc => doc.blocks?.some(b => b.type === 'image');
   const blockView = doc => crypto.createHash('sha256').update(JSON.stringify([projectId, doc._id, doc.blocks])).digest('hex');
-  const docs = new Map(); // `${type}^@${id}` -> doc
+  const docs = new Map(); // `${type}\u0000${id}` -> doc
   const events = []; // { id, doc_id, type, mutation, rev, previous_rev, committed, inserted_at }
   const hiddenDocs = new Set(); // keys the caller cannot read
   const hiddenTombstones = new Set(); // keys whose tombstone the caller cannot see
@@ -81,7 +81,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
   let nextId = 1, revSeq = 0, refuse = null, dropReply = false, unreachable = false;
   let cursorKey = crypto.randomBytes(32);
   // The cursor's wire form, signed for this feed's scope; position 0 is the start.
-  const mac = position => crypto.createHmac('sha256', cursorKey).update(`${workspace}^@${project}^@${dataset}^@${position}`).digest().subarray(0, 12);
+  const mac = position => crypto.createHmac('sha256', cursorKey).update(`${workspace}\u0000${project}\u0000${dataset}\u0000${position}`).digest().subarray(0, 12);
   const encodeCursor = position => {
     if (position === 0) return '0';
     const body = Buffer.alloc(8); body.writeBigUInt64BE(BigInt(position));
@@ -96,7 +96,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     const position = Number(raw.readBigUInt64BE(0));
     return crypto.timingSafeEqual(raw.subarray(8), mac(position)) ? position : null;
   };
-  const key = (type, id) => type + '^@' + id;
+  const key = (type, id) => type + '\u0000' + id;
   const mintRev = () => 'r' + (++revSeq).toString(36).padStart(6, '0');
 
   function record(type, id, mutation, { pending = false } = {}) {

@@ -104,7 +104,7 @@ test('a parallel read cannot lend its view to another tab, document, revision or
 
 for (const [reason, patch] of Object.entries({
   missing: { hash: null }, malformed: { hash: 'A'.repeat(64) }, stale: { sourceRev: '1' },
-  unavailable: { offline: true }, refused: { status: 422 }, unsupported: { status: 404 },
+  unavailable: { offline: true }, unsupported: { status: 404 },
 })) test(reason + ' view does not inherit a prior hash, sends the original batch and warns', async t => {
   const f = fixture(t), first = await f.read();
   Object.assign(f.state, patch);
@@ -387,18 +387,14 @@ test('CLI missing anchor warns and cannot borrow another read at the same revisi
   assert.equal(f.commands.at(-1), 'paper pull');
 });
 
-test('unprintable source warns once across queued saves and their JSON echoes', async t => {
+test('unprintable source without native headers blocks repeated attempts and JSON echoes', async t => {
   const f = fixture(t);
+  const old = await f.read();
   f.state.status = 422;
-  const first = await f.read();
-  await f.save(first.binding);
-  await f.save(first.binding);
+  const first = await f.read('note', old.binding);
   const echo = await f.read('note', first.binding);
-  await f.save(echo.binding);
-  assert.equal(f.notices.length, 1);
-  assert.ok(f.posts.every(p => !('bpmlView' in p.body)));
-  await f.save((await f.read()).binding);
-  assert.equal(f.notices.length, 2, 'a different editor gets its own warning');
+  for (const paper of [first, first, echo]) await assert.rejects(f.save(paper.binding), { code: 'bpml_unavailable' });
+  assert.deepEqual(f.posts, []);
 });
 
 for (const missing of ['workspace', 'project', 'token']) test('no guessed scope or anonymous view without ' + missing, async t => {
