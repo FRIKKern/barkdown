@@ -31,9 +31,10 @@ function stubCli(mode) {
   const script = path.join(dir, 'stub.cjs');
   fs.writeFileSync(script, `
     const fs = require('fs'), argv = process.argv.slice(2), answer = ${JSON.stringify(ANSWERS[mode])};
+    if (argv[0] === 'bulldocs') argv.push(JSON.parse(fs.readFileSync(0, 'utf8')));
     fs.appendFileSync(${JSON.stringify(hits)}, JSON.stringify(argv) + '\\n');
     if (argv[0] === 'doc' && argv[1] === 'publish') { process.stdout.write(JSON.stringify(answer.body)); process.exit(answer.status); }
-    process.stdout.write('{}');
+    process.stdout.write(JSON.stringify(argv[1] === 'patch' ? { rev: argv.at(-1).ifRev + 1 } : {}));
   `);
   fs.writeFileSync(path.join(dir, CLI), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`, { mode: 0o755 });
   const started = () => fs.existsSync(hits) ? fs.readFileSync(hits, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
@@ -41,7 +42,7 @@ function stubCli(mode) {
 }
 
 // The run's own Barkpark: signs a review per document and records every request it receives.
-async function barkpark() {
+async function barkpark(reads = []) {
   const requests = [];
   const server = http.createServer((req, res) => {
     let body = '';
@@ -50,6 +51,14 @@ async function barkpark() {
       const json = body ? JSON.parse(body) : null;
       requests.push({ method: req.method, url: req.url, authorization: req.headers.authorization, body: json });
       res.setHeader('content-type', 'application/json');
+      if (req.method === 'GET' && reads.length) {
+        const { rev, blocks, proof } = reads.shift();
+        if (proof) {
+          res.setHeader('x-paper-rev', String(rev));
+          res.setHeader('x-bpml-view', proof);
+        }
+        return res.end(JSON.stringify({ result: { _id: 'note', rev, blocks } }));
+      }
       if (req.url === '/v1/data/publish-review/production') return res.end(JSON.stringify({ id: json.id, type: json.type, review: `signed-${json.type}-${json.id}` }));
       if (req.url === '/v1/data/mutate/production') return res.end(JSON.stringify({ transactionId: 'tx', results: [{ id: json.mutations[0].publish.id, operation: 'publish' }] }));
       res.statusCode = 404; res.end('{}');
@@ -60,13 +69,15 @@ async function barkpark() {
 }
 
 // ensureTags() in a fresh node process with the stub first on PATH and a runtime record naming `own`.
-function ensureTags(mode, own) {
+function runFixture(mode, own, reset) {
   const cli = stubCli(mode);
   const env = {};
   for (const [key, value] of Object.entries(process.env)) if (!ROUTING_ENV.test(key) && !/^(BARKDOWN_OWNED_RUNTIME$|BARKDOWN_SHOTS_)/.test(key)) env[key] = value;
   const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') || 'PATH';
   Object.assign(env, { [pathKey]: cli.dir + path.delimiter + (env[pathKey] || ''), NODE_OPTIONS: '', BARKDOWN_OWNED_RUNTIME: record(cli.dir, { server: own.url, pid: process.pid }) });
-  const code = `import { ensureTags } from ${JSON.stringify(fixture)}; ensureTags();`;
+  const code = reset
+    ? `import { resetPaperFixture } from ${JSON.stringify(fixture)}; await resetPaperFixture(${JSON.stringify(reset)});`
+    : `import { ensureTags } from ${JSON.stringify(fixture)}; ensureTags();`;
   return new Promise(resolve => {
     const child = spawn(process.execPath, ['--input-type=module', '-e', code], { cwd: appDir, env });
     let stderr = '';
@@ -75,6 +86,7 @@ function ensureTags(mode, own) {
   });
 }
 
+const ensureTags = (mode, own) => runFixture(mode, own);
 const tagPublishes = started => started.filter(argv => argv[0] === 'doc' && argv[1] === 'publish').map(argv => argv.slice(2, 4));
 
 test('a tag publish answered 428 publish_approval_required is reviewed, then confirmed with the signed review', { skip: SKIP, timeout: 60_000 }, async () => {
@@ -136,5 +148,57 @@ test('any other tag publish refusal is reported as before and never approved', {
     assert.match(run.stderr, /^tag barkdown: .*forbidden/m);
     assert.match(run.stderr, /^tag scratch: .*forbidden/m);
     assert.deepEqual(own.requests, []);
+  } finally { await own.close(); }
+});
+
+const reset = { slug: 'note', title: 'Scratch', description: 'Shared fixture', blocks: [{ type: 'paragraph', text: 'New body' }] };
+const image = { id: 'photo', type: 'image', src: '/asset' };
+const native = 'a'.repeat(64), printable = 'b'.repeat(64);
+const writes = run => run.started.filter(argv => argv[0] === 'bulldocs').map(argv => [argv[1], argv.at(-1)]);
+
+for (const hollow of [false, true]) {
+  test('reset uses fresh block and label proofs for a ' + (hollow ? 'title-only' : 'rich') + ' Paper', { skip: SKIP, timeout: 60_000 }, async () => {
+    const title = { id: 'title', type: 'heading', text: 'Old title' };
+    const original = hollow ? [title, { ...reset.blocks[0], id: 'first' }] : [image];
+    const saved = [{ ...reset.blocks[0], id: 'saved' }];
+    const own = await barkpark([
+      ...(hollow ? [{ rev: 1, blocks: [title] }] : []),
+      { rev: 2, blocks: original, proof: native },
+      { rev: 3, blocks: saved, proof: printable },
+    ]);
+    try {
+      const run = await runFixture('immediate', own, reset);
+      assert.equal(run.status, 0, run.stderr);
+      const path = '/w/default/p/default/v1/data/doc/production/paper/note?perspective=raw&bpmlView=';
+      assert.deepEqual(own.requests.map(r => r.url), [...(hollow ? [path + 'blocks'] : []), path + 'blocks', path + 'true']);
+      const calls = writes(run);
+      const append = { op: 'append-block', block: reset.blocks[0] };
+      if (hollow) assert.deepEqual(calls.shift(), ['patch', { ifRev: 1, ops: [append] }]);
+      assert.deepEqual(calls.shift(), ['patch', { ifRev: 2, bpmlView: native, ops: [
+        ...original.map(({ id }) => ({ op: 'remove-block', id })), append,
+      ] }]);
+      const [[command, body]] = calls;
+      assert.equal(command, 'publish');
+      assert.deepEqual([body.ifRev, body.bpmlView, body.blocks], [3, printable, saved]);
+    } finally { await own.close(); }
+  });
+}
+
+test('a headerless older server keeps its original fixture publish', { skip: SKIP, timeout: 60_000 }, async () => {
+  const own = await barkpark([{ rev: 2, blocks: [image] }]);
+  try {
+    const run = await runFixture('immediate', own, reset);
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(writes(run).map(([command, body]) => [command, body.ifRev, body.bpmlView]), [['publish', undefined, undefined]]);
+  } finally { await own.close(); }
+});
+
+test('a concurrent edit between fixture patch and label read stops the publish', { skip: SKIP, timeout: 60_000 }, async () => {
+  const own = await barkpark([{ rev: 2, blocks: [image], proof: native }, { rev: 4, blocks: reset.blocks, proof: printable }]);
+  try {
+    const run = await runFixture('immediate', own, reset);
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /matching printable fixture receipt/);
+    assert.deepEqual(writes(run).map(([command]) => command), ['patch']);
   } finally { await own.close(); }
 });
