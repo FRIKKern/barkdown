@@ -179,7 +179,12 @@ function blocksToMarkdown(blocks) {
         // structured fallback instead of exporting only each parent's body.
         if ((block.items || []).some(item => item?.children != null)) throw new Error('Markdown export cannot preserve nested lists; use structured export.');
         const start = block.ordered ? listStart(block.start) : 1;
-        return (block.items || []).map((item, n) => (block.task ? (item && item.checked === true ? '- [x] ' : '- [ ] ') : block.ordered ? `${start + n}. ` : '- ') + pdInlineToMarkdown(Array.isArray(item) ? item : typeof item === 'string' ? [{ type: 'text', value: item }] : inlineOf(item || {}))).join('\n');
+        return (block.items || []).map((item, n) => {
+          // As in docToMarkdown, keep continuation markers within GFM's nine digits.
+          const number = start + n > 999_999_999 ? start : start + n;
+          const marker = block.task ? (item?.checked === true ? '- [x] ' : '- [ ] ') : block.ordered ? `${number}. ` : '- ';
+          return marker + pdInlineToMarkdown(Array.isArray(item) ? item : typeof item === 'string' ? [{ type: 'text', value: item }] : inlineOf(item || {}));
+        }).join('\n');
       }
       case 'blockquote': return pdInlineToMarkdown(inlineOf(block)).split('\n').map(line => '> ' + line).join('\n');
       case 'callout': case 'note': return '> ' + (block.title ? '**' + block.title + '** ' : '') + pdInlineToMarkdown(inlineOf(block));

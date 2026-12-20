@@ -47,3 +47,27 @@ test('invalid structured starts cannot silently change numbering', () => {
     assert.throws(() => blocksToMarkdown([{ type: 'list', ordered: true, start, items: ['a'] }]), /invalid ordered list start/);
   }
 });
+
+test('a pasted ordered list with a NaN start exports from one', () => {
+  const doc = markdownToDoc('5. a\n6. b');
+  doc.content[0].attrs.start = NaN;
+  assert.equal(docToMarkdown(doc), '1. a\n2. b\n');
+});
+
+test('more than nine digits before a list delimiter remain paragraph text', () => {
+  for (const source of ['12345678901234567. a', '1234567890. b', '9'.repeat(400) + ') c', '  12345678901234567. d']) {
+    assert.equal(gfm.parse(source).toString(), 'Document(Paragraph)');
+    const blocks = markdownToBlocks(source);
+    assert.deepEqual(blocks, [{ type: 'paragraph', content: [{ type: 'text', value: source }] }]);
+    assert.equal(blocksToMarkdown(blocks), source);
+  }
+  assert.equal(markdownToBlocks('Intro\n12345678901234567. a').length, 1);
+});
+
+test('a list starting at the largest GFM marker keeps its next item', () => {
+  const source = '999999999. a\n999999999. b';
+  const expected = reference(source);
+  assert.deepEqual(markdownToBlocks(source), expected);
+  assert.equal(blocksToMarkdown(expected), source);
+  assert.equal(docToMarkdown(markdownToDoc(source)), source + '\n');
+});

@@ -71,7 +71,8 @@ function paragraph(text, legacy = false) {
 }
 
 // Lists, with nesting by indentation. Returns the list node and the index after it.
-const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+// GFM limits ordered markers to nine digits. Longer numbers are ordinary text.
+const LIST_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 function parseList(lines, start, legacy = false) {
   const first = LIST_ITEM.exec(lines[start]);
   const indent = first[1].length, ordered = /\d/.test(first[2]);
@@ -104,7 +105,7 @@ function markdownToDoc(markdown, options = {}) {
     let fenced = false;
     for (const line of lines) {
       if (isFenceLine(line)) { fenced = !fenced; continue; }
-      if (!fenced && /^\s+(?:[-*+]|\d+[.)])\s/.test(line)) throw new Error('Cannot convert indented or nested Markdown lists; use structured Paper editing.');
+      if (!fenced && LIST_ITEM.exec(line)?.[1]) throw new Error('Cannot convert indented or nested Markdown lists; use structured Paper editing.');
     }
   }
   const content = [];
@@ -150,7 +151,7 @@ function markdownToDoc(markdown, options = {}) {
       content.push({ type: 'taskList', content: items });
       continue;
     }
-    if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) {
+    if (LIST_ITEM.test(line)) {
       // A list: items at one indent, deeper lines become a child list of the item above (indentation of
       // two or more spaces relative to the parent), an ordered list keeps its first number as `start`.
       const { node, next } = parseList(lines, i, legacy);
@@ -159,7 +160,7 @@ function markdownToDoc(markdown, options = {}) {
     }
     const buffer = [line];
     i++;
-    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|>|\s*[-*+]\s|\s*\d+[.)]\s)/.test(lines[i]) && !(isTableRow(lines[i]) && isTableSeparator(lines[i + 1] || ''))) { buffer.push(lines[i]); i++; }
+    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|>)/.test(lines[i]) && !LIST_ITEM.test(lines[i]) && !(isTableRow(lines[i]) && isTableSeparator(lines[i + 1] || ''))) { buffer.push(lines[i]); i++; }
     const inline = [];
     for (let lineIndex = 0; lineIndex < buffer.length; lineIndex++) {
       if (lineIndex) inline.push(/(?: {2,}|\\)$/.test(buffer[lineIndex - 1]) ? { type: 'hardBreak' } : { type: 'text', text: ' ' });
@@ -196,7 +197,11 @@ function blockToMarkdown(node, depth = 0) {
     case 'blockquote': return (node.content || []).map(n => blockToMarkdown(n, depth)).join('\n\n').split('\n').map(l => `> ${l}`).join('\n');
     case 'horizontalRule': return '---';
     case 'bulletList': return (node.content || []).map(item => `${indent}- ${listItemToMarkdown(item, depth)}`).join('\n');
-    case 'orderedList': return (node.content || []).map((item, n) => `${indent}${(node.attrs?.start ?? 1) + n}. ${listItemToMarkdown(item, depth)}`).join('\n');
+    case 'orderedList': {
+      const start = Number.isFinite(node.attrs?.start) ? node.attrs.start : 1;
+      // Only the first marker sets the number. Reuse it if the next would exceed nine digits.
+      return (node.content || []).map((item, n) => `${indent}${start + n > 999_999_999 ? start : start + n}. ${listItemToMarkdown(item, depth)}`).join('\n');
+    }
     case 'taskList': return (node.content || []).map(item => `${indent}- [${item.attrs?.checked ? 'x' : ' '}] ${listItemToMarkdown(item, depth)}`).join('\n');
     case 'image': return `![${node.attrs?.alt || ''}](${node.attrs?.src || ''})`;
     case 'table': {
