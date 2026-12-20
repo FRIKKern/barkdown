@@ -253,7 +253,7 @@ test('both sides change the description: a conflict with both kept; different fi
   assert.ok(other.localServer.get('tag', 'travel'), 'the cloud tag the merge names is registered here');
 });
 
-test('blocks and a description changed together go as ONE patch fenced on _rev, not ops and a patch; a stale rev rebases', async t => {
+test('mixed edit rebases, sends one guarded batch, then patches only metadata under the new _rev', async t => {
   const env = await setup(t);
   await synced(env);
   await ops(env.localServer, 'trip', [{ op: 'replace-block', id: 'p1', block: para('p1', 'Pack light') }]);
@@ -261,6 +261,7 @@ test('blocks and a description changed together go as ONE patch fenced on _rev, 
   await ops(env.cloudServer, 'trip', [{ op: 'replace-block', id: 'p3', block: para('p3', 'Arrive at noon') }]);
   env.tick();
   const mark = env.cloudServer.requests.length;
+  const before = env.cloudServer.get('paper', 'trip');
   const pushed = await env.push();
   assert.deepEqual([pushed.pushed, pushed.rebased, pushed.conflicts.length], [1, 1, 0], JSON.stringify(pushed));
   const want = ['p1:Pack light', 'p2:Drive', 'p3:Arrive at noon'];
@@ -268,9 +269,93 @@ test('blocks and a description changed together go as ONE patch fenced on _rev, 
   assert.deepEqual(texts(env.localServer.get('paper', 'trip')), want);
   assert.equal(env.cloudServer.get('paper', 'trip').description, 'A lighter plan for the family trip.');
   const sent = patches(env.cloudServer, mark);
-  assert.equal(sent.length, 1, 'one write for the paper');
-  assert.deepEqual(Object.keys(sent[0].body.mutations[0].patch.set).sort(), ['blocks', 'description']);
-  assert.deepEqual(paperOps(env.cloudServer, mark), []);
+  assert.equal(sent.length, 1);
+  const batches = paperOps(env.cloudServer, mark);
+  assert.equal(batches.length, 1);
+  assert.deepEqual(batches[0].body, { ifRev: before.rev, bpmlView: 'b'.repeat(64), dataset: 'production',
+    ops: [{ op: 'replace-block', id: 'p1', block: para('p1', 'Pack light') }] });
+  const requests = env.cloudServer.requests;
+  assert.equal(requests[requests.indexOf(batches[0]) + 1].path, '/w/acme/p/notes/papers/trip/source');
+  assert.ok(requests.indexOf(batches[0]) < requests.indexOf(sent[0]));
+  assert.notEqual(sent[0].idempotencyKey, batches[0].idempotencyKey);
+  const { patch } = sent[0].body.mutations[0];
+  assert.notEqual(patch.ifRevisionID, before._rev);
+  assert.ok(patch.ifRevisionID);
+  assert.deepEqual(patch.set, { description: 'A lighter plan for the family trip.' });
+});
+
+function mixedDraft(server) {
+  editFields(server, 'trip', f => ({ ...f, description: 'A new plan with a handwritten draft.',
+    blocks: [para('p1', 'My exact draft'), ...f.blocks.slice(1)] }));
+}
+
+for (const [status, code] of [[412, 'precondition_failed'], [422, 'bpml_unshown']]) {
+  test('mixed edit: ' + code + ' keeps the draft and opens a card without patching fields', async t => {
+    const env = await setup(t);
+    await synced(env);
+    mixedDraft(env.localServer);
+    const mark = env.cloudServer.requests.length;
+    env.cloudServer.refuseNext(status, code, /\/trip\/ops$/);
+    const pushed = await env.push();
+    assert.deepEqual(pushed.conflicts.map(c => c.reason), ['paper_view_changed']);
+    assert.deepEqual(env.cloudServer.requests.slice(mark).filter(r => /\/(source|ops)$/.test(r.path)).map(r => r.method), ['GET', 'POST', 'GET']);
+    assert.deepEqual(patches(env.cloudServer, mark), []);
+    const card = env.state().conflicts['["paper","trip"]'];
+    assert.equal(texts(card.local.content)[0], 'p1:My exact draft');
+    assert.equal(card.cloud.content.description, SPINE.description);
+    assert.equal(texts(env.localServer.get('paper', 'trip'))[0], 'p1:My exact draft');
+    env.tick();
+    await env.push();
+    assert.equal(paperOps(env.cloudServer, mark).length, 1);
+  });
+}
+
+test('mixed edit fails closed when the batch builder drops a valid fingerprint', async t => {
+  const env = await setup(t);
+  await synced(env);
+  mixedDraft(env.localServer);
+  const mark = env.cloudServer.requests.length;
+  const view = require('../main/paper-view'), build = view.batch;
+  const planted = t.mock.method(view, 'batch', (...args) => {
+    const { bpmlView, ...broken } = build(...args);
+    assert.equal(bpmlView, 'b'.repeat(64));
+    return broken;
+  });
+  const pushed = await env.push();
+  assert.equal(planted.mock.callCount(), 1);
+  assert.deepEqual(pushed.conflicts.map(c => c.reason), ['paper_view_changed']);
+  assert.deepEqual(env.cloudServer.requests.slice(mark).filter(r => r.method === 'POST'), []);
+});
+
+test('pull: mixed edit uses the local proof and a 412 waits for the card across sync runs', async t => {
+  const env = await setup(t);
+  await synced(env);
+  mixedDraft(env.cloudServer);
+  const mark = env.localServer.requests.length;
+  env.localServer.refuseNext(412, 'precondition_failed', /\/trip\/ops$/);
+  await env.pull();
+  assert.deepEqual((await env.push()).conflicts.map(c => c.reason), ['paper_view_changed']);
+  env.tick();
+  await env.pull();
+  assert.deepEqual(paperOps(env.localServer, mark).map(r => r.body.bpmlView), ['a'.repeat(64)]);
+  assert.deepEqual(patches(env.localServer, mark), []);
+  assert.equal(texts(env.localServer.get('paper', 'trip'))[0], 'p1:Pack');
+  assert.equal(texts(env.cloudServer.get('paper', 'trip'))[0], 'p1:My exact draft');
+});
+
+test('mixed edit: a lost field fence after committed ops opens a card without replay', async t => {
+  const env = await setup(t);
+  await synced(env);
+  mixedDraft(env.localServer);
+  const mark = env.cloudServer.requests.length;
+  env.cloudServer.refuseNext(412, 'precondition_failed', /\/v2021-06-07\/data\/mutate\//);
+  const pushed = await env.push();
+  assert.deepEqual(pushed.conflicts.map(c => c.reason), ['paper_view_changed']);
+  assert.equal(paperOps(env.cloudServer, mark).length, 1);
+  assert.equal(patches(env.cloudServer, mark).length, 1);
+  assert.equal(env.cloudServer.get('paper', 'trip').description, SPINE.description);
+  assert.equal(texts(env.cloudServer.get('paper', 'trip'))[0], 'p1:My exact draft');
+  assert.equal(env.localServer.get('paper', 'trip').description, 'A new plan with a handwritten draft.');
 });
 
 test('a tag made by hand here is registered in the cloud (a draft and a publish), not refused; one the cloud already holds reconciles', async t => {

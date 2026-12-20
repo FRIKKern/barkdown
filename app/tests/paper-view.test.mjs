@@ -28,6 +28,7 @@ function fixture(t, client = barkpark) {
     if (options.method === 'POST') {
       const body = JSON.parse(options.body);
       posts.push({ pathname, body });
+      if (state.refuse) return Response.json({ error: { code: 'precondition_failed' } }, { status: 412 });
       const verified = body.bpmlView === state.hash && body.ifRev === state.rev;
       state.rev++;
       state.hash = (verified && state.receipt) || state.afterSave || c;
@@ -45,20 +46,20 @@ function fixture(t, client = barkpark) {
       } });
     }
     return Response.json({ result: { _id: id, _type: 'paper', _rev: 'unrelated', _draft: id.startsWith('drafts.'),
-      _publishedId: id.replace(/^drafts\./, ''), rev: state.rev, blocks: [{ id: state.blockId || 'word', type: 'paragraph', content: [] }] } }, { headers: state.link ? { link: state.link } : {} });
+      _publishedId: id.replace(/^drafts\./, ''), rev: state.rev, ...(state.html ? { body_html: state.html, body: state.nested } : { blocks: [{ id: state.blockId || 'word', type: 'paragraph', content: [] }] }) } }, { headers: state.link ? { link: state.link } : {} });
   });
   // Exercise the actual IPC registrations without starting Electron.
   const source = fs.readFileSync(new URL('../main/main.js', import.meta.url), 'utf8');
   const handlers = {};
   const start = source.indexOf("  handle('barkpark:get',");
-  const end = source.indexOf("  handle('barkpark:uploadMedia',", start);
+  const end = source.indexOf("  handle('barkpark:patchTitle',", start);
   vm.runInNewContext(source.slice(start, end), {
     handle: (name, fn) => { handlers[name] = fn; }, input: value => value, profileService: null, paperOrigin: () => ({ kind: 'cloud' }),
     paperConnection: connection, paperNavigation: { identify: () => 'owner' }, barkpark: client,
   });
   const read = (id = 'note', binding) => handlers['barkpark:get']({ id, binding });
   const save = (binding, ifRev = state.rev, slug = 'note') => handlers['barkpark:applyOps']({ binding, slug, ifRev, ops });
-  return { config, state, notices, posts, pulls, read, save, connection };
+  return { config, state, notices, posts, pulls, read, save, connection, convert: handlers['barkpark:publish'] };
 }
 
 test('same-rev reread replaces the hash, server still gets the same batch plus bpmlView', async t => {
@@ -233,7 +234,7 @@ function cliFixture(t) {
           fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ papers: { [id]: { server, rev, view: state.hash } } }));
           response = { ok: true, slug: id, rev };
         } else if (verb === 'doc') {
-          response = { _id: args[routing.length + 3], rev: state.rev, blocks: [] };
+          response = { _id: args[routing.length + 3], rev: state.rev, ...(state.html ? { body_html: state.html } : { blocks: [] }) };
         } else {
           state.hash = c;
           response = state.refuse ? { ok: false, error: { code: 'precondition_failed' } }
@@ -255,6 +256,68 @@ function cliFixture(t) {
   t.after(() => { for (const dir of dirs) assert.ok(!fs.existsSync(dir)); });
   return { ...f, state, writes, commands };
 }
+
+const converted = [{ type: 'paragraph', content: [{ type: 'text', value: 'My draft' }] }];
+const append = [{ op: 'append-block', block: converted[0] }];
+
+test('native fixture publishing uses the create-only route even for an occupied slug', async t => {
+  const f = fixture(t);
+  await barkpark.publish(f.config, { slug: 'note', blocks: converted });
+  assert.deepEqual(f.posts.map(p => p.pathname), ['/v1/plugins/bulldocs/papers/note/create']);
+});
+
+test('HTML conversion uses only its own mounted proof and refreshes a null receipt', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { html: '<p>My draft</p>', receipt: null });
+  const first = await f.read();
+  f.state.hash = b;
+  await f.read(); // Another tab sees a different view at the same revision.
+  f.state.hash = a;
+  const input = { binding: first.binding, slug: 'note', blocks: structuredClone(converted), ifRev: 9, bpmlView: b };
+  const result = await f.convert(input);
+  assert.deepEqual(f.posts, [{ pathname: '/v1/plugins/bulldocs/papers/note/ops', body: { ifRev: 2, bpmlView: a, ops: append } }]);
+  assert.equal(f.pulls.length, 3);
+  assert.equal(result.view.bpmlView, c);
+  assert.deepEqual(input.blocks, converted);
+  await assert.rejects(f.convert(input), { code: 'bpml_unavailable' });
+  assert.equal(f.posts.length, 1);
+});
+
+test('HTML conversion rejects an unavailable view, a mismatched slug and an existing block list before POST', async t => {
+  const f = fixture(t);
+  const convert = (paper, slug = 'note') => f.convert({ binding: paper.binding, slug, blocks: converted, bpmlView: a, ifRev: 2 });
+  await assert.rejects(convert(await f.read()), /fingerprint/);
+  f.state.html = '<p>My draft</p>';
+  await assert.rejects(convert(await f.read(), 'other'), /fingerprint/);
+  f.state.nested = { blocks: converted };
+  await assert.rejects(convert(await f.read()), /fingerprint/);
+  f.state.nested = undefined;
+  f.state.status = 422; // A real HTML-only source returns bpml_unavailable.
+  await assert.rejects(convert(await f.read()), { code: 'bpml_unavailable', message: /fingerprint/ });
+  assert.deepEqual(f.posts, []);
+});
+
+test('HTML conversion on 412 refreshes once, keeps the draft and cannot replay it', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { html: '<p>My draft</p>', refuse: true });
+  const input = { binding: (await f.read()).binding, slug: 'note', blocks: structuredClone(converted) };
+  f.state.hash = b;
+  await assert.rejects(f.convert(input), { code: 'precondition_failed' });
+  assert.equal(f.pulls.length, 2);
+  assert.deepEqual(input.blocks, converted);
+  await assert.rejects(f.convert(input), { code: 'bpml_unavailable' });
+  assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, bpmlView: a, ops: append }]);
+});
+
+test('CLI HTML conversion uses the captured pull and patch instead of publishing a whole row', async t => {
+  const f = cliFixture(t);
+  Object.assign(f.state, { html: '<p>My draft</p>', receipt: null });
+  const first = await f.read();
+  await f.convert({ slug: 'note', blocks: converted, binding: first.binding });
+  assert.deepEqual(f.commands, ['paper pull', 'doc get', 'bulldocs patch', 'paper pull']);
+  assert.deepEqual(f.writes, [{ ifRev: 2, bpmlView: a, ops: append }]);
+  assert.deepEqual(f.posts, []);
+});
 
 test('installed CLI writes its own pull anchor, refreshes a missing receipt and uses a returned view', async t => {
   const f = cliFixture(t);

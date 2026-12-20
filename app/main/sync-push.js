@@ -207,6 +207,12 @@ async function pushOne(item, ctx) {
   const conflict = (reason, extra) => ({ kind: 'conflict', reason, ...extra });
   // A published paper; a paper's draft twin keeps the exact-id route.
   const isPaper = type === PAPER && !docId.startsWith('drafts.');
+  // A refused local batch during pull also needs a card, even if the
+  // local revision is still the synced one.
+  if (isPaper && held?.reason === 'paper_view_changed') return conflict('paper_view_changed', {
+    local: localDoc ? { rev: localDoc._rev, content: authored(contentOf(localDoc), type) } : { deleted: true, content: null },
+    cloud: await cloudCopy(cloud, type, docId),
+  });
   // A tag the paper names that the cloud lacks is registered from the local runtime's own copy.
   const tagSource = localRuntime ? id => localRuntime.getDocument(TAG, id) : null;
   const refusedWrite = error => { if (isRefusedWrite(error)) error.refusedWrite = true; return error; };
@@ -230,9 +236,7 @@ async function pushOne(item, ctx) {
     if (!rev) fail('write_unverified', 'The cloud did not return the tag it just registered');
     return rev;
   };
-  // A paper: a Bulldocs create, or an edit (block ops, or one patch when a field
-  // other than the blocks changed) fenced on the cloud copy `ifRev` names. A
-  // cloud copy past `ifRev` answers as a 412 does.
+  // Paper edits check the base _rev before any block batch or field patch.
   const writePaper = async (mutation, ifRev) => {
     try {
       if (mutation.create) {
@@ -327,12 +331,12 @@ async function pushOne(item, ctx) {
       const rev = await write({ patch }, ifRev);
       return { kind: 'pushed', rev, content: target, localRev: localDoc._rev, rebased };
     } catch (error) {
-      if (error.status !== 412) throw error;
       // A real /ops refusal can mean changed visibility at the very same
       // revision. A rebase here would authorize the old edit with a new view.
       if (error.paperViewConflict) return conflict('paper_view_changed', {
         local: { rev: localDoc._rev, content: local }, cloud: await cloudCopy(cloud, type, docId),
       });
+      if (error.status !== 412) throw error;
     }
     const now = await since(ifRev);
     if (!now) return conflict('cloud_history_missing', { local: { rev: localDoc._rev, content: local }, cloud: await cloudCopy(cloud, type, docId) });
@@ -424,13 +428,12 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
       tally.refused.push({ type, docId, status: outcome.status, serverCode: outcome.serverCode });
       continue;
     }
-    if (outcome.kind === 'conflict') {
-      const { kind, ...rest } = outcome;
+    const recordConflict = ({ kind, ...rest }) => {
       state.conflicts[key] = { type, docId, baseRev: entry && !entry.deleted ? entry.rev : null, ...rest, at: new Date(now()).toISOString() };
-      state.held[key] = { ...(state.held[key] || {}), type, docId, reason: 'conflict', conflict: outcome.reason };
-      tally.conflicts.push({ type, docId, reason: outcome.reason, ...(outcome.overlaps ? { overlaps: outcome.overlaps } : {}) });
-      continue;
-    }
+      state.held[key] = { ...(state.held[key] || {}), type, docId, reason: 'conflict', conflict: rest.reason };
+      tally.conflicts.push({ type, docId, reason: rest.reason, ...(rest.overlaps ? { overlaps: rest.overlaps } : {}) });
+    };
+    if (outcome.kind === 'conflict') { recordConflict(outcome); continue; }
     if (outcome.kind === 'deleted') {
       bases.drop(key);
       state.documents[key] = { type, docId, rev: null, localRev: null, cursor: entry?.cursor ?? null, deleted: true };
@@ -450,7 +453,16 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     }
     let localRev = outcome.localRev;
     if (!equal(authored(contentOf(current), type), outcome.content)) {
-      await local.write({ ...outcome.content, _id: docId, _type: type });
+      try {
+        await local.write({ ...outcome.content, _id: docId, _type: type }, { expectedRev: current._rev });
+      } catch (error) {
+        if (!error.paperViewConflict) throw error;
+        const here = await local.getDocument(type, docId);
+        recordConflict({ reason: 'paper_view_changed',
+          local: here ? { rev: here._rev, content: authored(contentOf(here), type) } : { deleted: true, content: null },
+          cloud: { rev: outcome.rev, content: outcome.content } });
+        continue;
+      }
       const saved = await local.getDocument(type, docId);
       if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
       localRev = saved._rev;

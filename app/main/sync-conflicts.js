@@ -258,9 +258,9 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   };
   // A published paper is written as in the push (sync-paper.js): a real Barkpark refuses to
   // create a paper on the exact-id route. A create is Bulldocs `create` (409 when the id is
-  // taken); an edit is block ops, or one patch when another field changed, fenced on the cloud
-  // copy the person was shown, and a cloud copy past it answers as a 412 does. Deletes keep the
-  // fenced exact-id `delete`. A tag the paper names that the cloud lacks is registered from the
+  // taken). Edits fence blocks and other fields separately, starting with the
+  // copy shown on the card. Deletes keep the fenced exact-id delete.
+  // A tag the paper names that the cloud lacks is registered from the
   // local runtime's copy.
   const tagSource = tag => local.getDocument(TAG, tag);
   const writePaper = async (mutation, ifRev, id) => {
@@ -281,7 +281,7 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   };
   const fenced = async run => {
     try { return await run(); } catch (error) {
-      if (error.status !== 412) throw error;
+      if (error.status !== 412 && !error.paperViewConflict) throw error;
       // The cloud moved between the read above and the write: refresh, write nothing locally.
       refresh(null, sideNow(await cloud.getDocument(type, docId), type));
     }
@@ -326,7 +326,12 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
     state.documents[k] = { type, docId: d, rev: content ? rev : null, localRev: content ? localRev : null, cursor: state.documents[k]?.cursor ?? null, deleted: !content };
   };
   const writeLocal = async (id, content) => {
-    await local.write({ ...content, _id: id, _type: type });
+    try {
+      await local.write({ ...content, _id: id, _type: type }, { expectedRev: id === docId ? localDoc?._rev ?? null : undefined });
+    } catch (error) {
+      if (error.paperViewConflict) refresh(sideNow(await local.getDocument(type, docId), type), null);
+      throw error;
+    }
     const saved = await local.getDocument(type, id);
     if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
     return saved._rev;

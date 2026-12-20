@@ -1051,7 +1051,19 @@ function registerIpc() {
     return c.viaCli ? barkpark.cliApplyOps(slug, ops, ifRev, c.cliRouting, view) : barkpark.applyOps(c, slug, ops, ifRev, view);
   }));
   handle('barkpark:uploadMedia', ({ binding, ...payload }) => paperConnection.write(binding, c => barkpark.uploadMedia(c, payload)));
-  handle('barkpark:publish', ({ binding, ...payload }) => paperConnection.write(binding, c => c.viaCli ? barkpark.cliPublish(payload, c.cliRouting) : barkpark.publish(c, payload)));
+  handle('barkpark:publish', input => paperConnection.convertHtml(input, async (c, ops, view) => {
+    const { id, rev } = view;
+    try {
+      return c.viaCli ? await barkpark.cliApplyOps(id, ops, rev, c.cliRouting, view) : await barkpark.applyOps(c, id, ops, rev, view);
+    } catch (error) {
+      if (error.code === 'precondition_failed') {
+        // Refresh without replacing the draft's binding or retrying its edit.
+        const read = c.viaCli ? barkpark.cliGetPaper(id, c.cliRouting) : barkpark.getPaper(c, id);
+        await read.catch(() => {});
+      }
+      throw error;
+    }
+  }));
   handle('barkpark:patchTitle', ({ slug, title, binding }) => paperConnection.write(binding, c => barkpark.cliPatchTitle(slug, title, c.cliRouting)));
   handle('barkpark:import', async value => {
     const { id, binding } = input(value);
