@@ -79,6 +79,11 @@
       "commit": "db9b26e9a5588b984a1caad79dc7eba9c62336ba",
       "reason": "Native Paper reads, write guards and receipt handling run in app/main. The existing conflict card displays refusals. No renderer or shared files changed.",
       "date": "2026-12-20"
+    },
+    {
+      "commit": "e8d0ef04468fe0e4d0e6facc8bade4e897c512fa",
+      "reason": "The main process accepts native insert-after operations and preserves headerless saves and fenced sync. Refusals use the existing card. No renderer or shared changes.",
+      "date": "2026-12-20"
     }
   ]
 }
