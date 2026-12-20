@@ -130,6 +130,7 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
     // the ledger or a conflict record, or reuse it across sync runs.
     async readForEdit(id) {
       const view = await readView(id);
+      if (view?.document) return { current: view.document, view };
       return { current: await getDocument(PAPER, id), view };
     },
     // A new paper: 409 when the slug is taken.
@@ -151,6 +152,7 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       let row = current;
       try {
         if (ops.length) {
+          if (view?.mode === 'blocks' && !paperView.match(view, id, current.rev)) viewConflict();
           const body = { ...paperView.batch(id, ops, current.rev, view), dataset: scope.dataset };
           // Even an append can succeed without proof on the server.
           if (!body.bpmlView) viewConflict();

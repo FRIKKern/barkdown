@@ -59,7 +59,7 @@ function scopeOf(options, label) {
 
 // One JSON request. Errors carry status and server code only: never the token
 // or a response body that might echo request data.
-async function requestJson(fetchImpl, scope, token, method, route, body, extraHeaders = {}, { viewHeaders = false, requireJson = false } = {}) {
+async function requestJson(fetchImpl, scope, token, method, route, body, extraHeaders = {}, { viewHeaders = false, requireJson = false, onHeaders } = {}) {
   let response;
   try {
     response = await fetchImpl(scope.server + route, {
@@ -68,7 +68,8 @@ async function requestJson(fetchImpl, scope, token, method, route, body, extraHe
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   } catch (error) { fail('transport', 'Barkpark could not be reached', { cause: error.name }); }
-  if (viewHeaders) {
+  if (response.ok && !response.redirected) onHeaders?.(response.headers);
+  if (viewHeaders && response.status !== 422) {
     await response.body?.cancel();
     return response.status === 200 ? response.headers : null;
   }

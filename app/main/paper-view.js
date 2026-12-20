@@ -10,17 +10,28 @@ function scoped(config) {
 }
 
 async function pull(request, config, id) {
-  // Only the BPML source carries this proof. The document ETag and _rev are
-  // unrelated. Raw addresses the exact row, including a drafts.* twin.
   // The flat browser route ignores Bearer and clamps raw to published.
   if (!config.token || !scoped(config)) return null;
-  const route = '/w/' + config.workspace + '/p/' + config.project + '/papers/' + encodeURIComponent(id) + '/source?format=bpml&perspective=raw&dataset=' + encodeURIComponent(config.dataset || 'production');
+  const scope = '/w/' + config.workspace + '/p/' + config.project;
+  const dataset = encodeURIComponent(config.dataset || 'production');
+  const row = encodeURIComponent(id);
   try {
+    const route = scope + '/papers/' + row + '/source?format=bpml&perspective=raw&dataset=' + dataset;
     const headers = await request(config, 'GET', route, undefined, { viewHeaders: true });
     return headers && { id, rev: headers.get('x-paper-rev'), bpmlView: headers.get('x-bpml-view') };
+  } catch (error) {
+    if (error.status !== 422) return null;
+  }
+
+  // An unprintable Paper has no BPML source. Read the exact row, including
+  // drafts.*, and its visible blocks in one GET. Never use its ETag as proof.
+  const route = scope + '/v1/data/doc/' + dataset + '/paper/' + row + '?perspective=raw&bpmlView=blocks';
+  try {
+    let headers;
+    const data = await request(config, 'GET', route, undefined, { requireJson: true, onHeaders: h => { headers = h; } });
+    return nativeView(id, data?.result, headers?.get('x-paper-rev'), headers?.get('x-bpml-view'));
   } catch {
-    // Older servers, unavailable views and unprintable Papers must still open.
-    return null;
+    return null; // Older servers can reject the native query itself.
   }
 }
 
@@ -29,21 +40,46 @@ function match(view, id, rev) {
   return fingerprint(view.bpmlView);
 }
 
+// The CLI returns the same pair as { document, rev, bpmlView }. Never
+// attach a native fingerprint to a separate JSON read, even at equal rev.
+function nativeView(id, document, rev, bpmlView) {
+  // Older servers and title-only Papers can omit both headers. Such a
+  // read keeps the legacy warning and can still add the first paragraph.
+  if (rev == null && bpmlView == null) return null;
+  const view = { id, rev, bpmlView, mode: 'blocks' };
+  if (document?._id !== id || !Array.isArray(document.blocks) || !match(view, id, document.rev)) {
+    return { id, mode: 'blocks', bpmlView: null };
+  }
+  return { ...view, document };
+}
+
 async function read(id, readView, readJson) {
   // Pull first. A visibility change during the JSON read must leave us with
   // the earlier, stale proof, never a newer proof for older content.
   const view = await readView();
-  const paper = await readJson();
+  const paper = await readJson(view?.document);
+  if (view?.mode === 'blocks' && paper.id !== id) {
+    throw Object.assign(new Error('The requested Paper and its draft do not match. Reopen the correct Paper.'), { code: 'paper_connection_changed' });
+  }
   const bpmlView = paper.id === id ? match(view, id, paper.rev) : null;
-  return { ...paper, view: { id, rev: paper.rev, bpmlView } };
+  return { ...paper, view: { id, rev: paper.rev, bpmlView, ...modeOf(view) } };
 }
 
 function unconfirmed() {
   return Object.assign(new Error('The server did not acknowledge a valid Paper revision. Review the saved Paper before retrying.'), { code: 'paper_save_unconfirmed' });
 }
 
+const modeOf = view => view?.mode === 'blocks' ? { mode: 'blocks' } : {};
+const blockOps = new Set(['append-block', 'insert-after', 'move-block', 'patch-block', 'remove-block', 'replace-block']);
+
 function batch(id, ops, ifRev, view) {
   const bpmlView = match(view, id, ifRev);
+  if (view?.mode === 'blocks') {
+    if (!bpmlView) throw Object.assign(new Error('The block fingerprint does not match this Paper revision. Your edits were not saved. Keep your draft and review the current Paper.'), { code: 'bpml_unavailable' });
+    if (!Array.isArray(ops) || !ops.length || ops.some(op => !blockOps.has(op?.op))) {
+      throw Object.assign(new Error('This Paper view supports only block edits. Your changes were not saved.'), { code: 'paper_blocks_only' });
+    }
+  }
   return { ...(ifRev != null ? { ifRev } : {}), ...(bpmlView ? { bpmlView } : {}), ops };
 }
 
@@ -68,7 +104,9 @@ async function send(id, ops, ifRev, view, post) {
     if (error.status === 412 || error.code === 'precondition_failed') {
       if (view) refused.add(view);
       error.code = 'precondition_failed';
-      error.message = 'The Paper or its visibility changed. Review the current Paper before editing again.';
+      error.message = match(view, id, ifRev)
+        ? 'The Paper or its visibility changed. Review the current Paper before editing again.'
+        : 'The server could not verify these blocks. Your changes were not saved. Keep your draft and review the current Paper.';
     } else if (error.code === 'bpml_unshown') {
       error.message = 'This edit affects hidden content. Your changes were not saved. Review the Paper before editing again.';
     }
@@ -91,12 +129,13 @@ function receipt(id, ifRev, result) {
   return result;
 }
 
-async function savedView(id, result, readView) {
+async function savedView(id, result, readView, previous) {
   // Both /sync and newer /ops can return a server-printed view. Older
   // servers and proof-free batches require another source read.
   const { rev, slug, bpmlView } = result;
-  if ((slug === undefined || slug === id) && fingerprint(bpmlView)) return { id, rev, bpmlView };
-  return { id, rev, bpmlView: match(await readView(), id, rev) };
+  if ((slug === undefined || slug === id) && fingerprint(bpmlView)) return { id, rev, bpmlView, ...modeOf(previous) };
+  const fresh = await readView();
+  return { id, rev, bpmlView: match(fresh, id, rev), ...modeOf(fresh) };
 }
 
-module.exports = { scoped, pull, read, match, batch, apply, send, jsonResponse, receipt, savedView, unconfirmed };
+module.exports = { scoped, pull, nativeView, read, match, batch, apply, send, jsonResponse, receipt, savedView, unconfirmed };
