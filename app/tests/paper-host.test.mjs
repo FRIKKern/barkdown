@@ -664,6 +664,69 @@ await test('saved legacy Paper verifies its projection without claiming recovery
     assert.equal((await m.controller.settle({ timeoutMs: 0 })).kept, false);
   } finally { m.close(); }
 });
+for (const status of [412, 422, 200]) await test('HTTP ' + status + ' keeps the draft through quit without retrying the write', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const { wireMessage } = require('../shared/error-code');
+  const barkpark = require('../main/barkpark');
+  const { createPaperConnection } = require('../main/paper-connection');
+  const originalFetch = globalThis.fetch, notices = [], retained = [], posts = [];
+  const config = { enabled: true, writes: true, server: 'https://library.invalid' };
+  const connection = createPaperConnection({ config: () => config, notify: message => notices.push(message) });
+  let reads = 0, pulls = 0;
+  globalThis.fetch = async (url, options) => {
+    if (options.method === 'POST') {
+      posts.push(JSON.parse(options.body));
+      // A blind retry would succeed and destroy the unreviewed draft.
+      if (posts.length > 1) return Response.json({ rev: 2 });
+      if (status === 200) return new Response('<html>Login</html>', { headers: { 'content-type': 'text/html' } });
+      return Response.json(status === 412 ? {} : { error: { code: 'bpml_unshown' } }, { status });
+    }
+    if (url.includes('/source?')) {
+      const hash = ++pulls === 1 ? 'a' : 'b';
+      return new Response('BPML', { headers: { 'x-paper-rev': '1', 'x-bpml-view': hash.repeat(64) } });
+    }
+    reads++;
+    return Response.json({ _id: 'A', title: 'A', rev: 1, blocks: paper(reads === 1 ? 'A' : 'newly visible').blocks });
+  };
+  transport = {
+    get: async (id, binding) => {
+      const read = await connection.read(binding, c => barkpark.getPaper(c, id));
+      return { ...read.value, binding: read.binding, recoveryToken: 'owned-A' };
+    },
+    applyOps: async (slug, ops, ifRev, binding) => {
+      try {
+        return await connection.save({ slug, ifRev, binding }, (c, view) => barkpark.applyOps(c, slug, ops, ifRev, view));
+      } catch (error) { throw new Error(wireMessage(error)); } // Electron only preserves the message.
+    },
+    retain: async (_token, draft) => { retained.push(structuredClone(draft)); return { key: 'a'.repeat(64) }; },
+    markUnsaved: async () => true,
+  };
+  const m = mount();
+  try {
+    await tick(); await tick();
+    const canvas = m.canvas(), draft = paper('my exact unsaved words').blocks;
+    canvas.snapshot = { mode: 'rich', blocks: draft };
+    canvas.emit();
+    await tick(); await tick();
+    if (status === 412) {
+      assert.equal(reads, 2); assert.equal(pulls, 2);
+      assert.match(m.host.querySelector('#conflict').textContent, /unsaved edits are still on screen/i);
+      assert.match(notices[0], /review/i);
+    } else {
+      assert.match(m.host.querySelector('#conflict').textContent, status === 422 ? /hidden content/i : /did not acknowledge/i);
+      assert.deepEqual(retained[0].snapshot.blocks, draft);
+    }
+    assert.deepEqual(canvas.acknowledgements, []);
+    assert.equal(canvas.pending, true);
+    assert.equal(canvas.blocks[0].id, 'A-p');
+    assert.deepEqual((await m.controller.settle({ timeoutMs: 0 })).kept, true);
+    assert.deepEqual(retained.at(-1).snapshot.blocks, draft);
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].bpmlView, 'a'.repeat(64));
+  } finally { m.close(); globalThis.fetch = originalFetch; }
+});
+
 await test('a save refused by a conflict at quit marks its words with the library revision that refused them', async () => {
   let gets = 0; const marks = [];
   transport = { get: async id => ({ ...paper(id, ++gets > 1 ? 4 : 1), recoveryToken: 'owned-A' }), applyOps: async () => { const error = new Error('conflict'); error.status = 412; throw error; },

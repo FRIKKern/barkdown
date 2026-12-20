@@ -58,14 +58,14 @@ server.registerTool('read_document', { description: 'Read a Barkdown document (o
   if (isPaper(id)) {
     if (!barkparkOn()) return { ...text('Barkpark is not connected.'), isError: true };
     const p = await paper.get(slugOf(id));
-    readRevisions.set(id, p.rev);
+    readRevisions.set(id, { baseRev: p.rev, view: p.view });
     if (format === 'structured') return text(barkpark.readablePaper(p, format));
     const blocks = (p.blocks || []).map((b, n) => `[${n}] ${b.type}${b.level ? ' h' + b.level : ''}`);
     return text([`# ${p.title}`, `id: ${id} · rev ${p.rev} · updated ${p.updatedAt} · Barkpark paper`, '', 'Top-level blocks: ' + (blocks.join(', ') || '(HTML body, no blocks)'), '', barkpark.readablePaper(p)].join('\n'));
   }
   documents.loadAll({ seed: false });
   const doc = documents.get(id);
-  if (doc) readRevisions.set(id, doc.rev);
+  if (doc) readRevisions.set(id, { baseRev: doc.rev, view: doc.view });
   return doc ? text(describe(doc)) : { ...text(`No document with id ${id}. Use list_documents.`), isError: true };
 });
 
@@ -74,8 +74,8 @@ server.registerTool('read_document', { description: 'Read a Barkdown document (o
 // still call it (BARKDOWN_RESUMED_SESSION), a new session never sees it (C089 F6).
 for (const name of ['edit_document', ...(process.env.BARKDOWN_RESUMED_SESSION ? ['propose_document_edit'] : [])]) server.registerTool(name, { description: name === 'propose_document_edit' ? 'The old name of edit_document, kept only so a chat resumed from before the rename still works. It does not propose: it applies the edit directly and saves it, exactly like edit_document. Use edit_document.' : 'Apply a document edit directly and save it, with Undo available in the document. Read the document first. No Keep step. Prefer replace_block for targeted edits; append adds blocks, replace rewrites the body while preserving a locked title. In Markdown, single newlines within a paragraph become spaces. For a hard break, end the line with a backslash or two spaces. Leave a blank line to start a new paragraph.', inputSchema: { id: z.string(), mode: z.enum(['append', 'replace', 'replace_block']), blockIndex: z.number().int().optional(), markdown: z.string(), summary: z.string() } }, async input => {
   try {
-    const edit = await agentEdits.apply({ ...input, baseRev: readRevisions.get(input.id) }, isPaper(input.id) ? await toolConnection() : bpFlag());
-    readRevisions.set(input.id, edit.afterRev);
+    const edit = await agentEdits.apply({ ...input, ...(readRevisions.get(input.id) ?? { baseRev: undefined, view: undefined }) }, isPaper(input.id) ? await toolConnection() : bpFlag());
+    readRevisions.set(input.id, { baseRev: edit.afterRev, view: edit.view });
     return text(`Saved edit to ${input.id} at revision ${edit.afterRev}. Applied directly; Undo is available in the document.`);
   } catch (error) { return { ...text(error.message), isError: true }; }
 });
@@ -84,8 +84,8 @@ server.registerTool('edit_table', { description: 'Edit existing cells in a Barkp
   id: z.string(), blockId: z.string(), summary: z.string(), cells: z.array(z.object({ row: z.number().int().nonnegative(), column: z.number().int().nonnegative(), header: z.boolean().optional(), text: z.string().optional(), content: z.array(z.record(z.unknown())).optional(), align: z.enum(['left', 'center', 'right']).optional() }).strict()).min(1).max(1000),
 } }, async input => {
   try {
-    const edit = await agentEdits.applyTable({ ...input, baseRev: readRevisions.get(input.id) }, await toolConnection());
-    readRevisions.set(input.id, edit.afterRev);
+    const edit = await agentEdits.applyTable({ ...input, ...(readRevisions.get(input.id) ?? { baseRev: undefined, view: undefined }) }, await toolConnection());
+    readRevisions.set(input.id, { baseRev: edit.afterRev, view: edit.view });
     return text(`Saved table edit to ${input.id} at revision ${edit.afterRev}. Undo is available in the document.`);
   } catch (error) { return { ...text(error.message), isError: true }; }
 });
@@ -96,7 +96,7 @@ if (paper.managed) server.registerTool('create_document', { description: 'Create
   if (paper.managed) {
     try {
       const doc = await paper.create({ title, markdown, requestId }), id = 'bp:' + doc.id;
-      readRevisions.set(id, doc.rev);
+      readRevisions.set(id, { baseRev: doc.rev, view: doc.view });
       return text('Created document ' + id + ' (' + JSON.stringify(doc.title) + ') at rev ' + doc.rev + '.');
     } catch (error) { return { ...text(error.message), isError: true }; }
   }

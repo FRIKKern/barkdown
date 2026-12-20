@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu, session, clipboard, powerMonitor } = require('electron');
+const { app, Notification, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu, session, clipboard, powerMonitor } = require('electron');
 // First: decides once whether the CLI is fenced and drops the dev opt-in from this process's command line.
 const { relaunchArgs } = require('./cli-spawn');
 const path = require('path');
@@ -30,6 +30,10 @@ const paperNavigation = require('./paper-navigation').createPaperNavigation(stor
 const paperConnection = require('./paper-connection').createPaperConnection({
   config: () => ({ ...barkparkConfig(), connectionOwner: [store.dir(), profileService?.view()?.profileId || null, readSettings().barkpark.local?.enabled ? readSettings().barkpark.local : null] }),
   cliScope: c => barkpark.cliScope(c),
+  notify: body => {
+    // Never hold a save or a quit behind a modal dialog.
+    try { new Notification({ title: 'Barkdown · Paper', body }).show(); } catch { console.warn(body); }
+  },
 });
 let localTransition = Promise.resolve(), localStartupError = null;
 const claudeProvider = require('./providers/claude');
@@ -823,7 +827,7 @@ function registerIpc() {
   // The control surface's `note edit` (C095): the assistants' edit path, with its revision check and Undo receipt.
   handle('docs:applyEdit', ({ id, mode, markdown, summary, baseRev, binding }) => {
     if (!String(id || '').startsWith('bp:') || !['append', 'replace'].includes(mode)) throw new Error('A Paper note and an edit mode (append or replace) are required.');
-    return paperConnection.write(binding, c => require('./agent-edits').apply({ id, mode, markdown: String(markdown || ''), summary: String(summary || 'Edited from the command line'), baseRev }, c));
+    return paperConnection.write(binding, (c, view) => require('./agent-edits').apply({ id, mode, markdown: String(markdown || ''), summary: String(summary || 'Edited from the command line'), baseRev, view }, c));
   });
   handle('docs:list', () => documents.list());
   handle('docs:get', id => documents.get(id));
@@ -837,7 +841,7 @@ function registerIpc() {
   handle('docs:paperProposals', async ({ slug, binding }) => (await paperConnection.read(binding, c => documents.paperProposals(slug, c), true)).value);
   handle('docs:resolvePaperProposal', async ({ slug, proposalId, accept, rev, binding }) => {
     // Refuse a stale connection before taking the retained proposal.
-    const execute = async c => {
+    const execute = async (c, view) => {
       const proposal = documents.takePaperProposal(slug, proposalId, c);
       if (!accept) return { ok: true };
       try {
@@ -846,7 +850,7 @@ function registerIpc() {
         const { appendOps, replaceBlockOps, replaceAllOps } = require('../shared/portabledoc');
         const blocks = current.blocks || [];
         const ops = proposal.mode === 'replace' ? replaceAllOps(blocks, proposal.markdown) : proposal.mode === 'replace_block' && blocks[proposal.blockIndex ?? -1]?.id ? replaceBlockOps(blocks[proposal.blockIndex].id, proposal.markdown) : appendOps(proposal.markdown);
-        const result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting) : await barkpark.applyOps(c, slug, ops, current.rev);
+        const result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting) : await barkpark.applyOps(c, slug, ops, current.rev, view);
         return { ok: true, rev: result.rev };
       } catch (error) { documents.addPaperProposal(slug, proposal); throw error; }
     };
@@ -1030,7 +1034,11 @@ function registerIpc() {
   handle('barkpark:backlinks', async value => { const { id, binding } = input(value); return (await paperConnection.read(binding, c => c.viaCli ? barkpark.cliBacklinks(id, c.cliRouting) : barkpark.backlinks(c, id))).value; });
   handle('barkpark:related', async value => { const { id, binding } = input(value); return (await paperConnection.read(binding, c => c.viaCli ? [] : barkpark.related(c, id))).value; });
   handle('barkpark:history', async value => { const { id, binding } = input(value); return (await paperConnection.read(binding, c => c.viaCli ? barkpark.cliHistory(id, c.cliRouting) : barkpark.history(c, id))).value; });
-  handle('barkpark:applyOps', ({ slug, ops, ifRev, binding }) => paperConnection.write(binding, c => slug.startsWith('drafts.') && paperOrigin(c).kind === 'local' ? draftNotes(c).apply(slug, ops, ifRev) : c.viaCli ? barkpark.cliApplyOps(slug, ops, ifRev, c.cliRouting) : barkpark.applyOps(c, slug, ops, ifRev)));
+  handle('barkpark:applyOps', input => paperConnection.save(input, (c, view) => {
+    const { slug, ops, ifRev } = input;
+    if (slug.startsWith('drafts.') && paperOrigin(c).kind === 'local') return draftNotes(c).apply(slug, ops, ifRev, view);
+    return c.viaCli ? barkpark.cliApplyOps(slug, ops, ifRev, c.cliRouting) : barkpark.applyOps(c, slug, ops, ifRev, view);
+  }));
   handle('barkpark:uploadMedia', ({ binding, ...payload }) => paperConnection.write(binding, c => barkpark.uploadMedia(c, payload)));
   handle('barkpark:publish', ({ binding, ...payload }) => paperConnection.write(binding, c => c.viaCli ? barkpark.cliPublish(payload, c.cliRouting) : barkpark.publish(c, payload)));
   handle('barkpark:patchTitle', ({ slug, title, binding }) => paperConnection.write(binding, c => barkpark.cliPatchTitle(slug, title, c.cliRouting)));

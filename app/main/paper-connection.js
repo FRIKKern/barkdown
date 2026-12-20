@@ -1,9 +1,20 @@
 // In-session Paper ownership. A revision is not a connection identity.
 const crypto = require('crypto');
+const paperView = require('./paper-view');
 const MAX_BINDINGS = 1024;
 
-function createPaperConnection({ config, cliScope, secret = crypto.randomBytes(32) }) {
+function createPaperConnection({ config, cliScope, notify = () => {}, secret = crypto.randomBytes(32) }) {
   const cliBindings = new Map();
+  // The host already returns the binding of the read it actually mounted.
+  // Give each HTTP read a separate handle, including reads in other tabs.
+  // Evicting a proof leaves the original connection checks intact.
+  const views = new Map();
+  const connectionOf = binding => typeof binding === 'string' ? binding.replace(/\.[0-9a-f]{32}$/, '') : binding;
+  function remember(binding, entry) {
+    views.delete(binding);
+    views.set(binding, entry);
+    if (views.size > MAX_BINDINGS) views.delete(views.keys().next().value);
+  }
   const reloadBindings = new Map();
   const digest = value => crypto.createHmac('sha256', secret).update(JSON.stringify(value)).digest('hex');
   const identity = c => digest([String(c.server || '').replace(/\/+$/, ''), c.dataset || 'production', c.token || '', Boolean(c.viaCli), c.connectionOwner || null]);
@@ -44,6 +55,8 @@ function createPaperConnection({ config, cliScope, secret = crypto.randomBytes(3
     return { config: { ...c, ...(routing ? { cliRouting: [...routing] } : {}) }, binding, identity: key };
   }
   async function read(binding, operation, required = false, { rebind = false } = {}) {
+    const prior = views.get(binding);
+    binding = connectionOf(binding);
     const previous = rebind && reloadBindings.get(binding);
     if (rebind && (!previous || reloadIdentity(snapshot()) !== previous.key)) throw changed();
     const bound = await capture(rebind ? undefined : binding, !rebind && required);
@@ -59,16 +72,54 @@ function createPaperConnection({ config, cliScope, secret = crypto.randomBytes(3
       reloadBindings.set(bound.binding, { key: reloadKey, route: digest(route) });
       if (reloadBindings.size > MAX_BINDINGS) reloadBindings.delete(reloadBindings.keys().next().value);
     }
-    return { value, binding: bound.binding, connectionIdentity: bound.identity };
+    let handle = bound.binding;
+    if (!bound.config.viaCli && value?.view && value.view.id === value.id) {
+      handle += '.' + crypto.randomBytes(16).toString('hex');
+      // An idle refresh at the same rev updates the binding but leaves the
+      // canvas in place. Never authorize that old canvas with newly visible
+      // blocks. This comparison is local only, never the wire fingerprint.
+      const blocksKey = digest(value.blocks ?? null);
+      const review = prior && !prior.refused && prior.view.id === value.id && prior.view.rev === value.rev &&
+        (prior.review || (prior.blocksKey && prior.blocksKey !== blocksKey));
+      remember(handle, { view: value.view, blocksKey, review });
+    }
+    return { value, binding: handle, connectionIdentity: bound.identity };
   }
   async function write(binding, operation) {
-    const bound = await capture(binding, true);
+    const bound = await capture(connectionOf(binding), true);
     const current = assertCurrent(bound.identity);
     if (!current.writes) throw Object.assign(new Error('Barkpark writes are off. Enable them in Settings to edit papers.'), { code: 'writes_disabled' });
     // Every step receives the same captured config, even if settings change
     // while an acknowledged operation is in flight.
-    return operation(bound.config);
+    return operation(bound.config, views.get(binding)?.view);
   }
-  return { currentIdentity, read, write };
+  async function save({ binding, slug, ifRev }, operation) {
+    return write(binding, async (c, view) => {
+      if (c.viaCli) return operation(c);
+      if (!paperView.match(view, slug, ifRev)) {
+        notify('No view fingerprint is available. The server may reject changes to existing blocks.');
+      }
+      const entry = views.get(binding);
+      try {
+        if (entry?.review && view.id === slug) {
+          throw Object.assign(new Error('Visible blocks changed. Review the current Paper before editing again.'), { code: 'precondition_failed' });
+        }
+        const result = await operation(c, view);
+        // Acknowledgement can immediately flush a queued edit before the
+        // host's JSON echo arrives. Advance this read alone, never a sibling.
+        if (view?.id === slug && views.get(binding) === entry && result.view) remember(binding, { view: result.view });
+        return result;
+      } catch (error) {
+        if (error.code === 'precondition_failed') {
+          // The host keeps this binding on the draft and gives the conflict
+          // read its own binding, adopted only on loading the server version.
+          if (entry) entry.refused = true;
+          notify(error.message);
+        }
+        throw error;
+      }
+    });
+  }
+  return { currentIdentity, read, write, save };
 }
 module.exports = { createPaperConnection };

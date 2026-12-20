@@ -42,7 +42,10 @@ test('ordinary empty create keeps exact row, distinct revisions and durable read
   f.rows.get(a.id).title = 'Later human title';
   assert.equal((await f.service().create(f.requestId)).title, 'Later human title');
   assert.equal(f.requests.filter(r => r.method === 'POST').length, 1);
-  assert(f.requests.filter(r => r.method === 'GET').every(r => r.route.endsWith('?perspective=drafts')));
+  assert.deepEqual([...new Set(f.requests.filter(r => r.method === 'GET').map(r => r.route))], [
+    `/papers/${a.id}/source?format=bpml&perspective=raw&dataset=test`,
+    `/v1/data/doc/test/paper/${a.id}?perspective=drafts`,
+  ]);
 });
 test('lost response reconciles once without duplicate create', async () => {
   const f = fixture(); f.drop();
@@ -199,7 +202,7 @@ test('draft ops require an exact row and integer Paper revision, and reject inva
   }
   assert.equal(calls.length, 0);
   assert.equal((await service.apply('drafts.good', ops, 0)).rev, 1);
-  assert.equal(calls[0][2], '/v1/plugins/bulldocs/papers/drafts.good/ops');
+  assert.equal(calls[0][2], '/v1/plugins/bulldocs/papers/drafts.good/ops?dataset=test');
   assert.deepEqual(calls[0][3], { ifRev: 0, ops });
   await assert.rejects(createDraftNotes({ ...f.options, request: async () => ({ rev: '1' }) }).apply('drafts.good', ops, 0), /acknowledge/);
 });

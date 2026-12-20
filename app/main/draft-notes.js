@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const path = require('node:path');
 const barkpark = require('./barkpark');
+const paperView = require('./paper-view');
 const { atomicWrite } = require('./atomic-write');
 const { readCatalog } = require('./paper-catalog');
 const { refusedForGood } = require('../shared/error-code');
@@ -46,6 +47,10 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
   async function read(id) {
     assertOwned();
     if (typeof id !== 'string' || !/^drafts\.[a-zA-Z0-9_-]+$/.test(id)) throw invalid('Exact draft ID required.');
+    return paperView.read(request, captured, id, () => readRow(id));
+  }
+  async function readRow(id) {
+    assertOwned();
     const response = await request(captured, 'GET', `/v1/data/doc/${dataset}/paper/${encodeURIComponent(id)}?perspective=drafts`);
     assertOwned();
     const d = exactDraft(response?.result?.document || response?.result || response?.document || response, id);
@@ -146,14 +151,15 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
     assertOwned();
     return rows.filter(d => d._draft === true || d._id.startsWith('drafts.')).map(summary);
   }
-  async function apply(id, ops, ifRev) {
+  async function apply(id, ops, ifRev, view) {
     assertOwned();
     if (!captured.writes) throw Object.assign(new Error('Local Paper writes are disabled.'), { code: 'writes_disabled' });
     if (typeof id !== 'string' || !/^drafts\.[a-zA-Z0-9_-]+$/.test(id) || !Number.isSafeInteger(ifRev) || ifRev < 0 || !Array.isArray(ops) || !ops.length) throw invalid('Exact draft ID, Paper revision and operations required.');
-    const result = await request(captured, 'POST', `/v1/plugins/bulldocs/papers/${encodeURIComponent(id)}/ops`, { ifRev, ops });
+    const result = await paperView.apply(request, captured, id, ops, ifRev, view);
     assertOwned();
-    if (!result || !Number.isSafeInteger(result.rev) || result.rev < ifRev) throw invalid('The server did not acknowledge a valid Paper revision.');
-    return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length };
+    const next = await paperView.savedView(request, captured, id, result);
+    assertOwned();
+    return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length, view: next };
   }
   async function search(query) {
     assertOwned();

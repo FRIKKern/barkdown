@@ -4,6 +4,7 @@
 const { execFile, spawn } = require('child_process');
 const { cliSpawn } = require('./cli-spawn');
 const docChannel = require('./doc-channel');
+const paperView = require('./paper-view');
 const portabledoc = require('../shared/portabledoc');
 const { readCatalog } = require('./paper-catalog');
 
@@ -12,15 +13,24 @@ function normalise(config) {
   return { server, token: config?.token || '', dataset: config?.dataset || 'production', writes: Boolean(config?.writes) };
 }
 
-async function request(config, method, route, body, { maxBytes } = {}) {
+async function request(config, method, route, body, { maxBytes, viewHeaders = false, requireJson = false } = {}) {
   const { server, token } = normalise(config);
   if (!server) throw new Error('No Barkpark server configured');
   const response = await fetch(server + route, {
     method,
-    headers: { accept: 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+    ...(viewHeaders ? { redirect: 'error', cache: 'no-store' } : {}),
+    headers: { accept: viewHeaders ? '*/*' : 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(viewHeaders ? 4000 : 20000),
   });
+  if (viewHeaders) {
+    await response.body?.cancel();
+    return response.status === 200 ? response.headers : null;
+  }
+  if (requireJson && response.ok && !/^application\/(?:[\w.+-]+\+)?json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) {
+    await response.body?.cancel();
+    throw paperView.unconfirmed();
+  }
   let text;
   if (maxBytes && response.body) {
     const reader = response.body.getReader(), chunks = []; let size = 0;
@@ -124,7 +134,12 @@ async function listAllPapers(config) {
   return catalogSummaries(documents);
 }
 
-async function getPaper(config, id) {
+function getPaper(config, id) {
+  const captured = normalise(config);
+  return paperView.read(request, captured, id, () => readPaperJson(captured, id));
+}
+
+async function readPaperJson(config, id) {
   const { dataset } = normalise(config);
   const doc = unwrap(await request(config, 'GET', `/v1/data/doc/${encodeURIComponent(dataset)}/paper/${encodeURIComponent(id)}?perspective=raw`));
   const paper = doc?.document || doc;
@@ -154,9 +169,11 @@ async function history(config, id, limit = 20) {
   return envelopeDocs(data).map(rev => ({ rev: rev._rev || rev.rev || rev.id, at: rev._createdAt || rev.at || rev.created_at, actor: rev.actor || rev._author || rev.author || 'barkpark', summary: rev.summary || rev.message || rev.reason || '' }));
 }
 
-async function applyOps(config, slug, ops, ifRev) {
-  const result = await request(config, 'POST', `/v1/plugins/bulldocs/papers/${encodeURIComponent(slug)}/ops`, ifRev != null ? { ifRev, ops } : { ops });
-  return { ok: true, rev: result.rev != null ? Number(result.rev) : null, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length };
+async function applyOps(config, slug, ops, ifRev, view) {
+  const captured = normalise(config);
+  const result = await paperView.apply(request, captured, slug, ops, ifRev, view);
+  return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length,
+    view: await paperView.savedView(request, captured, slug, result) };
 }
 async function publish(config, payload) { return request(config, 'POST', '/v1/plugins/bulldocs/papers', payload); }
 

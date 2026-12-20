@@ -29,7 +29,7 @@ function generatedLabels(sourceDir) {
   return labels;
 }
 
-function createMigrationSwitch({ registry, preparation, runtimePool, userData, admission, selectionFor = null, stage = stageMigration, checkpoint = () => {}, readPaper = (target, id) => require('./barkpark').getPaper({ server: target.server, token: target.token, dataset: target.dataset, viaCli: false, enabled: true }, id), applyPaperOps = (target, id, ops, ifRev) => require('./barkpark').applyOps({ server: target.server, token: target.token, dataset: target.dataset, viaCli: false, enabled: true }, id, ops, ifRev), now = () => new Date().toISOString() }) {
+function createMigrationSwitch({ registry, preparation, runtimePool, userData, admission, selectionFor = null, stage = stageMigration, checkpoint = () => {}, readPaper = (target, id) => require('./barkpark').getPaper({ server: target.server, token: target.token, dataset: target.dataset, viaCli: false, enabled: true }, id), applyPaperOps = (target, id, ops, ifRev, view) => require('./barkpark').applyOps({ server: target.server, token: target.token, dataset: target.dataset, viaCli: false, enabled: true }, id, ops, ifRev, view), now = () => new Date().toISOString() }) {
   if (!registry?.storeFor || typeof preparation?.withPrepared !== 'function' || typeof runtimePool?.acquire !== 'function' || typeof userData !== 'string') throw new TypeError('Registry, preparation, runtime pool and user data root are required');
   const comparison = createMigrationComparison({ preparation });
   const selection = selectionFor ? selectionFor({ preparation, comparison }) : createMigrationSelection({ preparation, comparison, ...(admission ? { admission } : {}), checkpoint });
@@ -89,7 +89,7 @@ function createMigrationSwitch({ registry, preparation, runtimePool, userData, a
       const current = await readPaper(target, id);
       if (!Array.isArray(current.blocks) || current.rev == null) fail('reconcile_read', 'The Paper could not be read for restoring');
       const ops = [...current.blocks.filter(b => b?.id).map(b => ({ op: 'remove-block', id: b.id })), ...blocks.map((b, i) => ({ op: 'append-block', block: { ...b, id: 'restored-' + i } }))];
-      const result = await applyPaperOps(target, id, ops, current.rev);
+      const result = await applyPaperOps(target, id, ops, current.rev, current.view);
       return selection.reconcile(profileId, sourceDir, id, { action: 'restore', at: now(), fromRev: current.rev, rev: result.rev ?? null });
     } finally { await lease.release(); }
   }

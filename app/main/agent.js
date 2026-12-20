@@ -131,7 +131,7 @@ async function executeTool(run, name, input) {
       const doc = remote ? await paperTools(run).get(input.id.slice(3)) : documents.get(input.id);
       if (!doc) throw new Error(`No document with id ${input.id}. Use list_documents.`);
       emit({ type: 'activity', target: documentTarget(input.id, doc.title), label: `Opened ${doc.title}`, detail: 'Reading the document', paperRead: remote });
-      (run.readRevisions ||= new Map()).set(input.id, doc.rev);
+      (run.readRevisions ||= new Map()).set(input.id, { baseRev: doc.rev, view: doc.view });
       (run.readTitles ||= new Map()).set(input.id, doc.title);
       if (!remote) return input.format === 'structured' ? JSON.stringify({ id: doc.id, title: doc.title, rev: doc.rev, content: doc.content }) : describeDocument(doc);
       if (input.format === 'structured') return barkpark.readablePaper(doc, 'structured');
@@ -140,15 +140,15 @@ async function executeTool(run, name, input) {
     }
     case 'edit_document':
     case 'propose_document_edit': {
-      const edit = await edits.apply({ ...input, baseRev: run.readRevisions?.get(input.id) }, isPaper(input.id) ? await paperTools(run).connection() : run.scope.connection);
-      run.readRevisions.set(input.id, edit.afterRev);
+      const edit = await edits.apply({ ...input, ...(run.readRevisions?.get(input.id) ?? { baseRev: undefined, view: undefined }) }, isPaper(input.id) ? await paperTools(run).connection() : run.scope.connection);
+      run.readRevisions.set(input.id, { baseRev: edit.afterRev, view: edit.view });
       const title = run.readTitles?.get(input.id) || documents.get(input.id)?.title || input.id;
       emit({ type: 'activity', target: documentTarget(input.id, title), label: `Edited ${title}`, detail: input.summary, libraryChanged: true, agentEdit: true });
       return `Saved edit to "${title}" at revision ${edit.afterRev}. Undo is available in the document.`;
     }
     case 'edit_table': {
-      const edit = await edits.applyTable({ ...input, baseRev: run.readRevisions?.get(input.id) }, await paperTools(run).connection());
-      run.readRevisions.set(input.id, edit.afterRev);
+      const edit = await edits.applyTable({ ...input, ...(run.readRevisions?.get(input.id) ?? { baseRev: undefined, view: undefined }) }, await paperTools(run).connection());
+      run.readRevisions.set(input.id, { baseRev: edit.afterRev, view: edit.view });
       const title = run.readTitles?.get(input.id) || input.id;
       emit({ type: 'activity', target: documentTarget(input.id, title), label: `Edited ${title}`, detail: input.summary, libraryChanged: true, agentEdit: true });
       return `Saved table edit to "${title}" at revision ${edit.afterRev}. Undo is available in the document.`;
@@ -157,13 +157,13 @@ async function executeTool(run, name, input) {
       const papers = paperTools(run);
       if (papers.managed) {
         const doc = await papers.create(input), id = 'bp:' + doc.id;
-        (run.readRevisions ||= new Map()).set(id, doc.rev);
+        (run.readRevisions ||= new Map()).set(id, { baseRev: doc.rev, view: doc.view });
         (run.readTitles ||= new Map()).set(id, doc.title);
         emit({ type: 'activity', target: documentTarget(id, doc.title), label: 'Created ' + doc.title, detail: 'New Paper note in the library', libraryChanged: true });
         return 'Created document ' + id + ' (' + JSON.stringify(doc.title) + ') at rev ' + doc.rev + '.';
       }
       const doc = documents.create({ title: input.title, markdown: input.markdown, actor: 'agent' });
-      (run.readRevisions ||= new Map()).set(doc.id, doc.rev);
+      (run.readRevisions ||= new Map()).set(doc.id, { baseRev: doc.rev, view: doc.view });
       emit({ type: 'activity', target: { kind: 'doc', id: doc.id, title: doc.title }, label: `Created ${doc.title}`, detail: 'New document in the library', libraryChanged: true });
       return `Created document ${doc.id} ("${doc.title}") at rev 1.`;
     }
