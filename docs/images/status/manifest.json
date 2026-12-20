@@ -54,6 +54,11 @@
       "commit": "cf87cf6ebb7baf09c8f4546a0e240c159a23ed9a",
       "reason": "Paper view headers, save receipts and draft protection run in app/main. They reuse the existing conflict UI and add a native notification outside the captured screens. No renderer or shared changes.",
       "date": "2026-12-20"
+    },
+    {
+      "commit": "4efc85c9718b4f9b7549b63a2d288b41f12b079d",
+      "reason": "Paper source routing, CLI and sync writes, and conflict bindings run in app/main and reuse the existing editor controls. No renderer or shared changes.",
+      "date": "2026-12-20"
     }
   ]
 }
