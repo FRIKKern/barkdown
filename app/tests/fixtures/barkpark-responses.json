@@ -1,0 +1,67 @@
+{
+  "catalog": {
+    "result": {
+      "perspective": "published", "offset": 0, "limit": 200, "count": 1, "total": 1, "hasMore": false,
+      "documents": [{ "_id": "field", "_type": "paper", "_rev": "row-3", "title": "Field notes" }]
+    }
+  },
+  "paper": {
+    "result": {
+      "_id": "field", "_type": "paper", "_rev": "row-3", "rev": 3, "title": "Field notes",
+      "blocks": [{ "id": "p", "type": "paragraph", "content": [{ "type": "text", "value": "Birch" }] }]
+    }
+  },
+  "search": { "results": [{ "_id": "field", "_snippet": "Birch", "_score": 2 }] },
+  "backlinks": { "documents": [{ "_id": "index", "title": "Index" }] },
+  "related": { "result": { "documents": [{ "_id": "hill", "_reasons": ["tag"] }] } },
+  "history": { "revisions": [{ "id": "r3", "rev": "row-3", "action": "update", "actor": "editor", "content": { "title": "Field notes" } }], "has_more": false },
+  "draft": {
+    "result": {
+      "_id": "drafts.field", "_publishedId": "field", "_type": "paper", "_draft": true,
+      "_rev": "draft-3", "rev": 3, "title": "Unpublished", "blocks": [{ "id": "p", "type": "paragraph", "text": "Keep this" }]
+    }
+  },
+  "missing": { "error": { "code": "not_found", "message": "No such document" } },
+  "deletions": { "revisions": [{ "id": "d3", "rev": "draft-3", "action": "delete", "status": "draft" }] },
+  "detail": {
+    "revision": {
+      "type": "paper", "dataset": "production", "doc_id": "field", "rev": "draft-3", "action": "delete", "status": "draft",
+      "title": "Unpublished", "content": { "blocks": [{ "id": "p", "type": "paragraph", "text": "Keep this" }] }
+    }
+  },
+  "ops": { "status": 200, "body": { "ok": true, "rev": 4, "op_count": 1, "unchanged": false } },
+  "created": { "ok": true, "slug": "field", "rev": "1" },
+  "conflict": { "error": { "code": "precondition_failed", "message": "Paper changed" } },
+  "alias": { "status": 200, "body": { "rev": 4 } },
+  "changes": {
+    "changes": [{ "doc_id": "field", "type": "paper", "deleted": false, "cursor": "c1.x", "rev": "row-3", "project_id": "books" }],
+    "cursor": "c1.x", "has_more": false
+  },
+  "registered": { "results": [] },
+  "patched": { "results": [{ "id": "field", "operation": "patch", "document": { "_id": "field", "_rev": "row-4" } }] },
+  "uploaded": { "url": "/media/files/leaf.png", "assetDocId": "leaf" },
+  "scopedUpload": { "result": { "url": "/w/team/p/books/media/files/leaf.png" }, "existing": true },
+  "emptyMedia": { "result": { "assets": [], "total": 0, "hasMore": false } },
+  "media": {
+    "id": "11111111-2222-4333-8444-555555555555", "mediaFileId": "11111111-2222-4333-8444-555555555555",
+    "dataset": "production", "mimeType": "image/png", "size": 4, "path": "leaf.png",
+    "originalUrl": "/media/files/leaf.png", "url": "/media/files/leaf.png"
+  },
+  "picture": "leaf",
+  "instance": { "phase": "recovery_required", "generation": 2, "pending": 0, "writers": 0, "dead_writers": 0 },
+  "recovered": { "phase": "open", "generation": 3 },
+  "closing": { "phase": "closing", "generation": 3, "capability": "cap-field", "operation": "field" },
+  "held": { "phase": "held", "generation": 3, "capability": "cap-field", "operation": "field" },
+  "open": { "phase": "open", "generation": 4 },
+  "status": {
+    "version": "fixture-1",
+    "components": [
+      { "name": "database", "status": "operational" },
+      { "name": "migrations", "status": "operational" },
+      { "name": "plugins", "status": "operational" }
+    ]
+  },
+  "script": "/* fixture editor */",
+  "style": "/* fixture styles */",
+  "html": "<html>Sign in</html>"
+}
