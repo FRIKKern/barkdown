@@ -419,7 +419,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     // As on barkpark#36456: a block op bumps the revs but records no event (no feed entry, no history).
     api.put('paper', slug, { ...fields, blocks }, { silent: true });
     api.writes++;
-    return send(200, { ok: true, slug, rev: doc.rev + 1, op_count: payload.ops.length });
+    return send(200, { ok: true, slug, rev: doc.rev + 1, op_count: payload.ops.length, bpmlView: null });
   }
 
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

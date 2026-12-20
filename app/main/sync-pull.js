@@ -153,9 +153,12 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
     // Papers and tags are refused by the exact-id route, so they take their own
     // writers (sync-paper.js, slice 5). `tagSource` reads a tag a paper names
     // that this runtime lacks, so it is registered as the cloud holds it.
-    async write(doc, { tagSource } = {}) {
+    async write(doc, { tagSource, expectedRev } = {}) {
       if (doc._type === PAPER && !String(doc._id).startsWith('drafts.')) {
         const { current, view } = await papers().readForEdit(doc._id);
+        if (expectedRev !== undefined && (current?._rev ?? null) !== expectedRev) {
+          fail('http', 'The local Paper changed during sync.', { status: 412, serverCode: 'precondition_failed', paperViewConflict: true });
+        }
         return current ? void await papers().edit(current, doc, null, { tagSource, view }) : papers().create(doc._id, doc, { tagSource });
       }
       if (doc._type === TAG) { await owned(); return void await requestJson(fetchImpl, scope, token, 'POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations: tagMutations(doc) }); }
@@ -300,6 +303,9 @@ async function applyChange(change, state, cloud, local, tally, bases) {
     tally.held.push({ type: change.type, docId: change.doc_id, reason });
   };
   const localIsOurs = localDoc => Boolean(entry && !entry.deleted && localDoc && localDoc._rev === entry.localRev);
+  // An unreported revision can revisit the same paper in this very pull.
+  // Only a conflict-card choice may authorize another attempt.
+  if (state.held[key]?.reason === 'paper_view_changed' || state.conflicts?.[key]?.reason === 'paper_view_changed') return tally.skipped++;
   // No cursor is compared here. The feed sends a document's changes in order,
   // and `deleted` is the row as it is now, so applying a change brings the row
   // to its current state even when a feed started over re-reads it. The
@@ -344,7 +350,8 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   }
   if (localDoc && !localIsOurs(localDoc)) return hold(entry && !entry.deleted ? 'local_changed' : 'local_only', { cloudRev: remote._rev ?? null });
   if (!localDoc && entry && !entry.deleted) return hold('local_deleted', { cloudRev: remote._rev ?? null });
-  try { await local.write(remote, { tagSource: id => cloud.getDocument(TAG, id) }); } catch (error) {
+  try { await local.write(remote, { tagSource: id => cloud.getDocument(TAG, id), expectedRev: localDoc?._rev ?? null }); } catch (error) {
+    if (error.paperViewConflict) return hold('paper_view_changed', { cloudRev: remote._rev });
     if (!isRefusedWrite(error)) throw error;
     return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error) });
   }

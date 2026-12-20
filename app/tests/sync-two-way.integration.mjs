@@ -425,10 +425,9 @@ test('papers, the laptop offline: written through Bulldocs on both sides, both e
 });
 
 // Paper fields (#7): a description, a tag and a style changed on each side while the laptop is offline.
-// No Bulldocs route on Barkpark main writes them fenced, so sync sends each changed paper as ONE exact-id
-// patch fenced on its `_rev` (with its blocks when they changed too): one write per paper per run, so the
-// server's webhooks fire once. A tag made by hand on one side is registered on the other first.
-test('paper fields, the laptop offline: a description, a tag and a style changed on each side land on both; the same field is a conflict; one write per paper',
+// Field-only edits use a single patch. Mixed edits fence a block batch on the
+// target view and a separate field patch on the verified post-batch row.
+test('paper fields, the laptop offline: field and block edits land on both sides or become a conflict',
   { skip: SOURCE ? false : 'set BARKDOWN_SYNC_BARKPARK to a built Barkpark checkout to run this end to end', timeout: 15 * 60_000 }, async () => {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-fields-'));
   cleanups.unshift(async () => fs.rmSync(root, { recursive: true, force: true }));
@@ -514,7 +513,7 @@ test('paper fields, the laptop offline: a description, a tag and a style changed
   assert.equal((await laptop.get('tag', 'gardening'))?.title, 'Gardening', 'the cloud tag is registered on the laptop');
   // Different fields on each side: both land on both sides.
   for (const doc of await both('reading')) assert.deepEqual([doc.description, doc.style], ['Books for the winter evenings, from the cloud.', 'memo'], tally);
-  // Blocks and a description here, another block there: one patch on the cloud's newer rev, nothing lost.
+  // Blocks and a description here, another block there: both changes survive.
   for (const doc of await both('kitchen')) {
     assert.deepEqual(ptexts(doc), ['p1:Kitchen: one, from the laptop', 'p2:Kitchen: two, from the cloud'], tally);
     assert.equal(doc.description, 'Kitchen repairs, with the laptop list of parts.');
@@ -528,8 +527,17 @@ test('paper fields, the laptop offline: a description, a tag and a style changed
   const record = state().conflicts[key('paper', 'budget')];
   assert.deepEqual([record.local.content.description, record.cloud.content.description], ['The laptop version of the household budget notes.', 'The cloud version of the household budget notes.']);
   assert.deepEqual(back.refused ?? [], [], tally);
-  // One write per paper to the cloud, never a block op beside a patch.
-  assert.deepEqual(writesPerPaper(mark), { 'road-trip': 1, 'reading': 1, 'kitchen': 1 }, JSON.stringify(link.requests.slice(mark).filter(r => r.method === 'POST').map(r => r.path)));
+  const posts = link.requests.slice(mark).filter(r => r.method === 'POST');
+  const kitchen = posts.filter(r => r.path.endsWith('/kitchen/ops')).map(r => JSON.parse(r.body));
+  assert.equal(kitchen.length, 1);
+  assert.ok(Number.isSafeInteger(kitchen[0].ifRev));
+  assert.match(kitchen[0].bpmlView, /^[0-9a-f]{64}$/);
+  const patches = posts.filter(r => r.path.includes('/v2021-06-07/')).flatMap(r => JSON.parse(r.body).mutations)
+    .filter(m => m.patch?.id === 'kitchen');
+  assert.equal(patches.length, 1);
+  assert.deepEqual(patches[0].patch.set, { description: 'Kitchen repairs, with the laptop list of parts.' });
+  assert.ok(patches[0].patch.ifRevisionID);
+  assert.deepEqual(writesPerPaper(mark), { 'road-trip': 1, 'reading': 1, 'kitchen': 2 }, JSON.stringify(link.requests.slice(mark).filter(r => r.method === 'POST').map(r => r.path)));
 
   // 5. A further run sends nothing.
   const writesSettled = link.writes();

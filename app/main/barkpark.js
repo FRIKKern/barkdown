@@ -140,7 +140,7 @@ async function listAllPapers(config) {
 function samePaperRow(paper, other) {
   return typeof paper.revision === 'string' && paper.revision.length > 0 &&
     other?.id === paper.id && other.rev === paper.rev && other.revision === paper.revision &&
-    require('node:util').isDeepStrictEqual(other.blocks, paper.blocks);
+    (paper.blocks || other.html === paper.html) && require('node:util').isDeepStrictEqual(other.blocks, paper.blocks);
 }
 
 async function scopedPaper(config, id) {
@@ -249,7 +249,14 @@ async function applyOps(config, slug, ops, ifRev, view) {
   return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length,
     view: next };
 }
-async function publish(config, payload) { return request(config, 'POST', '/v1/plugins/bulldocs/papers', payload); }
+// Fixture seeding is create-only. Never upsert blocks into a taken slug.
+async function publish(config, payload) {
+  const papers = '/v1/plugins/bulldocs/papers';
+  if (Array.isArray(payload.blocks)) return request(config, 'POST', papers + '/' + encodeURIComponent(payload.slug) + '/create', payload);
+  if (payload.bpml != null || payload.body_html != null) throw new Error('Publish requires native blocks for a new Paper.');
+  // Keep the legacy slug-only transport probe free of document content.
+  return request(config, 'POST', papers, { slug: payload.slug });
+}
 
 async function propose(config, slug, proposal) {
   return request(config, 'POST', `/v1/plugins/bulldocs/papers/${encodeURIComponent(slug)}/proposals`, proposal);
@@ -419,7 +426,6 @@ async function cliApplyOps(slug, ops, ifRev, routing = [], view) {
   return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length,
     view: await paperView.savedView(slug, result, () => cliPull(slug, routing)) };
 }
-async function cliPublish(payload, routing = []) { return cli([...routing, 'bulldocs', 'publish', payload.slug, '--file', '-', '--yes'], payload); }
 async function cliPatchTitle() {
   // Generic doc patch creates a draft twin; it does not rename the published
   // Paper. The audited Paper ops API has no guarded title operation. Refuse
@@ -437,4 +443,4 @@ async function cliSearch(query, limit = 20, routing = []) {
 async function cliBacklinks(id, routing = []) { try { return envelopeDocs(await cli([...routing, 'doc', 'backlinks', id])).map(paperToSummary); } catch { return []; } }
 async function cliHistory(id, routing = []) { try { return envelopeDocs(await cli([...routing, 'doc', 'history', 'paper', id])).map(rev => ({ rev: rev._rev || rev.rev, at: rev._createdAt || rev.at, actor: rev.actor || rev.author || 'barkpark', summary: rev.summary || rev.message || '' })); } catch { return []; } }
 
-module.exports = { request, paperToSummary, cli, cliSpawn, cliScope, uploadMedia, test, listPapers, listAllPapers, getPaper, search, backlinks, related, history, applyOps, publish, propose, importFromCli, cliListPapers, cliListAllPapers, cliGetPaper, cliSearch, cliBacklinks, cliHistory, cliApplyOps, cliPublish, cliPatchTitle, blocksToMarkdown, markdownView, readablePaper, htmlToText };
+module.exports = { request, paperToSummary, cli, cliSpawn, cliScope, uploadMedia, test, listPapers, listAllPapers, getPaper, search, backlinks, related, history, applyOps, publish, propose, importFromCli, cliListPapers, cliListAllPapers, cliGetPaper, cliSearch, cliBacklinks, cliHistory, cliApplyOps, cliPatchTitle, blocksToMarkdown, markdownView, readablePaper, htmlToText };

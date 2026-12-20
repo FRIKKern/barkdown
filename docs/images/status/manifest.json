@@ -69,6 +69,11 @@
       "commit": "75ba76e427c8d00f0c6ee5ae9645c618d516e2fa",
       "reason": "Paper row verification on read and receipt refresh is confined to app/main. Existing editor controls and rendering are unchanged.",
       "date": "2026-12-20"
+    },
+    {
+      "commit": "7fe53019742046ab125185a4ce7de2677f95cfbe",
+      "reason": "Mixed Paper sync writes and HTML conversion now check the originating view in app/main. The existing conflict card and error toast handle refusals. No renderer or shared code changed.",
+      "date": "2026-12-20"
     }
   ]
 }

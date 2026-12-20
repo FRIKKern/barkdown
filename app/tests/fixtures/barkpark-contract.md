@@ -37,7 +37,7 @@ can silently become empty lists. Catalog, draft and migration paths have stricte
 | GET `/v1/data/history/D/paper/:id` | `barkpark` reads revision, date, actor and summary. `paper-deletions` needs a matching draft delete in `revisions`. |
 | GET `/v1/data/revision/D/:revision` | `paper-deletions` checks `revision` against the retained identity, title, action, revision and blocks. |
 | POST `/v1/data/mutate/D` | `draft-notes` reads back the exact create. `paper-deletions` needs one matching `results[].document` or reconciles from history. `migration-switch` checks status only for tag setup. |
-| POST `B` | `barkpark.publish` passes the response through. Conversion in the Paper tab reloads on resolution. |
+| POST `B` | Legacy transport probe only. Native fixture blocks use create-only. HTML conversion requires the opened Paper's proof and uses a batch. HTML without a BPML view stays unchanged. |
 | POST `B/:slug/ops` | The batch carries `ifRev`, `ops` and the matching `bpmlView` when available. Direct and draft writes require JSON with a safe integer `rev` at least as new as `ifRev`, with optional `unchanged` and `op_count`. `sync-paper` also requires successful JSON. A missing receipt fingerprint triggers a fresh read. A 412 is a conflict. |
 | POST `B/:slug/create` | `sync-paper` expects successful JSON. `migration-staging` matches 201 `slug` and `rev` to readback, or reconciles 409 `paper_exists`. |
 | POST `B/:slug/proposals` | `barkpark.propose` passes replies through. The test checks propagation of 404 and the error code without assuming a success schema. |
