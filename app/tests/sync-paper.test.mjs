@@ -463,3 +463,68 @@ test('push: a real ops 412 at the same rev rereads the view and holds both versi
   await env.push();
   assert.equal(paperOps(env.cloudServer, mark).length, 1, 'the next sync run still waits for review');
 });
+
+const draftId = 'drafts.trip';
+async function matchingDrafts(env) {
+  for (const server of [env.cloudServer, env.localServer]) {
+    server.put('paper', draftId, { title: 'Draft', blocks: [para('p1', 'First')] });
+  }
+  await env.pull();
+  await env.push();
+  env.tick();
+}
+
+for (const direction of ['pull', 'push']) {
+  test(direction + ': draft blocks use the exact target view, never a whole-row mutation', async t => {
+    const env = await setup(t);
+    await matchingDrafts(env);
+    const [source, target] = direction === 'push' ? [env.localServer, env.cloudServer] : [env.cloudServer, env.localServer];
+    const before = target.get('paper', draftId);
+    const mark = target.requests.length;
+    source.put('paper', draftId, { title: 'Draft', blocks: [para('p1', 'Second')] });
+    await env[direction]();
+    const requests = target.requests.slice(mark);
+    const read = requests.find(r => r.path.endsWith('/papers/drafts.trip/source'));
+    assert.ok(read);
+    assert.equal(new URLSearchParams(read.search).get('perspective'), 'raw');
+    const writes = requests.filter(r => r.method === 'POST');
+    assert.equal(writes.length, 1);
+    assert.ok(writes[0].path.endsWith('/papers/drafts.trip/ops'));
+    assert.equal(writes[0].body.ifRev, before.rev);
+    assert.match(writes[0].body.bpmlView, /^[a-f0-9]{64}$/);
+    assert.deepEqual(texts(target.get('paper', draftId)), ['p1:Second']);
+    await ops(source, draftId, [{ op: 'replace-block', id: 'p1', block: para('p1', 'Third') }]);
+    await env[direction]();
+    assert.deepEqual(texts(target.get('paper', draftId)), ['p1:Third'], 'silent ops are found by raw revision listing');
+  });
+
+  test(direction + ': draft without proof is held before any write', async t => {
+    const env = await setup(t);
+    await matchingDrafts(env);
+    const [source, target] = direction === 'push' ? [env.localServer, env.cloudServer] : [env.cloudServer, env.localServer];
+    source.put('paper', draftId, { title: 'Draft', blocks: [para('p1', 'Mine')] });
+    const mark = target.requests.length;
+    target.refuseNext(422, 'bpml_unavailable', /\/drafts\.trip\/source$/);
+    if (direction === 'pull') await env.pull();
+    assert.deepEqual((await env.push()).conflicts.map(c => c.reason), ['paper_view_unavailable']);
+    assert.equal(target.requests.slice(mark).some(r => r.method === 'POST'), false);
+    assert.deepEqual(texts(source.get('paper', draftId)), ['p1:Mine']);
+    assert.deepEqual(texts(target.get('paper', draftId)), ['p1:First']);
+  });
+}
+
+test('mutant: reusing the previous view with the current integer rev fails at the fake ops boundary', async t => {
+  const env = await setup(t);
+  await synced(env);
+  const server = env.cloudServer;
+  const previous = (await env.cloud.papers.readForEdit('trip')).view.bpmlView;
+  await ops(server, 'trip', [{ op: 'replace-block', id: 'p1', block: para('p1', 'Changed') }]);
+  const { current, view } = await env.cloud.papers.readForEdit('trip');
+  const builder = require('../main/paper-view'), original = builder.batch;
+  const mutant = t.mock.method(builder, 'batch', (...args) => ({ ...original(...args), bpmlView: previous }));
+  await assert.rejects(env.cloud.papers.edit(current, { ...current, blocks: [] }, null, { view }),
+    { status: 412, serverCode: 'precondition_failed' });
+  assert.equal(mutant.mock.callCount(), 1);
+  assert.notEqual(previous, view.bpmlView);
+  assert.equal(server.get('paper', 'trip')._rev, current._rev);
+});

@@ -472,3 +472,32 @@ test('paper, keep mine with a changed description: ONE exact-id patch fenced on 
   assert.equal(env.state().conflicts[PAPER_KEY], undefined, 'settled');
 });
 
+for (const choice of ['mine', 'theirs']) {
+  for (const failure of ['bpml_unavailable', 'bpml_unshown']) {
+    test('paper: ' + choice + ' with ' + failure + ' can close without losing either version or looping', async t => {
+      const env = await setup(t);
+      await paperInConflict(env);
+      const target = choice === 'mine' ? env.cloudServer : env.localServer;
+      target.refuseNext(422, failure, failure === 'bpml_unshown' ? /\/trip\/ops$/ : /\/trip\/source$/);
+      const service = createSyncConflicts({ store: () => env.store, profileId: () => PROFILE, cloud: () => env.cloudOptions, local: () => env.localOptions, now: env.now });
+      const before = [env.localServer, env.cloudServer].map(s => structuredClone(s.get('paper', 'trip')));
+      const answer = await service.resolve(PAPER_KEY, choice);
+      assert.equal(answer.code, 'paper_view_unavailable');
+      assert.match(answer.message, /update Barkpark/i);
+      assert.deepEqual(answer.view.choices, ['dismiss']);
+      assert.equal((await service.resolve(PAPER_KEY, 'theirs')).ok, false);
+      const posts = () => [env.localServer, env.cloudServer].map(s => s.requests.filter(r => r.method === 'POST').length);
+      const mark = posts();
+      assert.equal((await service.resolve(PAPER_KEY, 'dismiss')).ok, true);
+      for (let i = 0; i < 2; i++) {
+        env.tick(3_600_001);
+        await env.pull();
+        await env.push();
+        assert.deepEqual(service.conflicts(), []);
+        assert.equal(service.status().waiting, 1);
+      }
+      assert.deepEqual(posts(), mark);
+      assert.deepEqual([env.localServer, env.cloudServer].map(s => s.get('paper', 'trip')), before);
+    });
+  }
+}

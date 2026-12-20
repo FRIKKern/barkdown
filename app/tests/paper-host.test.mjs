@@ -71,6 +71,16 @@ function normalTabNavigation(m, kind) {
 }
 async function test(name, fn) { try { await fn(); cases.push({ name, pass: true }); } catch(error) { cases.push({name, pass:false, error:error.message}); } }
 
+await test('HTML without a verified view explains why conversion is unavailable before click', async () => {
+  transport = { get: async id => ({ ...paper(id), blocks: null, html: '<p>Original</p>', view: { id, rev: 1, bpmlView: null } }) };
+  const m = mount();
+  try {
+    await tick();
+    assert.equal(m.host.querySelector('[data-act="convert"]'), null);
+    assert.match(m.host.textContent, /cannot verify this HTML/i);
+  } finally { m.close(); }
+});
+
 await test('a cold bundle resolves before committing destination identity or mounting either canvas', async () => {
   const bundle=deferred();transport={get:async id=>paper(id),bundle:()=>bundle.promise};
   const m=mount();await tick();assert.equal(m.canvas(),null);assert.equal(m.tab.title,undefined);

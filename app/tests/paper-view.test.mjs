@@ -520,3 +520,16 @@ for (const [mismatch, revision, text] of [
   await f.save(paper.binding, 3);
   assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, ops }, { ifRev: 3, ops }]);
 });
+
+test('editor refuses an unproved append before dispatch and preserves the batch', async t => {
+  const f = fixture(t);
+  f.state.hash = null;
+  const { binding } = await f.read();
+  const draft = structuredClone(append);
+  await assert.rejects(f.connection.save({ binding, slug: 'note', ifRev: 2 }, (config, view) =>
+    barkpark.applyOps(config, 'note', draft, 2, view)), { code: 'bpml_unavailable', message: /not saved/i });
+  assert.deepEqual(draft, append);
+  assert.deepEqual(f.posts, []);
+  await assert.rejects(barkpark.applyOps(f.config, 'note', draft, 2), { code: 'bpml_unavailable' });
+  assert.deepEqual(f.posts, []);
+});
