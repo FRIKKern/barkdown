@@ -49,6 +49,11 @@
       "commit": "589e837354b9b9713ef4dfa901f65c621491264d",
       "reason": "Main-process-only parseDiff hunk line-count fix in app/main/git.js; no renderer or visual change",
       "date": "2026-12-18"
+    },
+    {
+      "commit": "cf87cf6ebb7baf09c8f4546a0e240c159a23ed9a",
+      "reason": "Paper view headers, save receipts and draft protection run in app/main. They reuse the existing conflict UI and add a native notification outside the captured screens. No renderer or shared changes.",
+      "date": "2026-12-20"
     }
   ]
 }
