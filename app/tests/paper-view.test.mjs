@@ -45,8 +45,13 @@ function fixture(t, client = barkpark) {
         'x-paper-rev': String(state.sourceRev ?? state.rev), ...(state.hash ? { 'x-bpml-view': state.hash } : {}),
       } });
     }
+    if (searchParams.get('bpmlView') === 'blocks' && state.native) {
+      const headers = { 'x-paper-rev': String(state.nativeRev ?? state.rev), 'x-bpml-view': state.hash };
+      return Response.json({ result: { _id: id, _type: 'paper', _rev: 'unrelated', rev: state.rev,
+        _draft: id.startsWith('drafts.'), _publishedId: id.replace(/^drafts\./, ''), blocks: state.native } }, { headers });
+    }
     return Response.json({ result: { _id: id, _type: 'paper', _rev: 'unrelated', _draft: id.startsWith('drafts.'),
-      _publishedId: id.replace(/^drafts\./, ''), rev: state.rev, ...(state.html ? { body_html: state.html, body: state.nested } : { blocks: [{ id: state.blockId || 'word', type: 'paragraph', content: [] }] }) } }, { headers: state.link ? { link: state.link } : {} });
+      _publishedId: id.replace(/^drafts\./, ''), rev: state.rev, ...(state.html ? { body_html: state.html, body: state.nested } : { blocks: state.blocks ?? [{ id: state.blockId || 'word', type: 'paragraph', content: [] }] }) } }, { headers: state.link ? { link: state.link } : {} });
   });
   // Exercise the actual IPC registrations without starting Electron.
   const source = fs.readFileSync(new URL('../main/main.js', import.meta.url), 'utf8');
@@ -104,7 +109,7 @@ test('a parallel read cannot lend its view to another tab, document, revision or
 
 for (const [reason, patch] of Object.entries({
   missing: { hash: null }, malformed: { hash: 'A'.repeat(64) }, stale: { sourceRev: '1' },
-  unavailable: { offline: true }, unsupported: { status: 404 },
+  unavailable: { offline: true }, refused: { status: 422 }, unsupported: { status: 404 },
 })) test(reason + ' view does not inherit a prior hash, sends the original batch and warns', async t => {
   const f = fixture(t), first = await f.read();
   Object.assign(f.state, patch);
@@ -166,6 +171,43 @@ test('the exact managed draft binds its own revision zero and refreshes after sa
   assert.deepEqual(f.posts[0].body, { ifRev: 0, bpmlView: a, ops });
   assert.equal(result.view.bpmlView, c);
   assert.deepEqual(f.pulls.map(p => p.pathname), ['/w/one/p/notes/papers/drafts.note/source', '/w/one/p/notes/papers/drafts.note/source']);
+});
+
+test('an empty Paper without a fingerprint accepts its first paragraph and warns once', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 422, blocks: [] });
+  const paper = await f.read();
+  assert.deepEqual(paper.blocks, []);
+  const ops = [{ op: 'append-block', block: { id: 'first', type: 'paragraph', text: 'First line' } }];
+  const result = await f.apply({ binding: paper.binding, slug: paper.id, ifRev: paper.rev, ops });
+  assert.equal(result.rev, 3);
+  assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, ops }]);
+  assert.equal(f.notices.length, 1);
+  assert.match(f.notices[0], /fingerprint/i);
+});
+
+test('native managed draft takes the exact image and revision zero from the scoped read', async t => {
+  const f = fixture(t);
+  const image = { id: 'pic', type: 'image', src: 'https://example.org/a.png' };
+  Object.assign(f.state, { status: 422, native: [image], rev: 0, receipt: b });
+  const service = createDraftNotes({ config: f.config, store: createStore(tempFolder('bd-native-')),
+    profileId: crypto.randomUUID(), paperOwner: '1'.repeat(64), assertOwned() {} });
+  const doc = await service.read('drafts.note');
+  assert.deepEqual(doc.blocks, [image]);
+  const ops = [{ op: 'replace-block', id: 'pic', block: { ...image, alt: 'Draft only' } }];
+  const saved = await service.apply(doc.id, ops, doc.rev, doc.view);
+  assert.deepEqual(f.posts, [{ pathname: '/v1/plugins/bulldocs/papers/drafts.note/ops', body: { ifRev: 0, bpmlView: a, ops } }]);
+  assert.equal(saved.view.bpmlView, b);
+  assert.equal(saved.view.mode, 'blocks');
+});
+
+test('a mismatched native revision stops locally without a server warning', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 422, native: [], nativeRev: 1 });
+  const paper = await f.read();
+  await assert.rejects(f.save(paper.binding), { code: 'bpml_unavailable', message: /not saved/i });
+  assert.deepEqual(f.posts, []);
+  assert.deepEqual(f.notices, []);
 });
 
 test('an agent guard read cannot silently replace the view behind its edit', async t => {
@@ -387,14 +429,18 @@ test('CLI missing anchor warns and cannot borrow another read at the same revisi
   assert.equal(f.commands.at(-1), 'paper pull');
 });
 
-test('unprintable source without native headers blocks repeated attempts and JSON echoes', async t => {
+test('unprintable source warns once across queued saves and their JSON echoes', async t => {
   const f = fixture(t);
-  const old = await f.read();
   f.state.status = 422;
-  const first = await f.read('note', old.binding);
+  const first = await f.read();
+  await f.save(first.binding);
+  await f.save(first.binding);
   const echo = await f.read('note', first.binding);
-  for (const paper of [first, first, echo]) await assert.rejects(f.save(paper.binding), { code: 'bpml_unavailable' });
-  assert.deepEqual(f.posts, []);
+  await f.save(echo.binding);
+  assert.equal(f.notices.length, 1);
+  assert.ok(f.posts.every(p => !('bpmlView' in p.body)));
+  await f.save((await f.read()).binding);
+  assert.equal(f.notices.length, 2, 'a different editor gets its own warning');
 });
 
 for (const missing of ['workspace', 'project', 'token']) test('no guessed scope or anonymous view without ' + missing, async t => {

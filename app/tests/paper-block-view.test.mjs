@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { normaliseOps } from '../shared/ops.js';
 import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const require = createRequire(import.meta.url);
 const { getPaper, applyOps } = require('../main/barkpark');
@@ -39,6 +40,21 @@ for (const [name, op, expected] of [
   await checkEdit(await setup(t), op, expected);
 });
 
+for (const shaped of [false, true]) test('Enter before an image, ' + (shaped ? 'normalized' : 'raw canvas batch'), async t => {
+  const f = await setup(t);
+  const paragraph = { id: 'c-1', type: 'paragraph', text: 'inal' };
+  const raw = [
+    { op: 'patch-block', id: 'p', patch: { text: 'Orig' } },
+    { op: 'insert-after', afterId: 'pic', block: paragraph },
+    { op: 'move-block', id: 'c-1', after: 'p' },
+  ];
+  const ops = shaped ? normaliseOps(raw, f.paper.blocks).ops : raw;
+  await assert.rejects(f.save(f.paper, { op: 'insert-block', block: paragraph }), /only block/i);
+  await f.save(f.paper, ...ops);
+  assert.deepEqual(f.posts(), [{ ifRev: 1, bpmlView: f.paper.view.bpmlView, ops }]);
+  assert.deepEqual(f.row().blocks, [{ ...text, text: 'Orig' }, paragraph, image]);
+});
+
 test('negative control: removing the 422 fallback breaks the same image edit', async t => {
   t.mock.method(require('../main/paper-view'), 'pull', async () => null);
   const f = await setup(t);
@@ -70,15 +86,33 @@ test('a native receipt cannot authorize metadata, even beside a block edit', asy
   assert.equal(f.posts().length, 1);
 });
 
-test('sync accepts native block edits and refuses mixed targets before writing either part', async t => {
+for (const race of [false, true]) test('native mixed sync ' + (race ? 'preserves a concurrent field edit' : 'fences metadata after blocks'), async t => {
   const f = await setup(t);
-  const writer = paperWriter({ fetchImpl: fetch, scope: f.config, token: f.config.token, getDocument: f.row });
-  const { current, view } = await writer.readForEdit('note');
+  f.server.put('tag', 'travel', { title: 'Travel' });
+  const tags = [{ tag: 'travel', strength: 90, rationale: 'The photo illustrates a trip.' }];
+  const description = 'A photo from the family trip.';
   const blocks = [text, { ...image, alt: 'New' }];
-  await assert.rejects(writer.edit(current, { blocks, description: 'Other' }, null, { view }), /only block/i);
-  assert.equal(f.posts().length, 0);
-  await writer.edit(current, { blocks }, null, { view });
+  let afterOps;
+  const writer = paperWriter({ fetchImpl: fetch, scope: f.config, token: f.config.token,
+    getDocument(type, id) {
+      if (type !== 'paper') return f.server.get(type, id);
+      afterOps = f.row();
+      if (race) f.server.put('paper', 'note', { blocks, description: 'Another writer changed this field.' });
+      return afterOps;
+    },
+  });
+  const { current, view } = await writer.readForEdit('note');
+  const save = writer.edit(current, { blocks, description, tags }, 'mixed', { view });
+  if (race) await assert.rejects(save, { status: 412, paperViewConflict: true });
+  else await save;
+  assert.notEqual(afterOps._rev, current._rev);
+  assert.deepEqual(f.posts(), [
+    { ifRev: current.rev, bpmlView: view.bpmlView, ops: [replace(blocks[1])], dataset: 'library' },
+    { mutations: [{ patch: { id: 'note', ifRevisionID: afterOps._rev, set: { description, tags } } }] },
+  ]);
   assert.deepEqual(f.row().blocks, blocks);
+  assert.equal(f.row().description, race ? 'Another writer changed this field.' : description);
+  assert.deepEqual(f.row().tags, race ? undefined : tags);
 });
 
 test('published and draft twins at the same revision keep their own blocks, targets and proofs', async t => {
@@ -107,6 +141,19 @@ test('a 412 after another writer changes the image never retries or borrows a fr
   for (let i = 0; i < 2; i++) await assert.rejects(f.save(f.paper, replace(image)), { code: 'precondition_failed' });
   assert.equal(f.posts().length, 1);
   assert.deepEqual(f.row().blocks, [text, newer]);
+});
+
+test('a concurrent change between the native read and the flat check asks for a fresh read', async t => {
+  const f = await setup(t);
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (new URL(url).pathname === '/v1/data/doc/library/paper/note') {
+      f.server.put('paper', 'note', { blocks: [text, { ...image, alt: 'Newer' }] });
+    }
+    return fetch(url, options);
+  });
+  await assert.rejects(getPaper(f.config, 'note'), { code: 'precondition_failed', message: /changed while.*opening/i });
+  assert.deepEqual(f.posts(), []);
 });
 
 test('flat identity check cannot substitute a different projection at the same revision', async t => {

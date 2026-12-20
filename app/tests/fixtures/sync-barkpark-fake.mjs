@@ -423,7 +423,13 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       if (op.op === 'remove-block') { if (at(op.id) >= 0) blocks.splice(at(op.id), 1); }
       else if (op.op === 'replace-block') { if (at(op.id) < 0) return send(422, { error: { code: 'block_not_found' } }); blocks[at(op.id)] = op.block; }
       else if (op.op === 'append-block') blocks.push(op.block);
-      else if (op.op === 'move-block') {
+      else if (op.op === 'insert-after') {
+        if (at(op.afterId) < 0) return send(422, { error: { code: 'block_not_found' } });
+        blocks.splice(at(op.afterId) + 1, 0, op.block);
+      } else if (op.op === 'patch-block') {
+        if (at(op.id) < 0) return send(422, { error: { code: 'block_not_found' } });
+        Object.assign(blocks[at(op.id)], op.patch);
+      } else if (op.op === 'move-block') {
         if (at(op.id) < 0 || op.after === op.id) continue;
         if (op.after != null && at(op.after) < 0) return send(422, { error: { code: 'block_not_found' } });
         const [moved] = blocks.splice(at(op.id), 1);

@@ -664,8 +664,9 @@ await test('saved legacy Paper verifies its projection without claiming recovery
     assert.equal((await m.controller.settle({ timeoutMs: 0 })).kept, false);
   } finally { m.close(); }
 });
-for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412, false, true], [409, false, true], [0, false, true]]) await test(native
-  ? ({ 412: 'image Paper keeps the draft on a concurrent write', 409: 'removing the last image leaves only a heading and retains the refused draft',
+for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412, false, true], [412, false, 'hollow'], [409, false, true], [0, false, true]]) await test(native === 'hollow'
+  ? 'a title-only Paper without headers keeps the refused replacement visibly unsaved'
+  : native ? ({ 412: 'image Paper keeps the draft on a concurrent write', 409: 'removing the last image leaves only a heading and retains the refused draft',
     0: 'native non-block edit shows a refusal and keeps the draft' })[status]
   : reapply
   ? 'two writers: the host re-applies only after Mine, using the conflict read and the second writer’s revision'
@@ -691,7 +692,7 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
       if (status === 200) return new Response('<html>Login</html>', { headers: { 'content-type': 'text/html' } });
       return Response.json(status === 412 ? {} : { error: { code: 'bpml_unshown' } }, { status });
     }
-    const serverRev = reapply || native ? 1 + posts.length : 1;
+    const serverRev = reapply || native === true ? 1 + posts.length : 1;
     if (url.includes('/source?')) {
       if (native) return Response.json({ error: { code: 'bpml_unprintable' } }, { status: 422 });
       const hash = ++pulls === 1 ? 'a' : 'b';
@@ -699,7 +700,10 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
     }
     if (new URL(url).pathname.startsWith('/v1/data/doc/')) reads++;
     const blocks = paper('A').blocks;
-    if (native) {
+    if (native === 'hollow') {
+      blocks[0] = { id: 'A-p', type: 'heading', role: 'title', level: 1, text: 'A' };
+      if (url.endsWith('?perspective=raw&bpmlView=blocks')) pulls++;
+    } else if (native) {
       if (status === 409) blocks[0] = { id: 'A-p', type: 'heading', level: 1, text: 'Title' };
       blocks.push({ id: 'pic', type: 'image', src: 'https://example.org/a.png' });
       if (url.endsWith('?perspective=raw&bpmlView=blocks')) {
@@ -718,6 +722,7 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
     },
     applyOps: async (slug, ops, ifRev, binding) => {
       try {
+        if (native === 'hollow') ops = [{ op: 'replace-block', id: 'A-p', block: { id: 'A-p', type: 'heading', role: 'title', level: 1, text: 'Edited' } }];
         if (status === 409) ops = [{ op: 'remove-block', id: 'pic' }];
         if (!status) ops = [...ops, { op: 'set-title', title: 'Other' }];
         return await connection.save({ slug, ifRev, binding }, (c, view) => barkpark.applyOps(c, slug, ops, ifRev, view));
@@ -736,7 +741,12 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
     if (status === 412) {
       assert.equal(reads, 2); assert.equal(pulls, 2);
       assert.match(m.host.querySelector('#conflict').textContent, /unsaved edits are still on screen/i);
-      assert.match(notices[0], /review/i);
+      if (native === 'hollow') {
+        assert.equal(posts[0].ops[0].op, 'replace-block');
+        assert.ok(!('bpmlView' in posts[0]));
+        assert.match(notices[0], /fingerprint/i);
+        assert.match(notices.at(-1), /not saved/i);
+      } else assert.match(notices[0], /review/i);
     } else {
       const refusal = { 0: /only block/i, 409: /keep some content/i, 422: /hidden content/i, 200: /did not acknowledge/i };
       assert.match(m.host.querySelector('#conflict').textContent, refusal[status]);
@@ -760,7 +770,7 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
     assert.deepEqual((await m.controller.settle({ timeoutMs: 0 })).kept, true);
     assert.deepEqual(retained.at(-1).snapshot.blocks, draft);
     assert.equal(posts.length, status ? 1 : 0);
-    if (status) assert.equal(posts[0].bpmlView, 'a'.repeat(64));
+    if (status && native !== 'hollow') assert.equal(posts[0].bpmlView, 'a'.repeat(64));
   } finally { m.close(); globalThis.fetch = originalFetch; }
 });
 
