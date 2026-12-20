@@ -437,6 +437,72 @@ test('paper, keep theirs: nothing is written to the cloud; the local paper takes
   await quiet(env);
 });
 
+// Observe the actual source proof and opaque row revision on either side
+// of the batch. The integer Paper revision cannot fence the field patch.
+async function mixedPaperCard(env, { race = false } = {}) {
+  await paperInConflict(env);
+  const { _id, _type, _rev, _updatedAt, body, preview, main_tag, rev, ...fields } = env.localServer.get('paper', 'trip');
+  env.localServer.put('paper', 'trip', { ...fields, description: 'A changed plan for the family trip.' }, { silent: true });
+  // The card was drawn from the record. Redraw it for the local edit.
+  await assert.rejects(paperResolve(env, 'mine'), e => e.code === 'sync_moved');
+  const shown = env.cloudServer.get('paper', 'trip');
+  let proof, saved;
+  const fetchImpl = async (url, options) => {
+    const path = new URL(url).pathname;
+    if (race && saved && path === '/w/acme/p/notes/v2021-06-07/data/mutate/production') {
+      // Another client wins after our readback but before the patch lands.
+      race = false;
+      env.cloudServer.put('paper', 'trip', { ...SPINE, blocks: saved.blocks, description: 'A newer plan made in the cloud.' });
+    }
+    const response = await fetch(url, options);
+    if (path === '/w/acme/p/notes/papers/trip/source' && !saved) proof = response.headers.get('x-bpml-view');
+    if (path === '/v1/plugins/bulldocs/papers/trip/ops' && response.ok) saved = env.cloudServer.get('paper', 'trip');
+    return response;
+  };
+  const service = createSyncConflicts({ store: () => env.store, profileId: () => PROFILE,
+    cloud: () => env.cloudOptions, local: () => env.localOptions, now: env.now, fetchImpl });
+  const before = cloudPosts(env).length;
+  function checkWrites() {
+    const sent = cloudPosts(env).slice(before);
+    assert.deepEqual(sent.map(r => r.path), ['/v1/plugins/bulldocs/papers/trip/ops', '/w/acme/p/notes/v2021-06-07/data/mutate/production']);
+    assert.match(proof, /^[a-f0-9]{64}$/);
+    assert.deepEqual(sent[0].body, { ifRev: shown.rev, bpmlView: proof, dataset: 'production',
+      ops: [{ op: 'replace-block', id: 'p2', block: para('p2', 'Drive, laptop') }] });
+    assert.notEqual(saved._rev, shown._rev);
+    assert.deepEqual(sent[1].body.mutations, [{ patch: { id: 'trip', ifRevisionID: saved._rev,
+      set: { description: 'A changed plan for the family trip.' } } }]);
+  }
+  return { service, checkWrites };
+}
+
+test('paper, keep mine: losing the field fence after ops keeps the draft and redraws the card with the concurrent edit', async t => {
+  const env = await setup(t);
+  const { service, checkWrites } = await mixedPaperCard(env, { race: true });
+  const draft = structuredClone(env.localServer.get('paper', 'trip'));
+  const answer = await service.resolve(PAPER_KEY, 'mine');
+  assert.equal(answer.ok, false);
+  assert.equal(answer.code, 'moved');
+  checkWrites();
+  const cloud = env.cloudServer.get('paper', 'trip');
+  assert.deepEqual(cloud.blocks, draft.blocks);
+  assert.equal(cloud.description, 'A newer plan made in the cloud.');
+  assert.deepEqual(env.localServer.get('paper', 'trip'), draft);
+  assert.deepEqual(answer.view.choices, ['mine', 'theirs']);
+  assert.equal(answer.view.cloud.rev, cloud._rev);
+  const card = env.state().conflicts[PAPER_KEY];
+  assert.equal(card.local.content.description, draft.description);
+  assert.deepEqual(card.local.content.blocks, draft.blocks);
+  assert.deepEqual(card.cloud.content.blocks, cloud.blocks);
+  assert.equal(card.cloud.content.description, cloud.description);
+  env.tick();
+  await env.pull();
+  await env.push();
+  checkWrites();
+  assert.deepEqual(env.localServer.get('paper', 'trip'), draft);
+  assert.equal(env.cloudServer.get('paper', 'trip')._rev, cloud._rev);
+  assert.ok(env.state().conflicts[PAPER_KEY]);
+});
+
 test('paper, keep mine: a cloud edit landing between the read and the ops is a 412; nothing local changes and the card is redrawn', async t => {
   const env = await setup(t);
   await paperInConflict(env);
@@ -450,14 +516,9 @@ test('paper, keep mine: a cloud edit landing between the read and the ops is a 4
 
 test('paper, keep mine with a changed description: guarded ops followed by a metadata-only patch under the new _rev', async t => {
   const env = await setup(t);
-  await paperInConflict(env);
-  const { _id, _type, _rev, _updatedAt, body, preview, main_tag, rev, ...fields } = env.localServer.get('paper', 'trip');
-  env.localServer.put('paper', 'trip', { ...fields, description: 'A changed plan for the family trip.' }, { silent: true });
-  // The card was drawn from the record; the local side moved, so first the card is redrawn.
-  await assert.rejects(paperResolve(env, 'mine'), e => e.code === 'sync_moved');
+  const { service, checkWrites } = await mixedPaperCard(env);
   const shown = env.cloudServer.get('paper', 'trip')._rev;
   const before = cloudPosts(env).length;
-  const service = createSyncConflicts({ store: () => env.store, profileId: () => PROFILE, cloud: () => env.cloudOptions, local: () => env.localOptions, now: env.now });
   const answer = await service.resolve(PAPER_KEY, 'mine');
   assert.equal(answer.ok, true, JSON.stringify(answer));
   const sent = cloudPosts(env).slice(before);
@@ -470,6 +531,7 @@ test('paper, keep mine with a changed description: guarded ops followed by a met
   assert.deepEqual(Object.keys(patch.set), ['description']);
   const cloud = env.cloudServer.get('paper', 'trip');
   assert.equal(cloud.description, 'A changed plan for the family trip.');
+  checkWrites();
   assert.deepEqual(paperText(env.cloudServer, 'trip'), ['Pack', 'Drive, laptop', 'Arrive']);
   assert.equal(env.state().conflicts[PAPER_KEY], undefined, 'settled');
 });

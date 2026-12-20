@@ -569,11 +569,13 @@ for (const direction of ['pull', 'push']) {
     assert.deepEqual(env.posts(source), []);
 
     target.omitView = false;
+    assert.equal(Object.hasOwn(target.get('paper', draftId), 'rev'), false);
     const proof = target.fingerprint(target.get('paper', draftId));
     await ops(source, draftId, [{ op: 'replace-block', id: 'p1', block: para('p1', 'Edited') }]);
     await env[direction]();
     const edit = env.posts(target).at(-1);
     assert.equal(edit.path, '/v1/plugins/bulldocs/papers/drafts.trip/ops');
+    assert.equal(edit.body.ifRev, 0);
     assert.equal(edit.body.bpmlView, proof);
     assert.deepEqual(texts(target.get('paper', draftId)), ['p1:Edited']);
   });
@@ -628,7 +630,9 @@ test('only an exact revision-zero proof can authorize the first edit of a draft 
   assert.deepEqual(posts, []);
   sourceRev = '0';
   await edit();
-  assert.deepEqual(posts.map(p => [p.ifRev, p.bpmlView]), [[0, proof]]);
+  draft.rev = null;
+  await edit();
+  assert.deepEqual(posts.map(p => [p.ifRev, p.bpmlView]), [[0, proof], [0, proof]]);
 });
 
 test('mutant: dropping draft create cannot advance the ledger or report a synced note', async t => {

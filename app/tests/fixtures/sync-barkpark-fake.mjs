@@ -133,8 +133,8 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       const existing = docs.get(key(type, id));
       // As Barkpark does on every write: `body` and `preview` are derived from the blocks and title.
       const derived = derive && Array.isArray(fields.blocks) ? { body: { blocks: structuredClone(fields.blocks), html: fields.blocks.map(b => `<p>${b?.text ?? ''}</p>`).join('') }, preview: { title: fields.title ?? null, type } } : {};
-      // A paper's integer rev counts its writes.
-      const paperRev = type === 'paper' ? { rev: (Number.isInteger(existing?.rev) ? existing.rev : 0) + 1 } : {};
+      // Exact draft creation leaves rev absent until the first block edit.
+      const paperRev = type === 'paper' && !opts.draftCreate ? { rev: (Number.isInteger(existing?.rev) ? existing.rev : 0) + 1 } : {};
       docs.set(key(type, id), { ...fields, ...derived, ...paperRev, _id: id, _type: type, _rev: mintRev(), _updatedAt: new Date().toISOString() });
       if (opts.silent) return null;
       return record(type, id, existing ? 'update' : 'create', opts);
@@ -208,7 +208,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       if (!doc || url.searchParams.get('format') !== 'bpml' || url.searchParams.get('dataset') !== dataset) return send(404, {});
       if (doc._id.startsWith('drafts.') && !['raw', 'drafts'].includes(url.searchParams.get('perspective'))) return send(404, {});
       if (!Array.isArray(doc.blocks)) return send(422, { error: { code: 'bpml_unavailable' } });
-      res.writeHead(200, { 'x-paper-rev': String(doc.rev), ...(!api.omitView && { 'x-bpml-view': fingerprint(doc) }) });
+      res.writeHead(200, { 'x-paper-rev': String(doc.rev ?? 0), ...(!api.omitView && { 'x-bpml-view': fingerprint(doc) }) });
       return res.end(source(doc));
     }
     if (req.method === 'GET' && mediaFile) {
@@ -357,7 +357,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
         } else if (mutation.create) {
           const doc = mutation.create;
           if (find(doc._id) || twin(doc._type, doc._id)) return send(409, { error: { code: 'conflict', message: 'document exists' } });
-          api.put(doc._type, doc._id, doc);
+          api.put(doc._type, doc._id, doc, { draftCreate });
           done(doc._id, 'create');
         } else if (mutation.patch) {
           const { id, ifRevisionID, set = {}, unset = [] } = mutation.patch;
@@ -409,7 +409,8 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       return send(201, { ok: true, slug, rev: '1' });
     }
     if (!doc) return send(404, { error: { code: 'not_found', message: `no paper for slug ${slug}` } });
-    if (payload.ifRev !== doc.rev || payload.bpmlView !== fingerprint(doc)) return send(412, { error: { code: 'precondition_failed' } });
+    const rev = doc.rev ?? 0;
+    if (payload.ifRev !== rev || payload.bpmlView !== fingerprint(doc)) return send(412, { error: { code: 'precondition_failed' } });
     let blocks = structuredClone(doc.blocks || []);
     const at = id => blocks.findIndex(b => b?.id === id);
     for (const op of payload.ops || []) {
@@ -423,12 +424,12 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
         blocks.splice(op.after == null ? 0 : at(op.after) + 1, 0, moved);
       } else return send(422, { error: { code: 'malformed_op' } });
     }
-    if (!(payload.ops || []).length) return send(200, { ok: true, slug, rev: doc.rev, op_count: 0 });
+    if (!(payload.ops || []).length) return send(200, { ok: true, slug, rev, op_count: 0 });
     const { _id, _type, _rev, _updatedAt, body: _b, preview: _p, ...fields } = doc;
     // As on barkpark#36456: a block op bumps the revs but records no event (no feed entry, no history).
     api.put('paper', slug, { ...fields, blocks }, { silent: true });
     api.writes++;
-    return send(200, { ok: true, slug, rev: doc.rev + 1, op_count: payload.ops.length, bpmlView: null });
+    return send(200, { ok: true, slug, rev: rev + 1, op_count: payload.ops.length, bpmlView: null });
   }
 
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

@@ -139,9 +139,9 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
     async readForEdit(id) {
       const view = await readView(id, { optional: false });
       const current = await getDocument(PAPER, id);
-      // A freshly created draft can omit content.rev. Barkpark's op_rev
+      // A fresh draft can have a missing or null rev. Barkpark's op_rev
       // and the editor treat that first revision as zero. Require its proof.
-      if (id.startsWith('drafts.') && current && !Object.hasOwn(current, 'rev') && paperView.match(view, id, 0)) {
+      if (id.startsWith('drafts.') && current && current.rev == null && paperView.match(view, id, 0)) {
         return { current: { ...current, rev: 0 }, view };
       }
       return { current, view };

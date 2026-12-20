@@ -461,6 +461,7 @@ test('papers, the laptop offline: written through Bulldocs on both sides, both e
   const saved = await laptop.paperOps(draftId, ops, await draftFence(laptopRuntime));
   assert.equal(saved.status, 200);
   const expected = await draftFence(cloudRuntime);
+  assert.equal(expected.ifRev, 0);
   const editMark = link.requests.length;
   const edited = await run();
   assert.equal(edited.status, 'synced', JSON.stringify(edited.error));
