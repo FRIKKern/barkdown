@@ -11,6 +11,19 @@
       "blocks": [{ "id": "p", "type": "paragraph", "content": [{ "type": "text", "value": "Birch" }] }]
     }
   },
+  "paperSource": {
+    "body": "Birch\n", "type": "text/plain",
+    "headers": { "x-paper-rev": "3", "x-bpml-view": "99aa729ca9e79141e4508cdd4bec4cbaa56d02fc12e49593d08a97ab912157a9" }
+  },
+  "draftSource": {
+    "body": "Keep this\n", "type": "text/plain",
+    "headers": { "x-paper-rev": "3", "x-bpml-view": "e9f7c9720c5c57e76b89bced2507578ee1a5c7ca87cdcdc9a61bbbc8dad0afed" }
+  },
+  "savedSource": {
+    "body": "\n", "type": "text/plain",
+    "headers": { "x-paper-rev": "4", "x-bpml-view": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b" }
+  },
+  "savedPaper": { "result": { "_id": "field", "_type": "paper", "_rev": "row-4", "rev": 4, "title": "Field notes", "blocks": [] } },
   "search": { "results": [{ "_id": "field", "_snippet": "Birch", "_score": 2 }] },
   "backlinks": { "documents": [{ "_id": "index", "title": "Index" }] },
   "related": { "result": { "documents": [{ "_id": "hill", "_reasons": ["tag"] }] } },
