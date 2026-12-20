@@ -370,3 +370,60 @@ test('sync gets its own scoped view before editing and refreshes a proof-free re
   await writer.edit(current, { blocks: [] }, null, { view });
   assert.deepEqual(calls, ['source', 'doc', { ifRev: 2, bpmlView: b, ops, dataset: 'test' }, 'source']);
 });
+
+for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different document', 'unavailable']) {
+  test('unresolved project in the document Link: ' + scenario, async t => {
+    const f = fixture(t);
+    delete f.config.workspace;
+    delete f.config.project;
+    f.state.link = '</w/team/p/:project_slug/v1/data/doc/production/paper/note>; rel="successor-version"';
+    const fetchFixture = globalThis.fetch, lookups = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      const { pathname } = new URL(url);
+      if (pathname === '/api/workspaces/team/projects') {
+        lookups.push(pathname);
+        assert.equal(options.headers.authorization === 'Bearer fixture', true);
+        if (scenario === 'unavailable') return new Response(null, { status: 403 });
+        return Response.json({ workspace: { slug: scenario === 'wrong workspace' ? 'other' : 'team' },
+          projects: scenario === 'ambiguous' ? [{ slug: 'first' }, { slug: 'library' }] : [{ slug: 'library' }] });
+      }
+      if (pathname === '/w/team/p/library/v1/data/doc/production/paper/note') {
+        lookups.push(pathname);
+        if (scenario === 'different document') return Response.json({ _id: 'note', _rev: 'different', rev: 2, blocks: [] });
+      }
+      return fetchFixture(url, options);
+    });
+    const paper = await f.read();
+    await f.save(paper.binding);
+    assert.equal(lookups[0], '/api/workspaces/team/projects');
+    if (scenario === 'unique') {
+      assert.equal(lookups[1], '/w/team/p/library/v1/data/doc/production/paper/note');
+      assert.deepEqual(f.pulls.map(p => p.pathname), Array(2).fill('/w/team/p/library/papers/note/source'));
+      assert.deepEqual(f.posts[0].body, { ifRev: 2, bpmlView: a, ops });
+    } else {
+      assert.deepEqual(f.pulls, []);
+      assert.deepEqual(f.posts[0].body, { ifRev: 2, ops });
+    }
+  });
+}
+
+test('settings keep an explicit workspace and project together only for their direct connection', async () => {
+  const source = fs.readFileSync(new URL('../main/main.js', import.meta.url), 'utf8');
+  const handlers = {};
+  let settings = { barkpark: {} };
+  vm.runInNewContext(source.slice(source.indexOf("  handle('settings:set',"), source.indexOf("  handle('app:pickFolder',")), {
+    handle: (name, fn) => { handlers[name] = fn; }, profileService: null, catalogGeneration: 0,
+    readSettings: () => structuredClone(settings), writeSettings: value => { settings = value; }, publicSettings: () => ({}),
+    catalogSettingsKey: JSON.stringify, syncBarkparkEnv() {}, reconcileLocal: async () => {},
+    require: createRequire(new URL('../main/main.js', import.meta.url)),
+  });
+  const save = barkpark => handlers['settings:set']({ barkpark });
+  const scope = () => [settings.barkpark.workspace, settings.barkpark.project];
+  await save({ server: 'https://example.invalid', workspace: 'team', project: 'library' });
+  await save({ writes: true });
+  assert.deepEqual(scope(), ['team', 'library']);
+  await save({ server: 'https://other.invalid' });
+  assert.deepEqual(scope(), [undefined, undefined]);
+  await save({ workspace: 'team', project: ':project_slug' });
+  assert.deepEqual(scope(), [undefined, undefined]);
+});

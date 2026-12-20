@@ -156,7 +156,7 @@ function writeSettings(settings) {
 }
 function encrypt(value) { if (!value) return null; credentialDurability.assertReady(); return safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(value).toString('base64') : 'plain:' + Buffer.from(value).toString('base64'); }
 function decrypt(value) { if (!value) return ''; try { if (value.startsWith('enc:')) return safeStorage.decryptString(Buffer.from(value.slice(4), 'base64')); if (value.startsWith('plain:')) return Buffer.from(value.slice(6), 'base64').toString('utf8'); } catch (error) { console.warn('settings: could not decrypt', error.message); } return ''; }
-function catalogSettingsKey(b) { return JSON.stringify([b.enabled, b.server, b.tokenEncrypted, b.dataset, b.viaCli, b.local?.enabled, b.local?.source, b.local?.port, b.local?.pgPort]); }
+function catalogSettingsKey(b) { return JSON.stringify([b.enabled, b.server, b.tokenEncrypted, b.dataset, b.workspace, b.project, b.viaCli, b.local?.enabled, b.local?.source, b.local?.port, b.local?.pgPort]); }
 function paperOrigin(config) {
   return require('./paper-origin').catalogOrigin(config, profileService && readSettings().barkpark.local?.enabled ? { profileId: profileService.view().profileId, connectionProfileId: profileConnectionOwner, connection: profileConnection } : null);
 }
@@ -613,6 +613,17 @@ function registerIpc() {
         const config = { ...DEFAULT_SETTINGS.barkpark.local, ...s.barkpark.local, ...b.local };
         if (config.enabled) { validateLocal(config); if (profileService) rememberRuntime(config.source); }
         s.barkpark.local = config;
+      }
+      // Never carry a previous tenant across a connection change, or
+      // combine a partial settings update with the other tenant's project.
+      if (b.workspace !== undefined || b.project !== undefined || b.token !== undefined ||
+          ['server', 'dataset', 'viaCli'].some(key => b[key] != null && b[key] !== s.barkpark[key])) {
+        delete s.barkpark.workspace;
+        delete s.barkpark.project;
+        if (require('./paper-view').scoped(b)) {
+          s.barkpark.workspace = b.workspace;
+          s.barkpark.project = b.project;
+        }
       }
       if (b.enabled != null) s.barkpark.enabled = b.enabled;
       if (b.server != null) s.barkpark.server = b.server;

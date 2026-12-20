@@ -135,23 +135,52 @@ async function listAllPapers(config) {
   return catalogSummaries(documents);
 }
 
+// Non-default workspaces can have an unresolved :project_slug in the
+// successor link. A token identifies a workspace, not a project. Ask the
+// same server for its projects and verify the exact row before using one.
+async function resolveProject(config, workspace, initial) {
+  if (!initial.revision || typeof initial.revision !== 'string') return null;
+  try {
+    const list = await request(config, 'GET', '/api/workspaces/' + workspace + '/projects');
+    if (list?.workspace?.slug !== workspace || !Array.isArray(list.projects) || list.projects.length !== 1) return null;
+    const project = list.projects[0]?.slug;
+    if (!paperView.scoped({ workspace, project }) || (config.project && config.project !== project)) return null;
+    const server = config.server + '/w/' + workspace + '/p/' + project;
+    const scoped = await readPaperJson({ ...config, server }, initial.id);
+    if (scoped.id === initial.id && scoped.revision === initial.revision && scoped.rev === initial.rev) return project;
+  } catch {
+    // Discovery is optional. Keep the original read available for review.
+  }
+  return null;
+}
+
 async function getPaper(config, id) {
   const captured = normalise(config);
+  let verifiedRevision;
   if (captured.token && !paperView.scoped(captured)) {
     // Legacy direct connections have no tenant fields. Take only the
     // resolved slugs from this document's successor link, never a new host.
+    let unresolved;
     const initial = await readPaperJson(captured, id, headers => {
-      const match = /<\/w\/([a-zA-Z0-9_-]+)\/p\/([a-zA-Z0-9_-]+)\/v1\/data\/doc\/([^>]+)>; rel="successor-version"/.exec(headers.get('link') || '');
+      const match = /<\/w\/([a-zA-Z0-9_-]+)\/p\/([a-zA-Z0-9_-]+|:project_slug)\/v1\/data\/doc\/([^>]+)>; rel="successor-version"/.exec(headers.get('link') || '');
       if (!match || match[3] !== encodeURIComponent(captured.dataset) + '/paper/' + encodeURIComponent(id) ||
-          (captured.workspace && captured.workspace !== match[1]) || (captured.project && captured.project !== match[2])) return;
+          (captured.workspace && captured.workspace !== match[1])) return;
+      if (match[2] === ':project_slug') { unresolved = match[1]; return; }
+      if (captured.project && captured.project !== match[2]) return;
       captured.workspace = match[1];
       captured.project = match[2];
     });
+    if (unresolved && initial.id === id) {
+      captured.workspace = unresolved;
+      captured.project = await resolveProject(captured, unresolved, initial);
+      verifiedRevision = initial.revision;
+    }
     if (!paperView.scoped(captured)) return { ...initial, view: { id, rev: initial.rev, bpmlView: null } };
     // Read the displayed JSON after the pull, as on a known connection.
   }
   const paper = await paperView.read(id, () => paperView.pull(request, captured, id), () => readPaperJson(captured, id));
-  if (paperView.scoped(captured)) paper.view.scope = { workspace: captured.workspace, project: captured.project };
+  if (verifiedRevision && paper.revision !== verifiedRevision) paper.view.bpmlView = null;
+  else if (paperView.scoped(captured)) paper.view.scope = { workspace: captured.workspace, project: captured.project };
   return paper;
 }
 
