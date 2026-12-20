@@ -427,3 +427,33 @@ test('settings keep an explicit workspace and project together only for their di
   await save({ workspace: 'team', project: ':project_slug' });
   assert.deepEqual(scope(), [undefined, undefined]);
 });
+
+for (const [mismatch, revision, text] of [
+  ['row and blocks', 'library-row', 'Library only'],
+  ['row only', 'library-row', 'Default only'],
+  ['visible blocks only', 'default-row', 'Library only'],
+]) test('an explicit project cannot lend its view at the same slug and rev: ' + mismatch, async t => {
+  const f = fixture(t);
+  Object.assign(f.config, { workspace: 'default', project: 'library' });
+  const original = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const { pathname } = new URL(url);
+    if (pathname === '/w/default/p/library/v1/data/doc/production/paper/note') {
+      return Response.json({ _id: 'note', _type: 'paper', _rev: revision, rev: f.state.rev,
+        blocks: [{ id: 'word', type: 'paragraph', text }] });
+    }
+    if (pathname === '/v1/data/doc/production/paper/note') {
+      return Response.json({ _id: 'note', _type: 'paper', _rev: 'default-row', rev: f.state.rev,
+        blocks: [{ id: 'word', type: 'paragraph', text: 'Default only' }] });
+    }
+    return original(url, options);
+  });
+  const paper = await f.read();
+  assert.equal(paper.rev, 2);
+  assert.equal(paper.revision, 'default-row');
+  assert.equal(paper.view.bpmlView, null);
+  const saved = await f.save(paper.binding, 2);
+  assert.equal(saved.view.bpmlView, null, 'an unverified receipt cannot reintroduce the other project’s view');
+  await f.save(paper.binding, 3);
+  assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, ops }, { ifRev: 3, ops }]);
+});

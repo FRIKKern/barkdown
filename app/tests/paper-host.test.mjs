@@ -692,10 +692,10 @@ for (const [status, reapply] of [[412], [422], [200], [412, true]]) await test(r
       const hash = ++pulls === 1 ? 'a' : 'b';
       return new Response('BPML', { headers: { 'x-paper-rev': String(serverRev), 'x-bpml-view': hash.repeat(64) } });
     }
-    reads++;
+    if (new URL(url).pathname.startsWith('/v1/data/doc/')) reads++;
     const blocks = paper('A').blocks;
     if (reapply && posts.length) blocks.push(...paper('other writer').blocks);
-    return Response.json({ _id: 'A', title: 'A', rev: serverRev, blocks });
+    return Response.json({ _id: 'A', _rev: 'row-' + serverRev, title: 'A', rev: serverRev, blocks });
   };
   transport = {
     get: async (id, binding) => {

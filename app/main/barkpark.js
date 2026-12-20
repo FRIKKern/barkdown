@@ -135,6 +135,25 @@ async function listAllPapers(config) {
   return catalogSummaries(documents);
 }
 
+// The editor and /ops use the flat route. Even an explicitly configured
+// project can contain a different Paper with the same slug and integer rev.
+function samePaperRow(paper, other) {
+  return typeof paper.revision === 'string' && paper.revision.length > 0 &&
+    other?.id === paper.id && other.rev === paper.rev && other.revision === paper.revision &&
+    require('node:util').isDeepStrictEqual(other.blocks, paper.blocks);
+}
+
+async function scopedPaper(config, id) {
+  const server = config.server + '/w/' + config.workspace + '/p/' + config.project;
+  try {
+    let direct = false;
+    const scoped = await readPaperJson({ ...config, server }, id, () => { direct = true; });
+    return direct ? scoped : null;
+  } catch {
+    return null;
+  }
+}
+
 // Non-default workspaces can have an unresolved :project_slug in the
 // successor link. A token identifies a workspace, not a project. Ask the
 // same server for its projects and verify the exact row before using one.
@@ -145,9 +164,7 @@ async function resolveProject(config, workspace, initial) {
     if (list?.workspace?.slug !== workspace || !Array.isArray(list.projects) || list.projects.length !== 1) return null;
     const project = list.projects[0]?.slug;
     if (!paperView.scoped({ workspace, project }) || (config.project && config.project !== project)) return null;
-    const server = config.server + '/w/' + workspace + '/p/' + project;
-    const scoped = await readPaperJson({ ...config, server }, initial.id);
-    if (scoped.id === initial.id && scoped.revision === initial.revision && scoped.rev === initial.rev) return project;
+    if (samePaperRow(initial, await scopedPaper({ ...config, workspace, project }, initial.id))) return project;
   } catch {
     // Discovery is optional. Keep the original read available for review.
   }
@@ -156,7 +173,7 @@ async function resolveProject(config, workspace, initial) {
 
 async function getPaper(config, id) {
   const captured = normalise(config);
-  let verifiedRevision;
+  let verifiedRow;
   if (captured.token && !paperView.scoped(captured)) {
     // Legacy direct connections have no tenant fields. Take only the
     // resolved slugs from this document's successor link, never a new host.
@@ -173,14 +190,16 @@ async function getPaper(config, id) {
     if (unresolved && initial.id === id) {
       captured.workspace = unresolved;
       captured.project = await resolveProject(captured, unresolved, initial);
-      verifiedRevision = initial.revision;
+      verifiedRow = initial;
     }
     if (!paperView.scoped(captured)) return { ...initial, view: { id, rev: initial.rev, bpmlView: null } };
     // Read the displayed JSON after the pull, as on a known connection.
   }
   const paper = await paperView.read(id, () => paperView.pull(request, captured, id), () => readPaperJson(captured, id));
-  if (verifiedRevision && paper.revision !== verifiedRevision) paper.view.bpmlView = null;
-  else if (paperView.scoped(captured)) paper.view.scope = { workspace: captured.workspace, project: captured.project };
+  if (paper.view.bpmlView && !samePaperRow(paper, verifiedRow ?? await scopedPaper(captured, id))) {
+    paper.view.bpmlView = null;
+  }
+  if (paperView.scoped(captured)) paper.view.scope = { workspace: captured.workspace, project: captured.project };
   return paper;
 }
 
@@ -221,7 +240,11 @@ async function applyOps(config, slug, ops, ifRev, view) {
     captured.project = view.scope.project;
   }
   const result = await paperView.apply(request, captured, slug, ops, ifRev, view);
-  const next = await paperView.savedView(slug, result, () => paperView.pull(request, captured, slug));
+  const next = await paperView.savedView(slug, result, async () => {
+    // A proof-free save must not reintroduce an unverified project's view.
+    if (!captured.token || !paperView.scoped(captured)) return null;
+    try { return (await getPaper(captured, slug)).view; } catch { return null; }
+  });
   if (paperView.scoped(captured)) next.scope = { workspace: captured.workspace, project: captured.project };
   return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length,
     view: next };
