@@ -184,7 +184,7 @@ function conflictView(record, key) {
     fields, blocks, sameBlocks: same, choices,
     copyTitle: choices.includes('both') ? copyTitleOf(record) : null,
     // Why there is no "Keep both" (the card says so), when both versions exist.
-    noCopy: noCopy(record) && !record.docId.startsWith('drafts.') && !choices.includes('dismiss') && !sideMissing(record.local) && !sideMissing(record.cloud) ? 'paper' : null,
+    noCopy: noCopy(record) && !String(record.docId).startsWith('drafts.') && !choices.includes('dismiss') && !sideMissing(record.local) && !sideMissing(record.cloud) ? 'paper' : null,
   };
 }
 

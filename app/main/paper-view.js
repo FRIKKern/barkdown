@@ -9,7 +9,7 @@ function scoped(config) {
   return slug(config.workspace) && slug(config.project);
 }
 
-async function pull(request, config, id) {
+async function pull(request, config, id, { optional = true } = {}) {
   // Only the BPML source carries this proof. The document ETag and _rev are
   // unrelated. Raw addresses the exact row, including a drafts.* twin.
   // The flat browser route ignores Bearer and clamps raw to published.
@@ -18,7 +18,8 @@ async function pull(request, config, id) {
   try {
     const headers = await request(config, 'GET', route, undefined, { viewHeaders: true });
     return headers && { id, rev: headers.get('x-paper-rev'), bpmlView: headers.get('x-bpml-view') };
-  } catch {
+  } catch (error) {
+    if (!optional) throw error;
     // Older servers, unavailable views and unprintable Papers must still open.
     return null;
   }

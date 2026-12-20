@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -554,3 +555,30 @@ for (const direction of ['pull', 'push']) {
     assert.deepEqual(texts(source.get('paper', draftId)), ['p1:Only here']);
   });
 }
+
+test('a temporary source outage leaves the draft for retry without a permanent pause', async t => {
+  const env = await setup(t);
+  await synced(env);
+  mixedDraft(env.localServer);
+  env.cloudServer.refuseNext(503, 'unavailable', /\/trip\/source$/);
+  const mark = env.cloudServer.requests.length;
+  await assert.rejects(env.push(), { code: 'sync_http', status: 503 });
+  assert.deepEqual(paperOps(env.cloudServer, mark), []);
+  assert.equal((await env.push()).pushed, 1);
+  assert.equal(texts(env.cloudServer.get('paper', 'trip'))[0], 'p1:My exact draft');
+});
+
+test('fake source hashes the exact returned bytes and refuses a missing proof even for append', async t => {
+  const env = await setup(t);
+  await synced(env);
+  const server = env.cloudServer, before = server.get('paper', 'trip');
+  const headers = { authorization: 'Bearer ' + server.token };
+  const response = await fetch(server.url + '/w/acme/p/notes/papers/trip/source?format=bpml&dataset=production&perspective=raw', { headers });
+  assert.equal(response.headers.get('x-bpml-view'), createHash('sha256').update(new Uint8Array(await response.arrayBuffer())).digest('hex'));
+  const refused = await fetch(server.url + '/v1/plugins/bulldocs/papers/trip/ops', {
+    method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ ifRev: before.rev, ops: [{ op: 'append-block', block: para('extra', 'No proof') }] }),
+  });
+  assert.equal(refused.status, 412);
+  assert.equal(server.get('paper', 'trip')._rev, before._rev);
+});

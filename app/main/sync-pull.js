@@ -70,6 +70,11 @@ async function requestJson(fetchImpl, scope, token, method, route, body, extraHe
   } catch (error) { fail('transport', 'Barkpark could not be reached', { cause: error.name }); }
   if (viewHeaders) {
     await response.body?.cancel();
+    // An expired sign-in or an outage belongs to the runner. Neither
+    // establishes that this particular Paper cannot be printed.
+    if ([401, 403, 429].includes(response.status) || response.status >= 500) {
+      fail('http', 'Barkpark could not return the Paper view', { status: response.status });
+    }
     return response.status === 200 ? response.headers : null;
   }
   if (requireJson && response.ok && !paperView.jsonResponse(response)) {

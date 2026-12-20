@@ -115,8 +115,8 @@ function viewConflict() {
 // Paper writes against one server. `getDocument` is the target's own exact-id read.
 function paperWriter({ fetchImpl, scope, token, getDocument, before = async () => {} }) {
   const call = async (method, route, body, headers, options) => { await before(); return requestJson(fetchImpl, scope, token, method, route, body, headers, options); };
-  const readView = id => paperView.pull((_, method, route, body, options) =>
-    call(method, route, body, {}, options), { ...scope, token }, id);
+  const readView = (id, policy) => paperView.pull((_, method, route, body, options) =>
+    call(method, route, body, {}, options), { ...scope, token }, id, policy);
   const ws = `/w/${enc(scope.workspace)}/p/${enc(scope.project)}`;
 
   // A tag is registered when a published `tag` document of that id exists. A
@@ -137,7 +137,7 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
     // A separate read on each target. Never put a view in synced content,
     // the ledger or a conflict record, or reuse it across sync runs.
     async readForEdit(id) {
-      const view = await readView(id);
+      const view = await readView(id, { optional: false });
       return { current: await getDocument(PAPER, id), view };
     },
     // A new paper: 409 when the slug is taken.
@@ -156,6 +156,14 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       const from = authored(contentOf(current), PAPER), to = authored(contentOf(content), PAPER);
       const id = current._id, fields = fieldChanges(from, to);
       const blocksChanged = !equal(from.blocks, to.blocks);
+      // When the server cannot print these blocks, even an invalid
+      // block list must lead to a closable pause on the conflict card.
+      if ((blocksChanged || (fields.length && id.startsWith('drafts.'))) && !paperView.match(view, id, current.rev)) {
+        if (view?.bpmlView && view.rev != null && String(view.rev) !== String(current.rev)) {
+          fail('http', 'The Paper changed during the source read.', { status: 412, serverCode: 'precondition_failed', paperViewConflict: true });
+        }
+        unavailable();
+      }
       if (blocksChanged && !Array.isArray(to.blocks)) unwritable('paper_blocks_missing', 'A paper cannot lose its blocks');
       const ops = blocksChanged ? blockOps(from.blocks, to.blocks) : [];
       if (ops === null) unwritable('paper_blocks_without_ids', 'A paper block has no unique id');
@@ -164,10 +172,6 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       const headers = idempotencyKey ? { 'idempotency-key': idempotencyKey } : {};
       let row = current;
       try {
-        if (ops.length || id.startsWith('drafts.')) {
-          if (view?.bpmlView && view.rev != null && String(view.rev) !== String(current.rev)) viewConflict();
-          if (!paperView.match(view, id, current.rev)) unavailable();
-        }
         if (ops.length) {
           const body = { ...paperView.batch(id, ops, current.rev, view), dataset: scope.dataset };
           // Even an append can succeed without proof on the server.

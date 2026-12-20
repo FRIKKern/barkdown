@@ -501,6 +501,12 @@ for (const choice of ['mine', 'theirs']) {
       }
       assert.deepEqual(posts(), mark);
       assert.deepEqual([env.localServer, env.cloudServer].map(s => s.get('paper', 'trip')), before);
+      await paperOps(env.localServer, 'trip', [{ op: 'replace-block', id: 'p2', block: para('p2', 'A new draft') }]);
+      const afterEdit = posts();
+      await env.pull();
+      await env.push();
+      assert.deepEqual(service.conflicts().map(c => c.reason), ['paper_view_changed']);
+      assert.deepEqual(posts(), afterEdit, 'a new revision allows review but never replays the refused edit');
     });
   }
 }
