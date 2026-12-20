@@ -59,6 +59,11 @@
       "commit": "4efc85c9718b4f9b7549b63a2d288b41f12b079d",
       "reason": "Paper source routing, CLI and sync writes, and conflict bindings run in app/main and reuse the existing editor controls. No renderer or shared changes.",
       "date": "2026-12-20"
+    },
+    {
+      "commit": "4a5b32406667af6d8c0f11dc43d2c80af1d3c0a1",
+      "reason": "Direct Paper connections retain their tenant and verify unresolved project links in app/main. No renderer, shared code or screenshot content changed.",
+      "date": "2026-12-20"
     }
   ]
 }
