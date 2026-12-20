@@ -108,7 +108,12 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     revisions.push({ id: 'rv-' + String(revisions.length + 1).padStart(6, '0'), key: key(type, id), action: mutation, rev: doc?._rev ?? last?.rev ?? null, content: structuredClone(snapshot ?? last?.content ?? {}), timestamp: event.inserted_at });
     return event;
   }
+  // Print the fixture view once for both the source and the write fence.
+  // Its bytes depend on visible content, independently of the integer rev.
+  const source = doc => '<paper>' + JSON.stringify([doc._id, doc.title, doc.blocks]).replaceAll('&', '&amp;').replaceAll('<', '&lt;') + '</paper>';
+  const fingerprint = doc => crypto.createHash('sha256').update(source(doc)).digest('hex');
   const api = {
+    fingerprint,
     url: null, token, workspace, project, dataset, requests, uploads, media, mediaSent, mediaBytesServed: 0,
     // A file already in this library, in this fake's own workspace and project. Its address is flat unless `scoped`.
     putMedia(path, bytes, mime = 'image/png', { scoped = false } = {}) {
@@ -201,8 +206,10 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       if (m[1] !== workspace || m[2] !== project) return send(403, {});
       const doc = docs.get(key('paper', decodeURIComponent(m[3])));
       if (!doc || url.searchParams.get('format') !== 'bpml' || url.searchParams.get('dataset') !== dataset) return send(404, {});
-      res.writeHead(200, { 'x-paper-rev': String(doc.rev), 'x-bpml-view': (projectId === 'local' ? 'a' : 'b').repeat(64) });
-      return res.end('BPML fixture');
+      if (doc._id.startsWith('drafts.') && !['raw', 'drafts'].includes(url.searchParams.get('perspective'))) return send(404, {});
+      if (!Array.isArray(doc.blocks)) return send(422, { error: { code: 'bpml_unavailable' } });
+      res.writeHead(200, { 'x-paper-rev': String(doc.rev), ...(!api.omitView && { 'x-bpml-view': fingerprint(doc) }) });
+      return res.end(source(doc));
     }
     if (req.method === 'GET' && mediaFile) {
       const [, ws, proj, rawPath] = mediaFile;
@@ -282,9 +289,10 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       return send(200, doc);
     }
     if (req.method === 'GET' && version === 'v1' && (m = rest.match(/^query\/([^/]+)\/([^/]+)$/))) {
-      // A listing with system fields only (`fields=_rev`), published rows, paged by offset.
+      // The raw revision listing also includes exact draft ids.
+      const raw = url.searchParams.get('perspective') === 'raw';
       const type = decodeURIComponent(m[2]), offset = Number(url.searchParams.get('offset') ?? 0), limit = Number(url.searchParams.get('limit') ?? 100);
-      const rows = [...docs.entries()].filter(([k, d]) => d._type === type && !d._id.startsWith('drafts.') && !hiddenDocs.has(k)).map(([, d]) => ({ _id: d._id, _type: d._type, _rev: d._rev }));
+      const rows = [...docs.entries()].filter(([k, d]) => d._type === type && (raw || !d._id.startsWith('drafts.')) && !hiddenDocs.has(k)).map(([, d]) => ({ _id: d._id, _type: d._type, _rev: d._rev }));
       const documents = rows.slice(offset, offset + limit);
       return send(200, { result: { documents, count: documents.length, offset, limit, total: rows.length, hasMore: offset + documents.length < rows.length } });
     }
@@ -400,7 +408,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       return send(201, { ok: true, slug, rev: '1' });
     }
     if (!doc) return send(404, { error: { code: 'not_found', message: `no paper for slug ${slug}` } });
-    if (payload.ifRev != null && payload.ifRev !== doc.rev) return send(412, { error: { code: 'precondition_failed' } });
+    if (payload.ifRev !== doc.rev || payload.bpmlView !== fingerprint(doc)) return send(412, { error: { code: 'precondition_failed' } });
     let blocks = structuredClone(doc.blocks || []);
     const at = id => blocks.findIndex(b => b?.id === id);
     for (const op of payload.ops || []) {

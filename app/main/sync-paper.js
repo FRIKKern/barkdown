@@ -100,6 +100,14 @@ function blockOps(from, to) {
 // A write this one paper cannot take: the sync holds it (`write_refused`).
 const unwritable = (serverCode, message) => fail('unwritable', message, { status: null, serverCode });
 
+// A missing proof is not a concurrent edit. Retrying or rebasing the
+// same draft cannot make an unprintable view safe.
+function unavailable() {
+  fail('unwritable', 'Barkpark cannot verify this Paper view.', {
+    status: 422, serverCode: 'bpml_unavailable', paperViewUnavailable: true,
+  });
+}
+
 function viewConflict() {
   fail('http', 'Review the current Paper and its visibility before syncing again.', { status: 412, serverCode: 'precondition_failed' });
 }
@@ -134,6 +142,12 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
     },
     // A new paper: 409 when the slug is taken.
     async create(id, content, { tagSource } = {}) {
+      // Bulldocs create publishes. Never turn a missing draft into a
+      // published Paper or overwrite a row which arrived after our read.
+      if (id.startsWith('drafts.')) {
+        if (await getDocument(PAPER, id)) fail('http', 'Draft already exists', { status: 409, serverCode: 'conflict' });
+        unavailable();
+      }
       const body = authored(contentOf(content), PAPER);
       await registerTags(body.tags, tagSource);
       await call('POST', `${BULLDOCS}/${enc(id)}/create`, { ...body, dataset: scope.dataset });
@@ -150,10 +164,14 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       const headers = idempotencyKey ? { 'idempotency-key': idempotencyKey } : {};
       let row = current;
       try {
+        if (ops.length || id.startsWith('drafts.')) {
+          if (view?.bpmlView && view.rev != null && String(view.rev) !== String(current.rev)) viewConflict();
+          if (!paperView.match(view, id, current.rev)) unavailable();
+        }
         if (ops.length) {
           const body = { ...paperView.batch(id, ops, current.rev, view), dataset: scope.dataset };
           // Even an append can succeed without proof on the server.
-          if (!body.bpmlView) viewConflict();
+          if (!body.bpmlView) unavailable();
           const result = await call('POST', `${BULLDOCS}/${enc(id)}/ops`, body, headers, { requireJson: true });
           const receipt = paperView.receipt(id, current.rev, result);
           const saved = await paperView.savedView(id, receipt, () => readView(id));
@@ -162,11 +180,12 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
           // The receipt has an integer rev, not the opaque patch fence. A
           // concurrent edit between requests must never supply that fence.
           row = await getDocument(PAPER, id);
-          if (!saved.bpmlView || row?._id !== id || row.rev !== receipt.rev || typeof row._rev !== 'string' || !row._rev ||
+          if (!saved.bpmlView) unavailable();
+          if (row?._id !== id || row.rev !== receipt.rev || typeof row._rev !== 'string' || !row._rev ||
               !equal(row.blocks, to.blocks) || fields.some(k => !equal(row[k], from[k]) && !equal(row[k], to[k]))) viewConflict();
         }
 
-        await registerTags(to.tags, tagSource);
+        if (!id.startsWith('drafts.')) await registerTags(to.tags, tagSource);
         const set = {}, unset = [];
         for (const field of fields) (to[field] === undefined ? unset.push(field) : (set[field] = to[field]));
         const patch = { id, ifRevisionID: row._rev, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) };
@@ -174,7 +193,9 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
         await call('POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=false`, { mutations: [{ patch }] }, patchHeaders);
         return { changed: true, fields };
       } catch (error) {
-        if (ops.length && (error.status === 412 || error.serverCode === 'bpml_unshown')) {
+        if (error.serverCode === 'bpml_unshown' || error.serverCode === 'bpml_unavailable') {
+          error.paperViewUnavailable = true;
+        } else if (ops.length && error.status === 412) {
           error.paperViewConflict = true;
           await readView(id);
         }

@@ -94,36 +94,32 @@ test('a parallel read cannot lend its view to another tab, document, revision or
   const other = await f.read();
   await f.save(first.binding);
   assert.equal(f.posts[0].body.bpmlView, a);
-  await f.save(other.binding, 2, 'elsewhere');
-  await f.save(other.binding, 4);
-  for (const post of f.posts.slice(1)) assert.ok(!('bpmlView' in post.body));
+  await assert.rejects(f.save(other.binding, 2, 'elsewhere'), { code: 'bpml_unavailable' });
+  await assert.rejects(f.save(other.binding, 4), { code: 'bpml_unavailable' });
   f.config.dataset = 'different';
   await assert.rejects(f.save(first.binding), { code: 'paper_connection_changed' });
-  assert.equal(f.posts.length, 3);
+  assert.equal(f.posts.length, 1);
 });
 
 for (const [reason, patch] of Object.entries({
   missing: { hash: null }, malformed: { hash: 'A'.repeat(64) }, stale: { sourceRev: '1' },
   unavailable: { offline: true }, refused: { status: 422 }, unsupported: { status: 404 },
-})) test(reason + ' view does not inherit a prior hash, sends the original batch and warns', async t => {
+})) test(reason + ' view cannot inherit a prior hash or submit a batch', async t => {
   const f = fixture(t), first = await f.read();
   Object.assign(f.state, patch);
   const next = await f.read('note', first.binding);
-  const result = await f.save(next.binding);
-  assert.equal(result.rev, 3, 'a missing follow-up view cannot un-save the write');
-  assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, ops }]);
-  assert.match(f.notices[0], /fingerprint.*may reject/i);
+  await assert.rejects(f.save(next.binding), { code: 'bpml_unavailable', message: /not saved/i });
+  assert.deepEqual(f.posts, []);
 });
 
 test('an older binding and a mismatched post-save source never manufacture a proof', async t => {
   const f = fixture(t), legacy = await f.connection.read(undefined, () => ({ id: 'note', rev: 2 }));
-  await f.save(legacy.binding);
-  assert.deepEqual(f.posts[0].body, { ifRev: 2, ops });
+  await assert.rejects(f.save(legacy.binding), { code: 'bpml_unavailable' });
   const fresh = await f.read();
   f.state.sourceRev = 5;
-  await f.save(fresh.binding, 3);
-  await f.save(fresh.binding, 4);
-  assert.deepEqual(f.posts[2].body, { ifRev: 4, ops });
+  assert.equal((await f.save(fresh.binding, 2)).rev, 3);
+  await assert.rejects(f.save(fresh.binding, 3), { code: 'bpml_unavailable' });
+  assert.equal(f.posts.length, 1);
 });
 
 test('a /sync receipt supplies its own next view without pulling or hashing JSON', async t => {
@@ -143,15 +139,14 @@ test('flat Bearer and anonymous scoped reads of a draft return 404 without proof
   }
 });
 
-test('a null receipt after a proof-free batch requires a fresh source read', async t => {
+test('a null receipt after a verified batch requires a fresh source read', async t => {
   const f = fixture(t);
-  f.state.hash = null;
-  f.state.receipt = b;
+  f.state.receipt = null;
   const paper = await f.read();
   await f.save(paper.binding);
   assert.equal(f.pulls.length, 2);
   await f.save(paper.binding, 3);
-  assert.deepEqual(f.posts.map(p => p.body.bpmlView), [undefined, c]);
+  assert.deepEqual(f.posts.map(p => p.body.bpmlView), [a, c]);
 });
 
 test('the exact managed draft binds its own revision zero and refreshes after save', async t => {
@@ -194,7 +189,7 @@ for (const [reason, body, type = 'application/json'] of [
     calls.push(options.method);
     return new Response(body, { status: 200, headers: { 'content-type': type } });
   });
-  await assert.rejects(barkpark.applyOps({ server: 'https://library.invalid' }, 'note', ops, 3),
+  await assert.rejects(barkpark.applyOps({ server: 'https://library.invalid' }, 'note', ops, 3, { id: 'note', rev: 3, bpmlView: a }),
     { code: 'paper_save_unconfirmed', message: /did not acknowledge a valid Paper revision/ });
   assert.deepEqual(calls, ['POST']);
 });
@@ -354,28 +349,21 @@ test('CLI 412 requires the conflict read before re-applying on the draft binding
   assert.deepEqual(f.writes.map(body => body.bpmlView), [a, c]);
 });
 
-test('CLI missing anchor warns and cannot borrow another read at the same revision', async t => {
+test('CLI missing anchor blocks writes and cannot borrow another read at the same revision', async t => {
   const f = cliFixture(t), old = await f.read();
   f.state.hash = undefined;
   const next = await f.read('note', old.binding);
-  await f.save(next.binding, 2);
-  assert.deepEqual(f.writes, [{ ifRev: 2, ops }]);
-  assert.match(f.notices[0], /fingerprint/);
-  assert.equal(f.commands.at(-1), 'paper pull');
+  await assert.rejects(f.save(next.binding, 2), { code: 'bpml_unavailable' });
+  assert.deepEqual(f.writes, []);
 });
 
-test('unprintable source warns once across queued saves and their JSON echoes', async t => {
+test('unprintable source blocks repeated attempts and JSON echoes', async t => {
   const f = fixture(t);
   f.state.status = 422;
   const first = await f.read();
-  await f.save(first.binding);
-  await f.save(first.binding);
   const echo = await f.read('note', first.binding);
-  await f.save(echo.binding);
-  assert.equal(f.notices.length, 1);
-  assert.ok(f.posts.every(p => !('bpmlView' in p.body)));
-  await f.save((await f.read()).binding);
-  assert.equal(f.notices.length, 2, 'a different editor gets its own warning');
+  for (const paper of [first, first, echo]) await assert.rejects(f.save(paper.binding), { code: 'bpml_unavailable' });
+  assert.deepEqual(f.posts, []);
 });
 
 for (const missing of ['workspace', 'project', 'token']) test('no guessed scope or anonymous view without ' + missing, async t => {
@@ -383,9 +371,9 @@ for (const missing of ['workspace', 'project', 'token']) test('no guessed scope 
   delete f.config[missing];
   f.state.link = '</w/one/p/:project_slug/v1/data/doc/production/paper/note>; rel="successor-version"';
   const first = await f.read();
-  await f.save(first.binding);
+  await assert.rejects(f.save(first.binding), { code: 'bpml_unavailable' });
   assert.deepEqual(f.pulls, []);
-  assert.deepEqual(f.posts[0].body, { ifRev: 2, ops });
+  assert.deepEqual(f.posts, []);
 });
 
 test('legacy HTTP connection can use the document response’s resolved tenant for read and refresh', async t => {
@@ -404,9 +392,9 @@ test('a successor link for another document cannot supply a missing tenant', asy
   delete f.config.workspace;
   f.state.link = '</w/one/p/notes/v1/data/doc/production/paper/other>; rel="successor-version"';
   const paper = await f.read();
-  await f.save(paper.binding);
+  await assert.rejects(f.save(paper.binding), { code: 'bpml_unavailable' });
   assert.deepEqual(f.pulls, []);
-  assert.deepEqual(f.posts[0].body, { ifRev: 2, ops });
+  assert.deepEqual(f.posts, []);
 });
 
 test('sync gets its own scoped view before editing and refreshes a proof-free receipt', async () => {
@@ -457,7 +445,8 @@ for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different doc
       return fetchFixture(url, options);
     });
     const paper = await f.read();
-    await f.save(paper.binding);
+    if (scenario === 'unique') await f.save(paper.binding);
+    else await assert.rejects(f.save(paper.binding), { code: 'bpml_unavailable' });
     assert.equal(lookups[0], '/api/workspaces/team/projects');
     if (scenario === 'unique') {
       assert.equal(lookups[1], '/w/team/p/library/v1/data/doc/production/paper/note');
@@ -465,7 +454,7 @@ for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different doc
       assert.deepEqual(f.posts[0].body, { ifRev: 2, bpmlView: a, ops });
     } else {
       assert.deepEqual(f.pulls, []);
-      assert.deepEqual(f.posts[0].body, { ifRev: 2, ops });
+      assert.deepEqual(f.posts, []);
     }
   });
 }
@@ -515,10 +504,8 @@ for (const [mismatch, revision, text] of [
   assert.equal(paper.rev, 2);
   assert.equal(paper.revision, 'default-row');
   assert.equal(paper.view.bpmlView, null);
-  const saved = await f.save(paper.binding, 2);
-  assert.equal(saved.view.bpmlView, null, 'an unverified receipt cannot reintroduce the other project’s view');
-  await f.save(paper.binding, 3);
-  assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, ops }, { ifRev: 3, ops }]);
+  await assert.rejects(f.save(paper.binding, 2), { code: 'bpml_unavailable' });
+  assert.deepEqual(f.posts, []);
 });
 
 test('editor refuses an unproved append before dispatch and preserves the batch', async t => {

@@ -60,7 +60,7 @@ async function inMain(steps, { other } = {}) {
       const results = [];
       for (const step of ${JSON.stringify(steps)}) {
         if (step.kind === 'read') results.push(await read(docServer));
-        else if (step.kind === 'edit') results.push(await runNode(docServer, ['-e', lib("b.cliApplyOps('note-1', [], 1, " + routing + ")")]));
+        else if (step.kind === 'edit') results.push(await runNode(docServer, ['-e', lib("b.cliApplyOps('note-1', [], 1, " + routing + ", { id: 'note-1', rev: 1, bpmlView: 'a'.repeat(64) })")]));
         else if (step.kind === 'terminal-read') results.push(await read(terminal));
         else if (step.kind === 'grandchild') results.push(await runNode(docServer, ['-e', ${JSON.stringify(GRANDCHILD)}, APP + '/main/barkpark.js']));
         else if (step.kind === 'terminal-command') results.push(await runNode(terminal, [APP + '/main/cli/barkdown.js', ...step.argv]));

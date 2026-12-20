@@ -43,7 +43,7 @@ async function setup(t) {
 }
 // A Bulldocs block-op edit, as Barkdown makes one: no feed event, a new rev.
 async function ops(server, slug, list) {
-  const response = await fetch(server.url + `/v1/plugins/bulldocs/papers/${slug}/ops`, { method: 'POST', headers: { authorization: 'Bearer ' + server.token, 'content-type': 'application/json' }, body: JSON.stringify({ ifRev: server.get('paper', slug).rev, ops: list }) });
+  const response = await fetch(server.url + `/v1/plugins/bulldocs/papers/${slug}/ops`, { method: 'POST', headers: { authorization: 'Bearer ' + server.token, 'content-type': 'application/json' }, body: JSON.stringify({ ifRev: server.get('paper', slug).rev, bpmlView: server.fingerprint(server.get('paper', slug)), ops: list }) });
   assert.equal(response.status, 200);
 }
 // A field edit on one side, as the editor or another device makes one: a write with a feed event.
@@ -108,6 +108,7 @@ test('pull: a cloud block-op edit, which the feed does not report, is found by i
   const env = await setup(t);
   await synced(env);
   await ops(env.cloudServer, 'trip', [{ op: 'replace-block', id: 'p2', block: para('p2', 'Drive north') }]);
+  const proof = env.localServer.fingerprint(env.localServer.get('paper', 'trip'));
   const localRev = env.localServer.get('paper', 'trip').rev;
   const pulled = await env.pull();
   assert.equal(pulled.written, 1);
@@ -115,7 +116,7 @@ test('pull: a cloud block-op edit, which the feed does not report, is found by i
   const sent = env.posts(env.localServer).at(-1);
   assert.equal(sent.path, '/v1/plugins/bulldocs/papers/trip/ops');
   assert.equal(sent.body.ifRev, localRev);
-  assert.equal(sent.body.bpmlView, 'a'.repeat(64), 'the local target supplied this view');
+  assert.equal(sent.body.bpmlView, proof, 'the local target supplied this view');
   assert.equal(env.localServer.requests[env.localServer.requests.indexOf(sent) + 1].path, '/w/default/p/default/papers/trip/source');
   assert.deepEqual(sent.body.ops, [{ op: 'replace-block', id: 'p2', block: para('p2', 'Drive north') }]);
   assert.equal(env.state().documents['["paper","trip"]'].rev, env.cloudServer.get('paper', 'trip')._rev);
@@ -130,13 +131,14 @@ test('push: a local block-op edit is found by its rev and pushed as ops under th
   await ops(env.localServer, 'trip', [{ op: 'replace-block', id: 'p1', block: para('p1', 'Pack light, offline') }, { op: 'append-block', block: para('n1', 'Minted offline') }]);
   await ops(env.cloudServer, 'trip', [{ op: 'replace-block', id: 'p3', block: para('p3', 'Arrive at noon') }]);
   env.tick();
+  const proof = env.cloudServer.fingerprint(env.cloudServer.get('paper', 'trip'));
   const pushed = await env.push();
   assert.deepEqual([pushed.pushed, pushed.rebased, pushed.conflicts.length, pushed.refused.length], [1, 1, 0, 0], JSON.stringify(pushed));
   const want = ['p1:Pack light, offline', 'p2:Drive', 'p3:Arrive at noon', 'n1:Minted offline'];
   assert.deepEqual(texts(env.cloudServer.get('paper', 'trip')), want);
   assert.deepEqual(texts(env.localServer.get('paper', 'trip')), want, 'the local copy takes the merge');
   const sent = env.posts(env.cloudServer).filter(r => r.path.endsWith('/ops')).at(-1);
-  assert.equal(sent.body.bpmlView, 'b'.repeat(64), 'the cloud target supplied this view');
+  assert.equal(sent.body.bpmlView, proof, 'the cloud target supplied this view');
   assert.equal(env.cloudServer.requests[env.cloudServer.requests.indexOf(sent) + 1].path, '/w/acme/p/notes/papers/trip/source');
   for (const op of sent.body.ops) assert.ok(op.op !== 'replace-block' || op.id !== 'p3', 'the cloud edit is not overwritten');
   assert.ok(!env.posts(env.cloudServer).some(r => r.path.includes('/v2021-06-07/')), 'no exact-id write');
@@ -272,7 +274,7 @@ test('mixed edit rebases, sends one guarded batch, then patches only metadata un
   assert.equal(sent.length, 1);
   const batches = paperOps(env.cloudServer, mark);
   assert.equal(batches.length, 1);
-  assert.deepEqual(batches[0].body, { ifRev: before.rev, bpmlView: 'b'.repeat(64), dataset: 'production',
+  assert.deepEqual(batches[0].body, { ifRev: before.rev, bpmlView: env.cloudServer.fingerprint(before), dataset: 'production',
     ops: [{ op: 'replace-block', id: 'p1', block: para('p1', 'Pack light') }] });
   const requests = env.cloudServer.requests;
   assert.equal(requests[requests.indexOf(batches[0]) + 1].path, '/w/acme/p/notes/papers/trip/source');
@@ -297,8 +299,9 @@ for (const [status, code] of [[412, 'precondition_failed'], [422, 'bpml_unshown'
     const mark = env.cloudServer.requests.length;
     env.cloudServer.refuseNext(status, code, /\/trip\/ops$/);
     const pushed = await env.push();
-    assert.deepEqual(pushed.conflicts.map(c => c.reason), ['paper_view_changed']);
-    assert.deepEqual(env.cloudServer.requests.slice(mark).filter(r => /\/(source|ops)$/.test(r.path)).map(r => r.method), ['GET', 'POST', 'GET']);
+    assert.deepEqual(pushed.conflicts.map(c => c.reason), [status === 412 ? 'paper_view_changed' : 'paper_view_unavailable']);
+    assert.deepEqual(env.cloudServer.requests.slice(mark).filter(r => /\/(source|ops)$/.test(r.path)).map(r => r.method),
+      status === 412 ? ['GET', 'POST', 'GET'] : ['GET', 'POST']);
     assert.deepEqual(patches(env.cloudServer, mark), []);
     const card = env.state().conflicts['["paper","trip"]'];
     assert.equal(texts(card.local.content)[0], 'p1:My exact draft');
@@ -318,12 +321,12 @@ test('mixed edit fails closed when the batch builder drops a valid fingerprint',
   const view = require('../main/paper-view'), build = view.batch;
   const planted = t.mock.method(view, 'batch', (...args) => {
     const { bpmlView, ...broken } = build(...args);
-    assert.equal(bpmlView, 'b'.repeat(64));
+    assert.equal(bpmlView, env.cloudServer.fingerprint(env.cloudServer.get('paper', 'trip')));
     return broken;
   });
   const pushed = await env.push();
   assert.equal(planted.mock.callCount(), 1);
-  assert.deepEqual(pushed.conflicts.map(c => c.reason), ['paper_view_changed']);
+  assert.deepEqual(pushed.conflicts.map(c => c.reason), ['paper_view_unavailable']);
   assert.deepEqual(env.cloudServer.requests.slice(mark).filter(r => r.method === 'POST'), []);
 });
 
@@ -337,7 +340,7 @@ test('pull: mixed edit uses the local proof and a 412 waits for the card across 
   assert.deepEqual((await env.push()).conflicts.map(c => c.reason), ['paper_view_changed']);
   env.tick();
   await env.pull();
-  assert.deepEqual(paperOps(env.localServer, mark).map(r => r.body.bpmlView), ['a'.repeat(64)]);
+  assert.deepEqual(paperOps(env.localServer, mark).map(r => r.body.bpmlView), [env.localServer.fingerprint(env.localServer.get('paper', 'trip'))]);
   assert.deepEqual(patches(env.localServer, mark), []);
   assert.equal(texts(env.localServer.get('paper', 'trip'))[0], 'p1:Pack');
   assert.equal(texts(env.cloudServer.get('paper', 'trip'))[0], 'p1:My exact draft');
@@ -528,3 +531,26 @@ test('mutant: reusing the previous view with the current integer rev fails at th
   assert.notEqual(previous, view.bpmlView);
   assert.equal(server.get('paper', 'trip')._rev, current._rev);
 });
+
+test('a server without x-bpml-view pauses sync before an append, with no fallback mutation', async t => {
+  const env = await setup(t);
+  await synced(env);
+  env.cloudServer.omitView = true;
+  await ops(env.localServer, 'trip', [{ op: 'append-block', block: para('extra', 'Only here') }]);
+  const before = env.cloudServer.writes;
+  assert.deepEqual((await env.push()).conflicts.map(c => c.reason), ['paper_view_unavailable']);
+  assert.equal(env.cloudServer.writes, before);
+  assert.equal(texts(env.localServer.get('paper', 'trip')).at(-1), 'extra:Only here');
+});
+
+for (const direction of ['pull', 'push']) {
+  test(direction + ': a missing draft target cannot become a published Paper or a whole-row replacement', async t => {
+    const env = await setup(t);
+    const [source, target] = direction === 'push' ? [env.localServer, env.cloudServer] : [env.cloudServer, env.localServer];
+    source.put('paper', draftId, { title: 'Private', blocks: [para('p1', 'Only here')] });
+    if (direction === 'pull') await env.pull();
+    assert.deepEqual((await env.push()).conflicts.map(c => c.reason), ['paper_view_unavailable']);
+    assert.deepEqual(env.posts(target), []);
+    assert.deepEqual(texts(source.get('paper', draftId)), ['p1:Only here']);
+  });
+}

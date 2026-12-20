@@ -205,14 +205,18 @@ async function pushOne(item, ctx) {
   const { cloud, profileId, bases, local: localRuntime } = ctx;
   const synced = entry && !entry.deleted;
   const conflict = (reason, extra) => ({ kind: 'conflict', reason, ...extra });
-  // A published paper; a paper's draft twin keeps the exact-id route.
-  const isPaper = type === PAPER && !docId.startsWith('drafts.');
-  // A refused local batch during pull also needs a card, even if the
-  // local revision is still the synced one.
-  if (isPaper && held?.reason === 'paper_view_changed') return conflict('paper_view_changed', {
-    local: localDoc ? { rev: localDoc._rev, content: authored(contentOf(localDoc), type) } : { deleted: true, content: null },
-    cloud: await cloudCopy(cloud, type, docId),
-  });
+  const isPaper = type === PAPER;
+  // A dismissal never advances the common base. Leave both copies alone
+  // until a new revision warrants another explicit comparison.
+  if (isPaper && ['paper_view_changed', 'paper_view_unavailable', 'paper_view_dismissed'].includes(held?.reason)) {
+    const remote = await cloudCopy(cloud, type, docId);
+    const dismissed = held.reason === 'paper_view_dismissed';
+    if (dismissed && held.localRev === (localDoc?._rev ?? null) && held.cloudRev === remote.rev) return { kind: 'skip' };
+    return conflict(dismissed ? 'paper_view_changed' : held.reason, {
+      local: localDoc ? { rev: localDoc._rev, content: authored(contentOf(localDoc), type) } : { deleted: true, content: null },
+      cloud: remote,
+    });
+  }
   // A tag the paper names that the cloud lacks is registered from the local runtime's own copy.
   const tagSource = localRuntime ? id => localRuntime.getDocument(TAG, id) : null;
   const refusedWrite = error => { if (isRefusedWrite(error)) error.refusedWrite = true; return error; };
@@ -407,8 +411,14 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     if (item.held?.reason === 'write_refused' && (localDoc?._rev ?? null) === (item.held.localRev ?? null) && now() - (item.held.refusedAt ?? 0) < REFUSED_RETRY_MS) { tally.skipped++; continue; }
     let outcome;
     try { outcome = await pushOne(item, { cloud, profileId, bases, local }); } catch (error) {
-      if (!error?.refusedWrite) throw error;
-      outcome = { kind: 'refused', ...refusal(error) };
+      if (error.paperViewUnavailable) {
+        outcome = { kind: 'conflict', reason: 'paper_view_unavailable',
+          local: { rev: localDoc._rev, content: authored(contentOf(localDoc), type) },
+          cloud: await cloudCopy(cloud, type, docId) };
+      } else {
+        if (!error?.refusedWrite) throw error;
+        outcome = { kind: 'refused', ...refusal(error) };
+      }
     }
     outcomes.push({ item, outcome });
   }
@@ -456,9 +466,9 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
       try {
         await local.write({ ...outcome.content, _id: docId, _type: type }, { expectedRev: current._rev });
       } catch (error) {
-        if (!error.paperViewConflict) throw error;
+        if (!error.paperViewConflict && !error.paperViewUnavailable) throw error;
         const here = await local.getDocument(type, docId);
-        recordConflict({ reason: 'paper_view_changed',
+        recordConflict({ reason: error.paperViewUnavailable ? 'paper_view_unavailable' : 'paper_view_changed',
           local: here ? { rev: here._rev, content: authored(contentOf(here), type) } : { deleted: true, content: null },
           cloud: { rev: outcome.rev, content: outcome.content } });
         continue;

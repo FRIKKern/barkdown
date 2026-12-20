@@ -42,9 +42,14 @@ function unconfirmed() {
   return Object.assign(new Error('The server did not acknowledge a valid Paper revision. Review the saved Paper before retrying.'), { code: 'paper_save_unconfirmed' });
 }
 
+function unavailable() {
+  return Object.assign(new Error('Barkpark cannot verify this Paper view. Your changes were not saved. Keep your draft and update Barkpark or reload the Paper.'), { code: 'bpml_unavailable' });
+}
+
 function batch(id, ops, ifRev, view) {
   const bpmlView = match(view, id, ifRev);
-  return { ...(ifRev != null ? { ifRev } : {}), ...(bpmlView ? { bpmlView } : {}), ops };
+  if (!bpmlView) throw unavailable();
+  return { ifRev, bpmlView, ops };
 }
 
 function apply(request, config, id, ops, ifRev, view) {
@@ -93,10 +98,10 @@ function receipt(id, ifRev, result) {
 
 async function savedView(id, result, readView) {
   // Both /sync and newer /ops can return a server-printed view. Older
-  // servers and proof-free batches require another source read.
+  // servers and null receipts require another source read.
   const { rev, slug, bpmlView } = result;
   if ((slug === undefined || slug === id) && fingerprint(bpmlView)) return { id, rev, bpmlView };
   return { id, rev, bpmlView: match(await readView(), id, rev) };
 }
 
-module.exports = { scoped, pull, read, match, batch, apply, send, jsonResponse, receipt, savedView, unconfirmed };
+module.exports = { scoped, pull, read, match, unavailable, batch, apply, send, jsonResponse, receipt, savedView, unconfirmed };

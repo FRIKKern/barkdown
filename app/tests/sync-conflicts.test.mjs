@@ -368,7 +368,7 @@ const para = (id, value) => ({ id, type: 'paragraph', content: [{ type: 'text', 
 const SPINE = { title: 'Road trip', description: 'A plan for the family trip north.', style: 'article', tags: [{ tag: 'planning', strength: 80, rationale: 'the trip is part of household planning' }] };
 const PAPER_DERIVED = ['body', 'body_html', 'body_html_sv', 'preview', 'main_tag', 'rev'];
 async function paperOps(server, slug, list) {
-  const response = await fetch(server.url + `/v1/plugins/bulldocs/papers/${slug}/ops`, { method: 'POST', headers: { authorization: 'Bearer ' + server.token, 'content-type': 'application/json' }, body: JSON.stringify({ ifRev: server.get('paper', slug).rev, ops: list }) });
+  const response = await fetch(server.url + `/v1/plugins/bulldocs/papers/${slug}/ops`, { method: 'POST', headers: { authorization: 'Bearer ' + server.token, 'content-type': 'application/json' }, body: JSON.stringify({ ifRev: server.get('paper', slug).rev, bpmlView: server.fingerprint(server.get('paper', slug)), ops: list }) });
   assert.equal(response.status, 200);
 }
 // The same block of a synced paper edited on both sides: the push records an overlap.
@@ -393,12 +393,13 @@ test('paper, keep mine: block ops through Bulldocs, fenced on the shown paper re
   const env = await setup(t);
   const view = await paperInConflict(env);
   assert.deepEqual(view.choices, ['mine', 'theirs']);
+  const proof = env.cloudServer.fingerprint(env.cloudServer.get('paper', 'trip'));
   const shownRev = env.cloudServer.get('paper', 'trip').rev;
   const before = cloudPosts(env).length;
   await paperResolve(env, 'mine');
   const sent = cloudPosts(env).slice(before);
   assert.deepEqual(sent.map(r => r.path), ['/v1/plugins/bulldocs/papers/trip/ops']);
-  assert.equal(sent[0].body.bpmlView, 'b'.repeat(64), 'the cloud edit uses its own view');
+  assert.equal(sent[0].body.bpmlView, proof, 'the cloud edit uses its own view');
   assert.equal(env.cloudServer.requests[env.cloudServer.requests.indexOf(sent[0]) + 1].path, '/w/acme/p/notes/papers/trip/source');
   assert.equal(sent[0].body.ifRev, shownRev, 'fenced on the integer rev of the paper the card showed');
   assert.deepEqual(sent[0].body.ops, [{ op: 'replace-block', id: 'p2', block: para('p2', 'Drive, laptop') }]);
@@ -448,7 +449,7 @@ test('paper, keep mine: a cloud edit landing between the read and the ops is a 4
   assert.deepEqual(paperText(env.cloudServer, 'trip'), ['Pack', 'Drive, cloud', 'Arrive']);
 });
 
-test('paper, keep mine with a changed description: ONE exact-id patch fenced on the shown cloud _rev carries the blocks and the description', async t => {
+test('paper, keep mine with a changed description: guarded ops followed by a metadata-only patch under the new _rev', async t => {
   const env = await setup(t);
   await paperInConflict(env);
   const { _id, _type, _rev, _updatedAt, body, preview, main_tag, rev, ...fields } = env.localServer.get('paper', 'trip');
@@ -461,11 +462,13 @@ test('paper, keep mine with a changed description: ONE exact-id patch fenced on 
   const answer = await service.resolve(PAPER_KEY, 'mine');
   assert.equal(answer.ok, true, JSON.stringify(answer));
   const sent = cloudPosts(env).slice(before);
-  assert.equal(sent.length, 1, 'one write');
-  assert.ok(sent[0].path.includes('/v2021-06-07/'));
-  const { patch } = sent[0].body.mutations[0];
-  assert.equal(patch.ifRevisionID, shown);
-  assert.deepEqual(Object.keys(patch.set).sort(), ['blocks', 'description']);
+  assert.equal(sent.length, 2);
+  assert.ok(sent[0].path.endsWith('/trip/ops'));
+  assert.match(sent[0].body.bpmlView, /^[a-f0-9]{64}$/);
+  assert.ok(sent[1].path.includes('/v2021-06-07/'));
+  const { patch } = sent[1].body.mutations[0];
+  assert.notEqual(patch.ifRevisionID, shown);
+  assert.deepEqual(Object.keys(patch.set), ['description']);
   const cloud = env.cloudServer.get('paper', 'trip');
   assert.equal(cloud.description, 'A changed plan for the family trip.');
   assert.deepEqual(paperText(env.cloudServer, 'trip'), ['Pack', 'Drive, laptop', 'Arrive']);
@@ -501,3 +504,22 @@ for (const choice of ['mine', 'theirs']) {
     });
   }
 }
+
+test('keep mine on a draft uses the scoped draft view and never patches blocks', async t => {
+  const env = await setup(t);
+  const docId = 'drafts.trip', key = JSON.stringify(['paper', docId]);
+  for (const server of [env.cloudServer, env.localServer]) server.put('paper', docId, { blocks: [para('p1', 'First')] });
+  await env.pull();
+  await env.push();
+  for (const [server, text] of [[env.localServer, 'Mine'], [env.cloudServer, 'Theirs']]) {
+    await paperOps(server, docId, [{ op: 'replace-block', id: 'p1', block: para('p1', text) }]);
+  }
+  assert.deepEqual((await env.push()).conflicts.map(c => c.reason), ['overlap']);
+  const before = cloudPosts(env).length;
+  const proof = env.cloudServer.fingerprint(env.cloudServer.get('paper', docId));
+  await resolveConflict({ store: env.store, profileId: PROFILE, cloud: env.cloud, local: env.local, key, choice: 'mine' });
+  const sent = cloudPosts(env).slice(before);
+  assert.deepEqual(sent.map(r => r.path), ['/v1/plugins/bulldocs/papers/drafts.trip/ops']);
+  assert.equal(sent[0].body.bpmlView, proof);
+  assert.deepEqual(paperText(env.cloudServer, docId), ['Mine']);
+});

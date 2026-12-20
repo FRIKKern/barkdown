@@ -229,6 +229,10 @@ export function mountPaper(tab, host, ctx) {
       node.querySelector('[data-act="enable"]').onclick = async () => { try { state.settings = await api.settings.set({ barkpark: { writes: true } }); toast('Live editing enabled for Barkpark papers'); if (canvas && paper?.blocks) { canvas.setAttribute('editable', 'true'); q('#title').disabled = false; renderBanner(); renderMeta(); } else load(); } catch (error) { toast(error.message, 'error'); } };
       banner.appendChild(node);
     } else if (paper && !paper.blocks && paper.html) {
+      if (!paper.view?.bpmlView || Array.isArray(paper.raw?.body?.blocks)) {
+        banner.appendChild(el('<div class="bw-conflict"><strong>This paper is stored as HTML.</strong> Barkpark cannot verify this HTML for conversion. You can still read it here.</div>'));
+        return;
+      }
       const node = el(`<div class="bw-conflict"><strong>This paper is stored as HTML.</strong> Converting it to blocks makes it editable here; the conversion keeps headings, paragraphs, lists, quotes and code and drops other markup. <button data-act="convert">Convert to blocks</button></div>`);
       node.querySelector('[data-act="convert"]').onclick = async () => {
         if (!await askConfirm(`Convert "${paper.title}" to PortableDoc blocks on the server? This replaces its HTML body.`, { title: 'Convert to blocks?', confirm: 'Convert' })) return;
@@ -613,6 +617,7 @@ export function mountPaper(tab, host, ctx) {
         done: (result, message) => {
           if (!current()) return;
           toast(message);
+          if (result.choice === 'dismiss') { q('#sync-conflict').replaceChildren(); return; }
           if (result.deleted) void controller.removedBySync(id);
           else void load({ quiet: true });
         },

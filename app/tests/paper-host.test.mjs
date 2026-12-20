@@ -71,6 +71,13 @@ function normalTabNavigation(m, kind) {
 }
 async function test(name, fn) { try { await fn(); cases.push({ name, pass: true }); } catch(error) { cases.push({name, pass:false, error:error.message}); } }
 
+await test('a cold bundle resolves before committing destination identity or mounting either canvas', async () => {
+  const bundle=deferred();transport={get:async id=>paper(id),bundle:()=>bundle.promise};
+  const m=mount();await tick();assert.equal(m.canvas(),null);assert.equal(m.tab.title,undefined);
+  m.tab.path=['B'];m.controller.navigate();await tick();assert.equal(m.canvas(),null);assert.equal(m.tab.title,undefined);
+  bundle.resolve({});await tick();
+  try {assert.equal(m.canvas().blocks[0].id,'B-p');assert.equal(m.tab.title,'B');} finally {m.close();}
+});
 await test('HTML without a verified view explains why conversion is unavailable before click', async () => {
   transport = { get: async id => ({ ...paper(id), blocks: null, html: '<p>Original</p>', view: { id, rev: 1, bpmlView: null } }) };
   const m = mount();
@@ -81,13 +88,6 @@ await test('HTML without a verified view explains why conversion is unavailable 
   } finally { m.close(); }
 });
 
-await test('a cold bundle resolves before committing destination identity or mounting either canvas', async () => {
-  const bundle=deferred();transport={get:async id=>paper(id),bundle:()=>bundle.promise};
-  const m=mount();await tick();assert.equal(m.canvas(),null);assert.equal(m.tab.title,undefined);
-  m.tab.path=['B'];m.controller.navigate();await tick();assert.equal(m.canvas(),null);assert.equal(m.tab.title,undefined);
-  bundle.resolve({});await tick();
-  try {assert.equal(m.canvas().blocks[0].id,'B-p');assert.equal(m.tab.title,'B');} finally {m.close();}
-});
 await test('document targets reuse only tabs with the same explicit source', async () => {
   const find = new Function(functionSource('function findTabForTarget(', '// Open (or reuse)') + '; return findTabForTarget;')();
   const local={type:'doc',path:['A']},cloud={type:'doc',source:'barkpark',path:['A','B']};
@@ -674,7 +674,7 @@ await test('saved legacy Paper verifies its projection without claiming recovery
     assert.equal((await m.controller.settle({ timeoutMs: 0 })).kept, false);
   } finally { m.close(); }
 });
-for (const [status, reapply] of [[412], [422], [200], [412, true]]) await test(reapply
+for (const [status, reapply] of [[412], [422], [200], [404], [412, true]]) await test(reapply
   ? 'two writers: the host re-applies only after Mine, using the conflict read and the second writer’s revision'
   : 'HTTP ' + status + ' keeps the draft through quit without retrying the write', async () => {
   const { createRequire } = await import('node:module');
@@ -699,6 +699,7 @@ for (const [status, reapply] of [[412], [422], [200], [412, true]]) await test(r
     }
     const serverRev = reapply ? 1 + posts.length : 1;
     if (url.includes('/source?')) {
+      if (status === 404) return new Response('', { status: 404 });
       const hash = ++pulls === 1 ? 'a' : 'b';
       return new Response('BPML', { headers: { 'x-paper-rev': String(serverRev), 'x-bpml-view': hash.repeat(64) } });
     }
@@ -732,7 +733,7 @@ for (const [status, reapply] of [[412], [422], [200], [412, true]]) await test(r
       assert.match(m.host.querySelector('#conflict').textContent, /unsaved edits are still on screen/i);
       assert.match(notices[0], /review/i);
     } else {
-      assert.match(m.host.querySelector('#conflict').textContent, status === 422 ? /hidden content/i : /did not acknowledge/i);
+      assert.match(m.host.querySelector('#conflict').textContent, status === 422 ? /hidden content/i : status === 404 ? /cannot verify/i : /did not acknowledge/i);
       assert.deepEqual(retained[0].snapshot.blocks, draft);
     }
     assert.deepEqual(canvas.acknowledgements, []);
@@ -752,6 +753,7 @@ for (const [status, reapply] of [[412], [422], [200], [412, true]]) await test(r
     }
     assert.deepEqual((await m.controller.settle({ timeoutMs: 0 })).kept, true);
     assert.deepEqual(retained.at(-1).snapshot.blocks, draft);
+    if (status === 404) { assert.deepEqual(posts, []); return; }
     assert.equal(posts.length, 1);
     assert.equal(posts[0].bpmlView, 'a'.repeat(64));
   } finally { m.close(); globalThis.fetch = originalFetch; }

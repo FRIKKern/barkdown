@@ -34,13 +34,14 @@ test('CLI preserves search arguments and pipes only explicit bodies; Paper renam
   await assert.rejects(module.exports.cliPatchTitle('note', title, ['-s', 'https://fixture.invalid']), /No title was saved/);
   assert.equal(calls.length, 0);
   await module.exports.cliSearch(title);
-  await module.exports.cliApplyOps('note', [{ op: 'append-block' }], 3);
+  const view = { id: 'note', rev: 3, bpmlView: 'b'.repeat(64) };
+  await module.exports.cliApplyOps('note', [{ op: 'append-block' }], 3, [], view);
   assert.equal(calls.length, 2);
   for (const call of calls) { assert.equal(call.command, 'bp'); assert.equal(call.options.shell, false); }
   assert(calls[0].args.includes('title*=' + title));
   assert.equal(calls[0].options.stdio[0], 'ignore');
   assert.equal(calls[1].options.stdio[0], 'pipe');
-  assert.deepEqual(JSON.parse(calls[1].input), { ifRev: 3, ops: [{ op: 'append-block' }] });
+  assert.deepEqual(JSON.parse(calls[1].input), { ifRev: 3, bpmlView: view.bpmlView, ops: [{ op: 'append-block' }] });
 });
 const papers = n => Array.from({ length: n }, (_, i) => ({ _id: `paper-${i}`, title: `Paper ${i}`, _updatedAt: new Date(1700000000000 + i * 1000).toISOString() }));
 function page(all, limit, offset) {
