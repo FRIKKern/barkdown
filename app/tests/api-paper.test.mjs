@@ -23,7 +23,7 @@ const server = http.createServer(async (req, res) => {
   if (req.url.startsWith('/v1/data/query/owned/')) return res.end(JSON.stringify({ documents: [paper] }));
   if (req.url.startsWith('/v1/data/search/owned?')) return res.end(JSON.stringify({ documents: [paper] }));
   if (req.url.startsWith('/v1/data/doc/owned/paper/same')) return res.end(JSON.stringify(paper));
-  if (req.url === '/v1/plugins/bulldocs/papers/same/ops') {
+  if (req.url === '/v1/plugins/bulldocs/papers/same/ops?dataset=owned') {
     let body = ''; for await (const part of req) body += part;
     const input = JSON.parse(body);
     if (input.ifRev !== paper.rev) { res.writeHead(412); return res.end(JSON.stringify({ error: { message: 'Stale revision' } })); }

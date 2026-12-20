@@ -197,6 +197,13 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     if (refuse && (!refuse.match || refuse.match.test(url.pathname)) && refuse.after-- <= 0) { const r = refuse; refuse = null; return send(r.status, { error: { code: r.code, reason: r.code, message: 'refused' } }); }
     if (req.headers.authorization !== 'Bearer ' + token) return send(401, { error: { code: 'unauthorized' } });
     let m;
+    if (req.method === 'GET' && (m = url.pathname.match(/^\/w\/([^/]+)\/p\/([^/]+)\/papers\/([^/]+)\/source$/))) {
+      if (m[1] !== workspace || m[2] !== project) return send(403, {});
+      const doc = docs.get(key('paper', decodeURIComponent(m[3])));
+      if (!doc || url.searchParams.get('format') !== 'bpml' || url.searchParams.get('dataset') !== dataset) return send(404, {});
+      res.writeHead(200, { 'x-paper-rev': String(doc.rev), 'x-bpml-view': (projectId === 'local' ? 'a' : 'b').repeat(64) });
+      return res.end('BPML fixture');
+    }
     if (req.method === 'GET' && mediaFile) {
       const [, ws, proj, rawPath] = mediaFile;
       const filePath = decodeURIComponent(rawPath);

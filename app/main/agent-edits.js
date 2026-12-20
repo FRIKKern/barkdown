@@ -46,7 +46,7 @@ function remote(config) {
   const notes = require('./draft-notes').ownedDraftNotes(store, config);
   return {
     get: slug => notes && slug.startsWith('drafts.') ? notes.read(slug) : config.viaCli ? barkpark.cliGetPaper(slug, config.cliRouting) : barkpark.getPaper(config, slug),
-    apply: (slug, ops, rev) => notes && slug.startsWith('drafts.') ? notes.apply(slug, ops, rev) : config.viaCli ? barkpark.cliApplyOps(slug, ops, rev, config.cliRouting) : barkpark.applyOps(config, slug, ops, rev),
+    apply: (slug, ops, rev, view) => notes && slug.startsWith('drafts.') ? notes.apply(slug, ops, rev, view) : config.viaCli ? barkpark.cliApplyOps(slug, ops, rev, config.cliRouting, view) : barkpark.applyOps(config, slug, ops, rev, view),
   };
 }
 function validate(input, blocks) {
@@ -61,7 +61,7 @@ async function apply(input, config, persist) {
   const { id, baseRev } = input;
   config = config && structuredClone(config);
   const paperOwner = id.startsWith('bp:') ? ownership.identify(config, { create: true }) : undefined;
-  let before, afterRev;
+  let before, afterRev, view;
   if (id.startsWith('bp:')) {
     const api = remote(config), slug = id.slice(3);
     before = await api.get(slug);
@@ -83,7 +83,10 @@ async function apply(input, config, persist) {
         for (const block of added.slice(1)) { ops.push({ op: 'insert-after', afterId, block }); afterId = block.id; }
       }
     }
-    const result = await api.apply(slug, ops, baseRev);
+    // The guard read above builds ops. It cannot replace the view that the
+    // assistant saw when it chose the edit, even at an identical revision.
+    const result = await api.apply(slug, ops, baseRev, input.view);
+    view = result.view;
     if (!Number.isFinite(result.rev)) throw new Error('Server did not acknowledge a revision; read the paper before retrying.');
     afterRev = result.rev;
   } else {
@@ -103,7 +106,7 @@ async function apply(input, config, persist) {
   }
   const receipt = { id: crypto.randomUUID(), documentId: id, ...(paperOwner ? { paperOwner } : {}), beforeRev: before.rev, afterRev, mode: input.mode, blockIndex: input.blockIndex, summary: input.summary, at: new Date().toISOString(), before: id.startsWith('bp:') ? { blocks: before.blocks } : { content: before.content, title: before.title } };
   persist(receipt);
-  return receipt;
+  return view ? { ...receipt, view } : receipt;
 }
 async function applyTable(input, config, persist) {
   if (typeof input.id !== 'string' || !input.id.startsWith('bp:')) throw refused('Structured table edits require a Barkpark paper.');
@@ -115,12 +118,12 @@ async function applyTable(input, config, persist) {
   if (typeof input.blockId !== 'string' || !input.blockId || matches.length !== 1) throw refused('Table identity no longer resolves uniquely. Read it again.');
   const { block, index } = matches[0];
   const patch = unsent(() => require('../shared/table-edits').tablePatch(block, input.cells));
-  const result = await api.apply(slug, [{ op: 'patch-block', id: block.id, patch }], input.baseRev);
+  const result = await api.apply(slug, [{ op: 'patch-block', id: block.id, patch }], input.baseRev, input.view);
   if (!Number.isFinite(result.rev)) throw new Error('Server did not acknowledge a revision; read the paper before retrying.');
   const receipt = { id: crypto.randomUUID(), documentId: input.id, beforeRev: before.rev, afterRev: result.rev, mode: 'replace_block', blockIndex: index, blockId: block.id, summary: input.summary || 'Edited table cells', at: new Date().toISOString(), before: { blocks: before.blocks } };
   receipt.paperOwner = paperOwner;
   persist(receipt);
-  return receipt;
+  return result.view ? { ...receipt, view: result.view } : receipt;
 }
 async function undo(id, editId, config, persist) {
   config = config && structuredClone(config);
@@ -134,7 +137,7 @@ async function undo(id, editId, config, persist) {
     const api = remote(config), slug = id.slice(3), current = await api.get(slug);
     guard(current.rev, edit.afterRev);
     const ops = require('./paper-edit-ops').restoreBlocks(current.blocks, edit.before.blocks);
-    result = await api.apply(slug, ops, current.rev);
+    result = await api.apply(slug, ops, current.rev, current.view);
     if (!Number.isSafeInteger(result.rev) || result.rev < current.rev) throw new Error('Undo was not acknowledged. Read the paper before retrying.');
   } else {
     documents.reload(id);

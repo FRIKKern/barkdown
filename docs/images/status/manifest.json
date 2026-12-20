@@ -49,6 +49,26 @@
       "commit": "589e837354b9b9713ef4dfa901f65c621491264d",
       "reason": "Main-process-only parseDiff hunk line-count fix in app/main/git.js; no renderer or visual change",
       "date": "2026-12-18"
+    },
+    {
+      "commit": "cf87cf6ebb7baf09c8f4546a0e240c159a23ed9a",
+      "reason": "Paper view headers, save receipts and draft protection run in app/main. They reuse the existing conflict UI and add a native notification outside the captured screens. No renderer or shared changes.",
+      "date": "2026-12-20"
+    },
+    {
+      "commit": "4efc85c9718b4f9b7549b63a2d288b41f12b079d",
+      "reason": "Paper source routing, CLI and sync writes, and conflict bindings run in app/main and reuse the existing editor controls. No renderer or shared changes.",
+      "date": "2026-12-20"
+    },
+    {
+      "commit": "4a5b32406667af6d8c0f11dc43d2c80af1d3c0a1",
+      "reason": "Direct Paper connections retain their tenant and verify unresolved project links in app/main. No renderer, shared code or screenshot content changed.",
+      "date": "2026-12-20"
+    },
+    {
+      "commit": "75ba76e427c8d00f0c6ee5ae9645c618d516e2fa",
+      "reason": "Paper row verification on read and receipt refresh is confined to app/main. Existing editor controls and rendering are unchanged.",
+      "date": "2026-12-20"
     }
   ]
 }

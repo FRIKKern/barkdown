@@ -30,6 +30,7 @@
 //   the sync. That document is held as `write_refused` with the server's code,
 //   so it stays visible, and the rest of the page goes on (slice 4, #7).
 const crypto = require('node:crypto');
+const paperView = require('./paper-view');
 
 // Version 2: one opaque cursor per feed. Version 1 kept decimal checkpoints (read below).
 const VERSION = 2;
@@ -58,15 +59,23 @@ function scopeOf(options, label) {
 
 // One JSON request. Errors carry status and server code only: never the token
 // or a response body that might echo request data.
-async function requestJson(fetchImpl, scope, token, method, route, body, extraHeaders = {}) {
+async function requestJson(fetchImpl, scope, token, method, route, body, extraHeaders = {}, { viewHeaders = false, requireJson = false } = {}) {
   let response;
   try {
     response = await fetchImpl(scope.server + route, {
-      method, redirect: 'error', signal: AbortSignal.timeout(30000),
-      headers: { accept: 'application/json', authorization: 'Bearer ' + token, 'cache-control': 'no-cache', ...(body ? { 'content-type': 'application/json' } : {}), ...extraHeaders },
+      method, redirect: 'error', signal: AbortSignal.timeout(viewHeaders ? 4000 : 30000),
+      headers: { accept: viewHeaders ? '*/*' : 'application/json', authorization: 'Bearer ' + token, 'cache-control': 'no-cache', ...(body ? { 'content-type': 'application/json' } : {}), ...extraHeaders },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   } catch (error) { fail('transport', 'Barkpark could not be reached', { cause: error.name }); }
+  if (viewHeaders) {
+    await response.body?.cancel();
+    return response.status === 200 ? response.headers : null;
+  }
+  if (requireJson && response.ok && !paperView.jsonResponse(response)) {
+    await response.body?.cancel();
+    fail('invalid_response', 'Barkpark returned no JSON');
+  }
   let data = null;
   try { const text = await response.text(); data = text ? JSON.parse(text) : null; } catch { data = null; }
   if (!response.ok) {
@@ -146,8 +155,8 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
     // that this runtime lacks, so it is registered as the cloud holds it.
     async write(doc, { tagSource } = {}) {
       if (doc._type === PAPER && !String(doc._id).startsWith('drafts.')) {
-        const current = await target.getDocument(PAPER, doc._id);
-        return current ? void await papers().edit(current, doc, null, { tagSource }) : papers().create(doc._id, doc, { tagSource });
+        const { current, view } = await papers().readForEdit(doc._id);
+        return current ? void await papers().edit(current, doc, null, { tagSource, view }) : papers().create(doc._id, doc, { tagSource });
       }
       if (doc._type === TAG) { await owned(); return void await requestJson(fetchImpl, scope, token, 'POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations: tagMutations(doc) }); }
       const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]);
@@ -281,7 +290,7 @@ const keyOf = change => JSON.stringify([change.type, change.doc_id]);
 // 409 (a draft twin, an id taken) or 422 (validation, a publish wall).
 const REFUSED_WRITE = new Set([409, 422]);
 // A write sync itself cannot express for this document (`sync_unwritable`, sync-paper.js) is held the same way.
-const isRefusedWrite = error => (error?.code === 'sync_http' && REFUSED_WRITE.has(error.status)) || error?.code === 'sync_unwritable';
+const isRefusedWrite = error => error?.paperViewConflict || (error?.code === 'sync_http' && REFUSED_WRITE.has(error.status)) || error?.code === 'sync_unwritable';
 const refusal = error => ({ status: error.status, serverCode: error.serverCode ?? null });
 
 async function applyChange(change, state, cloud, local, tally, bases) {

@@ -26,8 +26,21 @@ const profileId = '11111111-2222-4333-8444-555555555555';
 const papers = '/v1/plugins/bulldocs/papers';
 const scope = '/w/team/p/books';
 const hold = '/v1/admin/write-admission';
-const response = ({ body, status, type }) => [body, status, type];
+const response = ({ body, status, type, headers }) => [body, status, type, headers];
 const ops = [{ op: 'remove-block', id: 'p' }];
+
+const source = (id, reply) => [`GET ${scope}/papers/${id}/source`, ...response(reply)];
+const digest = reply => createHash('sha256').update(reply.body).digest('hex');
+const paperScope = { workspace: 'team', project: 'books' };
+const readPaper = (bpml = replies.paperSource, row = replies.paper) => [
+  source('field', bpml),
+  ['GET /v1/data/doc/production/paper/field', row],
+  [`GET ${scope}/v1/data/doc/production/paper/field`, row],
+];
+const readDraft = (bpml = replies.draftSource, row = replies.draft, status = 200) => [
+  source('drafts.field', bpml),
+  ['GET /v1/data/doc/production/paper/drafts.field', row, status],
+];
 
 function folder(t) {
   const dir = tempFolder('barkdown-contract-');
@@ -46,14 +59,25 @@ function replay(t, ...steps) {
   t.mock.method(globalThis, 'fetch', async (input, init = {}) => {
     const url = new URL(input);
     const step = steps[calls.length];
-    calls.push({ route: `${init.method || 'GET'} ${url.pathname}`, origin: url.origin, query: url.searchParams, body: init.body });
-    if (!step) throw new Error('Unexpected request to ' + url.pathname);
-    const [, body, status = 200, type = 'application/json'] = step;
-    return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': type } });
+    const route = `${init.method || 'GET'} ${url.pathname}`;
+    calls.push({ route, origin: url.origin, query: url.searchParams, body: init.body,
+      authenticated: new Headers(init.headers).get('authorization') === 'Bearer ' + config.token });
+    if (!step || step[0] !== route) throw new Error('Unexpected request to ' + url.pathname);
+    const [, body, status = 200, type = 'application/json', headers] = step;
+    return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': type, ...headers } });
   });
   t.after(() => {
     assert.deepEqual(calls.map(c => c.route), steps.map(([route]) => route));
     assert.ok(calls.every(c => c.origin === config.server));
+    for (const call of calls) {
+      if (call.route.endsWith('/source')) {
+        assert.ok(call.authenticated);
+        assert.deepEqual([...call.query].sort(), [['dataset', 'production'], ['format', 'bpml'], ['perspective', 'raw']]);
+      }
+      if (call.route === 'GET /v1/data/doc/production/paper/drafts.field') {
+        assert.equal(call.query.get('perspective'), 'drafts');
+      }
+    }
   });
   return calls;
 }
@@ -61,7 +85,7 @@ function replay(t, ...steps) {
 test('catalog, paper and discovery keep identity, both revisions and the serverâ€™s search evidence', async t => {
   const calls = replay(t,
     ['GET /v1/data/query/production/paper', replies.catalog],
-    ['GET /v1/data/doc/production/paper/field', replies.paper],
+    ...readPaper(),
     ['GET /v1/data/search/production', replies.search],
     ['GET /v1/data/backlinks/production/field', replies.backlinks],
     ['GET /v1/data/related/production/field', replies.related],
@@ -69,7 +93,9 @@ test('catalog, paper and discovery keep identity, both revisions and the serverâ
   assert.deepEqual((await barkpark.listAllPapers(config)).map(p => [p.id, p.title]), [['field', 'Field notes']]);
   assert.equal(calls[0].query.get('perspective'), 'published');
   const paper = await barkpark.getPaper(config, 'field');
-  assert.equal(calls[1].query.get('perspective'), 'raw');
+  assert.equal(calls[2].query.get('perspective'), 'raw');
+  assert.equal(calls[3].query.get('perspective'), 'raw');
+  assert.deepEqual(paper.view, { id: 'field', rev: 3, bpmlView: digest(replies.paperSource), scope: paperScope });
   assert.deepEqual([paper.id, paper.revision, paper.rev, paper.markdown], ['field', 'row-3', 3, 'Birch']);
   assert.deepEqual((await barkpark.search(config, 'Birch')).map(p => [p.id, p.snippet, p.score]), [['field', 'Birch', 2]]);
   assert.deepEqual((await barkpark.backlinks(config, 'field')).map(p => p.id), ['index']);
@@ -77,21 +103,38 @@ test('catalog, paper and discovery keep identity, both revisions and the serverâ
   assert.deepEqual((await barkpark.history(config, 'field')).map(r => [r.rev, r.actor]), [['row-3', 'editor']]);
 });
 
-test('Bulldocs uses flat routes and carries the revision fence, including on a refusal', async t => {
+test('Bulldocs sends the verified view on flat ops and refreshes it before the next write', async t => {
+  const edit = `POST ${papers}/field/ops`;
   const calls = replay(t,
-    [`POST ${papers}/field/ops`, ...response(replies.ops)],
-    [`POST ${papers}/field/ops`, replies.conflict, 412],
+    ...readPaper(),
+    [edit, ...response(replies.ops)],
+    ...readPaper(replies.savedSource, replies.savedPaper),
+    [edit, replies.conflict, 412],
     [`POST ${papers}`, replies.created, 201],
     [`POST ${papers}/field/proposals`, replies.missing, 404],
     [`POST ${papers}/field/create`, replies.created, 201]);
-  assert.deepEqual(await barkpark.applyOps(config, 'field', ops, 3), { ok: true, rev: 4, opCount: 1, unchanged: false });
-  await assert.rejects(barkpark.applyOps(config, 'field', ops, 3), { status: 412, code: 'precondition_failed' });
-  for (const call of calls) assert.deepEqual(JSON.parse(call.body), { ifRev: 3, ops });
+  const paper = await barkpark.getPaper(config, 'field');
+  const saved = await barkpark.applyOps(config, 'field', ops, paper.rev, paper.view);
+  assert.deepEqual(saved, { ok: true, rev: 4, opCount: 1, unchanged: false,
+    view: { id: 'field', rev: 4, bpmlView: digest(replies.savedSource), scope: paperScope } });
+  await assert.rejects(barkpark.applyOps(config, 'field', ops, saved.rev, saved.view), { status: 412, code: 'precondition_failed' });
+  assert.deepEqual(calls.filter(c => c.route === edit).map(c => JSON.parse(c.body)), [
+    { ifRev: 3, bpmlView: digest(replies.paperSource), ops },
+    { ifRev: 4, bpmlView: digest(replies.savedSource), ops },
+  ]);
   assert.deepEqual(await barkpark.publish(config, { slug: 'field' }), { ok: true, slug: 'field', rev: '1' });
   // Exported adapter only. No current caller or assumed success shape for proposals.
   await assert.rejects(barkpark.propose(config, 'field', {}), { status: 404, code: 'not_found' });
   await cloudTarget(config).papers.create('field', { title: 'Field notes', blocks: [] });
-  assert.equal(JSON.parse(calls[4].body).dataset, 'production');
+  assert.equal(JSON.parse(calls.at(-1).body).dataset, 'production');
+});
+
+test('an HTML 200 cannot acknowledge a direct Paper edit', async t => {
+  const calls = replay(t, ...readPaper(), [`POST ${papers}/field/ops`, replies.html, 200, 'text/html']);
+  const paper = await barkpark.getPaper(config, 'field');
+  await assert.rejects(barkpark.applyOps(config, 'field', ops, paper.rev, paper.view),
+    { code: 'paper_save_unconfirmed', message: /did not acknowledge a valid Paper revision/ });
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { ifRev: 3, bpmlView: digest(replies.paperSource), ops });
 });
 
 test('transport probe only: a missing legacy Paperflow alias cannot acknowledge an edit', async t => {
@@ -106,31 +149,38 @@ test('draft writes refuse missing, renamed, stale and non-JSON revisions without
   const edit = `POST ${papers}/drafts.field/ops`;
   const invalid = [[edit, { ok: true }], [edit, { revision: 4 }], [edit, { rev: 2 }],
     [edit, { version: 2, result: { rev: 4 } }], [edit, replies.html, 200, 'text/html']];
-  replay(t, [edit, ...response(replies.ops)], ...invalid);
+  const calls = replay(t, ...readDraft(), [edit, ...response(replies.ops)], source('drafts.field', replies.savedSource), ...invalid);
   const notes = createDraftNotes(library(t));
-  const apply = () => notes.apply('drafts.field', ops, 3);
-  assert.equal((await apply()).rev, 4);
-  for (const [, body] of invalid) await assert.rejects(apply(), /did not acknowledge a valid Paper revision/, JSON.stringify(body));
+  const draft = await notes.read('drafts.field');
+  const saved = await notes.apply('drafts.field', ops, draft.rev, draft.view);
+  assert.equal(saved.rev, 4);
+  assert.deepEqual(saved.view, { id: 'drafts.field', rev: 4, bpmlView: digest(replies.savedSource) });
+  for (const [, body] of invalid) await assert.rejects(notes.apply('drafts.field', ops, saved.rev, saved.view),
+    { code: 'paper_save_unconfirmed', message: /did not acknowledge a valid Paper revision/ }, JSON.stringify(body));
+  assert.deepEqual(calls.filter(c => c.route === edit).map(c => JSON.parse(c.body)), [
+    { ifRev: 3, bpmlView: digest(replies.draftSource), ops },
+    ...invalid.map(() => ({ ifRev: 4, bpmlView: digest(replies.savedSource), ops })),
+  ]);
 });
 
 test('older catalogs and substitute draft identities are refused before a write', async t => {
   replay(t, ['GET /v1/data/query/production/paper', { documents: [] }],
-    ['GET /v1/data/doc/production/paper/drafts.field', replies.paper]);
+    ...readDraft(replies.draftSource, replies.paper));
   await assert.rejects(barkpark.listAllPapers(config), { code: 'catalog_incomplete' });
   await assert.rejects(createDraftNotes(library(t)).read('drafts.field'), /exact draft note/);
 });
 
 test('an HTML delete receipt keeps the snapshot until matching history proves deletion, without replay', async t => {
-  const read = 'GET /v1/data/doc/production/paper/drafts.field';
+  const missing = readDraft({ body: replies.missing, status: 404 }, replies.missing, 404);
   const history = 'GET /v1/data/history/production/paper/drafts.field';
-  const calls = replay(t, [read, replies.draft], ['POST /v1/data/mutate/production', replies.html, 200, 'text/html'],
-    [read, replies.missing, 404], [history, { revisions: [] }],
-    [read, replies.missing, 404], [history, replies.deletions], ['GET /v1/data/revision/production/d3', replies.detail]);
+  const calls = replay(t, ...readDraft(), ['POST /v1/data/mutate/production', replies.html, 200, 'text/html'],
+    ...missing, [history, { revisions: [] }],
+    ...missing, [history, replies.deletions], ['GET /v1/data/revision/production/d3', replies.detail]);
   const options = library(t);
   const deletions = createPaperDeletions(options);
   const receipt = await deletions.remove('drafts.field', 'draft-3');
   assert.equal(receipt.status, 'sent');
-  assert.equal(JSON.parse(calls[1].body).mutations[0].deleteExactDraft.ifRevisionID, 'draft-3');
+  assert.equal(JSON.parse(calls[2].body).mutations[0].deleteExactDraft.ifRevisionID, 'draft-3');
   const snapshot = () => options.store.readJson(`paper-deletions/${receipt.key}.json`).snapshot;
   assert.deepEqual(snapshot(), replies.draft.result);
   assert.equal((await createPaperDeletions(options).reconcile(receipt.key)).status, 'deleted');

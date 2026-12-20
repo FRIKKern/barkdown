@@ -165,12 +165,13 @@ const ALLOWED = [
   ['app/tests/paper-shot.mjs', '2d577f9f692582e2', GUARDED], // line 23
   ['app/tests/paper-structured-table.live.mjs', 'b34daec4803e5417', GUARDED], // line 35
   ['app/tests/paper-upload-history.live.mjs', 'b34daec4803e5417', GUARDED], // line 31
+  ['app/tests/paper-view.test.mjs', 'e9c545917e7ef9d3', UNIT], // line 254
   ['app/tests/portabledoc.test.mjs', 'be1694d4448c6047', UNIT], // line 74
   ['app/tests/profile-runtime.test.mjs', '0d5b35bcb1e36d3e', UNIT], // line 40
   ['app/tests/run-ownership.test.mjs', '22a08c59accc28d6', UNIT], // line 95
   ['app/tests/status-shots.mjs', '217727e1869ef9ec', GUARDED], // line 68
 ];
-const ALLOWED_COUNT = 37;
+const ALLOWED_COUNT = 38;
 const allowedKey = ({ name, hash }) => `${name}\n${hash}`;
 const allowed = new Map(ALLOWED.map(([name, hash, reason]) => [`${name}\n${hash}`, reason]));
 // Findings the allow list does not admit: unlisted lines, and every copy past the first of a listed line.

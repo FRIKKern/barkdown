@@ -12,13 +12,14 @@ Count a method and path template once, ignoring query parameters. A workspace pr
 `B = /v1/plugins/bulldocs/papers` and `A = /v1/admin/write-admission`.
 Module names refer to [app/main](../../main).
 
-At `3f94b5c`, 29 of these 33 routes already had client tests with injected responses
+At `3f94b5c`, 29 of the original 33 routes already had client tests with injected responses
 or local HTTP fakes. The four additions are backlinks, related, publish and proposals.
 The last one is an exported adapter with no desktop caller found, covered on refusal only.
 Excluding it, coverage of called routes goes from 29 to 32. The existing tests include
 `api-paper`, `paper-catalog`, `draft-notes`, `paper-deletions`, `sync-{pull,push,paper,media}`,
 `media-upload`, `migration-{staging,media}`, `upstream-admission` and `canvas-bundle`.
-The new suite replays all 33 in memory. It does not establish what a running server returns.
+The suite now replays 34 routes in memory, including the scoped BPML source. It does not
+establish what a running server returns.
 
 ## Flat data and Bulldocs routes (12)
 
@@ -37,17 +38,18 @@ can silently become empty lists. Catalog, draft and migration paths have stricte
 | GET `/v1/data/revision/D/:revision` | `paper-deletions` checks `revision` against the retained identity, title, action, revision and blocks. |
 | POST `/v1/data/mutate/D` | `draft-notes` reads back the exact create. `paper-deletions` needs one matching `results[].document` or reconciles from history. `migration-switch` checks status only for tag setup. |
 | POST `B` | `barkpark.publish` passes the response through. Conversion in the Paper tab reloads on resolution. |
-| POST `B/:slug/ops` | `barkpark.applyOps` reads `rev`, optional `unchanged` and `op_count`. `draft-notes` requires a safe integer at least as new as `ifRev`. `sync-paper` requires successful JSON. A 412 is a conflict. |
+| POST `B/:slug/ops` | The batch carries `ifRev`, `ops` and the matching `bpmlView` when available. Direct and draft writes require JSON with a safe integer `rev` at least as new as `ifRev`, with optional `unchanged` and `op_count`. `sync-paper` also requires successful JSON. A missing receipt fingerprint triggers a fresh read. A 412 is a conflict. |
 | POST `B/:slug/create` | `sync-paper` expects successful JSON. `migration-staging` matches 201 `slug` and `rev` to readback, or reconciles 409 `paper_exists`. |
 | POST `B/:slug/proposals` | `barkpark.propose` passes replies through. The test checks propagation of 404 and the error code without assuming a success schema. |
 
-## Workspace data routes (6)
+## Workspace data routes (7)
 
 | Method and path | Consumer and expected reply |
 | --- | --- |
+| GET `W/papers/:slug/source` | `paper-view` requests `format=bpml`, `perspective=raw` and `dataset=D` with Bearer authentication. `x-paper-rev` binds `x-bpml-view` (lowercase SHA-256 of the response bytes) to the revision. |
 | GET `W/v1/data/changes/D` | `sync-pull` and `sync-push` need `changes`, opaque string cursor and boolean `has_more`. Entries carry doc_id, type, deleted, cursor and optional rev/project_id. `sync-service` also probes this route. |
 | GET `W/v1/data/query/D/:type` | `sync-pull` indexes published `result.documents` by _type, _id and _rev and follows hasMore. |
-| GET `W/v1/data/doc/D/:type/:id` | `sync-pull` accepts bare or result with matching _id and _type. A 404 or different identity yields null. |
+| GET `W/v1/data/doc/D/:type/:id` | `sync-pull` accepts bare or result with matching _id and _type. A 404 or different identity yields null. `barkpark.getPaper` verifies the scoped row against the flat read before attaching a fingerprint. |
 | GET `W/v1/data/history/D/:type/:id` | `sync-push` requires revisions with id, action, content, optional rev, boolean has_more and an advancing next_since_rev when paged. |
 | POST `W/v1/data/mutate/D` | `sync-paper` and `sync-pull` register tags by creating a draft and publishing. They expect successful JSON. |
 | POST `W/v2021-06-07/data/mutate/D` | `sync-push` requests documents and looks for the matching `results[].document._rev`. `sync-pull` and `sync-paper` use the exact-ID route without returned documents. |
@@ -78,10 +80,8 @@ can silently become empty lists. Catalog, draft and migration paths have stricte
 - The URL versions above are pinned in the tests. The server build in `status.json` is informational.
   There is no common response-version check. A changed fixture version fails the expectation,
   while the client can still accept unfamiliar versions or ignore a version field.
-- **False acknowledgement.** If fetch resolves to `new Response('<html>Sign in</html>')`,
-  direct `barkpark.applyOps` reports `ok: true` with `rev: null`. The Paper tab can acknowledge
-  the batch before readback. The same response gives a successful zero-paper connection test
-  and an empty search. The draft path refuses this response. See the PR for the offline reproduction.
+- Direct and draft edits reject HTML with HTTP 200 as `paper_save_unconfirmed`.
+  An HTML response can still yield a successful zero-paper connection test or an empty search.
 - `agent` reads arbitrary pages as text or HTML. `main` extracts a title or null and passes fetch
   to the blocker for prebuilt data. `browser-tools` and the website tab navigate user URLs.
   `note-export` can read external image bytes. These URLs depend on content or a library.

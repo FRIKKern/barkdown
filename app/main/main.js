@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu, session, clipboard, powerMonitor } = require('electron');
+const { app, Notification, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu, session, clipboard, powerMonitor } = require('electron');
 // First: decides once whether the CLI is fenced and drops the dev opt-in from this process's command line.
 const { relaunchArgs } = require('./cli-spawn');
 const path = require('path');
@@ -30,6 +30,10 @@ const paperNavigation = require('./paper-navigation').createPaperNavigation(stor
 const paperConnection = require('./paper-connection').createPaperConnection({
   config: () => ({ ...barkparkConfig(), connectionOwner: [store.dir(), profileService?.view()?.profileId || null, readSettings().barkpark.local?.enabled ? readSettings().barkpark.local : null] }),
   cliScope: c => barkpark.cliScope(c),
+  notify: body => {
+    // Never hold a save or a quit behind a modal dialog.
+    try { new Notification({ title: 'Barkdown · Paper', body }).show(); } catch { console.warn(body); }
+  },
 });
 let localTransition = Promise.resolve(), localStartupError = null;
 const claudeProvider = require('./providers/claude');
@@ -152,7 +156,7 @@ function writeSettings(settings) {
 }
 function encrypt(value) { if (!value) return null; credentialDurability.assertReady(); return safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(value).toString('base64') : 'plain:' + Buffer.from(value).toString('base64'); }
 function decrypt(value) { if (!value) return ''; try { if (value.startsWith('enc:')) return safeStorage.decryptString(Buffer.from(value.slice(4), 'base64')); if (value.startsWith('plain:')) return Buffer.from(value.slice(6), 'base64').toString('utf8'); } catch (error) { console.warn('settings: could not decrypt', error.message); } return ''; }
-function catalogSettingsKey(b) { return JSON.stringify([b.enabled, b.server, b.tokenEncrypted, b.dataset, b.viaCli, b.local?.enabled, b.local?.source, b.local?.port, b.local?.pgPort]); }
+function catalogSettingsKey(b) { return JSON.stringify([b.enabled, b.server, b.tokenEncrypted, b.dataset, b.workspace, b.project, b.viaCli, b.local?.enabled, b.local?.source, b.local?.port, b.local?.pgPort]); }
 function paperOrigin(config) {
   return require('./paper-origin').catalogOrigin(config, profileService && readSettings().barkpark.local?.enabled ? { profileId: profileService.view().profileId, connectionProfileId: profileConnectionOwner, connection: profileConnection } : null);
 }
@@ -215,8 +219,8 @@ function barkparkConfig() {
     if (!profileConnection) throw new Error('Profile runtime is not ready');
     return { ...profileConnection, enabled: b.enabled, writes: b.writes };
   }
-  if (b.local?.enabled) return { server: `http://127.0.0.1:${b.local.port}`, token: localSecrets().token, dataset: 'production', writes: b.writes, viaCli: false, enabled: b.enabled };
-  return { server: b.server, token: decrypt(b.tokenEncrypted), dataset: b.dataset, writes: b.writes, viaCli: b.viaCli, enabled: b.enabled };
+  if (b.local?.enabled) return { server: `http://127.0.0.1:${b.local.port}`, token: localSecrets().token, workspace: 'default', project: 'default', dataset: 'production', writes: b.writes, viaCli: false, enabled: b.enabled };
+  return { server: b.server, token: decrypt(b.tokenEncrypted), workspace: b.workspace, project: b.project, dataset: b.dataset, writes: b.writes, viaCli: b.viaCli, enabled: b.enabled };
 }
 // Why there is no Barkpark connection, in words the person and the agent can act on (issue #72).
 function barkparkReason(settings) {
@@ -610,6 +614,17 @@ function registerIpc() {
         if (config.enabled) { validateLocal(config); if (profileService) rememberRuntime(config.source); }
         s.barkpark.local = config;
       }
+      // Never carry a previous tenant across a connection change, or
+      // combine a partial settings update with the other tenant's project.
+      if (b.workspace !== undefined || b.project !== undefined || b.token !== undefined ||
+          ['server', 'dataset', 'viaCli'].some(key => b[key] != null && b[key] !== s.barkpark[key])) {
+        delete s.barkpark.workspace;
+        delete s.barkpark.project;
+        if (require('./paper-view').scoped(b)) {
+          s.barkpark.workspace = b.workspace;
+          s.barkpark.project = b.project;
+        }
+      }
       if (b.enabled != null) s.barkpark.enabled = b.enabled;
       if (b.server != null) s.barkpark.server = b.server;
       if (b.dataset != null) s.barkpark.dataset = b.dataset;
@@ -823,7 +838,7 @@ function registerIpc() {
   // The control surface's `note edit` (C095): the assistants' edit path, with its revision check and Undo receipt.
   handle('docs:applyEdit', ({ id, mode, markdown, summary, baseRev, binding }) => {
     if (!String(id || '').startsWith('bp:') || !['append', 'replace'].includes(mode)) throw new Error('A Paper note and an edit mode (append or replace) are required.');
-    return paperConnection.write(binding, c => require('./agent-edits').apply({ id, mode, markdown: String(markdown || ''), summary: String(summary || 'Edited from the command line'), baseRev }, c));
+    return paperConnection.write(binding, (c, view) => require('./agent-edits').apply({ id, mode, markdown: String(markdown || ''), summary: String(summary || 'Edited from the command line'), baseRev, view }, c));
   });
   handle('docs:list', () => documents.list());
   handle('docs:get', id => documents.get(id));
@@ -837,7 +852,7 @@ function registerIpc() {
   handle('docs:paperProposals', async ({ slug, binding }) => (await paperConnection.read(binding, c => documents.paperProposals(slug, c), true)).value);
   handle('docs:resolvePaperProposal', async ({ slug, proposalId, accept, rev, binding }) => {
     // Refuse a stale connection before taking the retained proposal.
-    const execute = async c => {
+    const execute = async (c, view) => {
       const proposal = documents.takePaperProposal(slug, proposalId, c);
       if (!accept) return { ok: true };
       try {
@@ -846,7 +861,7 @@ function registerIpc() {
         const { appendOps, replaceBlockOps, replaceAllOps } = require('../shared/portabledoc');
         const blocks = current.blocks || [];
         const ops = proposal.mode === 'replace' ? replaceAllOps(blocks, proposal.markdown) : proposal.mode === 'replace_block' && blocks[proposal.blockIndex ?? -1]?.id ? replaceBlockOps(blocks[proposal.blockIndex].id, proposal.markdown) : appendOps(proposal.markdown);
-        const result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting) : await barkpark.applyOps(c, slug, ops, current.rev);
+        const result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting, view) : await barkpark.applyOps(c, slug, ops, current.rev, view);
         return { ok: true, rev: result.rev };
       } catch (error) { documents.addPaperProposal(slug, proposal); throw error; }
     };
@@ -1030,7 +1045,11 @@ function registerIpc() {
   handle('barkpark:backlinks', async value => { const { id, binding } = input(value); return (await paperConnection.read(binding, c => c.viaCli ? barkpark.cliBacklinks(id, c.cliRouting) : barkpark.backlinks(c, id))).value; });
   handle('barkpark:related', async value => { const { id, binding } = input(value); return (await paperConnection.read(binding, c => c.viaCli ? [] : barkpark.related(c, id))).value; });
   handle('barkpark:history', async value => { const { id, binding } = input(value); return (await paperConnection.read(binding, c => c.viaCli ? barkpark.cliHistory(id, c.cliRouting) : barkpark.history(c, id))).value; });
-  handle('barkpark:applyOps', ({ slug, ops, ifRev, binding }) => paperConnection.write(binding, c => slug.startsWith('drafts.') && paperOrigin(c).kind === 'local' ? draftNotes(c).apply(slug, ops, ifRev) : c.viaCli ? barkpark.cliApplyOps(slug, ops, ifRev, c.cliRouting) : barkpark.applyOps(c, slug, ops, ifRev)));
+  handle('barkpark:applyOps', input => paperConnection.save(input, (c, view) => {
+    const { slug, ops, ifRev } = input;
+    if (slug.startsWith('drafts.') && paperOrigin(c).kind === 'local') return draftNotes(c).apply(slug, ops, ifRev, view);
+    return c.viaCli ? barkpark.cliApplyOps(slug, ops, ifRev, c.cliRouting, view) : barkpark.applyOps(c, slug, ops, ifRev, view);
+  }));
   handle('barkpark:uploadMedia', ({ binding, ...payload }) => paperConnection.write(binding, c => barkpark.uploadMedia(c, payload)));
   handle('barkpark:publish', ({ binding, ...payload }) => paperConnection.write(binding, c => c.viaCli ? barkpark.cliPublish(payload, c.cliRouting) : barkpark.publish(c, payload)));
   handle('barkpark:patchTitle', ({ slug, title, binding }) => paperConnection.write(binding, c => barkpark.cliPatchTitle(slug, title, c.cliRouting)));
