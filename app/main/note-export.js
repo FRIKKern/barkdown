@@ -5,6 +5,7 @@
 // writes into an existing folder. Note text is escaped; links keep only http, https and mailto.
 // Electron (dialog, clipboard, the PDF window) is injected by main.js; see main/note-pdf.js.
 const path = require('path');
+const { headingLevel } = require('../shared/markdown');
 const { blocksToText } = require('../shared/portabledoc');
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -113,7 +114,7 @@ function blockMd(block, image) {
   if (!block || typeof block !== 'object') return '';
   switch (block.type) {
     // A Markdown heading is one line: a line break inside it becomes a space, so the rest stays in the heading.
-    case 'heading': return '#'.repeat(Math.min(6, Math.max(1, Number(block.level) || 2))) + ' ' + mdHeadingEnd(inlineMd(inlineOf(block)).replace(/[ \t]*\n[ \t]*/g, ' '));
+    case 'heading': return '#'.repeat(headingLevel(block.level)) + ' ' + mdHeadingEnd(inlineMd(inlineOf(block)).replace(/[ \t]*\n[ \t]*/g, ' '));
     case 'paragraph': case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': {
       const body = inlineMd(inlineOf(block)) || (Array.isArray(block.items) ? mdText(block.items.filter(i => typeof i === 'string').join(' · ')) : '');
       return mdLineStarts(body);
@@ -192,7 +193,7 @@ function tableHtml(block) {
 function blockHtml(block, image) {
   if (!block || typeof block !== 'object') return '';
   switch (block.type) {
-    case 'heading': { const level = Math.min(6, Math.max(1, Number(block.level) || 2)); return `<h${level}>${inlineHtml(inlineOf(block))}</h${level}>`; }
+    case 'heading': { const level = headingLevel(block.level); return `<h${level}>${inlineHtml(inlineOf(block))}</h${level}>`; }
     case 'paragraph': return `<p>${inlineHtml(inlineOf(block))}</p>`;
     case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': return `<p class="${block.type}">${inlineHtml(inlineOf(block)) || escapeHtml(Array.isArray(block.items) ? block.items.filter(i => typeof i === 'string').join(' · ') : '')}</p>`;
     case 'list': return listHtml(block);

@@ -514,6 +514,17 @@ test('a wiki link to a front matter alias points at the aliased note; a title eq
   assert.ok(!json.includes('[['), 'no link stays plain text: ' + json);
 });
 
+test('a Markdown file keeps all six heading levels under its locked title, including marked headings', () => {
+  const root = tempFolder('bd-md-headings-');
+  const source = '# Title\n\n# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### **Five**\n\n###### Six\n';
+  fs.writeFileSync(path.join(root, 'a.md'), source);
+  const plan = planImport([root]), note = plan.notes.find(n => n.kind === 'file');
+  const { blocks } = noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title });
+  assert.equal(blocks[0].locked, true);
+  assert.deepEqual(blocks.map(b => b.level), [1, 1, 2, 3, 4, 5, 6]);
+  assert.equal(toMarkdown(blocks), source);
+});
+
 test('a heading indented by up to three spaces is the note title', () => {
   const { title, body } = titleAndBody('  # Plan\n\ntext', 'x.md');
   assert.equal(title, 'Plan');
