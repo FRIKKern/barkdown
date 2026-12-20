@@ -147,11 +147,6 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       const ops = blocksChanged ? blockOps(from.blocks, to.blocks) : [];
       if (ops === null) unwritable('paper_blocks_without_ids', 'A paper block has no unique id');
       if (!ops.length && !fields.length) return { changed: false };
-      // A mixed native edit must fail before the first (block) write.
-      if (view?.mode === 'blocks' && fields.length && ops.length) {
-        fail('unwritable', 'This Paper view supports only block edits. No changes were saved.',
-          { status: 422, serverCode: 'paper_blocks_only', paperViewConflict: true });
-      }
       if (fields.length && (typeof current._rev !== 'string' || !current._rev)) unwritable('paper_rev_unreadable', 'The paper has no revision to fence on');
       const headers = idempotencyKey ? { 'idempotency-key': idempotencyKey } : {};
       let row = current;

@@ -127,7 +127,7 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
         } else if (entry?.review && view.id === slug) {
           throw Object.assign(new Error('Visible blocks changed. Review the current Paper before editing again.'), { code: 'precondition_failed' });
         }
-        if (!paperView.match(view, slug, ifRev) && !entry?.warned) {
+        if (view?.mode !== 'blocks' && !paperView.match(view, slug, ifRev) && !entry?.warned) {
           notify('No view fingerprint is available. The server may reject changes to existing blocks.');
           if (entry) entry.warned = true;
         }

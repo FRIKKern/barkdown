@@ -201,7 +201,10 @@ async function getPaper(config, id) {
     // /ops is flat. Check its identity, but never display a privileged flat
     // row's blocks in place of the scoped response's redacted blocks.
     const flat = verifiedRow ?? await readPaperJson(captured, id);
-    if (!paper.revision || flat.id !== id || flat.revision !== paper.revision || (flat.rev ?? 0) !== paper.rev) {
+    if (flat.id === id && (flat.rev ?? 0) !== paper.rev) {
+      throw Object.assign(new Error('This Paper changed while it was opening. Reopen it to see the latest revision.'), { code: 'precondition_failed' });
+    }
+    if (!paper.revision || flat.id !== id || flat.revision !== paper.revision) {
       throw Object.assign(new Error('The selected library returned a different Paper. Reopen the Paper before editing.'), { code: 'paper_connection_changed' });
     }
   } else if (paper.view.bpmlView && !samePaperRow(paper, verifiedRow ?? await scopedPaper(captured, id))) {
@@ -422,7 +425,7 @@ async function cliPull(id, routing) {
         const result = await cli([...routing, 'paper', 'pull', id, '--blocks']);
         return paperView.nativeView(id, result.ok === true && result.slug === id ? result.document : null,
           result.rev, result.bpmlView);
-      } catch { return paperView.nativeView(id); }
+      } catch { return null; }
     }
     return null; // Older CLIs can still open Papers.
   } finally {

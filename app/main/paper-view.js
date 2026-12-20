@@ -31,7 +31,7 @@ async function pull(request, config, id) {
     const data = await request(config, 'GET', route, undefined, { requireJson: true, onHeaders: h => { headers = h; } });
     return nativeView(id, data?.result, headers?.get('x-paper-rev'), headers?.get('x-bpml-view'));
   } catch {
-    return nativeView(id); // Keep the document readable without authorizing a write.
+    return null; // Older servers can reject the native query itself.
   }
 }
 
@@ -43,6 +43,9 @@ function match(view, id, rev) {
 // The CLI returns the same pair as { document, rev, bpmlView }. Never
 // attach a native fingerprint to a separate JSON read, even at equal rev.
 function nativeView(id, document, rev, bpmlView) {
+  // Older servers and title-only Papers can omit both headers. Such a
+  // read keeps the legacy warning and can still add the first paragraph.
+  if (rev == null && bpmlView == null) return null;
   const view = { id, rev, bpmlView, mode: 'blocks' };
   if (document?._id !== id || !Array.isArray(document.blocks) || !match(view, id, document.rev)) {
     return { id, mode: 'blocks', bpmlView: null };
@@ -67,12 +70,12 @@ function unconfirmed() {
 }
 
 const modeOf = view => view?.mode === 'blocks' ? { mode: 'blocks' } : {};
-const blockOps = new Set(['append-block', 'insert-block', 'replace-block', 'patch-block', 'remove-block', 'move-block']);
+const blockOps = new Set(['append-block', 'insert-after', 'move-block', 'patch-block', 'remove-block', 'replace-block']);
 
 function batch(id, ops, ifRev, view) {
   const bpmlView = match(view, id, ifRev);
   if (view?.mode === 'blocks') {
-    if (!bpmlView) throw Object.assign(new Error('Cannot verify these Paper blocks. Your edits were not saved. Reload the Paper before retrying.'), { code: 'bpml_unavailable' });
+    if (!bpmlView) throw Object.assign(new Error('The block fingerprint does not match this Paper revision. Your edits were not saved. Keep your draft and review the current Paper.'), { code: 'bpml_unavailable' });
     if (!Array.isArray(ops) || !ops.length || ops.some(op => !blockOps.has(op?.op))) {
       throw Object.assign(new Error('This Paper view supports only block edits. Your changes were not saved.'), { code: 'paper_blocks_only' });
     }
@@ -101,7 +104,9 @@ async function send(id, ops, ifRev, view, post) {
     if (error.status === 412 || error.code === 'precondition_failed') {
       if (view) refused.add(view);
       error.code = 'precondition_failed';
-      error.message = 'The Paper or its visibility changed. Review the current Paper before editing again.';
+      error.message = match(view, id, ifRev)
+        ? 'The Paper or its visibility changed. Review the current Paper before editing again.'
+        : 'The server could not verify these blocks. Your changes were not saved. Keep your draft and review the current Paper.';
     } else if (error.code === 'bpml_unshown') {
       error.message = 'This edit affects hidden content. Your changes were not saved. Review the Paper before editing again.';
     }
@@ -130,7 +135,7 @@ async function savedView(id, result, readView, previous) {
   const { rev, slug, bpmlView } = result;
   if ((slug === undefined || slug === id) && fingerprint(bpmlView)) return { id, rev, bpmlView, ...modeOf(previous) };
   const fresh = await readView();
-  return { id, rev, bpmlView: match(fresh, id, rev), ...modeOf(fresh?.bpmlView ? fresh : previous) };
+  return { id, rev, bpmlView: match(fresh, id, rev), ...modeOf(fresh) };
 }
 
 module.exports = { scoped, pull, nativeView, read, match, batch, apply, send, jsonResponse, receipt, savedView, unconfirmed };
