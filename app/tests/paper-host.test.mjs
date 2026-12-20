@@ -664,7 +664,9 @@ await test('saved legacy Paper verifies its projection without claiming recovery
     assert.equal((await m.controller.settle({ timeoutMs: 0 })).kept, false);
   } finally { m.close(); }
 });
-for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412, false, true], [412, false, 'hollow'], [409, false, true], [0, false, true]]) await test(native === 'hollow'
+for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412, false, true], [412, false, 'hollow'], [409, false, true], [0, false, true], [0, false, 'offline']]) await test(native === 'offline'
+  ? 'a failed native read keeps the unsent edit on screen and retains the draft'
+  : native === 'hollow'
   ? 'a title-only Paper without headers keeps the refused replacement visibly unsaved'
   : native ? ({ 412: 'image Paper keeps the draft on a concurrent write', 409: 'removing the last image leaves only a heading and retains the refused draft',
     0: 'native non-block edit shows a refusal and keeps the draft' })[status]
@@ -707,6 +709,7 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
       if (status === 409) blocks[0] = { id: 'A-p', type: 'heading', level: 1, text: 'Title' };
       blocks.push({ id: 'pic', type: 'image', src: 'https://example.org/a.png' });
       if (url.endsWith('?perspective=raw&bpmlView=blocks')) {
+        if (native === 'offline') return Response.json({}, { status: 503 });
         const hash = ++pulls === 1 ? 'a' : 'b';
         return Response.json({ result: { _id: 'A', _rev: 'row-' + serverRev, title: 'A', rev: serverRev, blocks } },
           { headers: { 'x-paper-rev': String(serverRev), 'x-bpml-view': hash.repeat(64) } });
@@ -724,7 +727,7 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
       try {
         if (native === 'hollow') ops = [{ op: 'replace-block', id: 'A-p', block: { id: 'A-p', type: 'heading', role: 'title', level: 1, text: 'Edited' } }];
         if (status === 409) ops = [{ op: 'remove-block', id: 'pic' }];
-        if (!status) ops = [...ops, { op: 'set-title', title: 'Other' }];
+        if (!status && native === true) ops = [...ops, { op: 'set-title', title: 'Other' }];
         return await connection.save({ slug, ifRev, binding }, (c, view) => barkpark.applyOps(c, slug, ops, ifRev, view));
       } catch (error) { throw new Error(wireMessage(error)); } // Electron only preserves the message.
     },
@@ -748,7 +751,7 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
         assert.match(notices.at(-1), /not saved/i);
       } else assert.match(notices[0], /review/i);
     } else {
-      const refusal = { 0: /only block/i, 409: /keep some content/i, 422: /hidden content/i, 200: /did not acknowledge/i };
+      const refusal = { 0: native === 'offline' ? /not saved.*draft/i : /only block/i, 409: /keep some content/i, 422: /hidden content/i, 200: /did not acknowledge/i };
       assert.match(m.host.querySelector('#conflict').textContent, refusal[status]);
       assert.deepEqual(retained[0].snapshot.blocks, draft);
     }

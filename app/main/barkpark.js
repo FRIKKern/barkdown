@@ -24,9 +24,9 @@ async function request(config, method, route, body, { maxBytes, viewHeaders = fa
     signal: AbortSignal.timeout(viewHeaders ? 4000 : 20000),
   });
   if (response.ok && !response.redirected) onHeaders?.(response.headers);
-  if (viewHeaders && response.status !== 422) {
+  if (viewHeaders && response.ok) {
     await response.body?.cancel();
-    return response.status === 200 ? response.headers : null;
+    return response.headers;
   }
   if (requireJson && response.ok && !paperView.jsonResponse(response)) {
     await response.body?.cancel();
@@ -51,6 +51,9 @@ async function request(config, method, route, body, { maxBytes, viewHeaders = fa
     const error = new Error(data?.error?.message || data?.message || `${response.status} ${response.statusText}`);
     error.status = response.status;
     error.code = data?.error?.code || data?.code;
+    const details = data?.error?.details;
+    if (response.status === 412 && details?.expected != null && details.actual != null &&
+        String(details.expected) !== String(details.actual)) error.revisionMismatch = true;
     throw error;
   }
   return data;
@@ -201,10 +204,10 @@ async function getPaper(config, id) {
     // /ops is flat. Check its identity, but never display a privileged flat
     // row's blocks in place of the scoped response's redacted blocks.
     const flat = verifiedRow ?? await readPaperJson(captured, id);
-    if (flat.id === id && (flat.rev ?? 0) !== paper.rev) {
+    if (flat.id === id && ((flat.rev ?? 0) !== paper.rev || flat.revision !== paper.revision)) {
       throw Object.assign(new Error('This Paper changed while it was opening. Reopen it to see the latest revision.'), { code: 'precondition_failed' });
     }
-    if (!paper.revision || flat.id !== id || flat.revision !== paper.revision) {
+    if (!paper.revision || flat.id !== id) {
       throw Object.assign(new Error('The selected library returned a different Paper. Reopen the Paper before editing.'), { code: 'paper_connection_changed' });
     }
   } else if (paper.view.bpmlView && !samePaperRow(paper, verifiedRow ?? await scopedPaper(captured, id))) {
@@ -257,7 +260,7 @@ async function applyOps(config, slug, ops, ifRev, view) {
   const next = await paperView.savedView(slug, result, async () => {
     // A proof-free save must not reintroduce an unverified project's view.
     if (!captured.token || !paperView.scoped(captured)) return null;
-    try { return (await getPaper(captured, slug)).view; } catch { return null; }
+    return (await getPaper(captured, slug)).view;
   }, view);
   if (paperView.scoped(captured)) next.scope = { workspace: captured.workspace, project: captured.project };
   return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length,
@@ -358,7 +361,7 @@ function cli(args, input, paperDir) {
       if (settled) return; settled = true; clearTimeout(timer);
       let data = null;
       for (const text of [stdout, stderr]) { if (data) break; try { const parsed = JSON.parse(String(text || '').trim()); if (parsed && typeof parsed === 'object') data = parsed; } catch {} }
-      if (data && data.ok === false && data.error) { const e = new Error(data.error.message || 'The CLI call failed'); e.code = data.error.code; if (!e.code && /ifRev did not match|precondition/i.test(e.message)) e.code = 'precondition_failed'; e.status = e.code === 'precondition_failed' ? 412 : undefined; return reject(e); }
+      if (data && data.ok === false && data.error) { const e = new Error(data.error.message || 'The CLI call failed'); e.code = data.error.code; if (!e.code && /ifRev did not match|precondition/i.test(e.message)) e.code = 'precondition_failed'; e.status = e.code === 'precondition_failed' ? 412 : data.error.status; return reject(e); }
       if (error) { const e = new Error((stderr || stdout || error.message).trim().slice(0, 500)); if (/ifRev did not match|precondition_failed/i.test(e.message)) { e.code = 'precondition_failed'; e.status = 412; } return reject(e); }
       resolve(data ?? { raw: stdout });
     };
@@ -425,7 +428,12 @@ async function cliPull(id, routing) {
         const result = await cli([...routing, 'paper', 'pull', id, '--blocks']);
         return paperView.nativeView(id, result.ok === true && result.slug === id ? result.document : null,
           result.rev, result.bpmlView);
-      } catch { return null; }
+      } catch (nativeError) {
+        // The installed CLI reports a missing anchor or unsupported flag
+        // without an HTTP status. Do not confuse either with a timeout.
+        if (/no matching block read and fingerprint|paper pull: exactly one <slug>|unknown flag.*--blocks/i.test(nativeError.message)) return null;
+        return paperView.failedRead(id, nativeError.status);
+      }
     }
     return null; // Older CLIs can still open Papers.
   } finally {

@@ -28,7 +28,7 @@ function fixture(t, client = barkpark) {
     if (options.method === 'POST') {
       const body = JSON.parse(options.body);
       posts.push({ pathname, body });
-      if (state.refuse) return Response.json({ error: { code: 'precondition_failed' } }, { status: 412 });
+      if (state.refuse) return Response.json({ error: { code: 'precondition_failed', details: state.details } }, { status: 412 });
       const verified = body.bpmlView === state.hash && body.ifRev === state.rev;
       state.rev++;
       state.hash = (verified && state.receipt) || state.afterSave || c;
@@ -46,11 +46,14 @@ function fixture(t, client = barkpark) {
       } });
     }
     if (searchParams.get('bpmlView') === 'blocks' && state.native) {
+      if (state.nativeError instanceof Error) throw state.nativeError;
+      if (state.nativeError) return Response.json({}, { status: state.nativeError });
       const headers = { 'x-paper-rev': String(state.nativeRev ?? state.rev), 'x-bpml-view': state.hash };
       return Response.json({ result: { _id: id, _type: 'paper', _rev: 'unrelated', rev: state.rev,
         _draft: id.startsWith('drafts.'), _publishedId: id.replace(/^drafts\./, ''), blocks: state.native } }, { headers });
     }
-    return Response.json({ result: { _id: id, _type: 'paper', _rev: 'unrelated', _draft: id.startsWith('drafts.'),
+    if (state.flatError) throw new Error('Read interrupted');
+    return Response.json({ result: { _id: id, _type: 'paper', _rev: state.flatRev ?? 'unrelated', _draft: id.startsWith('drafts.'),
       _publishedId: id.replace(/^drafts\./, ''), rev: state.rev, ...(state.html ? { body_html: state.html, body: state.nested } : { blocks: state.blocks ?? [{ id: state.blockId || 'word', type: 'paragraph', content: [] }] }) } }, { headers: state.link ? { link: state.link } : {} });
   });
   // Exercise the actual IPC registrations without starting Electron.
@@ -109,7 +112,7 @@ test('a parallel read cannot lend its view to another tab, document, revision or
 
 for (const [reason, patch] of Object.entries({
   missing: { hash: null }, malformed: { hash: 'A'.repeat(64) }, stale: { sourceRev: '1' },
-  unavailable: { offline: true }, refused: { status: 422 }, unsupported: { status: 404 },
+  refused: { status: 422 }, unsupported: { status: 404 },
 })) test(reason + ' view does not inherit a prior hash, sends the original batch and warns', async t => {
   const f = fixture(t), first = await f.read();
   Object.assign(f.state, patch);
@@ -201,6 +204,64 @@ test('native managed draft takes the exact image and revision zero from the scop
   assert.equal(saved.view.mode, 'blocks');
 });
 
+const unavailable = { code: 'bpml_unavailable', message: /not saved.*draft/i };
+for (const failure of [new DOMException('Timeout', 'TimeoutError'), new TypeError('Offline'), 503, 408, 429]) {
+  test('transient native read failure stops before dispatch: ' + failure, async t => {
+    const f = fixture(t);
+    Object.assign(f.state, { status: 422, native: [], nativeError: failure });
+    const paper = await f.read();
+    await assert.rejects(f.save(paper.binding), unavailable);
+    assert.deepEqual(f.posts, []);
+    assert.deepEqual(f.notices, []);
+  });
+}
+
+test('an interrupted source reread cannot authorize an edit or reuse the earlier proof', async t => {
+  const f = fixture(t), old = await f.read();
+  f.state.offline = true;
+  const paper = await f.read('note', old.binding);
+  await assert.rejects(f.save(paper.binding), unavailable);
+  assert.deepEqual(f.posts, []);
+});
+
+for (const status of [400, 404]) test('older native route ' + status + ' still warns and sends the original edit', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 422, native: [], nativeError: status });
+  const paper = await f.read();
+  await f.save(paper.binding);
+  assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, ops }]);
+  assert.equal(f.notices.length, 1);
+});
+
+for (const failure of [{ nativeError: 502 }, { flatError: true }, { offline: true }, { status: 503 }]) {
+  test('a null receipt followed by a failed read stops only the queued edit: ' + JSON.stringify(failure), async t => {
+    const f = fixture(t);
+    Object.assign(f.state, { status: 422, native: [], receipt: null });
+    const paper = await f.read();
+    Object.assign(f.state, failure);
+    const saved = await f.save(paper.binding);
+    assert.equal(saved.rev, 3);
+    await assert.rejects(f.save(paper.binding, 3), unavailable);
+    assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, bpmlView: a, ops }]);
+  });
+}
+
+test('a concurrent opaque revision change at equal integer rev asks to reopen the Paper', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 422, native: [], flatRev: 'next' });
+  await assert.rejects(f.read(), { code: 'precondition_failed', message: /changed while.*opening/i });
+});
+
+test('legacy 412 revision mismatch is distinct from an unverified block edit', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 404, refuse: true, details: { expected: 2, actual: 3 } });
+  const paper = await f.read();
+  await assert.rejects(f.save(paper.binding), { code: 'precondition_failed', message: /revision.*changed/i });
+  delete f.state.details;
+  const other = await f.read();
+  await assert.rejects(f.save(other.binding), { code: 'precondition_failed', message: /could not verify/i });
+});
+
 test('a mismatched native revision stops locally without a server warning', async t => {
   const f = fixture(t);
   Object.assign(f.state, { status: 422, native: [], nativeRev: 1 });
@@ -271,6 +332,7 @@ function cliFixture(t) {
           const document = { _id: id, rev: state.rev, blocks: [state.image] };
           response = flag === '--blocks' ? { ok: true, slug: id, rev: String(state.rev), bpmlView: state.hash, document }
             : { ok: false, error: { code: 'bpml_unprintable' } };
+          if (flag === '--blocks' && state.nativeError) response = { ok: false, error: state.nativeError };
         } else if (verb === 'paper') {
           const dir = options.env.BARKPARK_PAPER_DIR;
           assert.ok(dir && !dirs.includes(dir));
@@ -302,6 +364,17 @@ function cliFixture(t) {
   t.after(() => { for (const dir of dirs) assert.ok(!fs.existsSync(dir)); });
   return { ...f, state, writes, commands };
 }
+
+test('CLI native timeout cannot silently authorize the queued patch after a null receipt', async t => {
+  const f = cliFixture(t);
+  f.state.image = { id: 'word', type: 'image', src: 'https://example.org/a.png' };
+  const paper = await f.read();
+  f.state.nativeError = { message: 'The CLI timed out after 60 seconds' };
+  const saved = await f.save(paper.binding, 2);
+  assert.equal(saved.rev, 3);
+  await assert.rejects(f.save(paper.binding, 3), unavailable);
+  assert.deepEqual(f.writes, [{ ifRev: 2, bpmlView: a, ops }]);
+});
 
 test('CLI pulls the exact native document and patches it with its own proof and receipt', async t => {
   const f = cliFixture(t);

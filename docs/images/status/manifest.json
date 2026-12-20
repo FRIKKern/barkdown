@@ -84,6 +84,11 @@
       "commit": "e8d0ef04468fe0e4d0e6facc8bade4e897c512fa",
       "reason": "The main process accepts native insert-after operations and preserves headerless saves and fenced sync. Refusals use the existing card. No renderer or shared changes.",
       "date": "2026-12-20"
+    },
+    {
+      "commit": "646dc689c75caea4f642f55bff97bd0c3ca7453f",
+      "reason": "Paper transport errors and save guards run in app/main. The existing conflict card retains the draft. No renderer or shared files changed.",
+      "date": "2026-12-20"
     }
   ]
 }
