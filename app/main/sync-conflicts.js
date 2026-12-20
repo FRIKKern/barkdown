@@ -50,8 +50,7 @@ const copyTitleOf = record => `${(typeof record.cloud?.content?.title === 'strin
 // A published paper has no "Keep both": its copy would be a second paper with the same tags and
 // nearly the same title, which a real Barkpark's publish wall (E4 dedup) always refuses as a
 // near-duplicate (409 duplicate_of). Notes and other kinds keep it.
-// A draft copy would also lack a target view and must never be published.
-const noCopy = record => record.type === PAPER;
+const noCopy = record => record.type === PAPER && !String(record.docId).startsWith('drafts.');
 function choicesFor(record) {
   if (record.reason === 'paper_view_unavailable') return ['dismiss'];
   const localGone = sideMissing(record.local), cloudGone = sideMissing(record.cloud);
@@ -184,7 +183,7 @@ function conflictView(record, key) {
     fields, blocks, sameBlocks: same, choices,
     copyTitle: choices.includes('both') ? copyTitleOf(record) : null,
     // Why there is no "Keep both" (the card says so), when both versions exist.
-    noCopy: noCopy(record) && !String(record.docId).startsWith('drafts.') && !choices.includes('dismiss') && !sideMissing(record.local) && !sideMissing(record.cloud) ? 'paper' : null,
+    noCopy: noCopy(record) && !choices.includes('dismiss') && !sideMissing(record.local) && !sideMissing(record.cloud) ? 'paper' : null,
   };
 }
 
@@ -274,9 +273,8 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
     if (!mutation.delete && !rev) fail('write_unverified', 'The cloud did not return the revision it just wrote');
     return rev;
   };
-  // A published paper is written as in the push (sync-paper.js): a real Barkpark refuses to
-  // create a paper on the exact-id route. A create is Bulldocs `create` (409 when the id is
-  // taken). Edits fence blocks and other fields separately, starting with the
+  // The push and card share insert-only creation for drafts and Bulldocs
+  // creation for published Papers. Edits fence blocks and other fields separately, starting with the
   // copy shown on the card. Deletes keep the fenced exact-id delete.
   // A tag the paper names that the cloud lacks is registered from the
   // local runtime's copy.
@@ -325,6 +323,12 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
     // The cloud version as a new note first, so it exists before the original is replaced.
     const copyId = copyIdOf(record), cloudContent = authored(contentOf(remote), type);
     const content = { ...cloudContent, title: copyTitleOf(record), ...(typeof cloudContent.slug === 'string' && cloudContent.slug ? { slug: `${cloudContent.slug}-copy-${copyId.slice(-6)}` } : {}) };
+    if (type === PAPER) {
+      const existing = await local.getDocument(type, copyId);
+      if (existing && !equal(authored(contentOf(existing), type), content)) {
+        fail('http', 'The local draft copy already exists.', { status: 409, serverCode: 'conflict' });
+      }
+    }
     let rev;
     try { rev = await write({ create: { ...content, _id: copyId, _type: type } }, null, copyId); } catch (error) {
       if (error.status !== 409) throw error;
@@ -345,7 +349,7 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   };
   const writeLocal = async (id, content) => {
     try {
-      await local.write({ ...content, _id: id, _type: type }, { expectedRev: id === docId ? localDoc?._rev ?? null : undefined });
+      await local.write({ ...content, _id: id, _type: type }, { expectedRev: id === docId ? localDoc?._rev ?? null : null });
     } catch (error) {
       if (error.paperViewUnavailable) pause();
       if (error.paperViewConflict) refresh(sideNow(await local.getDocument(type, docId), type), null);

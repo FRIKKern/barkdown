@@ -1,6 +1,6 @@
 // P4 slice 5 (#7): papers sync through Bulldocs on both sides.
 // Both ends are contract fakes on port 0 (tests/fixtures/sync-barkpark-fake.mjs),
-// which refuse a paper on the exact-id route and add no feed event for a block op,
+// which accept exact-id draft creation and add no feed event for a block op,
 // as a real Barkpark does; no real or production Barkpark is contacted.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -545,14 +545,37 @@ test('a server without x-bpml-view pauses sync before an append, with no fallbac
 });
 
 for (const direction of ['pull', 'push']) {
-  test(direction + ': a missing draft target cannot become a published Paper or a whole-row replacement', async t => {
+  test(direction + ': a new note syncs once as an exact draft and is never published', async t => {
     const env = await setup(t);
     const [source, target] = direction === 'push' ? [env.localServer, env.cloudServer] : [env.cloudServer, env.localServer];
-    source.put('paper', draftId, { title: 'Private', blocks: [para('p1', 'Only here')] });
-    if (direction === 'pull') await env.pull();
-    assert.deepEqual((await env.push()).conflicts.map(c => c.reason), ['paper_view_unavailable']);
-    assert.deepEqual(env.posts(target), []);
-    assert.deepEqual(texts(source.get('paper', draftId)), ['p1:Only here']);
+    const fields = { title: 'Private', blocks: [para('p1', 'Only here')], barkdownCreation: 'original' };
+    source.put('paper', draftId, fields);
+    target.omitView = true; // Nothing exists to fingerprint on the receiving side.
+    const result = await env[direction]();
+    assert.equal(direction === 'push' ? result.created : result.written, 1);
+    assert.deepEqual(texts(target.get('paper', draftId)), ['p1:Only here']);
+    assert.equal(target.get('paper', 'trip'), null);
+    assert.equal(target.get('paper', 'drafts.' + draftId), null);
+    const posts = env.posts(target);
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].path, `/w/${target.workspace}/p/${target.project}/v2021-06-07/data/mutate/production`);
+    assert.deepEqual(posts[0].body, { mutations: [{ create: { ...fields, _type: 'paper', _id: draftId } }] });
+    env.tick();
+    await env.pull();
+    await env.push();
+    assert.deepEqual(env.state().held, {});
+    assert.deepEqual(env.state().conflicts, {});
+    assert.equal(env.posts(target).length, 1);
+    assert.deepEqual(env.posts(source), []);
+
+    target.omitView = false;
+    const proof = target.fingerprint(target.get('paper', draftId));
+    await ops(source, draftId, [{ op: 'replace-block', id: 'p1', block: para('p1', 'Edited') }]);
+    await env[direction]();
+    const edit = env.posts(target).at(-1);
+    assert.equal(edit.path, '/v1/plugins/bulldocs/papers/drafts.trip/ops');
+    assert.equal(edit.body.bpmlView, proof);
+    assert.deepEqual(texts(target.get('paper', draftId)), ['p1:Edited']);
   });
 }
 
@@ -581,4 +604,62 @@ test('fake source hashes the exact returned bytes and refuses a missing proof ev
   });
   assert.equal(refused.status, 412);
   assert.equal(server.get('paper', 'trip')._rev, before._rev);
+});
+
+test('mutant: dropping draft create cannot advance the ledger or report a synced note', async t => {
+  const env = await setup(t);
+  env.localServer.put('paper', draftId, { blocks: [para('p1', 'Still local')] });
+  const dropped = t.mock.method(env.cloud.papers, 'create', async () => {});
+  await assert.rejects(env.push(), { code: 'sync_write_unverified' });
+  assert.equal(dropped.mock.callCount(), 1);
+  assert.equal(env.cloudServer.get('paper', draftId), null);
+  assert.deepEqual(texts(env.localServer.get('paper', draftId)), ['p1:Still local']);
+  dropped.mock.restore();
+  assert.equal((await env.push()).created, 1);
+  assert.deepEqual(texts(env.cloudServer.get('paper', draftId)), ['p1:Still local']);
+});
+
+test('push: a lost draft create reply reconciles on 409 without replacing the row', async t => {
+  const env = await setup(t);
+  env.localServer.put('paper', draftId, { blocks: [para('p1', 'Written once')] });
+  env.cloudServer.dropNextReply();
+  await assert.rejects(env.push(), { code: 'sync_transport' });
+  const winner = env.cloudServer.get('paper', draftId);
+  assert.equal((await env.push()).reconciled, 1);
+  assert.equal(env.cloudServer.get('paper', draftId)._rev, winner._rev);
+  assert.equal(env.cloudServer.writes, 1);
+  assert.equal(env.posts(env.cloudServer).filter(r => r.body.mutations?.[0].create?._id === draftId).length, 2);
+});
+
+test('pull: a racing draft create returns 409 and preserves both until a guarded choice', async t => {
+  const env = await setup(t);
+  env.cloudServer.put('paper', draftId, { blocks: [para('p1', 'Cloud')] });
+  const write = env.local.write;
+  t.mock.method(env.local, 'write', async (...args) => {
+    env.localServer.put('paper', draftId, { blocks: [para('p1', 'Mine')] });
+    return write(...args);
+  }, { times: 1 });
+  assert.deepEqual((await env.pull()).held.map(h => h.reason), ['paper_view_changed']);
+  assert.deepEqual((await env.push()).conflicts.map(c => c.reason), ['paper_view_changed']);
+  assert.deepEqual(texts(env.localServer.get('paper', draftId)), ['p1:Mine']);
+  assert.deepEqual(texts(env.cloudServer.get('paper', draftId)), ['p1:Cloud']);
+  const proof = env.localServer.fingerprint(env.localServer.get('paper', draftId));
+  const { resolveConflict } = require('../main/sync-conflicts');
+  await resolveConflict({ store: env.store, profileId: PROFILE, cloud: env.cloud, local: env.local,
+    key: JSON.stringify(['paper', draftId]), choice: 'theirs' });
+  assert.equal(env.posts(env.localServer).at(-1).body.bpmlView, proof);
+  assert.deepEqual(texts(env.localServer.get('paper', draftId)), ['p1:Cloud']);
+});
+
+test('mixed edit: a missing post-ops proof requires review of the partial write', async t => {
+  const env = await setup(t);
+  await synced(env);
+  mixedDraft(env.localServer);
+  const mark = env.cloudServer.requests.length;
+  env.cloudServer.refuseNext(422, 'bpml_unavailable', /\/trip\/source$/, 1);
+  assert.deepEqual((await env.push()).conflicts.map(c => c.reason), ['paper_view_changed']);
+  assert.equal(paperOps(env.cloudServer, mark).length, 1);
+  assert.deepEqual(patches(env.cloudServer, mark), []);
+  assert.equal(texts(env.cloudServer.get('paper', 'trip'))[0], 'p1:My exact draft');
+  assert.equal(env.cloudServer.get('paper', 'trip').description, SPINE.description);
 });

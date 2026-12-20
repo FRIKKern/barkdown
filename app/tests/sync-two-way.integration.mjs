@@ -398,7 +398,7 @@ test('papers, the laptop offline: written through Bulldocs on both sides, both e
     assert.equal(answer.ok, true, `${docId} ${choice}: ${JSON.stringify(answer)}`);
     return { answer, sent: link.requests.slice(mark).filter(r => r.method === 'POST').map(r => r.path) };
   };
-  // A paper has no "Keep both": its copy would be a near-duplicate, which this real Barkpark's publish
+  // A published paper has no "Keep both": its copy would be a near-duplicate, which this real Barkpark's publish
   // wall (E4) refuses. The card offers mine and theirs only, and asking for both writes nothing.
   const gardenView = card.conflict('paper', 'garden');
   assert.deepEqual([gardenView.choices, gardenView.noCopy], [['mine', 'theirs'], 'paper']);
@@ -422,6 +422,25 @@ test('papers, the laptop offline: written through Bulldocs on both sides, both e
   assert.equal(calm.status, 'synced', JSON.stringify(calm.error));
   assert.equal(link.writes(), writesChosen, `the next run sends nothing: ${JSON.stringify(link.requests.slice(-6))}`);
   assert.deepEqual(calm.refused ?? [], []);
+
+  // Each device makes a private note. Sync must insert the exact draft id
+  // on the other device without running either note through publication.
+  const drafts = [[laptop, 'train-draft', 'From the train'], [cloud, 'office-draft', 'From the office']];
+  for (const [source, slug, text] of drafts) {
+    await source.create('paper', 'drafts.' + slug, { title: text, blocks: [para('p1', text)] });
+  }
+  const syncedDrafts = await run();
+  assert.equal(syncedDrafts.status, 'synced', JSON.stringify(syncedDrafts.error));
+  assert.deepEqual(syncedDrafts.conflicts, []);
+  assert.deepEqual(syncedDrafts.refused ?? [], []);
+  for (const [, slug, text] of drafts) {
+    for (const side of [laptop, cloud]) {
+      const draft = await side.get('paper', 'drafts.' + slug);
+      assert.ok(draft, 'missing draft ' + slug);
+      assert.deepEqual(ptexts(draft), ['p1:' + text]);
+      assert.equal(await side.get('paper', slug), null, 'no published twin');
+    }
+  }
 });
 
 // Paper fields (#7): a description, a tag and a style changed on each side while the laptop is offline.

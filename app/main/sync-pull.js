@@ -155,11 +155,22 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
       } catch (error) { if (error.status === 404) return null; throw error; }
     },
     // The local server mints its own revision; the cloud's stays in the ledger.
-    // Papers and tags are refused by the exact-id route, so they take their own
+    // Published Papers and tags are refused by the exact-id route and use their own
     // writers (sync-paper.js, slice 5). `tagSource` reads a tag a paper names
     // that this runtime lacks, so it is registered as the cloud holds it.
     async write(doc, { tagSource, expectedRev } = {}) {
       if (doc._type === PAPER) {
+        if (doc._id.startsWith('drafts.') && expectedRev === null) {
+          try { return await papers().create(doc._id, doc); }
+          catch (error) {
+            if (error.status !== 409) throw error;
+            const winner = await target.getDocument(PAPER, doc._id);
+            if (winner && sameContent(winner, doc, PAPER)) return;
+            // A new local edit was never part of the reviewed base. Let
+            // the card collect both versions before any guarded retry.
+            fail('http', 'The local draft changed during sync.', { status: 412, serverCode: 'precondition_failed', paperViewConflict: true });
+          }
+        }
         const { current, view } = await papers().readForEdit(doc._id);
         if (expectedRev !== undefined && (current?._rev ?? null) !== expectedRev) {
           fail('http', 'The local Paper changed during sync.', { status: 412, serverCode: 'precondition_failed', paperViewConflict: true });

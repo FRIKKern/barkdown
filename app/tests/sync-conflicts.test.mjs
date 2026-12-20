@@ -360,9 +360,8 @@ test('a choice that does not apply, or a settled note, is refused without writin
 });
 
 // ---- Papers (slice 6): the card writes a paper through Bulldocs, as the push does ----
-// A real Barkpark refuses a paper on the exact-id route (slice 5, #218); the fakes do too.
-// So "Keep mine" sends block ops fenced on the shown paper's integer rev, and "Keep both"
-// creates the copy through Bulldocs `create`. A fenced delete keeps the exact-id route.
+// Published Papers cannot be copied through the publish wall. A draft can
+// be copied with exact-id create. Keep mine uses guarded ops for both.
 const PAPER_KEY = JSON.stringify(['paper', 'trip']);
 const para = (id, value) => ({ id, type: 'paragraph', content: [{ type: 'text', value }] });
 const SPINE = { title: 'Road trip', description: 'A plan for the family trip north.', style: 'article', tags: [{ tag: 'planning', strength: 80, rationale: 'the trip is part of household planning' }] };
@@ -528,4 +527,34 @@ test('keep mine on a draft uses the scoped draft view and never patches blocks',
   assert.deepEqual(sent.map(r => r.path), ['/v1/plugins/bulldocs/papers/drafts.trip/ops']);
   assert.equal(sent[0].body.bpmlView, proof);
   assert.deepEqual(paperText(env.cloudServer, docId), ['Mine']);
+});
+
+test('draft create 409: keep both copies as drafts and guard the original with the winning view', async t => {
+  const env = await setup(t);
+  const docId = 'drafts.trip', key = JSON.stringify(['paper', docId]);
+  env.localServer.put('paper', docId, { title: 'Trip', blocks: [para('p1', 'Mine')] });
+  env.cloudServer.put('paper', docId, { title: 'Trip', blocks: [para('p1', 'Theirs')] });
+  const winner = env.cloudServer.get('paper', docId);
+  assert.deepEqual((await env.push()).conflicts.map(c => c.reason), ['both_created']);
+  assert.equal(env.cloudServer.get('paper', docId)._rev, winner._rev);
+  assert.equal(cloudPosts(env)[0].body.mutations[0].create._id, docId);
+  const view = findConflict({ store: env.store, profileId: PROFILE, scope: env.cloud.scope }, 'paper', docId);
+  assert.deepEqual(view.choices, ['mine', 'theirs', 'both']);
+  assert.equal(view.noCopy, null);
+  const result = await resolveConflict({ store: env.store, profileId: PROFILE, cloud: env.cloud, local: env.local, key, choice: 'both' });
+  const copyId = result.copy.docId;
+  assert.match(copyId, /^drafts\.trip-copy-/);
+  for (const server of [env.cloudServer, env.localServer]) {
+    assert.deepEqual(paperText(server, docId), ['Mine']);
+    assert.deepEqual(paperText(server, copyId), ['Theirs']);
+    assert.equal(server.get('paper', copyId).title, 'Trip (cloud version)');
+    assert.equal(server.get('paper', 'trip'), null);
+    assert.equal(server.get('paper', copyId.slice(7)), null);
+    const copyWrites = server.requests.filter(r => r.body?.mutations?.[0].create?._id === copyId);
+    assert.equal(copyWrites.length, 1);
+  }
+  const edit = cloudPosts(env).at(-1);
+  assert.equal(edit.path, '/v1/plugins/bulldocs/papers/drafts.trip/ops');
+  assert.equal(edit.body.bpmlView, env.cloudServer.fingerprint(winner));
+  await quiet(env);
 });

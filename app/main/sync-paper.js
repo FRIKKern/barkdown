@@ -1,13 +1,13 @@
 // P4 slice 5 (#7): write papers through Bulldocs on both sync targets.
 //
-// A real Barkpark does not create a paper through the exact-id route the other
-// document kinds use (slice 4, #217): `create`/`createOrReplace` answer 422
-// `validation_failed`. So a paper is written the way Barkdown edits one:
+// Exact-id create accepts a drafts.* Paper and refuses an occupied id.
+// Published Papers need Bulldocs create. Both kinds use guarded block ops
+// for edits once a target exists.
 //
 // - A block edit is a batch of Bulldocs block ops (`…/papers/:slug/ops`) derived
 //   from the paper's current blocks and the blocks it should hold, fenced on the
 //   paper's integer `rev` (412 on a stale one). The batch is atomic.
-// - A new paper goes through `…/papers/:slug/create` (409 `paper_exists` if the
+// - A new published paper goes through `…/papers/:slug/create` (409 `paper_exists` if the
 //   slug is taken), which runs the publish wall: it needs a description and
 //   weighted tags, and every tag must be registered (a published `tag`
 //   document). The writer registers the paper's tags first, as a draft and a
@@ -142,13 +142,14 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
     },
     // A new paper: 409 when the slug is taken.
     async create(id, content, { tagSource } = {}) {
-      // Bulldocs create publishes. Never turn a missing draft into a
-      // published Paper or overwrite a row which arrived after our read.
-      if (id.startsWith('drafts.')) {
-        if (await getDocument(PAPER, id)) fail('http', 'Draft already exists', { status: 409, serverCode: 'conflict' });
-        unavailable();
-      }
       const body = authored(contentOf(content), PAPER);
+      if (id.startsWith('drafts.')) {
+        // Only insert. On 409 the caller compares the winner before any
+        // edit can be authorized. A draft must never enter the publish wall.
+        const create = { ...body, _id: id, _type: PAPER };
+        await call('POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=false`, { mutations: [{ create }] });
+        return;
+      }
       await registerTags(body.tags, tagSource);
       await call('POST', `${BULLDOCS}/${enc(id)}/create`, { ...body, dataset: scope.dataset });
     },
@@ -184,8 +185,7 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
           // The receipt has an integer rev, not the opaque patch fence. A
           // concurrent edit between requests must never supply that fence.
           row = await getDocument(PAPER, id);
-          if (!saved.bpmlView) unavailable();
-          if (row?._id !== id || row.rev !== receipt.rev || typeof row._rev !== 'string' || !row._rev ||
+          if (!saved.bpmlView || row?._id !== id || row.rev !== receipt.rev || typeof row._rev !== 'string' || !row._rev ||
               !equal(row.blocks, to.blocks) || fields.some(k => !equal(row[k], from[k]) && !equal(row[k], to[k]))) viewConflict();
         }
 
