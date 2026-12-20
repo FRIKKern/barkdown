@@ -16,17 +16,18 @@ const source = fs.readFileSync(main, 'utf8');
 const start = source.indexOf("  handle('docs:resolvePaperProposal',");
 const end = source.indexOf("  handle('docs:exportMarkdown',", start);
 
-async function fixture(t, markdown) {
+async function fixture(t, markdown, mode = 'replace_block') {
   const config = { enabled: true, writes: true, server: 'https://library.invalid' };
   const directory = tempFolder('bd-keep-');
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const documents = createDocuments(createStore(directory));
-  const proposal = documents.addPaperProposal('note', { mode: 'replace_block', blockIndex: 1, markdown }, config);
+  const proposal = documents.addPaperProposal('note', { mode, blockIndex: 1, markdown }, config);
   const pending = () => documents.paperProposals('note', config);
   const paperConnection = createPaperConnection({ config: () => config });
   const view = { id: 'note', rev: 7, bpmlView: 'a'.repeat(64) };
   const paper = { id: 'note', rev: 7, blocks: [{ id: 'title' }, { id: 'body' }, { id: 'tail' }], view };
-  const { binding } = await paperConnection.read(undefined, () => paper);
+  let { binding } = await paperConnection.read(undefined, () => paper);
+  let rev = paper.rev;
   const posts = [];
   const barkpark = {
     // A fresh guard read must not lend its fingerprint to the original proposal.
@@ -41,8 +42,13 @@ async function fixture(t, markdown) {
   vm.runInNewContext(source.slice(start, end), {
     handle: (_, fn) => { resolve = fn; }, require, documents, paperConnection, barkpark,
   });
-  const keep = (accept = true) => resolve({ slug: 'note', proposalId: proposal.id, accept, rev: 7, binding });
-  return { keep, pending, proposal, posts, barkpark, view };
+  const reload = async () => {
+    const read = await paperConnection.read(binding, () => barkpark.getPaper());
+    binding = read.binding;
+    rev = read.value.rev;
+  };
+  const keep = (accept = true) => resolve({ slug: 'note', proposalId: proposal.id, accept, rev, binding });
+  return { keep, pending, proposal, posts, barkpark, view, reload };
 }
 
 function checkReplacement(ops, paragraphs) {
@@ -93,6 +99,8 @@ test('Keep retains a proposal when Barkpark confirms only two of three operation
   };
   await assert.rejects(f.keep(), /did not confirm the complete change/);
   assert.deepEqual(f.pending(), [f.proposal]);
+  await f.keep(false);
+  assert.deepEqual(f.pending(), []);
 });
 
 test('Keep excludes another Keep or Discard until confirmation', async t => {
@@ -126,4 +134,60 @@ test('Keep cannot append a replacement when the target vanished', async t => {
   await assert.rejects(f.keep(), /no longer exists/);
   assert.deepEqual(f.pending(), [f.proposal]);
   assert.equal(f.posts.length, 0);
+});
+
+test('Keep after a lost reply cannot insert B and C twice', async t => {
+  const f = await fixture(t, 'A\n\nB\n\nC');
+  const paper = await f.barkpark.getPaper();
+  const attempts = [];
+  f.barkpark.getPaper = async () => structuredClone(paper);
+  f.barkpark.applyOps = async (c, slug, ops, rev, view) => {
+    assert.equal(rev, paper.rev);
+    assert.equal(view.bpmlView, attempts.length ? paper.view.bpmlView : f.view.bpmlView);
+    attempts.push(ops.map(op => op.block.id));
+    const next = paper.blocks.slice();
+    for (const op of ops) {
+      if (op.op === 'replace-block') next[next.findIndex(b => b.id === op.id)] = op.block;
+      else {
+        if (next.some(b => b.id === op.block.id)) throw Object.assign(new Error('Duplicate block ID'), { code: 'duplicate_id' });
+        next.splice(next.findIndex(b => b.id === op.afterId) + 1, 0, op.block);
+      }
+    }
+    paper.blocks = next;
+    paper.rev++;
+    paper.view = { id: slug, rev: paper.rev, bpmlView: 'c'.repeat(64) };
+    throw new Error('Reply lost');
+  };
+
+  await assert.rejects(f.keep(), /Reply lost/);
+  assert.deepEqual(f.pending(), [f.proposal]);
+  assert.equal((await f.keep()).conflict, true);
+  await f.reload();
+  await assert.rejects(f.keep(), { code: 'duplicate_id', message: /previous save may have succeeded/ });
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[1], attempts[0]);
+  assert.deepEqual(paper.blocks.slice(1, -1).map(b => pd.blocksToText([b])), ['A', 'B', 'C']);
+  assert.equal(paper.rev, 8);
+  assert.deepEqual(f.pending(), [f.proposal]);
+});
+
+for (const mode of ['replace', 'append']) {
+  test('Keep ' + mode + ' sends every new block', async t => {
+    const f = await fixture(t, 'A\n\nB\n\nC', mode);
+    await f.keep();
+    const [{ ops }] = f.posts;
+    const removed = mode === 'replace' ? ['title', 'body', 'tail'] : [];
+    assert.deepEqual(ops.filter(op => op.op === 'remove-block').map(op => op.id), removed);
+    assert.deepEqual(ops.slice(removed.length).map(op => op.op), Array(3).fill('append-block'));
+    assert.deepEqual(ops.slice(removed.length).map(op => pd.blocksToText([op.block])), ['A', 'B', 'C']);
+    assert.deepEqual(f.pending(), []);
+  });
+}
+
+test('Keep an empty Markdown replacement preserves the target as a blank paragraph', async t => {
+  const f = await fixture(t, '');
+  await f.keep();
+  const [{ ops }] = f.posts;
+  assert.deepEqual(ops, [{ op: 'replace-block', id: 'body', block: { id: 'body', type: 'paragraph', content: [] } }]);
+  assert.deepEqual(f.pending(), []);
 });

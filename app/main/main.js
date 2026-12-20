@@ -860,7 +860,11 @@ function registerIpc() {
       if (rev != null && current.rev !== rev) return { conflict: true, rev: current.rev };
       const { markdownToBlocks, appendOps, replaceBlockOps, replaceAllOps } = require('../shared/portabledoc');
       const blocks = current.blocks || [];
-      const added = markdownToBlocks(proposal.markdown);
+      // A lost reply can leave an already committed proposal pending. Retrying
+      // must reuse the inserted IDs so Barkpark rejects a second copy.
+      const added = markdownToBlocks(proposal.markdown).map((block, index) => ({
+        ...block, id: 'proposal-' + proposal.id + '-' + index,
+      }));
       const expected = added.length;
       let ops;
       if (proposal.mode === 'replace_block') {
@@ -872,7 +876,16 @@ function registerIpc() {
       if (ops.filter(op => op.block).length !== expected) {
         throw Object.assign(new Error('Could not prepare every proposed block. Nothing was sent. The proposal is still pending.'), { status: 409 });
       }
-      const result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting, view) : await barkpark.applyOps(c, slug, ops, current.rev, view);
+      let result;
+      try {
+        result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting, view) : await barkpark.applyOps(c, slug, ops, current.rev, view);
+      } catch (error) {
+        if (error.code === 'duplicate_id') {
+          error.message = 'The Paper already contains a block from this proposal. A previous save may have succeeded. Check the Paper before discarding the pending proposal.';
+          error.status ??= 409;
+        }
+        throw error;
+      }
       if (result.opCount !== ops.length) throw new Error('Barkpark did not confirm the complete change. The proposal is still pending. Check the Paper before retrying.');
       return { ok: true, rev: result.rev };
     }));
