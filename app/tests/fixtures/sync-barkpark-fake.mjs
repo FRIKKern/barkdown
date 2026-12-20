@@ -63,7 +63,9 @@ import crypto from 'node:crypto';
 const PAPER_DERIVED = ['body', 'body_html', 'body_html_sv', 'preview', 'main_tag', 'rev'];
 
 export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false } = {}) {
-  const docs = new Map(); // `${type}\u0000${id}` -> doc
+  const imagePaper = doc => doc.blocks?.some(b => b.type === 'image');
+  const blockView = doc => crypto.createHash('sha256').update(JSON.stringify([projectId, doc._id, doc.blocks])).digest('hex');
+  const docs = new Map(); // `${type}^@${id}` -> doc
   const events = []; // { id, doc_id, type, mutation, rev, previous_rev, committed, inserted_at }
   const hiddenDocs = new Set(); // keys the caller cannot read
   const hiddenTombstones = new Set(); // keys whose tombstone the caller cannot see
@@ -79,7 +81,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
   let nextId = 1, revSeq = 0, refuse = null, dropReply = false, unreachable = false;
   let cursorKey = crypto.randomBytes(32);
   // The cursor's wire form, signed for this feed's scope; position 0 is the start.
-  const mac = position => crypto.createHmac('sha256', cursorKey).update(`${workspace}\u0000${project}\u0000${dataset}\u0000${position}`).digest().subarray(0, 12);
+  const mac = position => crypto.createHmac('sha256', cursorKey).update(`${workspace}^@${project}^@${dataset}^@${position}`).digest().subarray(0, 12);
   const encodeCursor = position => {
     if (position === 0) return '0';
     const body = Buffer.alloc(8); body.writeBigUInt64BE(BigInt(position));
@@ -94,7 +96,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     const position = Number(raw.readBigUInt64BE(0));
     return crypto.timingSafeEqual(raw.subarray(8), mac(position)) ? position : null;
   };
-  const key = (type, id) => type + '\u0000' + id;
+  const key = (type, id) => type + '^@' + id;
   const mintRev = () => 'r' + (++revSeq).toString(36).padStart(6, '0');
 
   function record(type, id, mutation, { pending = false } = {}) {
@@ -201,6 +203,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       if (m[1] !== workspace || m[2] !== project) return send(403, {});
       const doc = docs.get(key('paper', decodeURIComponent(m[3])));
       if (!doc || url.searchParams.get('format') !== 'bpml' || url.searchParams.get('dataset') !== dataset) return send(404, {});
+      if (imagePaper(doc)) return send(422, { error: { code: 'bpml_unprintable' } });
       res.writeHead(200, { 'x-paper-rev': String(doc.rev), 'x-bpml-view': (projectId === 'local' ? 'a' : 'b').repeat(64) });
       return res.end('BPML fixture');
     }
@@ -260,6 +263,12 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       return send(201, plain ? { url: `/media/files/${filePath}`, assetDocId: 'image-' + filePath } : { result: render(filePath, media.get(filePath)) });
     }
     if (req.method === 'POST' && (m = url.pathname.match(/^\/v1\/plugins\/bulldocs\/papers\/([^/]+)\/(create|ops)$/))) return bulldocs(decodeURIComponent(m[1]), m[2], JSON.parse(body || '{}'), (status, data) => { if (dropReply && status < 300) { dropReply = false; return req.socket.destroy(); } send(status, data); });
+    // The desktop adapter also checks the flat /ops row's opaque revision.
+    if (req.method === 'GET' && (m = url.pathname.match(/^\/v1\/data\/doc\/([^/]+)\/paper\/([^/]+)$/))) {
+      const k = key('paper', decodeURIComponent(m[2]));
+      if (m[1] !== dataset || !docs.has(k) || hiddenDocs.has(k)) return send(404, {});
+      return send(200, { result: docs.get(k) });
+    }
     const scoped = url.pathname.match(/^\/w\/([^/]+)\/p\/([^/]+)\/(v[^/]+)\/data\/(.*)$/);
     if (!scoped) return send(404, { error: { code: 'not_found' } });
     const [, ws, proj, version, rest] = scoped;
@@ -279,6 +288,11 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       // raw prefers the exact id, else the draft twin.
       if (!doc && !id.startsWith('drafts.')) doc = docs.get(key(type, 'drafts.' + id));
       if (!doc || hiddenDocs.has(k)) return send(404, { error: { code: 'not_found' } });
+      if (type === 'paper' && m[1] === dataset && url.search === '?perspective=raw&bpmlView=blocks' && Array.isArray(doc.blocks)) {
+        res.setHeader('x-paper-rev', String(doc.rev));
+        res.setHeader('x-bpml-view', blockView(doc));
+        return send(200, { result: doc });
+      }
       return send(200, doc);
     }
     if (req.method === 'GET' && version === 'v1' && (m = rest.match(/^query\/([^/]+)\/([^/]+)$/))) {
@@ -401,6 +415,8 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     }
     if (!doc) return send(404, { error: { code: 'not_found', message: `no paper for slug ${slug}` } });
     if (payload.ifRev != null && payload.ifRev !== doc.rev) return send(412, { error: { code: 'precondition_failed' } });
+    const native = payload.bpmlView === blockView(doc) && payload.ifRev === doc.rev;
+    if (imagePaper(doc) && !native) return send(412, { error: { code: 'precondition_failed' } });
     let blocks = structuredClone(doc.blocks || []);
     const at = id => blocks.findIndex(b => b?.id === id);
     for (const op of payload.ops || []) {
@@ -419,7 +435,8 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     // As on barkpark#36456: a block op bumps the revs but records no event (no feed entry, no history).
     api.put('paper', slug, { ...fields, blocks }, { silent: true });
     api.writes++;
-    return send(200, { ok: true, slug, rev: doc.rev + 1, op_count: payload.ops.length, bpmlView: null });
+    return send(200, { ok: true, slug, rev: doc.rev + 1, op_count: payload.ops.length,
+      bpmlView: native && !api.nullView ? blockView(api.get('paper', slug)) : null });
   }
 
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

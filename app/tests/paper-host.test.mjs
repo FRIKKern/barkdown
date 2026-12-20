@@ -664,7 +664,9 @@ await test('saved legacy Paper verifies its projection without claiming recovery
     assert.equal((await m.controller.settle({ timeoutMs: 0 })).kept, false);
   } finally { m.close(); }
 });
-for (const [status, reapply] of [[412], [422], [200], [412, true]]) await test(reapply
+for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412, false, true], [0, false, true]]) await test(native
+  ? status === 412 ? 'image Paper keeps the draft on a concurrent write' : 'native non-block edit shows a refusal and keeps the draft'
+  : reapply
   ? 'two writers: the host re-applies only after Mine, using the conflict read and the second writer’s revision'
   : 'HTTP ' + status + ' keeps the draft through quit without retrying the write', async () => {
   const { createRequire } = await import('node:module');
@@ -687,13 +689,22 @@ for (const [status, reapply] of [[412], [422], [200], [412, true]]) await test(r
       if (status === 200) return new Response('<html>Login</html>', { headers: { 'content-type': 'text/html' } });
       return Response.json(status === 412 ? {} : { error: { code: 'bpml_unshown' } }, { status });
     }
-    const serverRev = reapply ? 1 + posts.length : 1;
+    const serverRev = reapply || native ? 1 + posts.length : 1;
     if (url.includes('/source?')) {
+      if (native) return Response.json({ error: { code: 'bpml_unprintable' } }, { status: 422 });
       const hash = ++pulls === 1 ? 'a' : 'b';
       return new Response('BPML', { headers: { 'x-paper-rev': String(serverRev), 'x-bpml-view': hash.repeat(64) } });
     }
     if (new URL(url).pathname.startsWith('/v1/data/doc/')) reads++;
     const blocks = paper('A').blocks;
+    if (native) {
+      blocks.push({ id: 'pic', type: 'image', src: 'https://example.org/a.png' });
+      if (url.endsWith('?perspective=raw&bpmlView=blocks')) {
+        const hash = ++pulls === 1 ? 'a' : 'b';
+        return Response.json({ result: { _id: 'A', _rev: 'row-' + serverRev, title: 'A', rev: serverRev, blocks } },
+          { headers: { 'x-paper-rev': String(serverRev), 'x-bpml-view': hash.repeat(64) } });
+      }
+    }
     if (reapply && posts.length) blocks.push(...paper('other writer').blocks);
     return Response.json({ _id: 'A', _rev: 'row-' + serverRev, title: 'A', rev: serverRev, blocks });
   };
@@ -704,6 +715,7 @@ for (const [status, reapply] of [[412], [422], [200], [412, true]]) await test(r
     },
     applyOps: async (slug, ops, ifRev, binding) => {
       try {
+        if (!status) ops = [...ops, { op: 'set-title', title: 'Other' }];
         return await connection.save({ slug, ifRev, binding }, (c, view) => barkpark.applyOps(c, slug, ops, ifRev, view));
       } catch (error) { throw new Error(wireMessage(error)); } // Electron only preserves the message.
     },
@@ -722,7 +734,7 @@ for (const [status, reapply] of [[412], [422], [200], [412, true]]) await test(r
       assert.match(m.host.querySelector('#conflict').textContent, /unsaved edits are still on screen/i);
       assert.match(notices[0], /review/i);
     } else {
-      assert.match(m.host.querySelector('#conflict').textContent, status === 422 ? /hidden content/i : /did not acknowledge/i);
+      assert.match(m.host.querySelector('#conflict').textContent, !status ? /only block/i : status === 422 ? /hidden content/i : /did not acknowledge/i);
       assert.deepEqual(retained[0].snapshot.blocks, draft);
     }
     assert.deepEqual(canvas.acknowledgements, []);
@@ -742,8 +754,8 @@ for (const [status, reapply] of [[412], [422], [200], [412, true]]) await test(r
     }
     assert.deepEqual((await m.controller.settle({ timeoutMs: 0 })).kept, true);
     assert.deepEqual(retained.at(-1).snapshot.blocks, draft);
-    assert.equal(posts.length, 1);
-    assert.equal(posts[0].bpmlView, 'a'.repeat(64));
+    assert.equal(posts.length, status ? 1 : 0);
+    if (status) assert.equal(posts[0].bpmlView, 'a'.repeat(64));
   } finally { m.close(); globalThis.fetch = originalFetch; }
 });
 

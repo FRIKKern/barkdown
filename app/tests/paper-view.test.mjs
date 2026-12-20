@@ -59,7 +59,7 @@ function fixture(t, client = barkpark) {
   });
   const read = (id = 'note', binding) => handlers['barkpark:get']({ id, binding });
   const save = (binding, ifRev = state.rev, slug = 'note') => handlers['barkpark:applyOps']({ binding, slug, ifRev, ops });
-  return { config, state, notices, posts, pulls, read, save, connection, convert: handlers['barkpark:publish'] };
+  return { config, state, notices, posts, pulls, read, save, connection, apply: handlers['barkpark:applyOps'], convert: handlers['barkpark:publish'] };
 }
 
 test('same-rev reread replaces the hash, server still gets the same batch plus bpmlView', async t => {
@@ -223,9 +223,13 @@ function cliFixture(t) {
       let response = scope;
       if (!args.includes('whoami')) {
         assert.deepEqual([...args.slice(0, routing.length)], routing);
-        const [verb, action, id] = args.slice(routing.length);
-        commands.push(verb + ' ' + action);
-        if (verb === 'paper') {
+        const [verb, action, id, flag] = args.slice(routing.length);
+        commands.push(verb + ' ' + action + (flag === '--blocks' ? ' --blocks' : ''));
+        if (verb === 'paper' && state.image) {
+          const document = { _id: id, rev: state.rev, blocks: [state.image] };
+          response = flag === '--blocks' ? { ok: true, slug: id, rev: String(state.rev), bpmlView: state.hash, document }
+            : { ok: false, error: { code: 'bpml_unprintable' } };
+        } else if (verb === 'paper') {
           const dir = options.env.BARKPARK_PAPER_DIR;
           assert.ok(dir && !dirs.includes(dir));
           dirs.push(dir);
@@ -256,6 +260,25 @@ function cliFixture(t) {
   t.after(() => { for (const dir of dirs) assert.ok(!fs.existsSync(dir)); });
   return { ...f, state, writes, commands };
 }
+
+test('CLI pulls the exact native document and patches it with its own proof and receipt', async t => {
+  const f = cliFixture(t);
+  f.state.image = { id: 'pic', type: 'image', src: 'https://example.org/a.png' };
+  const paper = await f.read('drafts.note');
+  assert.deepEqual(structuredClone(paper.blocks), [f.state.image]);
+  const ops = [{ op: 'replace-block', id: 'pic', block: { ...f.state.image, alt: 'New' } }];
+  const save = ifRev => f.apply({ binding: paper.binding, slug: paper.id, ifRev, ops });
+  f.state.receipt = b;
+  await save(2);
+  f.state.receipt = null;
+  await save(3);
+  f.state.receipt = a;
+  await save(4);
+  assert.deepEqual(f.writes, [{ ifRev: 2, bpmlView: a, ops }, { ifRev: 3, bpmlView: b, ops }, { ifRev: 4, bpmlView: c, ops }]);
+  assert.equal(f.commands.filter(cmd => cmd === 'paper pull --blocks').length, 2);
+  assert.ok(!f.commands.includes('doc get'));
+  assert.deepEqual(f.posts, []);
+});
 
 const converted = [{ type: 'paragraph', content: [{ type: 'text', value: 'My draft' }] }];
 const append = [{ op: 'append-block', block: converted[0] }];
