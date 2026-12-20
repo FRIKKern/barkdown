@@ -10,10 +10,10 @@ const { readCatalog } = require('./paper-catalog');
 
 function normalise(config) {
   const server = String(config?.server || '').replace(/\/+$/, '');
-  return { server, token: config?.token || '', dataset: config?.dataset || 'production', writes: Boolean(config?.writes) };
+  return { server, workspace: config?.workspace, project: config?.project, token: config?.token || '', dataset: config?.dataset || 'production', writes: Boolean(config?.writes) };
 }
 
-async function request(config, method, route, body, { maxBytes, viewHeaders = false, requireJson = false } = {}) {
+async function request(config, method, route, body, { maxBytes, viewHeaders = false, requireJson = false, onHeaders } = {}) {
   const { server, token } = normalise(config);
   if (!server) throw new Error('No Barkpark server configured');
   const response = await fetch(server + route, {
@@ -23,11 +23,12 @@ async function request(config, method, route, body, { maxBytes, viewHeaders = fa
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(viewHeaders ? 4000 : 20000),
   });
+  if (response.ok && !response.redirected) onHeaders?.(response.headers);
   if (viewHeaders) {
     await response.body?.cancel();
     return response.status === 200 ? response.headers : null;
   }
-  if (requireJson && response.ok && !/^application\/(?:[\w.+-]+\+)?json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) {
+  if (requireJson && response.ok && !paperView.jsonResponse(response)) {
     await response.body?.cancel();
     throw paperView.unconfirmed();
   }
@@ -134,14 +135,29 @@ async function listAllPapers(config) {
   return catalogSummaries(documents);
 }
 
-function getPaper(config, id) {
+async function getPaper(config, id) {
   const captured = normalise(config);
-  return paperView.read(request, captured, id, () => readPaperJson(captured, id));
+  if (captured.token && !paperView.scoped(captured)) {
+    // Legacy direct connections have no tenant fields. Take only the
+    // resolved slugs from this document's successor link, never a new host.
+    const initial = await readPaperJson(captured, id, headers => {
+      const match = /<\/w\/([a-zA-Z0-9_-]+)\/p\/([a-zA-Z0-9_-]+)\/v1\/data\/doc\/([^>]+)>; rel="successor-version"/.exec(headers.get('link') || '');
+      if (!match || match[3] !== encodeURIComponent(captured.dataset) + '/paper/' + encodeURIComponent(id) ||
+          (captured.workspace && captured.workspace !== match[1]) || (captured.project && captured.project !== match[2])) return;
+      captured.workspace = match[1];
+      captured.project = match[2];
+    });
+    if (!paperView.scoped(captured)) return { ...initial, view: { id, rev: initial.rev, bpmlView: null } };
+    // Read the displayed JSON after the pull, as on a known connection.
+  }
+  const paper = await paperView.read(id, () => paperView.pull(request, captured, id), () => readPaperJson(captured, id));
+  if (paperView.scoped(captured)) paper.view.scope = { workspace: captured.workspace, project: captured.project };
+  return paper;
 }
 
-async function readPaperJson(config, id) {
+async function readPaperJson(config, id, onHeaders) {
   const { dataset } = normalise(config);
-  const doc = unwrap(await request(config, 'GET', `/v1/data/doc/${encodeURIComponent(dataset)}/paper/${encodeURIComponent(id)}?perspective=raw`));
+  const doc = unwrap(await request(config, 'GET', `/v1/data/doc/${encodeURIComponent(dataset)}/paper/${encodeURIComponent(id)}?perspective=raw`, undefined, { onHeaders }));
   const paper = doc?.document || doc;
   const view = markdownView(paper.blocks);
   return { ...paperToSummary(paper), raw: paper, ...view, html: paper.body_html || null, blocks: paper.blocks || null, revision: paper._rev, rev: paper.rev ?? null, description: paper.description || '' };
@@ -171,9 +187,15 @@ async function history(config, id, limit = 20) {
 
 async function applyOps(config, slug, ops, ifRev, view) {
   const captured = normalise(config);
+  if (!paperView.scoped(captured) && view?.id === slug && view.rev === ifRev && view.scope && paperView.scoped(view.scope)) {
+    captured.workspace = view.scope.workspace;
+    captured.project = view.scope.project;
+  }
   const result = await paperView.apply(request, captured, slug, ops, ifRev, view);
+  const next = await paperView.savedView(slug, result, () => paperView.pull(request, captured, slug));
+  if (paperView.scoped(captured)) next.scope = { workspace: captured.workspace, project: captured.project };
   return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length,
-    view: await paperView.savedView(request, captured, slug, result) };
+    view: next };
 }
 async function publish(config, payload) { return request(config, 'POST', '/v1/plugins/bulldocs/papers', payload); }
 
@@ -251,11 +273,12 @@ function importFromCli() {
 
 // When the token itself is not exposed by the CLI's `servers`, proxy reads through the CLI. It starts only
 // through cli-spawn.js, which refuses outside a packaged build unless this run owns the server.
-function cli(args, input) {
+function cli(args, input, paperDir) {
   // The agents' document server in the dev app asks main instead (doc-channel.js); reads only.
   if (docChannel.routed()) return docChannel.ask(args, input);
   return new Promise((resolve, reject) => {
     const start = cliSpawn(args, input);
+    if (paperDir) start.options.env = { ...(start.options.env || process.env), BARKPARK_PAPER_DIR: paperDir };
     const child = spawn(start.command, start.args, start.options);
     let stdout = '', stderr = '', bytes = 0, settled = false;
     const finish = (error) => {
@@ -304,17 +327,45 @@ async function cliListAllPapers(config) {
   return catalogSummaries(documents);
 }
 
+// The CLI owns the credential. Its pull records x-bpml-view and x-paper-rev
+// in state.json, not stdout. Never overwrite the user's working copy. The
+// development document channel is read-only and cannot issue a patch.
+async function cliPull(id, routing) {
+  if (routing[0] !== '-s' || routing[2] !== '-d' || routing[4] !== '-w' || routing[6] !== '-p' ||
+      !paperView.scoped({ workspace: routing[5], project: routing[7] })) return null;
+  if (docChannel.routed() || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(id) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(id)) return null;
+  const fs = require('node:fs/promises'), path = require('node:path');
+  let dir;
+  try {
+    dir = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'barkdown-view-'));
+    const result = await cli([...routing, 'paper', 'pull', id], undefined, dir);
+    if (result.ok !== true || result.slug !== id) return null;
+    const state = JSON.parse(await fs.readFile(path.join(dir, 'state.json'), 'utf8'));
+    const anchor = state.papers?.[id];
+    if (!anchor || anchor.rev !== result.rev || anchor.server?.replace(/\/+$/, '') !== routing[1]) return null;
+    return { id, rev: anchor.rev, bpmlView: anchor.view };
+  } catch {
+    return null; // Older CLIs can still open Papers.
+  } finally {
+    if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
+  }
+}
+
 async function cliGetPaper(id, routing = []) {
-  const data = unwrap(await cli([...routing, 'doc', 'get', 'paper', id, '--perspective', 'raw']));
-  const paper = data?.document || data;
-  return { ...paperToSummary(paper), raw: paper, ...markdownView(paper.blocks), html: paper.body_html || null, blocks: paper.blocks || null, revision: paper._rev, rev: paper.rev ?? null, description: paper.description || '' };
+  return paperView.read(id, () => cliPull(id, routing), async () => {
+    const data = unwrap(await cli([...routing, 'doc', 'get', 'paper', id, '--perspective', 'raw']));
+    const paper = data?.document || data;
+    return { ...paperToSummary(paper), raw: paper, ...markdownView(paper.blocks), html: paper.body_html || null, blocks: paper.blocks || null, revision: paper._rev, rev: paper.rev ?? null, description: paper.description || '' };
+  });
 }
 
 // Writes through the CLI. The fenced ops verb rejects a stale rev with precondition_failed.
-async function cliApplyOps(slug, ops, ifRev, routing = []) {
+async function cliApplyOps(slug, ops, ifRev, routing = [], view) {
   // The guard travels in the body as ifRev (the CLI's --if-rev flag is not honoured by the server).
-  const result = await cli([...routing, 'bulldocs', 'patch', slug, '--file', '-', '--yes'], ifRev != null ? { ifRev, ops } : { ops });
-  return { ok: true, rev: result.rev != null ? Number(result.rev) : null, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length };
+  const result = await paperView.send(slug, ops, ifRev, view, body =>
+    cli([...routing, 'bulldocs', 'patch', slug, '--file', '-', '--yes'], body));
+  return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length,
+    view: await paperView.savedView(slug, result, () => cliPull(slug, routing)) };
 }
 async function cliPublish(payload, routing = []) { return cli([...routing, 'bulldocs', 'publish', payload.slug, '--file', '-', '--yes'], payload); }
 async function cliPatchTitle() {

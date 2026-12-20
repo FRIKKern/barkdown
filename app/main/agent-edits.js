@@ -46,7 +46,7 @@ function remote(config) {
   const notes = require('./draft-notes').ownedDraftNotes(store, config);
   return {
     get: slug => notes && slug.startsWith('drafts.') ? notes.read(slug) : config.viaCli ? barkpark.cliGetPaper(slug, config.cliRouting) : barkpark.getPaper(config, slug),
-    apply: (slug, ops, rev, view) => notes && slug.startsWith('drafts.') ? notes.apply(slug, ops, rev, view) : config.viaCli ? barkpark.cliApplyOps(slug, ops, rev, config.cliRouting) : barkpark.applyOps(config, slug, ops, rev, view),
+    apply: (slug, ops, rev, view) => notes && slug.startsWith('drafts.') ? notes.apply(slug, ops, rev, view) : config.viaCli ? barkpark.cliApplyOps(slug, ops, rev, config.cliRouting, view) : barkpark.applyOps(config, slug, ops, rev, view),
   };
 }
 function validate(input, blocks) {

@@ -31,7 +31,7 @@ const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{1,5}\/?$/;
 const REFUSAL = 'Refused to start the Barkpark CLI: outside a packaged build it talks only to a Barkpark this run started and recorded';
 // Every verb Barkdown's code and its test runner issue (tests/cli-fence.test.mjs checks this list against
 // every call site, both ways). Anything else, `cloud` included, is refused by name when fenced.
-const VERBS = Object.freeze(['bulldocs patch', 'bulldocs publish', 'completion bash', 'doc backlinks', 'doc create-or-replace', 'doc get', 'doc history', 'doc publish', 'doc query', 'media upload', 'servers', 'use', 'whoami']);
+const VERBS = Object.freeze(['bulldocs patch', 'bulldocs publish', 'completion bash', 'doc backlinks', 'doc create-or-replace', 'doc get', 'doc history', 'doc publish', 'doc query', 'media upload', 'paper pull', 'servers', 'use', 'whoami']);
 // The routing the app itself puts before a verb (cliScope): pairs of these flags and their values.
 const LEADING_ROUTING = new Set(['-s', '-d', '-w', '-p']);
 // Global flags no caller uses that pick a token, a local command manifest or a session document. Refused

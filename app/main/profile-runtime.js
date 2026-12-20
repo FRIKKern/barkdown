@@ -95,7 +95,7 @@ function createProfileRuntimePool({ registry, readSecrets, onStatus = () => {}, 
       const secrets = await readSecrets(store);
       if (!secrets || typeof secrets.password !== 'string' || !secrets.password || typeof secrets.token !== 'string' || !secrets.token) throw new Error('Cannot unlock this profile runtime credentials');
       entry.store = store; entry.descriptor = descriptor;
-      entry.connection = Object.freeze({ enabled: true, server: `http://127.0.0.1:${descriptor.port}`, token: secrets.token, dataset: 'production', viaCli: false });
+      entry.connection = Object.freeze({ enabled: true, server: `http://127.0.0.1:${descriptor.port}`, token: secrets.token, workspace: 'default', project: 'default', dataset: 'production', viaCli: false });
       // Derive the data root; persisted/caller-provided absolute roots are never used.
       store.readJson('local-barkpark/runtime/.ownership-check.json', null);
       const dataDir = path.join(store.storeDir, 'local-barkpark', 'runtime');
@@ -222,7 +222,7 @@ function createProfileRuntimePool({ registry, readSecrets, onStatus = () => {}, 
     const dataDir = path.join(store.storeDir, 'local-barkpark', 'runtime');
     const driver = createDriver({ descriptor, dataDir, secrets: Object.freeze({ password: secrets.password, token: secrets.token }) });
     const counts = await driver.restore({ dumpFile, mediaDir });
-    return Object.freeze({ profileId, storeDir: store.storeDir, counts, connection: Object.freeze({ enabled: true, server: `http://127.0.0.1:${descriptor.port}`, token: secrets.token, dataset: 'production', viaCli: false }) });
+    return Object.freeze({ profileId, storeDir: store.storeDir, counts, connection: Object.freeze({ enabled: true, server: `http://127.0.0.1:${descriptor.port}`, token: secrets.token, workspace: 'default', project: 'default', dataset: 'production', viaCli: false }) });
   }
   // Stop what an earlier host left running for a profile that is not started here (an
   // interrupted import's private database). Proven by the launch record; see runtime-orphan.js.

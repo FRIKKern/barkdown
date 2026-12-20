@@ -239,12 +239,12 @@ async function pushOne(item, ctx) {
         const { _id, _type, ...content } = mutation.create;
         await cloud.papers.create(docId, content, { tagSource });
       } else {
-        const current = await cloud.getDocument(type, docId);
+        const { current, view } = await cloud.papers.readForEdit(docId);
         if (!current || current._rev !== ifRev) fail('http', 'Barkpark answered 412 (precondition_failed)', { status: 412, serverCode: 'precondition_failed' });
         const { set = {}, unset = [] } = mutation.patch;
         const content = { ...authored(contentOf(current), type), ...set };
         for (const field of unset) delete content[field];
-        await cloud.papers.edit(current, content, idempotencyKey(profileId, key, ifRev, mutation), { tagSource });
+        await cloud.papers.edit(current, content, idempotencyKey(profileId, key, ifRev, mutation), { tagSource, view });
       }
     } catch (error) { throw refusedWrite(error); }
     const rev = (await cloud.getDocument(type, docId))?._rev ?? null;
@@ -328,6 +328,11 @@ async function pushOne(item, ctx) {
       return { kind: 'pushed', rev, content: target, localRev: localDoc._rev, rebased };
     } catch (error) {
       if (error.status !== 412) throw error;
+      // A real /ops refusal can mean changed visibility at the very same
+      // revision. A rebase here would authorize the old edit with a new view.
+      if (error.paperViewConflict) return conflict('paper_view_changed', {
+        local: { rev: localDoc._rev, content: local }, cloud: await cloudCopy(cloud, type, docId),
+      });
     }
     const now = await since(ifRev);
     if (!now) return conflict('cloud_history_missing', { local: { rev: localDoc._rev, content: local }, cloud: await cloudCopy(cloud, type, docId) });

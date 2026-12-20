@@ -13,7 +13,7 @@ function fixture() {
   const store = createStore(tempFolder('bd-note-intent-'));
   const requestId = crypto.randomUUID(), profileId = crypto.randomUUID(), paperOwner = 'a'.repeat(64);
   const requests = [], rows = new Map(); let drop = false, offline = false, refusal = null, refusalCode = null, owned = true;
-  const options = { store, profileId, paperOwner, config: { enabled: true, writes: true, server: 'http://fixture', dataset: 'test' },
+  const options = { store, profileId, paperOwner, config: { enabled: true, writes: true, server: 'http://fixture', workspace: 'one', project: 'notes', token: 'fixture', dataset: 'test' },
     assertOwned: () => { if (!owned) throw Error('Profile lease lost'); },
     request: async (_config, method, route, body) => {
       requests.push({ method, route, body });
@@ -43,7 +43,7 @@ test('ordinary empty create keeps exact row, distinct revisions and durable read
   assert.equal((await f.service().create(f.requestId)).title, 'Later human title');
   assert.equal(f.requests.filter(r => r.method === 'POST').length, 1);
   assert.deepEqual([...new Set(f.requests.filter(r => r.method === 'GET').map(r => r.route))], [
-    `/papers/${a.id}/source?format=bpml&perspective=raw&dataset=test`,
+    `/w/one/p/notes/papers/${a.id}/source?format=bpml&perspective=raw&dataset=test`,
     `/v1/data/doc/test/paper/${a.id}?perspective=drafts`,
   ]);
 });

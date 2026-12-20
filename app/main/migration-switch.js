@@ -29,7 +29,7 @@ function generatedLabels(sourceDir) {
   return labels;
 }
 
-function createMigrationSwitch({ registry, preparation, runtimePool, userData, admission, selectionFor = null, stage = stageMigration, checkpoint = () => {}, readPaper = (target, id) => require('./barkpark').getPaper({ server: target.server, token: target.token, dataset: target.dataset, viaCli: false, enabled: true }, id), applyPaperOps = (target, id, ops, ifRev, view) => require('./barkpark').applyOps({ server: target.server, token: target.token, dataset: target.dataset, viaCli: false, enabled: true }, id, ops, ifRev, view), now = () => new Date().toISOString() }) {
+function createMigrationSwitch({ registry, preparation, runtimePool, userData, admission, selectionFor = null, stage = stageMigration, checkpoint = () => {}, readPaper = (target, id) => require('./barkpark').getPaper({ server: target.server, token: target.token, workspace: target.workspace, project: target.project, dataset: target.dataset, viaCli: false, enabled: true }, id), applyPaperOps = (target, id, ops, ifRev, view) => require('./barkpark').applyOps({ server: target.server, token: target.token, workspace: target.workspace, project: target.project, dataset: target.dataset, viaCli: false, enabled: true }, id, ops, ifRev, view), now = () => new Date().toISOString() }) {
   if (!registry?.storeFor || typeof preparation?.withPrepared !== 'function' || typeof runtimePool?.acquire !== 'function' || typeof userData !== 'string') throw new TypeError('Registry, preparation, runtime pool and user data root are required');
   const comparison = createMigrationComparison({ preparation });
   const selection = selectionFor ? selectionFor({ preparation, comparison }) : createMigrationSelection({ preparation, comparison, ...(admission ? { admission } : {}), checkpoint });
@@ -66,8 +66,8 @@ function createMigrationSwitch({ registry, preparation, runtimePool, userData, a
     const before = staged ? { title: staged.payload.title, markdown: blocksToMarkdown(staged.payload.blocks) } : { title: row.title ?? null, markdown: blocksToMarkdown(row.blocks || []) };
     const lease = await runtimePool.acquire(profileId, { ownerId: 'migration-reconcile', writes: false });
     try {
-      const { server, token, dataset } = lease.connection;
-      const current = await readPaper({ server, token, dataset: dataset || 'production' }, id);
+      const { server, token, workspace, project, dataset } = lease.connection;
+      const current = await readPaper({ server, token, workspace, project, dataset: dataset || 'production' }, id);
       return { id, kind: staged ? 'staged' : 'pre-existing', before, after: { title: current.title ?? null, markdown: current.markdown ?? null, rev: current.rev ?? null } };
     } finally { await lease.release(); }
   }
@@ -85,7 +85,7 @@ function createMigrationSwitch({ registry, preparation, runtimePool, userData, a
     if (!Array.isArray(blocks)) fail('changed_unknown', 'This Paper has no staged or baseline text to restore');
     const lease = await runtimePool.acquire(profileId, { ownerId: 'migration-reconcile', writes: true });
     try {
-      const target = { server: lease.connection.server, token: lease.connection.token, dataset: lease.connection.dataset || 'production' };
+      const target = { server: lease.connection.server, token: lease.connection.token, workspace: lease.connection.workspace, project: lease.connection.project, dataset: lease.connection.dataset || 'production' };
       const current = await readPaper(target, id);
       if (!Array.isArray(current.blocks) || current.rev == null) fail('reconcile_read', 'The Paper could not be read for restoring');
       const ops = [...current.blocks.filter(b => b?.id).map(b => ({ op: 'remove-block', id: b.id })), ...blocks.map((b, i) => ({ op: 'append-block', block: { ...b, id: 'restored-' + i } }))];

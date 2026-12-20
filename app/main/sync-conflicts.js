@@ -59,6 +59,7 @@ function choicesFor(record) {
 }
 
 const EXPLAIN = {
+  paper_view_changed: 'The note or its visibility changed. Review both versions before syncing again.',
   overlap: 'This note was changed here and in the cloud, in the same place.',
   both_created: 'A note with this name was made here and in the cloud.',
   cloud_deleted: 'This note was deleted in the cloud, but you changed it here.',
@@ -267,12 +268,12 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
       const { _id, _type, ...content } = mutation.create;
       await cloud.papers.create(id, content, { tagSource });
     } else {
-      const current = await cloud.getDocument(type, id);
+      const { current, view } = await cloud.papers.readForEdit(id);
       if (!current || current._rev !== ifRev) fail('http', 'Barkpark answered 412 (precondition_failed)', { status: 412, serverCode: 'precondition_failed' });
       const { set = {}, unset = [] } = mutation.patch;
       const content = { ...authored(contentOf(current), type), ...set };
       for (const field of unset) delete content[field];
-      await cloud.papers.edit(current, content, idempotencyKey(profileId, key, ifRev, mutation), { tagSource });
+      await cloud.papers.edit(current, content, idempotencyKey(profileId, key, ifRev, mutation), { tagSource, view });
     }
     const rev = (await cloud.getDocument(type, id))?._rev ?? null;
     if (!rev) fail('write_unverified', 'The cloud did not return the paper it just wrote');

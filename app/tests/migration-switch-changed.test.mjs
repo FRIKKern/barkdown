@@ -13,14 +13,14 @@ function fixture() {
   fs.writeFileSync(path.join(backup, 'staging', 'plan.json'), JSON.stringify({ version: 1, documents: [{ id: 'note', targetId: 'local-abc', payload: { title: 'Orchard', blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Staged sentence.' }] }] } }] }));
   fs.writeFileSync(path.join(backup, 'comparison-baseline.json'), JSON.stringify({ version: 1, rows: [{ _id: 'existing-1', title: 'Existing', blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Baseline sentence.' }] }] }] }));
   const leases = [];
-  const runtimePool = { acquire: async (id, { ownerId, writes }) => { leases.push([id, ownerId, writes]); return { connection: { server: 'http://127.0.0.1:1', token: 't', dataset: 'production' }, release: async () => leases.push(['released']) }; } };
+  const runtimePool = { acquire: async (id, { ownerId, writes }) => { leases.push([id, ownerId, writes]); return { connection: { server: 'http://127.0.0.1:1', token: 't', workspace: 'default', project: 'default', dataset: 'production' }, release: async () => leases.push(['released']) }; } };
   const registry = { storeFor: id => ({ storeDir: path.join(root, 'profiles', id) }) };
   const preparation = { withPrepared: async () => {}, inspect: () => null };
   const reads = [];
   const applied = [];
   const migration = createMigrationSwitch({ registry, preparation, runtimePool, userData: root, now: () => '2026-09-29T00:00:00.000Z',
-    readPaper: async (target, id) => { reads.push([target.server, id]); return { title: 'Orchard', markdown: 'Staged sentence.\n\nA later sentence.', rev: 3, blocks: [{ id: 'b1', type: 'paragraph' }, { id: 'b2', type: 'paragraph' }] }; },
-    applyPaperOps: async (target, id, ops, ifRev) => { applied.push({ id, ops, ifRev }); return { ok: true, rev: 4 }; } });
+    readPaper: async (target, id) => { reads.push([target.server, id]); return { title: 'Orchard', markdown: 'Staged sentence.\n\nA later sentence.', rev: 3, view: { id, rev: 3, bpmlView: 'b'.repeat(64) }, blocks: [{ id: 'b1', type: 'paragraph' }, { id: 'b2', type: 'paragraph' }] }; },
+    applyPaperOps: async (target, id, ops, ifRev, view) => { applied.push({ id, ops, ifRev, view, workspace: target.workspace, project: target.project }); return { ok: true, rev: 4 }; } });
   // A rolled-back journal with a recorded divergence for the staged Paper.
   fs.mkdirSync(registry.storeFor(profileId).storeDir, { recursive: true });
   const { canonical } = require('../main/migration-journal');
@@ -45,7 +45,7 @@ test('restore replaces the current blocks with the staged ones under the current
   const f = fixture();
   await assert.rejects(f.migration.reconcilePaper(f.profileId, 'local-abc', 'merge'), { code: 'reconcile_action' });
   const restored = await f.migration.reconcilePaper(f.profileId, 'local-abc', 'restore');
-  assert.deepEqual(f.applied, [{ id: 'local-abc', ifRev: 3, ops: [{ op: 'remove-block', id: 'b1' }, { op: 'remove-block', id: 'b2' }, { op: 'append-block', block: { type: 'paragraph', content: [{ type: 'text', value: 'Staged sentence.' }], id: 'restored-0' } }] }]);
+  assert.deepEqual(f.applied, [{ id: 'local-abc', ifRev: 3, view: { id: 'local-abc', rev: 3, bpmlView: 'b'.repeat(64) }, workspace: 'default', project: 'default', ops: [{ op: 'remove-block', id: 'b1' }, { op: 'remove-block', id: 'b2' }, { op: 'append-block', block: { type: 'paragraph', content: [{ type: 'text', value: 'Staged sentence.' }], id: 'restored-0' } }] }]);
   assert.deepEqual(restored.divergence.details[0].reconciled, { action: 'restore', at: '2026-09-29T00:00:00.000Z', fromRev: 3, rev: 4 });
   assert.equal(restored.divergence.reconciled, true); assert.equal(restored.reconciliationRequired, true, 'the divergence stays on record');
   assert.deepEqual(f.leases.filter(l => l[0] !== 'released')[0], [f.profileId, 'migration-reconcile', true]);

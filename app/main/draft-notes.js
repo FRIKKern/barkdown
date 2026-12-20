@@ -47,7 +47,7 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
   async function read(id) {
     assertOwned();
     if (typeof id !== 'string' || !/^drafts\.[a-zA-Z0-9_-]+$/.test(id)) throw invalid('Exact draft ID required.');
-    return paperView.read(request, captured, id, () => readRow(id));
+    return paperView.read(id, () => paperView.pull(request, captured, id), () => readRow(id));
   }
   async function readRow(id) {
     assertOwned();
@@ -157,7 +157,7 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
     if (typeof id !== 'string' || !/^drafts\.[a-zA-Z0-9_-]+$/.test(id) || !Number.isSafeInteger(ifRev) || ifRev < 0 || !Array.isArray(ops) || !ops.length) throw invalid('Exact draft ID, Paper revision and operations required.');
     const result = await paperView.apply(request, captured, id, ops, ifRev, view);
     assertOwned();
-    const next = await paperView.savedView(request, captured, id, result);
+    const next = await paperView.savedView(id, result, () => paperView.pull(request, captured, id));
     assertOwned();
     return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length, view: next };
   }

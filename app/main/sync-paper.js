@@ -31,6 +31,7 @@
 // - Bulldocs routes are flat (`/v1/plugins/bulldocs/…`); the token's seat names
 //   the workspace and project, and the body names the dataset.
 const { internals } = require('./sync-pull');
+const paperView = require('./paper-view');
 const { requestJson, fail, isObject, contentOf, authored, EXACT_API } = internals;
 
 const PAPER = 'paper';
@@ -108,7 +109,9 @@ const unwritable = (serverCode, message) => fail('unwritable', message, { status
 
 // Paper writes against one server. `getDocument` is the target's own exact-id read.
 function paperWriter({ fetchImpl, scope, token, getDocument, before = async () => {} }) {
-  const call = async (method, route, body, headers) => { await before(); return requestJson(fetchImpl, scope, token, method, route, body, headers); };
+  const call = async (method, route, body, headers, options) => { await before(); return requestJson(fetchImpl, scope, token, method, route, body, headers, options); };
+  const readView = id => paperView.pull((_, method, route, body, options) =>
+    call(method, route, body, {}, options), { ...scope, token }, id);
   const ws = `/w/${enc(scope.workspace)}/p/${enc(scope.project)}`;
 
   // A tag is registered when a published `tag` document of that id exists. A
@@ -126,6 +129,12 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
   const registerTag = doc => call('POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations: tagMutations(doc) });
 
   return {
+    // A separate read on each target. Never put a view in synced content,
+    // the ledger or a conflict record, or reuse it across sync runs.
+    async readForEdit(id) {
+      const view = await readView(id);
+      return { current: await getDocument(PAPER, id), view };
+    },
     // A new paper: 409 when the slug is taken.
     async create(id, content, { tagSource } = {}) {
       const body = authored(contentOf(content), PAPER);
@@ -135,7 +144,7 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
     // Turn the paper `current` (as the server holds it) into `content`. Blocks
     // alone: one batch of ops fenced on its integer rev. Any other field: one
     // exact-id patch fenced on its `_rev`, with the blocks when they changed.
-    async edit(current, content, idempotencyKey, { tagSource } = {}) {
+    async edit(current, content, idempotencyKey, { tagSource, view } = {}) {
       const from = authored(contentOf(current), PAPER), to = authored(contentOf(content), PAPER);
       const fields = fieldChanges(from, to);
       const headers = idempotencyKey ? { 'idempotency-key': idempotencyKey } : {};
@@ -156,7 +165,19 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       if (ops === null) unwritable('paper_blocks_without_ids', 'A paper block has no unique id');
       if (!ops.length) return { changed: false };
       if (!Number.isInteger(current.rev)) unwritable('paper_rev_unreadable', 'The paper has no integer rev to fence on');
-      await call('POST', `${BULLDOCS}/${enc(current._id)}/ops`, { ifRev: current.rev, ops, dataset: scope.dataset }, headers);
+      const id = current._id;
+      const body = { ...paperView.batch(id, ops, current.rev, view), dataset: scope.dataset };
+      try {
+        const receipt = await call('POST', `${BULLDOCS}/${enc(id)}/ops`, body, headers, { requireJson: true });
+        paperView.receipt(id, current.rev, receipt);
+        await paperView.savedView(id, receipt, () => readView(id));
+      } catch (error) {
+        if (error.status === 412) {
+          error.paperViewConflict = true;
+          await readView(id);
+        }
+        throw error;
+      }
       return { changed: true };
     },
     registerTags,

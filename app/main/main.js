@@ -219,8 +219,8 @@ function barkparkConfig() {
     if (!profileConnection) throw new Error('Profile runtime is not ready');
     return { ...profileConnection, enabled: b.enabled, writes: b.writes };
   }
-  if (b.local?.enabled) return { server: `http://127.0.0.1:${b.local.port}`, token: localSecrets().token, dataset: 'production', writes: b.writes, viaCli: false, enabled: b.enabled };
-  return { server: b.server, token: decrypt(b.tokenEncrypted), dataset: b.dataset, writes: b.writes, viaCli: b.viaCli, enabled: b.enabled };
+  if (b.local?.enabled) return { server: `http://127.0.0.1:${b.local.port}`, token: localSecrets().token, workspace: 'default', project: 'default', dataset: 'production', writes: b.writes, viaCli: false, enabled: b.enabled };
+  return { server: b.server, token: decrypt(b.tokenEncrypted), workspace: b.workspace, project: b.project, dataset: b.dataset, writes: b.writes, viaCli: b.viaCli, enabled: b.enabled };
 }
 // Why there is no Barkpark connection, in words the person and the agent can act on (issue #72).
 function barkparkReason(settings) {
@@ -850,7 +850,7 @@ function registerIpc() {
         const { appendOps, replaceBlockOps, replaceAllOps } = require('../shared/portabledoc');
         const blocks = current.blocks || [];
         const ops = proposal.mode === 'replace' ? replaceAllOps(blocks, proposal.markdown) : proposal.mode === 'replace_block' && blocks[proposal.blockIndex ?? -1]?.id ? replaceBlockOps(blocks[proposal.blockIndex].id, proposal.markdown) : appendOps(proposal.markdown);
-        const result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting) : await barkpark.applyOps(c, slug, ops, current.rev, view);
+        const result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting, view) : await barkpark.applyOps(c, slug, ops, current.rev, view);
         return { ok: true, rev: result.rev };
       } catch (error) { documents.addPaperProposal(slug, proposal); throw error; }
     };
@@ -1037,7 +1037,7 @@ function registerIpc() {
   handle('barkpark:applyOps', input => paperConnection.save(input, (c, view) => {
     const { slug, ops, ifRev } = input;
     if (slug.startsWith('drafts.') && paperOrigin(c).kind === 'local') return draftNotes(c).apply(slug, ops, ifRev, view);
-    return c.viaCli ? barkpark.cliApplyOps(slug, ops, ifRev, c.cliRouting) : barkpark.applyOps(c, slug, ops, ifRev, view);
+    return c.viaCli ? barkpark.cliApplyOps(slug, ops, ifRev, c.cliRouting, view) : barkpark.applyOps(c, slug, ops, ifRev, view);
   }));
   handle('barkpark:uploadMedia', ({ binding, ...payload }) => paperConnection.write(binding, c => barkpark.uploadMedia(c, payload)));
   handle('barkpark:publish', ({ binding, ...payload }) => paperConnection.write(binding, c => c.viaCli ? barkpark.cliPublish(payload, c.cliRouting) : barkpark.publish(c, payload)));

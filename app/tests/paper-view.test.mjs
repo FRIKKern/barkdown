@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
 import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const barkpark = require('../main/barkpark');
@@ -15,29 +17,35 @@ const { savedView } = require('../main/paper-view');
 const a = 'a'.repeat(64), b = 'b'.repeat(64), c = 'c'.repeat(64);
 const ops = [{ op: 'remove-block', id: 'word' }];
 
-function fixture(t) {
-  const config = { enabled: true, writes: true, server: 'https://library.invalid', dataset: 'production', token: 'fixture' };
+function fixture(t, client = barkpark) {
+  const config = { enabled: true, writes: true, server: 'https://library.invalid', workspace: 'one', project: 'notes', dataset: 'production', token: 'fixture' };
   const notices = [], posts = [], pulls = [];
-  const connection = createPaperConnection({ config: () => config, notify: text => notices.push(text) });
+  const connection = createPaperConnection({ config: () => config, cliScope: c => client.cliScope(c), notify: text => notices.push(text) });
   const state = { rev: 2, hash: a, sourceRev: null, status: 200 };
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const { pathname, searchParams } = new URL(url);
     const id = decodeURIComponent(pathname.split('/').at(pathname.endsWith('/source') || pathname.endsWith('/ops') ? -2 : -1));
     if (options.method === 'POST') {
-      posts.push({ pathname, body: JSON.parse(options.body) });
+      const body = JSON.parse(options.body);
+      posts.push({ pathname, body });
+      const verified = body.bpmlView === state.hash && body.ifRev === state.rev;
       state.rev++;
-      state.hash = state.afterSave ?? c;
-      return Response.json({ ok: true, rev: state.rev });
+      state.hash = (verified && state.receipt) || state.afterSave || c;
+      return Response.json({ ok: true, rev: state.rev, bpmlView: verified ? state.receipt : null });
     }
     if (pathname.endsWith('/source')) {
       pulls.push({ pathname, query: Object.fromEntries(searchParams), authenticated: options.headers.authorization === 'Bearer fixture' });
+      if (id.startsWith('drafts.') && (!pathname.startsWith('/w/one/p/notes/papers/') ||
+          options.headers.authorization !== 'Bearer fixture' || !['drafts', 'raw'].includes(searchParams.get('perspective')))) {
+        return new Response('', { status: 404 });
+      }
       if (state.offline) throw new Error('Offline');
       return new Response('BPML bytes', { status: state.status, headers: {
         'x-paper-rev': String(state.sourceRev ?? state.rev), ...(state.hash ? { 'x-bpml-view': state.hash } : {}),
       } });
     }
     return Response.json({ result: { _id: id, _type: 'paper', _rev: 'unrelated', _draft: id.startsWith('drafts.'),
-      _publishedId: id.replace(/^drafts\./, ''), rev: state.rev, blocks: [{ id: state.blockId || 'word', type: 'paragraph', content: [] }] } });
+      _publishedId: id.replace(/^drafts\./, ''), rev: state.rev, blocks: [{ id: state.blockId || 'word', type: 'paragraph', content: [] }] } }, { headers: state.link ? { link: state.link } : {} });
   });
   // Exercise the actual IPC registrations without starting Electron.
   const source = fs.readFileSync(new URL('../main/main.js', import.meta.url), 'utf8');
@@ -45,8 +53,8 @@ function fixture(t) {
   const start = source.indexOf("  handle('barkpark:get',");
   const end = source.indexOf("  handle('barkpark:uploadMedia',", start);
   vm.runInNewContext(source.slice(start, end), {
-    handle: (name, fn) => { handlers[name] = fn; }, input: value => value, profileService: null,
-    paperConnection: connection, paperNavigation: { identify: () => 'owner' }, barkpark,
+    handle: (name, fn) => { handlers[name] = fn; }, input: value => value, profileService: null, paperOrigin: () => ({ kind: 'cloud' }),
+    paperConnection: connection, paperNavigation: { identify: () => 'owner' }, barkpark: client,
   });
   const read = (id = 'note', binding) => handlers['barkpark:get']({ id, binding });
   const save = (binding, ifRev = state.rev, slug = 'note') => handlers['barkpark:applyOps']({ binding, slug, ifRev, ops });
@@ -58,7 +66,7 @@ test('same-rev reread replaces the hash, server still gets the same batch plus b
   const first = await f.read();
   f.state.hash = b;
   const second = await f.read('note', first.binding);
-  assert.deepEqual(f.pulls[1], { pathname: '/papers/note/source', query: { format: 'bpml', perspective: 'raw', dataset: 'production' }, authenticated: true });
+  assert.deepEqual(f.pulls[1], { pathname: '/w/one/p/notes/papers/note/source', query: { format: 'bpml', perspective: 'raw', dataset: 'production' }, authenticated: true });
   await f.save(second.binding);
   assert.deepEqual(f.posts, [{ pathname: '/v1/plugins/bulldocs/papers/note/ops', body: { ifRev: 2, bpmlView: b, ops } }]);
   assert.equal(f.pulls.length, 3, 'refresh the proof after /ops');
@@ -73,10 +81,9 @@ test('same-rev idle refresh cannot authorize old canvas contents with a newer pr
   const fresh = await f.read('note', first.binding);
   const again = await f.read('note', fresh.binding);
   await assert.rejects(f.save(again.binding), { code: 'precondition_failed' });
-  const reviewed = await f.read('note', again.binding);
-  await assert.rejects(f.save(again.binding), { code: 'precondition_failed' });
+  await f.read('note', again.binding);
   assert.equal(f.posts.length, 0);
-  await f.save(reviewed.binding);
+  await f.save(again.binding);
   assert.equal(f.posts[0].body.bpmlView, b);
 });
 
@@ -120,9 +127,30 @@ test('an older binding and a mismatched post-save source never manufacture a pro
 
 test('a /sync receipt supplies its own next view without pulling or hashing JSON', async t => {
   const f = fixture(t);
-  const next = await savedView(assert.fail, f.config, 'note', { ok: true, slug: 'note', rev: '3', bpml: 'saved text', bpmlView: b });
+  const next = await savedView('note', { ok: true, slug: 'note', rev: '3', bpml: 'saved text', bpmlView: b }, assert.fail);
   await barkpark.applyOps(f.config, 'note', ops, 3, next);
   assert.deepEqual(f.posts[0].body, { ifRev: 3, bpmlView: b, ops });
+});
+
+test('flat Bearer and anonymous scoped reads of a draft return 404 without proof', async t => {
+  const f = fixture(t);
+  for (const [prefix, headers] of [['', { authorization: 'Bearer fixture' }], ['/w/one/p/notes', {}]]) {
+    const response = await fetch(f.config.server + prefix + '/papers/drafts.note/source?format=bpml&perspective=raw', { method: 'GET', headers });
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.has('x-paper-rev'), false);
+    assert.equal(response.headers.has('x-bpml-view'), false);
+  }
+});
+
+test('a null receipt after a proof-free batch requires a fresh source read', async t => {
+  const f = fixture(t);
+  f.state.hash = null;
+  f.state.receipt = b;
+  const paper = await f.read();
+  await f.save(paper.binding);
+  assert.equal(f.pulls.length, 2);
+  await f.save(paper.binding, 3);
+  assert.deepEqual(f.posts.map(p => p.body.bpmlView), [undefined, c]);
 });
 
 test('the exact managed draft binds its own revision zero and refreshes after save', async t => {
@@ -131,10 +159,12 @@ test('the exact managed draft binds its own revision zero and refreshes after sa
   const service = createDraftNotes({ config: f.config, store: createStore(tempFolder('bd-view-')),
     profileId: crypto.randomUUID(), paperOwner: '1'.repeat(64), assertOwned() {} });
   const doc = await service.read('drafts.note');
+  assert.deepEqual(f.pulls[0], { pathname: '/w/one/p/notes/papers/drafts.note/source',
+    query: { format: 'bpml', perspective: 'raw', dataset: 'production' }, authenticated: true });
   const result = await service.apply(doc.id, ops, doc.rev, doc.view);
   assert.deepEqual(f.posts[0].body, { ifRev: 0, bpmlView: a, ops });
   assert.equal(result.view.bpmlView, c);
-  assert.deepEqual(f.pulls.map(p => p.pathname), ['/papers/drafts.note/source', '/papers/drafts.note/source']);
+  assert.deepEqual(f.pulls.map(p => p.pathname), ['/w/one/p/notes/papers/drafts.note/source', '/w/one/p/notes/papers/drafts.note/source']);
 });
 
 test('an agent guard read cannot silently replace the view behind its edit', async t => {
@@ -166,4 +196,177 @@ for (const [reason, body, type = 'application/json'] of [
   await assert.rejects(barkpark.applyOps({ server: 'https://library.invalid' }, 'note', ops, 3),
     { code: 'paper_save_unconfirmed', message: /did not acknowledge a valid Paper revision/ });
   assert.deepEqual(calls, ['POST']);
+});
+
+test('batch receipt with bpmlView advances the editor without a second pull', async t => {
+  const f = fixture(t), first = await f.read();
+  f.state.receipt = b;
+  await f.save(first.binding);
+  await f.save(first.binding);
+  assert.deepEqual(f.posts.map(p => p.body.bpmlView), [a, b]);
+  assert.equal(f.pulls.length, 1);
+});
+
+// Exercise the installed CLI adapter (including stdin and pull's private
+// state.json) with no executable, ambient profile or socket.
+function cliFixture(t) {
+  const server = 'https://library.invalid', scope = { server, workspace: 'one', project: 'notes', dataset: 'production' };
+  const routing = ['-s', server, '-d', 'production', '-w', 'one', '-p', 'notes'];
+  const dirs = [], writes = [], commands = [], state = { rev: 2, hash: a };
+  const module = { exports: {} }, localRequire = createRequire(new URL('../main/barkpark.js', import.meta.url));
+  function spawn(_, args, options) {
+    const child = new EventEmitter();
+    for (const name of ['stdin', 'stdout', 'stderr']) child[name] = Object.assign(new EventEmitter(), { setEncoding() {} });
+    child.stdin.end = body => writes.push(JSON.parse(body));
+    queueMicrotask(() => {
+      let response = scope;
+      if (!args.includes('whoami')) {
+        assert.deepEqual([...args.slice(0, routing.length)], routing);
+        const [verb, action, id] = args.slice(routing.length);
+        commands.push(verb + ' ' + action);
+        if (verb === 'paper') {
+          const dir = options.env.BARKPARK_PAPER_DIR;
+          assert.ok(dir && !dirs.includes(dir));
+          dirs.push(dir);
+          const rev = String(state.rev);
+          assert.equal(action, 'pull');
+          fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ papers: { [id]: { server, rev, view: state.hash } } }));
+          response = { ok: true, slug: id, rev };
+        } else if (verb === 'doc') {
+          response = { _id: args[routing.length + 3], rev: state.rev, blocks: [] };
+        } else {
+          state.hash = c;
+          response = state.refuse ? { ok: false, error: { code: 'precondition_failed' } }
+            : { ok: true, slug: id, rev: ++state.rev, bpmlView: state.receipt };
+        }
+      }
+      child.stdout.emit('data', JSON.stringify(response));
+      child.emit('close', response.ok === false ? 1 : 0);
+    });
+    return child;
+  }
+  vm.runInNewContext(fs.readFileSync(new URL('../main/barkpark.js', import.meta.url), 'utf8'), {
+    module, process: { env: {} }, Buffer, URL, setTimeout, clearTimeout,
+    require: name => name === 'child_process' ? { spawn }
+      : name === './cli-spawn' ? { cliSpawn: args => ({ args, options: {} }) } : localRequire(name),
+  });
+  const f = fixture(t, module.exports);
+  f.config.viaCli = true;
+  t.after(() => { for (const dir of dirs) assert.ok(!fs.existsSync(dir)); });
+  return { ...f, state, writes, commands };
+}
+
+test('installed CLI writes its own pull anchor, refreshes a missing receipt and uses a returned view', async t => {
+  const f = cliFixture(t);
+  const old = await f.read();
+  f.state.hash = b;
+  const fresh = await f.read('note', old.binding);
+  await f.save(fresh.binding, 2);
+  assert.deepEqual(f.commands, ['paper pull', 'doc get', 'paper pull', 'doc get', 'bulldocs patch', 'paper pull']);
+  f.state.receipt = a;
+  await f.save(fresh.binding, 3);
+  await f.save(fresh.binding, 4);
+  assert.deepEqual(f.writes, [{ ifRev: 2, bpmlView: b, ops }, { ifRev: 3, bpmlView: c, ops }, { ifRev: 4, bpmlView: a, ops }]);
+  assert.equal(f.commands.filter(c => c === 'paper pull').length, 3);
+  assert.deepEqual(f.posts, [], 'never switch to HTTP with another identity');
+});
+
+test('CLI passes the exact draft and the captured workspace and project to its own pull', async t => {
+  const f = cliFixture(t);
+  const paper = await f.read('drafts.note');
+  await f.save(paper.binding, 2, 'drafts.note');
+  assert.deepEqual(f.writes, [{ ifRev: 2, bpmlView: a, ops }]);
+  assert.deepEqual(f.commands, ['paper pull', 'doc get', 'bulldocs patch', 'paper pull']);
+});
+
+test('CLI 412 requires the conflict read before re-applying on the draft binding', async t => {
+  const f = cliFixture(t), first = await f.read();
+  f.state.refuse = true;
+  await assert.rejects(f.save(first.binding, 2), { code: 'precondition_failed' });
+  f.state.refuse = false;
+  await assert.rejects(f.save(first.binding, 2), { code: 'precondition_failed' });
+  assert.equal(f.writes.length, 1);
+  await f.read('note', first.binding);
+  await f.save(first.binding, 2);
+  assert.deepEqual(f.writes.map(body => body.bpmlView), [a, c]);
+});
+
+test('CLI missing anchor warns and cannot borrow another read at the same revision', async t => {
+  const f = cliFixture(t), old = await f.read();
+  f.state.hash = undefined;
+  const next = await f.read('note', old.binding);
+  await f.save(next.binding, 2);
+  assert.deepEqual(f.writes, [{ ifRev: 2, ops }]);
+  assert.match(f.notices[0], /fingerprint/);
+  assert.equal(f.commands.at(-1), 'paper pull');
+});
+
+test('unprintable source warns once across queued saves and their JSON echoes', async t => {
+  const f = fixture(t);
+  f.state.status = 422;
+  const first = await f.read();
+  await f.save(first.binding);
+  await f.save(first.binding);
+  const echo = await f.read('note', first.binding);
+  await f.save(echo.binding);
+  assert.equal(f.notices.length, 1);
+  assert.ok(f.posts.every(p => !('bpmlView' in p.body)));
+  await f.save((await f.read()).binding);
+  assert.equal(f.notices.length, 2, 'a different editor gets its own warning');
+});
+
+for (const missing of ['workspace', 'project', 'token']) test('no guessed scope or anonymous view without ' + missing, async t => {
+  const f = fixture(t);
+  delete f.config[missing];
+  f.state.link = '</w/one/p/:project_slug/v1/data/doc/production/paper/note>; rel="successor-version"';
+  const first = await f.read();
+  await f.save(first.binding);
+  assert.deepEqual(f.pulls, []);
+  assert.deepEqual(f.posts[0].body, { ifRev: 2, ops });
+});
+
+test('legacy HTTP connection can use the document response’s resolved tenant for read and refresh', async t => {
+  const f = fixture(t);
+  delete f.config.workspace; delete f.config.project;
+  f.state.link = '</w/team/p/library/v1/data/doc/production/paper/note>; rel="successor-version"';
+  const first = await f.read();
+  await f.save(first.binding);
+  await f.save(first.binding);
+  assert.deepEqual(f.posts.map(p => p.body.bpmlView), [a, c]);
+  assert.deepEqual(f.pulls.map(p => p.pathname), Array(3).fill('/w/team/p/library/papers/note/source'));
+});
+
+test('a successor link for another document cannot supply a missing tenant', async t => {
+  const f = fixture(t);
+  delete f.config.workspace;
+  f.state.link = '</w/one/p/notes/v1/data/doc/production/paper/other>; rel="successor-version"';
+  const paper = await f.read();
+  await f.save(paper.binding);
+  assert.deepEqual(f.pulls, []);
+  assert.deepEqual(f.posts[0].body, { ifRev: 2, ops });
+});
+
+test('sync gets its own scoped view before editing and refreshes a proof-free receipt', async () => {
+  const { paperWriter } = require('../main/sync-paper');
+  const scope = { server: 'https://sync.invalid', workspace: 'team', project: 'notes', dataset: 'test' };
+  const calls = [];
+  const writer = paperWriter({ scope, token: 'fixture',
+    async getDocument(type, id) {
+      calls.push('doc');
+      return { _id: id, _type: type, rev: 2, blocks: [{ id: 'word', type: 'paragraph' }] };
+    },
+    async fetchImpl(url, options) {
+      assert.equal(options.headers.authorization === 'Bearer fixture', true);
+      if (options.method === 'GET') {
+        calls.push('source');
+        assert.equal(url, scope.server + '/w/team/p/notes/papers/note/source?format=bpml&perspective=raw&dataset=test');
+        return new Response('BPML', { headers: { 'x-paper-rev': '2', 'x-bpml-view': b } });
+      }
+      calls.push(JSON.parse(options.body));
+      return Response.json({ ok: true, rev: 3 });
+    },
+  });
+  const { current, view } = await writer.readForEdit('note');
+  await writer.edit(current, { blocks: [] }, null, { view });
+  assert.deepEqual(calls, ['source', 'doc', { ifRev: 2, bpmlView: b, ops, dataset: 'test' }, 'source']);
 });
