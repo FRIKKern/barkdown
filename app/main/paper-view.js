@@ -9,6 +9,13 @@ function scoped(config) {
   return slug(config.workspace) && slug(config.project);
 }
 
+// A missing route may be an older server. An interrupted read must never
+// authorize the legacy save path, even after a successful write.
+function failedRead(id, status) {
+  if (status >= 400 && status < 500 && ![408, 429].includes(status)) return null;
+  return { id, mode: 'blocks', bpmlView: null };
+}
+
 async function pull(request, config, id) {
   // The flat browser route ignores Bearer and clamps raw to published.
   if (!config.token || !scoped(config)) return null;
@@ -20,7 +27,7 @@ async function pull(request, config, id) {
     const headers = await request(config, 'GET', route, undefined, { viewHeaders: true });
     return headers && { id, rev: headers.get('x-paper-rev'), bpmlView: headers.get('x-bpml-view') };
   } catch (error) {
-    if (error.status !== 422) return null;
+    if (error.status !== 422) return failedRead(id, error.status);
   }
 
   // An unprintable Paper has no BPML source. Read the exact row, including
@@ -30,8 +37,8 @@ async function pull(request, config, id) {
     let headers;
     const data = await request(config, 'GET', route, undefined, { requireJson: true, onHeaders: h => { headers = h; } });
     return nativeView(id, data?.result, headers?.get('x-paper-rev'), headers?.get('x-bpml-view'));
-  } catch {
-    return null; // Older servers can reject the native query itself.
+  } catch (error) {
+    return failedRead(id, error.status);
   }
 }
 
@@ -75,7 +82,7 @@ const blockOps = new Set(['append-block', 'insert-after', 'move-block', 'patch-b
 function batch(id, ops, ifRev, view) {
   const bpmlView = match(view, id, ifRev);
   if (view?.mode === 'blocks') {
-    if (!bpmlView) throw Object.assign(new Error('The block fingerprint does not match this Paper revision. Your edits were not saved. Keep your draft and review the current Paper.'), { code: 'bpml_unavailable' });
+    if (!bpmlView) throw Object.assign(new Error('Barkdown could not verify the current Paper blocks. Your edits were not saved. Keep your draft and reload the Paper before retrying.'), { code: 'bpml_unavailable' });
     if (!Array.isArray(ops) || !ops.length || ops.some(op => !blockOps.has(op?.op))) {
       throw Object.assign(new Error('This Paper view supports only block edits. Your changes were not saved.'), { code: 'paper_blocks_only' });
     }
@@ -104,9 +111,13 @@ async function send(id, ops, ifRev, view, post) {
     if (error.status === 412 || error.code === 'precondition_failed') {
       if (view) refused.add(view);
       error.code = 'precondition_failed';
-      error.message = match(view, id, ifRev)
-        ? 'The Paper or its visibility changed. Review the current Paper before editing again.'
-        : 'The server could not verify these blocks. Your changes were not saved. Keep your draft and review the current Paper.';
+      if (error.revisionMismatch || /ifRev did not match|document revision mismatch/i.test(error.message)) {
+        error.message = 'The Paper revision changed. Your changes were not saved. Review the current Paper before applying them again.';
+      } else {
+        error.message = match(view, id, ifRev)
+          ? 'The Paper or its visibility changed. Review the current Paper before editing again.'
+          : 'The server could not verify these blocks. Your changes were not saved. Keep your draft and review the current Paper.';
+      }
     } else if (error.code === 'bpml_unshown') {
       error.message = 'This edit affects hidden content. Your changes were not saved. Review the Paper before editing again.';
     }
@@ -134,8 +145,12 @@ async function savedView(id, result, readView, previous) {
   // servers and proof-free batches require another source read.
   const { rev, slug, bpmlView } = result;
   if ((slug === undefined || slug === id) && fingerprint(bpmlView)) return { id, rev, bpmlView, ...modeOf(previous) };
-  const fresh = await readView();
+  // Keep the acknowledgement. A failed refresh blocks the next queued
+  // edit without inviting a replay of the one already saved.
+  let fresh;
+  try { fresh = await readView(); }
+  catch { fresh = failedRead(id); }
   return { id, rev, bpmlView: match(fresh, id, rev), ...modeOf(fresh) };
 }
 
-module.exports = { scoped, pull, nativeView, read, match, batch, apply, send, jsonResponse, receipt, savedView, unconfirmed };
+module.exports = { scoped, pull, failedRead, nativeView, read, match, batch, apply, send, jsonResponse, receipt, savedView, unconfirmed };
