@@ -24,13 +24,13 @@ const texts = doc => doc.blocks.map(b => `${b.id}:${b.content[0].value}`);
 const SPINE = { title: 'Road trip', description: 'A plan for the family trip north.', style: 'article', tags: [{ tag: 'planning', strength: 80, rationale: 'the trip is part of household planning' }] };
 const DERIVED = ['body', 'body_html', 'body_html_sv', 'preview', 'main_tag', 'rev'];
 
-async function setup(t) {
+async function setup(t, fetchCloud) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-paper-'));
   const cloudServer = await startFakeBarkpark({ workspace: 'acme', project: 'notes', token: 'cloud-token', derive: true });
   const localServer = await startFakeBarkpark({ workspace: 'default', project: 'default', token: 'local-token', projectId: 'local', derive: true });
   t.after(async () => { await cloudServer.close(); await localServer.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const store = createStore(path.join(root, 'profile'));
-  const cloud = cloudTarget({ server: cloudServer.url, token: cloudServer.token, workspace: 'acme', project: 'notes', dataset: 'production' });
+  const cloud = cloudTarget({ server: cloudServer.url, token: cloudServer.token, workspace: 'acme', project: 'notes', dataset: 'production' }, fetchCloud);
   const local = localTarget({ server: localServer.url, token: localServer.token, workspace: 'default', project: 'default', dataset: 'production', assertOwned: async () => true });
   let clock = 1_000_000;
   const posts = server => server.requests.filter(r => r.method === 'POST');
@@ -606,15 +606,50 @@ test('fake source hashes the exact returned bytes and refuses a missing proof ev
   assert.equal(server.get('paper', 'trip')._rev, before._rev);
 });
 
+test('only an exact revision-zero proof can authorize the first edit of a draft without rev', async () => {
+  const { paperWriter } = require('../main/sync-paper');
+  const draft = { _id: draftId, _type: 'paper', _rev: 'created', blocks: [para('p1', 'First')] };
+  const proof = 'a'.repeat(64), posts = [];
+  let sourceRev = '1';
+  const writer = paperWriter({
+    scope: { server: 'https://library.invalid', workspace: 'acme', project: 'notes', dataset: 'production' },
+    token: 'fixture', getDocument: async () => draft,
+    async fetchImpl(url, request) {
+      if (request.method === 'GET') return new Response('BPML', { headers: { 'x-paper-rev': sourceRev, 'x-bpml-view': proof } });
+      posts.push(JSON.parse(request.body));
+      return Response.json({ rev: 1, bpmlView: 'b'.repeat(64) });
+    },
+  });
+  const edit = async () => {
+    const { current, view } = await writer.readForEdit(draftId);
+    return writer.edit(current, { blocks: [para('p1', 'Edited')] }, null, { view });
+  };
+  await assert.rejects(edit(), { paperViewConflict: true });
+  assert.deepEqual(posts, []);
+  sourceRev = '0';
+  await edit();
+  assert.deepEqual(posts.map(p => [p.ifRev, p.bpmlView]), [[0, proof]]);
+});
+
 test('mutant: dropping draft create cannot advance the ledger or report a synced note', async t => {
-  const env = await setup(t);
+  // Drop only the first exact draft insert on the wire. Replacing the
+  // writer itself would also mask a writer that never attempted create.
+  let dropped = 0;
+  const env = await setup(t, async (url, request) => {
+    if (!dropped && request.method === 'POST' && new URL(url).pathname === '/w/acme/p/notes/v2021-06-07/data/mutate/production') {
+      const create = JSON.parse(request.body).mutations?.[0]?.create;
+      if (create?._type === 'paper' && create._id === draftId) {
+        dropped++;
+        return Response.json({ results: [] });
+      }
+    }
+    return fetch(url, request);
+  });
   env.localServer.put('paper', draftId, { blocks: [para('p1', 'Still local')] });
-  const dropped = t.mock.method(env.cloud.papers, 'create', async () => {});
   await assert.rejects(env.push(), { code: 'sync_write_unverified' });
-  assert.equal(dropped.mock.callCount(), 1);
+  assert.equal(dropped, 1);
   assert.equal(env.cloudServer.get('paper', draftId), null);
   assert.deepEqual(texts(env.localServer.get('paper', draftId)), ['p1:Still local']);
-  dropped.mock.restore();
   assert.equal((await env.push()).created, 1);
   assert.deepEqual(texts(env.cloudServer.get('paper', draftId)), ['p1:Still local']);
 });

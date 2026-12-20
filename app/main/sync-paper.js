@@ -138,7 +138,13 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
     // the ledger or a conflict record, or reuse it across sync runs.
     async readForEdit(id) {
       const view = await readView(id, { optional: false });
-      return { current: await getDocument(PAPER, id), view };
+      const current = await getDocument(PAPER, id);
+      // A freshly created draft can omit content.rev. Barkpark's op_rev
+      // and the editor treat that first revision as zero. Require its proof.
+      if (id.startsWith('drafts.') && current && !Object.hasOwn(current, 'rev') && paperView.match(view, id, 0)) {
+        return { current: { ...current, rev: 0 }, view };
+      }
+      return { current, view };
     },
     // A new paper: 409 when the slug is taken.
     async create(id, content, { tagSource } = {}) {
