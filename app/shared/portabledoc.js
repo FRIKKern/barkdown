@@ -215,19 +215,25 @@ function blocksToText(blocks) {
   return values.join(' ').replace(/\s+/g, ' ').trim();
 }
 
-// Ops for the fenced endpoint: append markdown as new blocks, or replace one block by id.
-function appendOps(markdown) { return markdownToBlocks(markdown).map(block => ({ op: 'append-block', block })); }
-function replaceBlockOps(id, markdown) {
-  const blocks = markdownToBlocks(markdown);
-  if (!blocks.length) return [{ op: 'remove-block', id }];
-  const [first, ...rest] = blocks;
+// Keep and direct edits already parsed the Markdown. Reuse the same blocks for
+// the operation count and the batch, while still accepting Markdown callers.
+function operationBlocks(input) { return Array.isArray(input) ? input : markdownToBlocks(input); }
+function appendOps(input) { return operationBlocks(input).map(block => ({ op: 'append-block', block })); }
+function replaceBlockOps(id, input) {
+  const [first, ...rest] = operationBlocks(input);
+  if (!first) return [{ op: 'remove-block', id }];
   const ops = [{ op: 'replace-block', id, block: { ...first, id } }];
-  let after = id;
-  for (const block of rest) { ops.push({ op: 'insert-after', afterId: after, block }); after = null; }
-  return ops.filter((op, i) => i === 0 || op.afterId != null);
+  let afterId = id;
+  for (const block of rest) {
+    // An insert can anchor the next one only if its ID is known before sending.
+    const inserted = block.id ? block : { ...block, id: 'agent-' + globalThis.crypto.randomUUID() };
+    ops.push({ op: 'insert-after', afterId, block: inserted });
+    afterId = inserted.id;
+  }
+  return ops;
 }
-function replaceAllOps(existing, markdown) {
-  return [...(existing || []).filter(b => b?.id).map(b => ({ op: 'remove-block', id: b.id })), ...appendOps(markdown)];
+function replaceAllOps(existing, input) {
+  return [...(existing || []).filter(b => b?.id).map(b => ({ op: 'remove-block', id: b.id })), ...appendOps(input)];
 }
 
 // Minimal HTML -> blocks for legacy body_html papers (headings, paragraphs, lists, quotes, code, rules).

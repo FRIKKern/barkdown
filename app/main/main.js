@@ -851,21 +851,31 @@ function registerIpc() {
   handle('docs:history', id => documents.history(id));
   handle('docs:paperProposals', async ({ slug, binding }) => (await paperConnection.read(binding, c => documents.paperProposals(slug, c), true)).value);
   handle('docs:resolvePaperProposal', async ({ slug, proposalId, accept, rev, binding }) => {
-    // Refuse a stale connection before taking the retained proposal.
-    const execute = async (c, view) => {
-      const proposal = documents.takePaperProposal(slug, proposalId, c);
-      if (!accept) return { ok: true };
-      try {
-        const current = c.viaCli ? await barkpark.cliGetPaper(slug, c.cliRouting) : await barkpark.getPaper(c, slug);
-        if (rev != null && current.rev !== rev) { documents.addPaperProposal(slug, proposal); return { conflict: true, rev: current.rev }; }
-        const { appendOps, replaceBlockOps, replaceAllOps } = require('../shared/portabledoc');
-        const blocks = current.blocks || [];
-        const ops = proposal.mode === 'replace' ? replaceAllOps(blocks, proposal.markdown) : proposal.mode === 'replace_block' && blocks[proposal.blockIndex ?? -1]?.id ? replaceBlockOps(blocks[proposal.blockIndex].id, proposal.markdown) : appendOps(proposal.markdown);
-        const result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting, view) : await barkpark.applyOps(c, slug, ops, current.rev, view);
-        return { ok: true, rev: result.rev };
-      } catch (error) { documents.addPaperProposal(slug, proposal); throw error; }
-    };
-    return accept ? paperConnection.write(binding, execute) : (await paperConnection.read(binding, execute, true)).value;
+    if (!accept) return (await paperConnection.read(binding, c => {
+      documents.takePaperProposal(slug, proposalId, c);
+      return { ok: true };
+    }, true)).value;
+    return paperConnection.write(binding, (c, view) => documents.keepPaperProposal(slug, proposalId, c, async proposal => {
+      const current = c.viaCli ? await barkpark.cliGetPaper(slug, c.cliRouting) : await barkpark.getPaper(c, slug);
+      if (rev != null && current.rev !== rev) return { conflict: true, rev: current.rev };
+      const { markdownToBlocks, appendOps, replaceBlockOps, replaceAllOps } = require('../shared/portabledoc');
+      const blocks = current.blocks || [];
+      const added = markdownToBlocks(proposal.markdown);
+      const expected = added.length;
+      let ops;
+      if (proposal.mode === 'replace_block') {
+        const target = blocks[proposal.blockIndex ?? -1]?.id;
+        if (!target) throw Object.assign(new Error('The proposed block no longer exists. The proposal is still pending.'), { status: 409 });
+        ops = replaceBlockOps(target, added);
+      } else ops = proposal.mode === 'replace' ? replaceAllOps(blocks, added) : appendOps(added);
+      // Removals in a full replacement must not mask a missing paragraph.
+      if (ops.filter(op => op.block).length !== expected) {
+        throw Object.assign(new Error('Could not prepare every proposed block. Nothing was sent. The proposal is still pending.'), { status: 409 });
+      }
+      const result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting, view) : await barkpark.applyOps(c, slug, ops, current.rev, view);
+      if (result.opCount !== ops.length) throw new Error('Barkpark did not confirm the complete change. The proposal is still pending. Check the Paper before retrying.');
+      return { ok: true, rev: result.rev };
+    }));
   });
   handle('docs:exportMarkdown', async id => { const doc = documents.get(id); const r = await dialog.showSaveDialog(win, { defaultPath: doc.id + '.md', filters: [{ name: 'Markdown', extensions: ['md'] }] }); if (r.canceled) return null; fs.writeFileSync(r.filePath, `# ${doc.title}\n\n${doc.markdown}`); return r.filePath; });
 
