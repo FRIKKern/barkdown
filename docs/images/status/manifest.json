@@ -94,6 +94,11 @@
       "commit": "be60f757a2efbbc757c995a9c09cc4e28284d271",
       "reason": "CLI pull errors, project verification and revision mismatch classification run in app/main. Existing draft and conflict UI unchanged.",
       "date": "2026-12-20"
+    },
+    {
+      "commit": "41adf11bc31307b897c7be36e06ec3a9564cd3df",
+      "reason": "Paper pull diagnostics, compatibility warnings and revision conflict messages use the existing main-process notification paths. No renderer or shared changes.",
+      "date": "2026-12-20"
     }
   ]
 }

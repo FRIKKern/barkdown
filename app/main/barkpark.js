@@ -436,6 +436,15 @@ async function cliPull(id, routing) {
     return { id, rev: anchor.rev, bpmlView: anchor.view };
   } catch (error) {
     const status = pullStatus(error);
+    // An older CLI can print usage after the diagnostic. Both the client
+    // and the CLI may prefix a missing revision with the pull command.
+    if (status == null) {
+      const message = error.message.split(/\r?\n/, 1)[0].replace(/^bp: /, '');
+      const prefix = 'paper pull ' + id + ': ';
+      const missing = 'server sent no x-paper-rev anchor';
+      if (message === 'unknown command "paper" "pull"' ||
+          [missing, prefix + missing, prefix + prefix + missing].includes(message)) return null;
+    }
     if (status === 422 || (status == null && /bpml_unprintable|bpml_unshown/.test(error.code || error.message))) {
       try {
         const result = await cli([...routing, 'paper', 'pull', id, '--blocks']);

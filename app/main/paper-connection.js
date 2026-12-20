@@ -128,7 +128,8 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
           throw Object.assign(new Error('Visible blocks changed. Review the current Paper before editing again.'), { code: 'precondition_failed' });
         }
         if (view?.mode !== 'blocks' && !paperView.match(view, slug, ifRev) && !entry?.warned) {
-          notify('No view fingerprint is available. The server may reject changes to existing blocks.');
+          const advice = c.viaCli ? ' Check that the CLI and server support Paper fingerprints.' : '';
+          notify('No view fingerprint is available. The server may reject changes to existing blocks.' + advice);
           if (entry) entry.warned = true;
         }
         const result = await operation(c, view);
