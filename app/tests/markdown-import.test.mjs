@@ -597,6 +597,24 @@ test('a mid-note H1 after front matter stays in the body, even with the title te
   assert.deepEqual(titleAndBody('---\ntitle: Plan\n---\n# Other\n\ntext', 'a.md'), { title: 'Plan', aliases: [], body: '# Other\n\ntext' }, 'a leading H1 unlike the title stays');
 });
 
+test('an empty front matter block (--- then ---, as Jekyll and Obsidian write it) is metadata, not two dividers', () => {
+  for (const eol of ['\n', '\r\n']) {
+    const text = ['---', '---', '# Real title', '', 'Body text', ''].join(eol);
+    assert.deepEqual(titleAndBody(text, 'a.md'), { title: 'Real title', aliases: [], body: 'Body text\n' }, JSON.stringify(text));
+  }
+  assert.deepEqual(titleAndBody('---\n...\nBody', 'a.md'), { title: 'a', aliases: [], body: 'Body' }, 'YAML\'s ... closes it too');
+  assert.deepEqual(titleAndBody('---\n---', 'a.md'), { title: 'a', aliases: [], body: '' }, 'a file that is only the block');
+  const later = '---\n---\n# Plan\n\nIntro\n\n---\n\nMore';
+  assert.deepEqual(titleAndBody(later, 'a.md'), { title: 'Plan', aliases: [], body: 'Intro\n\n---\n\nMore' }, 'a divider further down stays in the body');
+  const root = tempFolder('bd-md-empty-front-');
+  fs.writeFileSync(path.join(root, 'post.md'), '---\n---\n# Launch notes\n\nShipped.\n');
+  const plan = planImport([root], { fileBytes: 4096, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 });
+  const note = plan.notes.find(n => n.kind === 'file');
+  assert.equal(note.title, 'Launch notes');
+  const blocks = noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title }).blocks;
+  assert.deepEqual(blocks.slice(1).map(b => b.type), ['paragraph'], JSON.stringify(blocks));
+});
+
 test('an imported note keeps its mid-note H1 as a heading block', () => {
   const root = tempFolder('bd-md-mid-h1-');
   fs.writeFileSync(path.join(root, 'Notes.md'), 'Intro paragraph.\n\n# Section\n\nMore text.\n');

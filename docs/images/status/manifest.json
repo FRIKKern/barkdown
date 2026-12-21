@@ -114,6 +114,11 @@
       "commit": "ff911a1f858c17b47e48818633363cad76dd1ea9",
       "reason": "A .zip import reads entry names in the DOS code page or Info-ZIP's Unicode Path field. The change is in app/main/zip-read.js with its test and the main README; no renderer or shared files changed, so no UI change.",
       "date": "2026-12-21"
+    },
+    {
+      "commit": "45081db4d0d54204bb6995cbd2dc862c4a6ebed5",
+      "reason": "Markdown import reads an empty front matter block (--- right above ---). The change is in app/main/markdown-import.js with its test; no renderer or shared files changed, so no UI change.",
+      "date": "2026-12-21"
     }
   ]
 }
