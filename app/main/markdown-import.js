@@ -55,12 +55,14 @@ function frontAliases(yaml) {
 }
 
 // YAML front matter is metadata: only a plain `title:` and Obsidian aliases are read, and none of it reaches the body.
+// An empty block (--- right above ---, as Jekyll and Obsidian write it) is front matter too; the lazy `??` tries
+// that first, so a divider further down never closes it.
 function splitFrontMatter(text) {
-  const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
+  const match = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
   if (!match) return { title: null, aliases: [], body: text };
-  const line = /^title:[ \t]*(.+?)[ \t]*$/m.exec(match[1]);
+  const yaml = match[1] ?? '', line = /^title:[ \t]*(.+?)[ \t]*$/m.exec(yaml);
   const title = line ? unquote(line[1]) : null;
-  return { title: title ? plainTitle(title) || null : null, aliases: frontAliases(match[1]), body: text.slice(match[0].length) };
+  return { title: title ? plainTitle(title) || null : null, aliases: frontAliases(yaml), body: text.slice(match[0].length) };
 }
 
 // Title: front matter, else a leading H1 (then removed from the body), else the file name without
