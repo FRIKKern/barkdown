@@ -109,7 +109,7 @@ function pmDocToBlocks(doc) {
         const content = pmInlineToPd(node.content);
         // Plain headings keep their established text carrier. Formatting needs
         // the native inline carrier; flattening it silently loses marks/links.
-        blocks.push({ type: 'heading', level: Math.min(3, Math.max(1, node.attrs?.level || 2)),
+        blocks.push({ type: 'heading', level: Math.min(6, Math.max(1, node.attrs?.level || 2)),
           ...(content.some(part => part.type !== 'text') ? { content } : { text: pdInlineToText(content) }),
           ...(['center', 'right'].includes(node.attrs?.textAlign) ? { align: node.attrs.textAlign } : {}) });
         break;
