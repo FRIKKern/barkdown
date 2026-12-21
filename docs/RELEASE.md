@@ -16,7 +16,7 @@ A machine whose `TMPDIR` is on an external volume refuses `hdiutil attach` there
 
 `node scripts/chain.mjs` runs `npm run check` at the root, then `npm test` in `app/`, on the exact commit at HEAD, stdin closed, and writes a receipt to `.release/chain/<sha>.json` (ignored; the release uploads it); `--retry-once` gives the test step one more try. It sets `TMPDIR` to the resolved real temp path and, unless `BARKDOWN_TEST_BP_SOURCE` is already set, points it at the Barkpark checkout `../barkpark-worktrees/barkdown-ref` beside this repository; when that path does not exist it stops at once with exit 2, naming the path, before any step runs, so set `BARKDOWN_TEST_BP_SOURCE=<path to a Barkpark checkout>` first. `node scripts/release.mjs <nightly|stable>` then:
 
-1. refuse a dirty tree and a commit without a green full-chain receipt in the cycle evidence;
+1. refuse a dirty tree and a commit without a green chain receipt at `.release/chain/<sha>.json`;
 2. build the runtime stamp, `Barkdown.app` and the disk image (`scripts/build-mac-app.mjs --dmg`);
 3. run `test:app-dmg` (install, uninstall, reinstall, failed-upgrade rollback) and `test:daily-use`;
 4. write `SHA256SUMS` from the final bytes about to be uploaded;
@@ -54,7 +54,7 @@ C106 implements local unsigned Windows x64 NSIS assembly; the [actual artifact/p
 | Boundary | What exists | Next proof before claiming Windows installation |
 |---|---|---|
 | Runtime | The dedicated builder carries pinned ERTS/PostgreSQL and generated reader assets. [Actual app-driver and packaged Paper journeys](cycles/evidence/C098/reader-package-review.md) pass under system-only PATH, including restart, contained recovery and incompatible-major refusal. | Complete dependency notices/prerequisites and installation proof. This engineering checkpoint does not accept A2/A3/A5. |
-| Application package | [Unsigned directory03](cycles/evidence/C098/terminal-package-review.md) carries all6067 runtime files exactly. Actual packaged startup, Paper save/restart/reclaim and the selected x64 ConPTY terminal pass. The package producer adds `extraResources`; plain `app run dist` alone does not select this runtime. | [C106 actual unsigned NSIS artifact and extraction](cycles/evidence/C106/installer-02/README.md) pass. Prerequisite deployment and clean-machine installation remain open. |
+| Application package | [Unsigned directory03](cycles/evidence/C098/terminal-package-review.md) carries all6067 runtime files exactly. Actual packaged startup, Paper save/restart/reclaim and the selected x64 ConPTY terminal pass. The package producer adds `extraResources`; plain `npm --prefix app run dist` alone does not select this runtime. | [C106 actual unsigned NSIS artifact and extraction](cycles/evidence/C106/installer-02/README.md) pass. Prerequisite deployment and clean-machine installation remain open. |
 | Existing tests | Current full Windows Desktop passes all88 commands with five existing skips; [source-bound review](cycles/evidence/C098/terminal-desktop-01/review.md) records the scope. Packaged native/GUI checks supplement the Mac-specific `app-packaged.live.mjs`. | Clean-machine install, upgrade, failed-upgrade recovery and uninstall preservation under [A5](ACCEPTANCE.md#a5--install-and-daily-use). |
 | Updates | Explicit download/install and selected-local-profile export gates exist; Windows unit tests use a fake updater. | Actual Windows artifact/feed/signature behavior and recovery proof. The repository is public at the owner’s request; publishing a Windows release/feed remains a separate action. |
 
