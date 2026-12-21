@@ -63,23 +63,24 @@ function splitFrontMatter(text) {
   return { title: title ? plainTitle(title) || null : null, aliases: frontAliases(match[1]), body: text.slice(match[0].length) };
 }
 
-// Title: front matter, else the first H1 (then removed from the body), else the file name without
-// Notion's id. A body that opens with the same H1 as the title drops it (the duplicate-title trap, #127).
+// Title: front matter, else a leading H1 (then removed from the body), else the file name without
+// Notion's id. Only an H1 before any other content is the title: one further down is part of the body
+// and stays there. A body that opens with the same H1 as the title drops it (the duplicate-title trap, #127).
 function titleAndBody(text, fileName) {
   const front = splitFrontMatter(text.replace(/\r\n?/g, '\n'));
   const lines = front.body.split('\n'), code = codeLines(front.body);
-  let firstContent = -1, firstH1 = -1;
+  let lead = -1;
   for (let i = 0; i < lines.length; i++) {
     // A line the converter keeps as code (shared/markdown.js#codeLines) is never the title, though it counts as content.
-    if (code[i]) { if (firstContent < 0) firstContent = i; continue; }
+    if (code[i]) break;
     if (!lines[i].trim()) continue;
-    if (firstContent < 0) firstContent = i;
-    if (/^ {0,3}#\s+\S/.test(lines[i])) { firstH1 = i; break; }
+    if (/^ {0,3}#\s+\S/.test(lines[i])) lead = i;
+    break;
   }
-  const h1 = firstH1 >= 0 ? plainTitle(lines[firstH1].replace(/^ {0,3}#\s+/, '').replace(/\s+#+\s*$/, '')) : null;
+  const h1 = lead >= 0 ? plainTitle(lines[lead].replace(/^ {0,3}#\s+/, '').replace(/\s+#+\s*$/, '')) : null;
   let title = front.title, drop = -1;
-  if (title) { if (firstH1 >= 0 && firstH1 === firstContent && h1.toLowerCase() === title.toLowerCase()) drop = firstH1; }
-  else if (h1) { title = h1; drop = firstH1; }
+  if (title) { if (h1 && h1.toLowerCase() === title.toLowerCase()) drop = lead; }
+  else if (h1) { title = h1; drop = lead; }
   if (drop >= 0) lines.splice(drop, 1);
   return { title: title || plainName(fileName) || 'Untitled', aliases: front.aliases, body: lines.join('\n').replace(/^\n+/, '') };
 }
