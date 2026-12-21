@@ -109,6 +109,11 @@
       "commit": "ed6f2f35f128bfb473b3a45df349413d8ef7e6cc",
       "reason": "Main-process Markdown import title-extraction change only; no UI change.",
       "date": "2026-12-21"
+    },
+    {
+      "commit": "ff911a1f858c17b47e48818633363cad76dd1ea9",
+      "reason": "A .zip import reads entry names in the DOS code page or Info-ZIP's Unicode Path field. The change is in app/main/zip-read.js with its test and the main README; no renderer or shared files changed, so no UI change.",
+      "date": "2026-12-21"
     }
   ]
 }
