@@ -99,6 +99,11 @@
       "commit": "41adf11bc31307b897c7be36e06ec3a9564cd3df",
       "reason": "Paper pull diagnostics, compatibility warnings and revision conflict messages use the existing main-process notification paths. No renderer or shared changes.",
       "date": "2026-12-20"
+    },
+    {
+      "commit": "704940efee6b58b60cbce7f3351077bb87fa905b",
+      "reason": "Note export keeps the title when the body opens on another H1. The change is in app/main/note-export.js with its test; no renderer or shared files changed, so no UI change.",
+      "date": "2026-12-21"
     }
   ]
 }

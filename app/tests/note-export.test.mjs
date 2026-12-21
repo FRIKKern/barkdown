@@ -10,6 +10,8 @@ import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const { exportNote, exportTree, toMarkdown, toHtml, htmlDocument, pdfOptions, fileName } = require('../main/note-export');
 const { markdownToDoc } = require('../shared/markdown');
+const { planImport, readNote, noteBlocks } = require('../main/markdown-import');
+const { blocksToText } = require('../shared/portabledoc');
 
 const server = 'http://127.0.0.1:4540';
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
@@ -135,6 +137,34 @@ test('a note that opens on an h2 still exports its title as an H1 first; a leadi
   const h1 = [{ type: 'heading', level: 1, content: [t('Trip plan')] }];
   assert.equal(toMarkdown(h1, { title: 'Trip plan' }), '# Trip plan\n');
   assert.ok(!htmlDocument({ title: 'Trip plan', blocks: h1 }).includes('<h1>Trip plan</h1>\n<h1>'));
+});
+
+// A leading H1 stands in for the title only when it is the title. A note titled "Q3 plan" that opened on
+// "# Overview" was written without its title, and Markdown import then named it "Overview" and dropped that heading.
+test('a leading H1 with other words keeps the title first, in Markdown and HTML', () => {
+  const blocks = [{ type: 'heading', level: 1, content: [t('Overview')] }, { type: 'paragraph', content: [t('Body')] }];
+  assert.equal(toMarkdown(blocks, { title: 'Q3 plan' }), '# Q3 plan\n\n# Overview\n\nBody\n');
+  assert.ok(htmlDocument({ title: 'Q3 plan', blocks }).includes('<article>\n<h1>Q3 plan</h1>\n<h1>Overview</h1>'));
+});
+
+test('the title block, or an H1 with the title\'s words in any case or spacing, still stands in for the title', () => {
+  const titled = [{ id: 'tpl-title', type: 'heading', level: 1, role: 'title', locked: true, text: 'Trip plan, final' }, { type: 'paragraph', content: [t('Body')] }];
+  assert.equal(toMarkdown(titled, { title: 'Trip plan' }), '# Trip plan, final\n\nBody\n');
+  assert.ok(!htmlDocument({ title: 'Trip plan', blocks: titled }).includes('<h1>Trip plan</h1>'));
+  const spaced = [{ type: 'heading', level: 1, content: [{ type: 'strong', children: [t(' trip ')] }, t('  PLAN ')] }];
+  assert.equal((toMarkdown(spaced, { title: 'Trip  plan ' }).match(/^# /gm) || []).length, 1);
+  assert.equal((htmlDocument({ title: 'Trip plan', blocks: spaced }).match(/<h1>/g) || []).length, 1);
+});
+
+test('an exported note opening on another H1 imports back with its title and that heading', () => {
+  const dir = scratch(), file = path.join(dir, 'Q3 plan.md');
+  const blocks = [{ type: 'heading', level: 1, content: [t('Overview')] }, { type: 'paragraph', content: [t('Body')] }];
+  fs.writeFileSync(file, toMarkdown(blocks, { title: 'Q3 plan' }));
+  const plan = planImport([file]), [note] = plan.notes;
+  const back = noteBlocks(readNote(note, plan), note, plan, { docId: () => 'doc' }).blocks;
+  assert.equal(back[0].role, 'title');
+  assert.equal(back[0].text, 'Q3 plan');
+  assert.deepEqual(back.slice(1).map(b => [b.type, b.level ?? null, blocksToText([b])]), [['heading', 1, 'Overview'], ['paragraph', null, 'Body']]);
 });
 
 test('a picture elsewhere is fetched without the token; unknown blocks keep their text; a note stored as HTML says so', async () => {
