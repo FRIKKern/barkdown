@@ -855,6 +855,9 @@ function registerIpc() {
       documents.takePaperProposal(slug, proposalId, c);
       return { ok: true };
     }, true)).value;
+    // Until the ops go out, no failure can have changed the Paper. The 409 says so to the writer fence, which
+    // keeps an error without a status as a write that may have landed and then holds back export and the Paper switch.
+    let sent = false;
     return paperConnection.write(binding, (c, view) => documents.keepPaperProposal(slug, proposalId, c, async proposal => {
       const current = c.viaCli ? await barkpark.cliGetPaper(slug, c.cliRouting) : await barkpark.getPaper(c, slug);
       if (rev != null && current.rev !== rev) return { conflict: true, rev: current.rev };
@@ -878,6 +881,7 @@ function registerIpc() {
         throw Object.assign(new Error('Could not prepare every proposed block. Nothing was sent. The proposal is still pending.'), { status: 409 });
       }
       let result;
+      sent = true;
       try {
         result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting, view) : await barkpark.applyOps(c, slug, ops, current.rev, view);
       } catch (error) {
@@ -889,7 +893,7 @@ function registerIpc() {
       }
       if (result.opCount !== ops.length) throw new Error('Barkpark did not confirm the complete change. The proposal is still pending. Check the Paper before retrying.');
       return { ok: true, rev: result.rev };
-    }));
+    })).catch(error => { if (!sent) error.status ??= 409; throw error; });
   });
   handle('docs:exportMarkdown', async id => { const doc = documents.get(id); const r = await dialog.showSaveDialog(win, { defaultPath: doc.id + '.md', filters: [{ name: 'Markdown', extensions: ['md'] }] }); if (r.canceled) return null; fs.writeFileSync(r.filePath, `# ${doc.title}\n\n${doc.markdown}`); return r.filePath; });
 
