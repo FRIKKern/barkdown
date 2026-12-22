@@ -134,8 +134,7 @@ function device(runtime) {
       return call('POST', `/v1/plugins/bulldocs/papers/${slug}/ops`, { ifRev: doc.rev, ...(bpmlView ? { bpmlView } : {}), ops });
     },
     paperCreate: (slug, fields) => call('POST', `/v1/plugins/bulldocs/papers/${slug}/create`, fields),
-    // The draft-first route, where a tag is registered: a draft, then a publish. A new tag is `create`d:
-    // Barkpark takes a create and its publish in one batch without a review (barkpark#37156).
+    // The draft-first route. A new tag is registered with a create and a publish.
     mutateDraftFirst: mutations => ok(call('POST', `${base}/v1/data/mutate/${SCOPE.dataset}`, { mutations }), 'draft-first mutate'),
   };
   return api;
