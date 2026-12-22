@@ -32,7 +32,7 @@ for v in a b; do
   codesign --force --deep --sign "Barkdown rehearsal" --options runtime --preserve-metadata=entitlements "$T/$v/Barkdown.app" 2>&1 | tail -1
   codesign --verify --deep --strict "$T/$v/Barkdown.app"; codesign -d -r- "$T/$v/Barkdown.app"
 done
-hdiutil create -quiet -volname Barkdown -srcfolder "$T/a" -format UDZO "$T/older.dmg"
+for i in 1 2 3 4; do hdiutil create -quiet -ov -volname Barkdown -srcfolder "$T/a" -format UDZO "$T/older.dmg" && break; sleep 10; done; [ -s "$T/older.dmg" ]
 z="Barkdown-$B-$ARCH.zip"; ditto -c -k --keepParent "$T/b/Barkdown.app" "$T/feed/$z"
 h=$(openssl dgst -sha512 -binary "$T/feed/$z" | base64 | tr -d '\n'); n=$(stat -f %z "$T/feed/$z")
 printf "version: %s\nfiles:\n  - url: %s\n    sha512: %s\n    size: %s\npath: %s\nsha512: %s\nreleaseDate: '2026-12-22T12:00:00.000Z'\n" "$B" "$z" "$h" "$n" "$z" "$h" > "$T/feed/nightly-mac.yml"

@@ -137,20 +137,21 @@ const tidyChat = (where = 'top') => page.evaluate(w => { document.querySelectorA
 await tidyChat('top');
 // Trial only: the self-update's words in every state, on the real window, with the state sent as main sends it.
 {
-  const base = { auto: true, signed: true, snapshots: true, snapshot: null, version: '0.6.0-nightly.20261222.8', latest: '0.6.0-nightly.20261222.9', channel: 'nightly', percent: 100, message: null, failures: 0, trouble: null, checkedAt: new Date().toISOString() };
+  const base = { auto: true, signed: true, snapshots: true, snapshot: null, version: '0.6.0-nightly.20261222.8', latest: '0.6.0-nightly.20261222.9', channel: 'nightly', percent: 100, message: null, failures: 0, trouble: null, atQuit: true, missed: false, checkedAt: new Date().toISOString() };
   const tell = patch => app.evaluate(({ BrowserWindow }, status) => BrowserWindow.getAllWindows()[0].webContents.send('updates:changed', status), { ...base, ...patch });
   const offline = { phase: 'current', latest: null, failures: 3, trouble: 'net::ERR_INTERNET_DISCONNECTED' };
   const settings = async on => { if (on) { await page.evaluate(() => document.querySelector('#bw-settings').click()); await page.locator('.bw-settings-nav [data-pane="about"]').click(); await page.waitForTimeout(400); } else { await page.evaluate(() => document.querySelector('.bw-settings [data-act="cancel"]')?.click()); await page.waitForTimeout(200); } };
   for (const width of [1440, 390]) for (const colorScheme of ['light', 'dark']) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 }); await page.emulateMedia({ colorScheme }); await page.waitForTimeout(400);
-    const save = async name => { await page.waitForTimeout(350); await refuseMachineText(page); await page.screenshot({ path: path.join(out, `update-${name}-${width}-${colorScheme}.png`) }); };
+    const save = async name => { const y = await page.evaluate(() => [scrollY, document.documentElement.scrollHeight - innerHeight, document.querySelector('.bw-settings')?.getBoundingClientRect().top]); console.log('scroll', name, width, colorScheme, JSON.stringify(y)); await page.waitForTimeout(350); await refuseMachineText(page); await page.screenshot({ path: path.join(out, `update-${name}-${width}-${colorScheme}.png`) }); };
     const pages = async () => { if (width === 390) { await page.evaluate(() => { if (!document.querySelector('#app').classList.contains('bw-pages-open')) document.querySelector('#bw-pages-toggle').click(); }); await page.waitForTimeout(300); } };
     await tell({ phase: 'downloaded' }); if (width === 390) await save('ready-sidebar-closed');
     await pages(); await save('ready');
     await page.locator('#bw-update button').focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
     console.log('focus', width, await page.evaluate(() => document.activeElement?.textContent)); await save('restart-focus');
     await tell({ phase: 'downloaded', message: 'An assistant is still working. Nothing was installed.' }); await save('waiting');
-    await tell({ phase: 'installing' }); await save('installing');
+    await tell({ phase: 'idle', latest: null, missed: true }); await save('did-not-install'); await tell({ phase: 'downloaded', atQuit: false, missed: true }); await save('ready-again');
+    await tell({ phase: 'snapshotting' }); await save('copying'); await tell({ phase: 'installing' }); await save('installing'); await tell({ phase: 'downloaded' });
     await tell({ phase: 'idle', latest: null });
     if (width === 390) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); }
     await settings(true); await tell(offline); await save('settings-offline'); await tell({ phase: 'downloaded' }); await save('settings-ready'); await settings(false);
