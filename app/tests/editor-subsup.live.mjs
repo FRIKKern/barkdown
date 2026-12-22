@@ -42,7 +42,9 @@ const editorState = () => page.evaluate(() => ({ settingsClosed: !document.query
 const canvasShape = () => page.evaluate(() => { const c = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas'); return c._editor.getJSON().content.filter(n => n.type === 'paragraph').map(n => (n.content || []).map(x => { const m = (x.marks || []).map(k => k.type); const t = x.text; return m.includes('subscript') ? `<sub>${t}</sub>` : m.includes('superscript') ? `<sup>${t}</sup>` : t; }).join('')); });
 const serverShape = () => { const d = getPaper(SLUG); const inline = a => (a || []).map(x => x.type === 'sub' ? `<sub>${inline(x.children)}</sub>` : x.type === 'sup' ? `<sup>${inline(x.children)}</sup>` : x.type === 'text' ? x.value : inline(x.children)).join(''); return d.blocks.filter(b => b.type === 'paragraph').map(b => inline(b.content)); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const waitAgree = async () => { for (let i = 0; i < 20; i++) { const c = await canvasShape(); const s = serverShape(); if (same(c, s)) return { canvas: c, server: s, agree: true }; await page.waitForTimeout(1000); } return { canvas: await canvasShape(), server: serverShape(), agree: false }; };
+// Wait until the canvas shows the edit and the server holds the same. The canvas has to be asked for the edit itself:
+// sendInputEvent returns before the page has handled the key, and until then canvas and server agree on the old text.
+const waitAgree = async shown => { for (let i = 0; i < 20; i++) { const c = await canvasShape(); if (shown(c[0])) { const s = serverShape(); if (same(c, s)) return { canvas: c, server: s, agree: true }; } await page.waitForTimeout(1000); } return { canvas: await canvasShape(), server: serverShape(), agree: false }; };
 // Select `word` inside the first paragraph through ProseMirror, and return once the editor holds the keyboard.
 // Tiptap's focus() moves focus in the next animation frame, not at once. A key sent before that frame goes to the
 // page: Ctrl+, there opens Settings, and Shift+Left selects nothing, so the bubble never shows.
@@ -55,9 +57,9 @@ const selectWord = async (word, nth = 0) => {
 await row('a sup stored on the server mounts as the superscript mark', async () => { const c = await canvasShape(); return { pass: c.some(s => s.includes('<sup>raised</sup>')), canvas: c }; });
 await row('Ctrl+, makes the 2 of H2O a subscript; the server holds a sub wrapper', async () => {
   const sel = await selectWord('2', 0); await nativeKey(',');
-  const r = await waitAgree(); const ui = await editorState();
+  const r = await waitAgree(text => text.includes('H<sub>2</sub>O')); const ui = await editorState();
   await page.screenshot({ path: 'test-results/40-subsup-shortcut.png' });
-  return { ...r, ...ui, pass: sel && r.agree && r.canvas[0].includes('H<sub>2</sub>O') && ui.settingsClosed && ui.editorFocused };
+  return { ...r, ...ui, pass: sel && r.agree && ui.settingsClosed && ui.editorFocused };
 });
 // Preserve the failed action above before resetting the sheet for independent rows.
 while (await page.locator('.bw-settings').count()) await page.locator('.bw-settings [data-act="cancel"]').last().click();
@@ -66,7 +68,7 @@ await row('the bubble’s x² makes the 2 of mc2 a superscript; the server follo
   await page.evaluate(() => { const c = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas'); const ed = c._editor; ed.commands.setTextSelection(ed.state.selection.to); ed.commands.focus(); });
   await page.keyboard.press('Shift+ArrowLeft'); await page.waitForTimeout(400);
   await page.locator('body .bp-paper-format__btn--superscript').first().click();
-  const r = await waitAgree(); return { ...r, pass: sel && r.agree && r.canvas[0].includes('mc<sup>2</sup>') };
+  const r = await waitAgree(text => text.includes('mc<sup>2</sup>')); return { ...r, pass: sel && r.agree };
 });
 await row('the paper page renders <sub>2</sub> and <sup>2</sup>', async () => {
   const server = paperFixtureScope().server.replace(/\/$/, '');
@@ -75,7 +77,7 @@ await row('the paper page renders <sub>2</sub> and <sup>2</sup>', async () => {
 });
 await row('Ctrl+. on the superscript removes it again; server follows', async () => {
   await selectWord('2', 1); await page.keyboard.press('Control+.');
-  const r = await waitAgree(); return { ...r, pass: r.agree && r.canvas[0].includes('mc2') };
+  const r = await waitAgree(text => text.includes('mc2')); return { ...r, pass: r.agree };
 });
 await row('reload: the marks come back from the server as shown', async () => {
   const before = await canvasShape();
