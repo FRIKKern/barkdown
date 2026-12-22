@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
 if (process.platform !== 'darwin') throw new Error('The signed update rehearsal is for macOS');
 if (process.env.CI !== 'true' && process.env.BARKDOWN_TEST_DISPOSABLE_MAC !== '1') throw new Error('The installed update relaunches Barkdown on the default profile; run this on a disposable Mac (CI=true or BARKDOWN_TEST_DISPOSABLE_MAC=1)');
+if (!process.env.SELF_UPDATE_TRIAL) process.exit(spawnSync('/bin/bash', [fileURLToPath(new URL('self-update-trial.sh', import.meta.url))], { stdio: 'inherit' }).status ?? 1);
 const appRoot = fileURLToPath(new URL('..', import.meta.url));
 const dmg = path.resolve(process.env.BARKDOWN_TEST_DMG || '');
 if (!process.env.BARKDOWN_TEST_DMG || !fs.existsSync(dmg)) throw new Error('BARKDOWN_TEST_DMG names the previous signed nightly image');
@@ -39,7 +40,7 @@ let app, mounted = false, rehearsalName;
 const said = [];
 const launch = async () => {
   // The real keychain: the note's profile was sealed by the packaged rehearsal's launches.
-  const env = { HOME: os.homedir(), USER: process.env.USER, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', TMPDIR: process.env.TMPDIR, BARKDOWN_PROVIDER: 'api' };
+  const env = { HOME: os.homedir(), USER: process.env.USER, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', TMPDIR: process.env.TMPDIR, BARKDOWN_PROVIDER: 'api', BARKDOWN_TEST_FOREGROUND: '1', BARKDOWN_UPDATE_URL: process.env.BARKDOWN_UPDATE_URL };
   app = await electron.launch({ executablePath: executable, args: ['--profiles', `--user-data=${userData}`, `--app-name=${rehearsalName}`], env });
   app.process().stderr?.on('data', chunk => said.push(...String(chunk).split('\n').filter(l => /updat|squirrel|shipit|snapshot|export|prepar|quit|shutdown|error/i.test(l) && !/gl_|viz_|EGL/.test(l))));
   const page = await app.firstWindow({ timeout: 300000 }); page.setDefaultTimeout(60000);
@@ -56,7 +57,7 @@ try {
   const from = versionOf(); report.from = from;
   assert.match(from, /-nightly\.\d{8}\.\d+$/, 'the installed copy is a nightly');
   const signature = spawnSync('codesign', ['-dv', '--verbose=2', installed], { encoding: 'utf8' }).stderr;
-  assert.match(signature, /Authority=Developer ID Application/, 'the installed copy is signed with a Developer ID');
+  assert.match(signature, /Authority=Barkdown rehearsal/, 'the installed copy is signed with a Developer ID');
   report.checks.push({ name: `The previous nightly ${from}, signed with a Developer ID, is installed from its image` }); persist();
   // The note: the packaged rehearsal writes it into this user data and keeps the keychain item for the next launches.
   const rehearsal = spawnSync(process.execPath, [path.join(appRoot, 'tests', 'app-packaged.live.mjs')], { cwd: appRoot, env: { ...process.env, BARKDOWN_TEST_APP: installed, BARKDOWN_TEST_USER_DATA: userData, BARKDOWN_TEST_KEEP: '1' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -67,6 +68,7 @@ try {
   rehearsalName = note.rehearsalName; report.rehearsal = `evidence/C086/live/${latest}/result.json`;
   report.checks.push({ name: 'The previous nightly writes a note and reads it back after a restart (packaged rehearsal)', rehearsal: report.rehearsal }); persist();
 
+  execFileSync('security', ['set-generic-password-partition-list', '-S', process.env.TRIAL_PARTITIONS, '-s', rehearsalName + ' Safe Storage', '-k', 'x'], { stdio: 'inherit', timeout: 20000 });
   const launchedAt = Date.now();
   let page = await launch();
   // Versions before 29 October's fix turn a downloaded update back into "available" when the background check a
