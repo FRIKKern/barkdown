@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-22T21-49-28-254Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-22T21-49-28-254Z/comparison.json",
-  "manifestHash": "16a643da5dab51fa11780471ae731b844f55322a88b12b0947568223ee9e1eb1",
-  "reportHash": "da805aace5146dbb49663d375e37ecd9c8e7cd0de7af557cdd0d2cc411095781",
+  "manifest": "docs/visual/runs/2026-12-22T23-32-06-185Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-22T23-32-06-185Z/comparison.json",
+  "manifestHash": "a97bb50e47f509269a26a96bc86af5d9e32c891cc5dca3eb72af2ea81f8672e1",
+  "reportHash": "124f83461ceb2ea52a848e9ec8314bb825b7640b5c752cf729ff50acfcf4d073",
   "reviewer": "O3-BD-MARKDOWN-SAMLET-01 builder (agent)",
-  "note": "Run 51178331061 at a4ac3c4a against the baseline approved earlier today: 46 of 47 captures are byte-identical and the last (goals, new-goal-narrow) has no changed pixel within tolerance; all are within tolerance with no layout change. The builder looked at that capture and four others here, and at all 47 of the earlier run. No capture shows an H4-H6 title or outline row; tests cover those. The \"No assistant is set up yet\" notice over Save is known and unchanged.",
-  "reviewedAt": "2026-12-22T22:15:53.292Z",
-  "reviewPath": "docs/visual/reviews/approval-da9b4adfa94599835f19eadccd23bc9622e94a09d68644b52b7fa118fb02710f.json",
-  "reviewHash": "da9b4adfa94599835f19eadccd23bc9622e94a09d68644b52b7fa118fb02710f"
+  "note": "Run 51198116224 at 1e148638 against the baseline approved earlier tonight: 41 of 47 captures are byte-identical. The builder looked at the six that differ. The only visible difference is the age of a chat, \"just now\" instead of \"1 min ago\", in goals worker-chat and, blurred behind Settings, in profiles settings, new-name and restore; settings approvals-narrow and goals new-goal-restore differ only by pixel noise. No capture shows an H4-H6 title, a list start or a nested checkbox; tests cover those. The \"No assistant is set up yet\" notice over Save is known and unchanged.",
+  "reviewedAt": "2026-12-22T23:56:03.801Z",
+  "reviewPath": "docs/visual/reviews/approval-7d469d493e0692e32d11dddf141992c92fdcfdf22d361f47b0ec1b2285066228.json",
+  "reviewHash": "7d469d493e0692e32d11dddf141992c92fdcfdf22d361f47b0ec1b2285066228"
 }

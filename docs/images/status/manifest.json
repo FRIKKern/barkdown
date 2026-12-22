@@ -1,12 +1,12 @@
 {
-  "capturedAt": "2026-12-22T22:12:55.501Z",
-  "barkdownCommit": "a4ac3c4ac01f2d0d469caf771ccc468a30216b5b",
+  "capturedAt": "2026-12-22T23:48:08.386Z",
+  "barkdownCommit": "1e148638a69906343997c192f961bc0bda8b8850",
   "barkdownTreeDirty": false,
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
   "server": {
-    "url": "http://127.0.0.1:49416",
+    "url": "http://127.0.0.1:49413",
     "version": "0.2.27.806"
   },
   "chat": {
@@ -37,11 +37,11 @@
       "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
     },
     {
-      "file": "settings-barkpark.6aa8b7d7.png",
+      "file": "settings-barkpark.ea73c514.png",
       "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
     },
     {
-      "file": "editing.94061ac8.gif",
+      "file": "editing.b1aad608.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
     }
   ]
