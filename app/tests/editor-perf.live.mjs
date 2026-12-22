@@ -14,6 +14,7 @@ import { createRequire } from 'module';
 import fs from 'fs'; import os from 'os'; import path from 'path';
 import { publishFixture, getPaper, para } from './lib/paper-fixture.mjs';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
+import { waitForPaperCaret } from './helpers/native-paper-caret.mjs';
 const require = createRequire(import.meta.url);
 const SLUG = 'barkdown-editor-perf';
 const N = 500;
@@ -72,8 +73,17 @@ async function once(n, place) {
     await target.scrollIntoViewIfNeeded();
     await target.click();
     await page.evaluate(sel => window.__t.note('after the click'), CANVAS);
-    if (place === undefined || place === 482) await page.evaluate(() => { const ed = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor; const $f = ed.state.selection.$from; ed.commands.setTextSelection($f.end($f.depth)); ed.commands.focus(); });
-    else if (place !== 'none') await page.evaluate(([sel, index]) => { const ed = document.querySelector(sel)._editor; let at = 0; for (let k = 0; k < index; k++) at += ed.state.doc.child(k).nodeSize; const node = ed.state.doc.child(index); let end = at + node.nodeSize - 1; const $e = ed.state.doc.resolve(end); if (!$e.parent.isTextblock) end -= 1; ed.commands.setTextSelection(end); ed.commands.focus(null, { scrollIntoView: false }); }, [CANVAS, place]);
+    await page.evaluate(sel => { const ed = document.querySelector(sel)._editor; ed.commands.setTextSelection(1); window.__t.note('caret put in the title on purpose'); }, CANVAS);
+    if (place === 'old steps') {
+      await page.evaluate(() => { const ed = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor; const $f = ed.state.selection.$from; ed.commands.setTextSelection($f.end($f.depth)); ed.commands.focus(); });
+    } else {
+  const typedInto = await page.evaluate(() => {
+    const ed = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor; let found = null;
+    ed.state.doc.forEach((node, at) => { if (!found && node.textContent.startsWith('Block 482:')) found = { id: node.attrs.bpId, end: at + node.nodeSize - 1, text: node.textContent }; });
+    ed.commands.setTextSelection(found.end); ed.commands.focus(); return found;
+  });
+  await waitForPaperCaret(page, { text: typedInto.text, edge: 'end', position: typedInto.end });
+    }
     await page.waitForTimeout(300);
     await page.evaluate(() => window.__t.note('before typing'));
     if (place !== 'none') await page.keyboard.type(text, { delay: 28 });
@@ -103,10 +113,8 @@ async function once(n, place) {
   console.error(JSON.stringify(ordinary ? { ...r, ops: r.ops.map(o => ({ ...o, ops: o.ops.map(({ op, id }) => ({ op, id })) })), page: undefined } : r));
   return r;
 }
-const known = []; let n = 0;
-for (const place of [482, 0, 480, 481, 483, 'none', 482, 0]) known.push(await once(n++, place));
-const runs = []; while (Date.now() - began < ROOM_MS) runs.push(await once(n++));
-const red = runs.filter(r => !r.error && !r.serverHasText);
-const heights = {}; for (const r of runs) heights[r.gripY] = (heights[r.gripY] || 0) + 1;
-console.log(JSON.stringify({ summary: `${runs.length - red.length}/${runs.length} green`, known: known.map(r => ({ place: r.place, gripY: r.gripY, blockY: r.blockY, changed: r.server?.changed.map(c => c.i), error: r.error })), red: red.map(r => r.n), gripHeights: heights, errors: runs.filter(r => r.error).length, results: [] }, null, 1));
-process.exitCode = 1; // a trace, not a row: never green
+const out = []; let n = 0;
+for (const place of ['old steps', 'new steps', 'old steps', 'new steps', 'old steps', 'new steps']) out.push(await once(n++, place));
+const good = out.filter(r => !r.error && (r.place === 'new steps') === r.serverHasText && r.server.changed.length === 1);
+console.log(JSON.stringify({ summary: `${good.length}/${out.length} green`, runs: out.map(r => ({ steps: r.place, wordsIn482: r.serverHasText, changed: r.server?.changed.map(c => c.id), patched: r.ops?.flatMap(b => b.ops.map(o => o.id)), error: r.error })), results: [] }, null, 1));
+process.exitCode = 1; // a proof, not a row: never green
