@@ -10,7 +10,7 @@ let transport;
 window.barkdown = {
   paperDrafts: { retain: (...args) => transport.retain(...args), read: (...args) => transport.readDraft ? transport.readDraft(...args) : Promise.reject(new Error('Profile is preparing')), markUnsaved: (...args) => transport.markUnsaved?.(...args), unsaved: (...args) => Promise.resolve(transport.unsaved?.(...args) ?? null), clearUnsaved: (...args) => Promise.resolve(transport.clearUnsaved?.(...args) ?? true) },
   barkpark: { get: (...args) => transport.get(...args), applyOps: (...args) => transport.applyOps(...args), patchTitle: (...args) => transport.patchTitle(...args), backlinks: async () => [], history: () => transport.history?.() || Promise.resolve([]), bundle: () => transport.bundle?.() || Promise.resolve({}), onLocalStatus: () => () => {} },
-  docs: { paperProposals: id => transport.proposals?.(id) || Promise.resolve([]), agentEdit: async () => null },
+  docs: { paperProposals: id => transport.proposals?.(id) || Promise.resolve([]), agentEdit: async () => null, resolvePaperProposal: (...args) => transport.resolveProposal(...args) },
 };
 class Canvas extends HTMLElement {
   pending = false; acknowledgements = []; echoes = [];
@@ -339,6 +339,17 @@ await test('discard waits for a saved copy and cannot overwrite intervening inpu
   const m=mount();await tick();const canvas=m.canvas();canvas.emit();await tick();m.host.querySelector('[data-act="discard"]').click();await new Promise(r=>setTimeout(r,25));document.querySelector('#bw-dialog [data-ok]').click();await tick();
   canvas.dispatchEvent(new CustomEvent('beforeinput'));read.resolve(paper('A',2));await tick();
   try {assert.equal(canvas.pending,true);assert.ok(m.host.querySelector('[data-act="retry"]'));}finally{m.close();}
+});
+await test('Keep waits until the person\'s own words are saved', async () => {
+  const saved=deferred(),kept=[];
+  transport={get:async id=>paper(id),proposals:async()=>[{id:'p1',mode:'append',markdown:'Suggested',createdAt:new Date().toISOString()}],applyOps:()=>saved.promise,resolveProposal:async(...args)=>{kept.push(args);return{ok:true,rev:3};}};
+  const m=mount();await tick();const canvas=m.canvas();canvas.emit();await tick();
+  const keep=()=>m.host.querySelector('#proposals [data-act="keep"]').click();
+  try {
+    keep();await tick();assert.deepEqual(kept,[]);assert.match(document.querySelector('#bw-toasts').textContent,/Finish saving your edit before Keep/);assert.ok(m.host.querySelector('#proposals [data-id="p1"]'));
+    saved.resolve({rev:2});await tick();assert.equal(m.controller.isDirty(),false);
+    keep();await tick();assert.equal(kept.length,1);assert.deepEqual(kept[0].slice(0,3),['A','p1',true]);
+  } finally {saved.resolve({rev:2});m.close();}
 });
 await test('title writes serialize while retaining a newer typed title', async () => {
   const first=deferred(),second=deferred(),writes=[];
@@ -688,7 +699,7 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
       // A blind retry would succeed and destroy the unreviewed draft.
       if (posts.length > 1) {
         if (reapply && (posts[1].bpmlView !== 'b'.repeat(64) || posts[1].ifRev !== 2)) return Response.json({}, { status: 412 });
-        return Response.json({ rev: 3, bpmlView: 'c'.repeat(64) });
+        return Response.json({ rev: 3, op_count: posts[1].ops.length, bpmlView: 'c'.repeat(64) });
       }
       if (status === 409) return Response.json({ error: { code: 'halted', message: 'Keep some content below the heading.' } }, { status });
       if (status === 200) return new Response('<html>Login</html>', { headers: { 'content-type': 'text/html' } });
