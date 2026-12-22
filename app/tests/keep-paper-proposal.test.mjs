@@ -20,17 +20,22 @@ const source = fs.readFileSync(main, 'utf8');
 const start = source.indexOf("  handle('docs:resolvePaperProposal',");
 const end = source.indexOf("  handle('docs:exportMarkdown',", start);
 
-async function fixture(t, markdown, mode = 'replace_block', viewOptions = {}) {
+const block = (id, value) => ({ id, type: 'paragraph', content: [{ type: 'text', value }] });
+
+// `position` stores what proposals held before they recorded their text: a place in the Paper and no more.
+async function fixture(t, markdown, mode = 'replace_block', viewOptions = {}, { position = false } = {}) {
   const config = { enabled: true, writes: true, server: 'https://library.invalid' };
   const directory = tempFolder('bd-keep-');
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const store = createStore(directory), documents = createDocuments(store);
   const unsettled = () => controller(store).inspect().pending;
-  const proposal = documents.addPaperProposal('note', { mode, blockIndex: 1, markdown }, config);
+  const blocks = [block('title', 'Title'), block('body', 'Body'), block('tail', 'Tail')];
+  const before = structuredClone(mode === 'replace' ? blocks : [blocks[1]]);
+  const proposal = documents.addPaperProposal('note', { mode, blockIndex: 1, markdown, ...(position || mode === 'append' ? {} : { before }) }, config);
   const pending = () => documents.paperProposals('note', config);
   const paperConnection = createPaperConnection({ config: () => config });
   const view = { id: 'note', rev: 7, bpmlView: 'a'.repeat(64), ...viewOptions };
-  const paper = { id: 'note', rev: 7, blocks: [{ id: 'title' }, { id: 'body' }, { id: 'tail' }], view };
+  const paper = { id: 'note', rev: 7, blocks, view };
   let { binding } = await paperConnection.read(undefined, () => paper);
   let rev = paper.rev;
   const posts = [];
@@ -55,6 +60,40 @@ async function fixture(t, markdown, mode = 'replace_block', viewOptions = {}) {
   };
   const keep = (accept = true) => resolve({ slug: 'note', proposalId: proposal.id, accept, rev, binding });
   return { keep, pending, proposal, posts, barkpark, view, reload, config, unsettled };
+}
+
+// Send Keep through the app's own applyOps to a Barkpark that applies whole batches, as the real one does.
+// `answer` changes its reply, or drops the connection after the batch has landed.
+async function library(t, f) {
+  const paper = { id: 'note', rev: 7, blocks: [block('title', 'Title'), block('body', 'Body'), block('tail', 'Tail')] };
+  const it = { paper, sent: [], answer: receipt => receipt, text: () => paper.blocks.map(b => pd.blocksToText([b])),
+    // Another save, from this window or elsewhere.
+    write(blocks) { paper.blocks = blocks; paper.rev++; } };
+  const server = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const { ops, ifRev } = JSON.parse(body);
+      it.sent.push(ops);
+      response.setHeader('content-type', 'application/json');
+      if (ifRev !== paper.rev) { response.statusCode = 412; return response.end('{"error":{"code":"precondition_failed"}}'); }
+      for (const op of ops) {
+        const at = paper.blocks.findIndex(b => b.id === (op.afterId ?? op.id));
+        if (op.op === 'replace-block') paper.blocks[at] = op.block;
+        else if (op.op === 'insert-after') paper.blocks.splice(at + 1, 0, op.block);
+        else if (op.op === 'remove-block') paper.blocks.splice(at, 1);
+        else paper.blocks.push(op.block);
+      }
+      paper.rev++;
+      const reply = it.answer({ ok: true, slug: 'note', rev: paper.rev, op_count: ops.length });
+      if (reply) response.end(JSON.stringify(reply)); else response.destroy();
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  f.barkpark.getPaper = async () => ({ ...structuredClone(paper), view: { id: 'note', rev: paper.rev, bpmlView: 'a'.repeat(64) } });
+  f.barkpark.applyOps = (c, ...rest) => realBarkpark.applyOps({ ...c, server: 'http://127.0.0.1:' + server.address().port }, ...rest);
+  return it;
 }
 
 function checkReplacement(ops, paragraphs) {
@@ -163,7 +202,7 @@ test('Keep after a lost reply cannot insert B and C twice', async t => {
   f.barkpark.getPaper = async () => structuredClone(paper);
   f.barkpark.applyOps = async (c, slug, ops, rev, view) => {
     assert.equal(rev, paper.rev);
-    assert.equal(view.bpmlView, attempts.length ? paper.view.bpmlView : f.view.bpmlView);
+    assert.equal(view.bpmlView, f.view.bpmlView);
     attempts.push(ops.map(op => op.block.id));
     const next = paper.blocks.slice();
     for (const op of ops) {
@@ -183,9 +222,8 @@ test('Keep after a lost reply cannot insert B and C twice', async t => {
   assert.deepEqual(f.pending(), [f.proposal]);
   assert.equal((await f.keep()).conflict, true);
   await f.reload();
-  await assert.rejects(f.keep(), { code: 'duplicate_id', message: /previous save may have succeeded/ });
-  assert.equal(attempts.length, 2);
-  assert.deepEqual(attempts[1], attempts[0]);
+  await assert.rejects(f.keep(), { code: 'proposal_target_changed' });
+  assert.equal(attempts.length, 1, 'the second Keep sent nothing');
   assert.deepEqual(paper.blocks.slice(1, -1).map(b => pd.blocksToText([b])), ['A', 'B', 'C']);
   assert.equal(paper.rev, 8);
   assert.deepEqual(f.pending(), [f.proposal]);
@@ -260,3 +298,78 @@ test('a receipt that does not confirm every op stays an uncertain write', async 
   await assert.rejects(f.keep(), /did not confirm the complete change/);
   assert.deepEqual(f.unsettled().map(p => p.status), ['uncertain']);
 });
+
+test('a paragraph added above the proposal cannot send Keep to the wrong one', async t => {
+  const f = await fixture(t, 'Better body'), lib = await library(t, f);
+  lib.write([block('title', 'Title'), block('new', 'Mine, just written'), ...lib.paper.blocks.slice(1)]);
+  assert.equal((await f.keep()).conflict, true);
+  await f.reload();
+  assert.equal((await f.keep()).ok, true);
+  assert.deepEqual(lib.text(), ['Title', 'Mine, just written', 'Better body', 'Tail']);
+  assert.deepEqual(lib.paper.blocks.map(b => b.id), ['title', 'new', 'body', 'tail']);
+  assert.deepEqual(f.pending(), []);
+});
+
+test('Keep after a lost reply does not overwrite what was written since', async t => {
+  const f = await fixture(t, 'Better body'), lib = await library(t, f);
+  lib.answer = () => null;
+  await assert.rejects(f.keep(), /fetch failed/);
+  assert.deepEqual(lib.text(), ['Title', 'Better body', 'Tail'], 'the first Keep did land');
+  lib.answer = receipt => receipt;
+  lib.write([lib.paper.blocks[0], block('body', 'Better body, and my own words'), lib.paper.blocks[2]]);
+  await f.reload();
+  await assert.rejects(f.keep(), { code: 'proposal_target_changed', message: /your text is kept and the proposal is still pending/ });
+  assert.deepEqual(lib.text(), ['Title', 'Better body, and my own words', 'Tail']);
+  assert.equal(lib.sent.length, 1);
+  assert.deepEqual(f.pending(), [f.proposal]);
+});
+
+for (const mode of ['replace_block', 'replace']) {
+  test('Keep ' + mode + ' refuses text that changed after the proposal, and leaves nothing uncertain', async t => {
+    const f = await fixture(t, 'Better body', mode), lib = await library(t, f);
+    lib.write([lib.paper.blocks[0], block('body', 'My own words'), lib.paper.blocks[2]]);
+    await f.reload();
+    await assert.rejects(f.keep(), { code: 'proposal_target_changed' });
+    assert.deepEqual(lib.text(), ['Title', 'My own words', 'Tail']);
+    assert.equal(lib.sent.length, 0);
+    assert.deepEqual(f.pending(), [f.proposal]);
+    assert.deepEqual(f.unsettled(), []);
+  });
+
+  test('Keep ' + mode + ' refuses an older proposal that stored only a position', async t => {
+    const f = await fixture(t, 'Better body', mode, {}, { position: true }), lib = await library(t, f);
+    await assert.rejects(f.keep(), { code: 'proposal_target_unknown', message: /does not say which text/ });
+    assert.equal(lib.sent.length, 0);
+    assert.deepEqual(f.pending(), [f.proposal]);
+    assert.deepEqual(f.unsettled(), []);
+    await f.keep(false);
+    assert.deepEqual(f.pending(), []);
+  });
+}
+
+for (const [reason, answer] of [
+  ['no count', ({ op_count, ...receipt }) => receipt],
+  ['too few ops', receipt => ({ ...receipt, op_count: 1 })],
+  ['unchanged', receipt => ({ ...receipt, unchanged: true })],
+]) {
+  test('Keep keeps the proposal when Barkpark answers with ' + reason, async t => {
+    const f = await fixture(t, 'A\n\nB\n\nC'), lib = await library(t, f);
+    lib.answer = answer;
+    await assert.rejects(f.keep(), /did not (confirm|acknowledge)/);
+    assert.equal(lib.sent.length, 1);
+    assert.deepEqual(f.pending(), [f.proposal]);
+    assert.deepEqual(f.unsettled().map(p => p.status), ['uncertain']);
+  });
+}
+
+for (const [reason, prepare, error] of [
+  ['the proposal is already gone', f => f.keep(false), /Proposal not found/],
+  ['the Paper belongs to another connection', f => { f.config.token = 'another'; }, { code: 'paper_connection_changed' }],
+]) {
+  test('a refused Discard leaves no unsettled write: ' + reason, async t => {
+    const f = await fixture(t, 'A');
+    await prepare(f);
+    await assert.rejects(f.keep(false), error);
+    assert.deepEqual(f.unsettled(), []);
+  });
+}

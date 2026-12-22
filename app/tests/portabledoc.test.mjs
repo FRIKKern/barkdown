@@ -32,8 +32,6 @@ assert(serverMd === '# Barkdown editor test\n\nHello\n\n- a\n- b', 'server block
 // Ops builders
 const append = pd.appendOps('New paragraph.');
 assert(append.length === 1 && append[0].op === 'append-block' && append[0].block.type === 'paragraph', 'append ops');
-const replace = pd.replaceBlockOps('block-1', '## Replaced\n\nBody');
-assert(replace[0].op === 'replace-block' && replace[0].id === 'block-1' && replace[0].block.id === 'block-1' && replace[1].op === 'insert-after' && replace[1].afterId === 'block-1', 'replace-block ops: ' + JSON.stringify(replace));
 const all = pd.replaceAllOps(server, 'Only this.');
 assert(all.filter(o => o.op === 'remove-block').length === 3 && all.at(-1).op === 'append-block', 'replace-all ops');
 
@@ -71,7 +69,7 @@ const originalGet=barkpark.cliGetPaper,originalApply=barkpark.cliApplyOps;
 const calls=[];
 try {
  barkpark.cliGetPaper=async()=>({rev:1,blocks:[{id:'existing',type:'paragraph',content:[{type:'text',value:'Keep existing content'}]}]});
- barkpark.cliApplyOps=async(...args)=>{calls.push(args);return{rev:2};};
+ barkpark.cliApplyOps=async(...args)=>{calls.push(args);return{rev:2,opCount:args[1].length};};
  const config={enabled:true,writes:true,viaCli:true,server:'https://fixture.invalid',dataset:'production',cliRouting:['-s','https://fixture.invalid','-d','production','-w','fixture','-p','fixture']};
  for(const mode of ['replace','replace_block','append']) {
   await strict.rejects(()=>edits.apply({id:'bp:fixture',baseRev:1,mode,blockIndex:0,markdown:'Valid sibling\n\n> | Name | Value |\n> | --- | --- |\n> | Nested | table |',summary:'Unsupported nested table'},config),/Cannot convert/);

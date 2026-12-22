@@ -217,15 +217,6 @@ function blocksToText(blocks) {
 
 // Ops for the fenced endpoint: append markdown as new blocks, or replace one block by id.
 function appendOps(markdown) { return markdownToBlocks(markdown).map(block => ({ op: 'append-block', block })); }
-function replaceBlockOps(id, markdown) {
-  const blocks = markdownToBlocks(markdown);
-  if (!blocks.length) return [{ op: 'remove-block', id }];
-  const [first, ...rest] = blocks;
-  const ops = [{ op: 'replace-block', id, block: { ...first, id } }];
-  let after = id;
-  for (const block of rest) { ops.push({ op: 'insert-after', afterId: after, block }); after = null; }
-  return ops.filter((op, i) => i === 0 || op.afterId != null);
-}
 function replaceAllOps(existing, markdown) {
   return [...(existing || []).filter(b => b?.id).map(b => ({ op: 'remove-block', id: b.id })), ...appendOps(markdown)];
 }
@@ -255,4 +246,4 @@ function htmlToBlocks(html) {
   return markdownToBlocks(lines.join('\n\n'));
 }
 
-module.exports = { pmDocToBlocks, markdownToBlocks, blocksToMarkdown, blocksToText, pdInlineToText, pdInlineToMarkdown, appendOps, replaceBlockOps, replaceAllOps, htmlToBlocks };
+module.exports = { pmDocToBlocks, markdownToBlocks, blocksToMarkdown, blocksToText, pdInlineToText, pdInlineToMarkdown, appendOps, replaceAllOps, htmlToBlocks };

@@ -6,6 +6,7 @@ const barkpark = require('./barkpark');
 const { markdownToDoc } = require('../shared/markdown');
 const { markdownToBlocks } = require('../shared/portabledoc');
 const { replaceBlockOps } = require('./paper-block-ops');
+const { confirmed } = require('./paper-view');
 
 function createAgentEdits({ store, documents, retiredLegacyWrites = false }) {
 const writer = documents.writer || require('./writer-admission').writerForStore(store);
@@ -16,6 +17,7 @@ const ownedPath = (id, owner) => 'agent-edits/remote-' + crypto.createHash('sha2
 // A refusal before anything is sent carries a 409, so the writer fence records it as answered, not as an
 // uncertain write that would hold back an export or the Paper switch until the process ends (C095).
 const refused = message => Object.assign(new Error(message), { status: 409 });
+const unacknowledged = () => new Error('Barkpark did not confirm the complete edit. Read the paper before retrying.');
 // Markdown conversion and cell patches are pure and run before anything is sent, so their errors are refusals too.
 const unsent = convert => { try { return convert(); } catch (error) { throw refused(error.message); } };
 async function withReceipt(id, config, operation) {
@@ -82,7 +84,7 @@ async function apply(input, config, persist) {
     // assistant saw when it chose the edit, even at an identical revision.
     const result = await api.apply(slug, ops, baseRev, input.view);
     view = result.view;
-    if (!Number.isFinite(result.rev)) throw new Error('Server did not acknowledge a revision; read the paper before retrying.');
+    if (!Number.isFinite(result.rev) || !confirmed(result, ops)) throw unacknowledged();
     afterRev = result.rev;
   } else {
     // What the retired app wrote (legacy retirement R4): reachable only from fixtures that build
@@ -113,8 +115,9 @@ async function applyTable(input, config, persist) {
   if (typeof input.blockId !== 'string' || !input.blockId || matches.length !== 1) throw refused('Table identity no longer resolves uniquely. Read it again.');
   const { block, index } = matches[0];
   const patch = unsent(() => require('../shared/table-edits').tablePatch(block, input.cells));
-  const result = await api.apply(slug, [{ op: 'patch-block', id: block.id, patch }], input.baseRev, input.view);
-  if (!Number.isFinite(result.rev)) throw new Error('Server did not acknowledge a revision; read the paper before retrying.');
+  const ops = [{ op: 'patch-block', id: block.id, patch }];
+  const result = await api.apply(slug, ops, input.baseRev, input.view);
+  if (!Number.isFinite(result.rev) || !confirmed(result, ops)) throw unacknowledged();
   const receipt = { id: crypto.randomUUID(), documentId: input.id, beforeRev: before.rev, afterRev: result.rev, mode: 'replace_block', blockIndex: index, blockId: block.id, summary: input.summary || 'Edited table cells', at: new Date().toISOString(), before: { blocks: before.blocks } };
   receipt.paperOwner = paperOwner;
   persist(receipt);
@@ -133,7 +136,7 @@ async function undo(id, editId, config, persist) {
     guard(current.rev, edit.afterRev);
     const ops = require('./paper-edit-ops').restoreBlocks(current.blocks, edit.before.blocks);
     result = await api.apply(slug, ops, current.rev, current.view);
-    if (!Number.isSafeInteger(result.rev) || result.rev < current.rev) throw new Error('Undo was not acknowledged. Read the paper before retrying.');
+    if (!Number.isSafeInteger(result.rev) || result.rev < current.rev || !confirmed(result, ops)) throw new Error('Undo was not acknowledged. Read the paper before retrying.');
   } else {
     documents.reload(id);
     guard(documents.get(id)?.rev, edit.afterRev);

@@ -124,7 +124,18 @@ async function send(id, ops, ifRev, view, post) {
     }
     throw error;
   }
-  return receipt(id, ifRev, result);
+  receipt(id, ifRev, result);
+  // Barkpark counts the ops it applied. It answers 0 at the same revision when a table edit changed nothing.
+  // Any other count that is not ours leaves part of the edit unconfirmed.
+  const { op_count: count, rev } = result;
+  if (count !== undefined && count !== ops.length && !(count === 0 && (ifRev == null || rev === ifRev))) throw unconfirmed();
+  return result;
+}
+
+// Keep and the assistants' edits say "saved" only when the server itself counted every op. The adapters pass on
+// `opCount: null` when the answer had no count.
+function confirmed(result, ops) {
+  return result?.opCount === ops.length && !result.unchanged;
 }
 
 function jsonResponse(response) {
@@ -154,4 +165,4 @@ async function savedView(id, result, readView, previous) {
   return { id, rev, bpmlView: match(fresh, id, rev), ...modeOf(fresh) };
 }
 
-module.exports = { scoped, pull, failedRead, nativeView, read, match, batch, apply, send, jsonResponse, receipt, savedView, unconfirmed };
+module.exports = { scoped, pull, failedRead, nativeView, read, match, batch, apply, send, jsonResponse, receipt, confirmed, savedView, unconfirmed };
