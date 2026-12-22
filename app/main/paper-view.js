@@ -22,23 +22,26 @@ async function pull(request, config, id) {
   const scope = '/w/' + config.workspace + '/p/' + config.project;
   const dataset = encodeURIComponent(config.dataset || 'production');
   const row = encodeURIComponent(id);
-  try {
-    const route = scope + '/papers/' + row + '/source?format=bpml&perspective=raw&dataset=' + dataset;
-    const headers = await request(config, 'GET', route, undefined, { viewHeaders: true });
-    return headers && { id, rev: headers.get('x-paper-rev'), bpmlView: headers.get('x-bpml-view') };
-  } catch (error) {
-    if (error.status !== 422) return failedRead(id, error.status);
-  }
-
-  // An unprintable Paper has no BPML source. Read the exact row, including
-  // drafts.*, and its visible blocks in one GET. Never use its ETag as proof.
+  // The proof of the blocks comes first: it also covers blocks BPML cannot spell, such as pictures. Read the
+  // exact row, including drafts.*, and its visible blocks in one GET. Never use its ETag as proof.
   const route = scope + '/v1/data/doc/' + dataset + '/paper/' + row + '?perspective=raw&bpmlView=blocks';
   try {
     let headers;
     const data = await request(config, 'GET', route, undefined, { requireJson: true, onHeaders: h => { headers = h; } });
-    return nativeView(id, data?.result, headers?.get('x-paper-rev'), headers?.get('x-bpml-view'));
+    const view = nativeView(id, data?.result, headers?.get('x-paper-rev'), headers?.get('x-bpml-view'));
+    if (view) return view;
   } catch (error) {
-    return failedRead(id, error.status);
+    const failed = failedRead(id, error.status);
+    if (failed) return failed;
+  }
+
+  // Otherwise the proof of the text.
+  try {
+    const source = scope + '/papers/' + row + '/source?format=bpml&perspective=raw&dataset=' + dataset;
+    const headers = await request(config, 'GET', source, undefined, { viewHeaders: true });
+    return headers && { id, rev: headers.get('x-paper-rev'), bpmlView: headers.get('x-bpml-view') };
+  } catch (error) {
+    return error.status === 422 ? null : failedRead(id, error.status);
   }
 }
 

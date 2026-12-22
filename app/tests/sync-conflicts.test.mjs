@@ -399,7 +399,7 @@ test('paper, keep mine: block ops through Bulldocs, fenced on the shown paper re
   const sent = cloudPosts(env).slice(before);
   assert.deepEqual(sent.map(r => r.path), ['/v1/plugins/bulldocs/papers/trip/ops']);
   assert.equal(sent[0].body.bpmlView, 'b'.repeat(64), 'the cloud edit uses its own view');
-  assert.equal(env.cloudServer.requests[env.cloudServer.requests.indexOf(sent[0]) + 1].path, '/w/acme/p/notes/papers/trip/source');
+  assert.equal(env.cloudServer.requests[env.cloudServer.requests.indexOf(sent[0]) + 2].path, '/w/acme/p/notes/papers/trip/source');
   assert.equal(sent[0].body.ifRev, shownRev, 'fenced on the integer rev of the paper the card showed');
   assert.deepEqual(sent[0].body.ops, [{ op: 'replace-block', id: 'p2', block: para('p2', 'Drive, laptop') }]);
   assert.ok(sent[0].idempotencyKey, 'the ops carry an Idempotency-Key');
