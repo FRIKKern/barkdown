@@ -196,7 +196,7 @@ test('draft discovery uses complete pagination and rejects malformed identities 
 });
 test('draft ops require an exact row and integer Paper revision, and reject invalid acknowledgements', async () => {
   const f = fixture(), calls = [], ops = [{ op: 'patch-block', id: 'tpl-title', patch: { text: 'Title' } }];
-  const service = createDraftNotes({ ...f.options, request: async (...args) => { calls.push(args); return { rev: 1 }; } });
+  const service = createDraftNotes({ ...f.options, request: async (...args) => { calls.push(args); return { rev: 1, op_count: 1 }; } });
   for (const [id, rev] of [['bare-id', 0], ['drafts.good', 'opaque'], ['drafts.good', null], ['drafts.good', -1]]) {
     await assert.rejects(service.apply(id, ops, rev), { code: 'draft_identity' });
   }
@@ -205,6 +205,10 @@ test('draft ops require an exact row and integer Paper revision, and reject inva
   assert.equal(calls[0][2], '/v1/plugins/bulldocs/papers/drafts.good/ops?dataset=test');
   assert.deepEqual(calls[0][3], { ifRev: 0, ops });
   await assert.rejects(createDraftNotes({ ...f.options, request: async () => ({ rev: '1' }) }).apply('drafts.good', ops, 0), /acknowledge/);
+  for (const answer of [{ rev: 1 }, { rev: 1, op_count: 0 }, { rev: 1, op_count: 2 }]) {
+    await assert.rejects(createDraftNotes({ ...f.options, request: async () => answer }).apply('drafts.good', ops, 0),
+      { code: 'paper_save_unconfirmed', message: /did not confirm that every change was saved/ }, JSON.stringify(answer));
+  }
 });
 
 test('a body opening with the title as H1 drops it; another H1 stays (#127)', () => {

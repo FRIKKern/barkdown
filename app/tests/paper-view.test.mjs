@@ -313,35 +313,76 @@ for (const [reason, answer] of Object.entries({
   f.state.blocks = [...f.state.blocks, ...f.posts[0].body.ops.map(op => op.block)];
 
   f.state.answer = answer;
-  await assert.rejects(edits.undo('bp:note', saved.id, f.config), /not acknowledged|did not acknowledge/);
-  await assert.rejects(append(), /did not confirm|did not acknowledge/);
+  await assert.rejects(edits.undo('bp:note', saved.id, f.config), /not acknowledged|did not confirm/);
+  await assert.rejects(append(), /did not confirm/);
   // One op here, so "too few" would be a correct count.
-  if (answer.op_count !== 1) await assert.rejects(edits.applyTable({ id: 'bp:note', blockId: 'table', baseRev: f.state.rev, cells: [{ row: 0, column: 0, text: 'C' }] }, f.config), /did not confirm|did not acknowledge/);
+  if (answer.op_count !== 1) await assert.rejects(edits.applyTable({ id: 'bp:note', blockId: 'table', baseRev: f.state.rev, cells: [{ row: 0, column: 0, text: 'C' }] }, f.config), /did not confirm/);
   const latest = edits.latest('bp:note', f.config);
   assert.equal(latest.id, saved.id, 'no receipt claims the unconfirmed edits');
   assert.equal(latest.undone, undefined);
 });
 
-test('an ordinary save passes on that the count is missing and never invents one', async t => {
+const notConfirmed = { code: 'paper_save_unconfirmed', message: /did not confirm that every change was saved/ };
+for (const op_count of [undefined, null, '1', 0, 2]) test('an ordinary save is not confirmed by the count ' + op_count, async t => {
   const f = fixture(t), paper = await f.read();
-  f.state.answer = { op_count: undefined };
-  const saved = await f.save(paper.binding);
-  assert.equal(saved.rev, 3);
-  assert.equal(saved.opCount, null);
+  f.state.answer = { op_count };
+  await assert.rejects(f.save(paper.binding), notConfirmed);
+  assert.equal(f.posts.length, 1, 'never sent twice');
 });
 
-test('a save needs every op counted; only a table edit that changed nothing may answer 0', async () => {
-  const answer = (op_count, rev) => send('note', [...ops, ...ops], 2, null, async () => ({ ok: true, rev, op_count }));
-  assert.equal((await answer(2, 3)).rev, 3);
-  assert.equal((await answer(0, 2)).rev, 2);
-  for (const [count, rev] of [[1, 3], [0, 3], [3, 3]]) await assert.rejects(answer(count, rev), { code: 'paper_save_unconfirmed' });
+test('HTML conversion is not confirmed without a count', async t => {
+  const f = fixture(t);
+  f.state.html = '<p>Words</p>';
+  const paper = await f.read();
+  f.state.answer = { op_count: undefined };
+  await assert.rejects(f.convert({ binding: paper.binding, slug: 'note', blocks: [{ id: 'one', type: 'paragraph', content: [] }] }), notConfirmed);
+});
+
+for (const [name, answer] of Object.entries({ 'no count': { op_count: undefined }, 'another count': { op_count: 2 }, 'a count of 0': { op_count: 0 } })) {
+  test('a CLI save is not confirmed by ' + name, async t => {
+    const f = cliFixture(t), paper = await f.read();
+    f.state.answer = answer;
+    await assert.rejects(f.save(paper.binding, 2), notConfirmed);
+    assert.equal(f.writes.length, 1);
+  });
+}
+
+test('a CLI save with the count Barkpark sent is saved', async t => {
+  const f = cliFixture(t), paper = await f.read(), saved = await f.save(paper.binding, 2);
+  assert.equal(saved.rev, 3);
+  assert.equal(saved.opCount, 1);
+});
+
+test('a count of 0 is saved only for ops that may change nothing, at the known revision', async () => {
+  const answer = (batch, op_count, rev, ifRev = 2) => send('note', batch, ifRev, null, async () => ({ ok: true, rev, op_count }));
+  const cells = { op: 'patch-table-cells', id: 'table', shape: {}, cells: [] }, structure = { op: 'patch-table-structure', id: 'table', shape: {}, action: {} };
+  const empty = { op: 'patch-block', id: 'word', patch: {} }, words = { op: 'patch-block', id: 'word', patch: { text: 'New' } };
+  for (const batch of [[], [cells], [structure], [empty], [cells, structure, empty]]) {
+    assert.equal((await answer(batch, 0, 2)).rev, 2);
+    await assert.rejects(answer(batch, 0, 3), notConfirmed, 'a new revision');
+    await assert.rejects(answer(batch, 0, 2, null), notConfirmed, 'an unknown revision');
+  }
+  for (const batch of [ops, [...ops, ...ops], [words], [cells, words]]) await assert.rejects(answer(batch, 0, 2), notConfirmed);
+  assert.equal((await answer([...ops, ...ops], 2, 3)).rev, 3);
+  for (const count of [1, 3, -1]) await assert.rejects(answer([...ops, ...ops], count, 3), notConfirmed);
+});
+
+for (const [name, answer] of Object.entries({ 'no count': {}, 'too few': { op_count: 0 } })) test('sync does not take an edit as sent with ' + name, async () => {
+  const { paperWriter } = require('../main/sync-paper');
+  const writer = paperWriter({ scope: { server: 'https://sync.invalid', workspace: 'team', project: 'notes', dataset: 'test' }, token: 'fixture',
+    getDocument: async (type, id) => ({ _id: id, _type: type, rev: 2, blocks: [{ id: 'word', type: 'paragraph' }] }),
+    fetchImpl: async (url, options) => options.method === 'GET'
+      ? new Response('BPML', { headers: { 'x-paper-rev': '2', 'x-bpml-view': b } })
+      : Response.json({ ok: true, rev: 3, ...answer }) });
+  const { current, view } = await writer.readForEdit('note');
+  await assert.rejects(writer.edit(current, { blocks: [] }, null, { view }), notConfirmed);
 });
 
 for (const [reason, body, type = 'application/json'] of [
   ['HTML', '<html>Sign in</html>', 'text/html'],
   ['empty body', ''], ['invalid JSON', '<html>Sign in</html>'],
   ['wrong content type', '{"ok":true,"rev":4}', 'text/plain'],
-  ['invalid count', '{"ok":true,"rev":4,"op_count":-1}'], ['invalid flag', '{"rev":4,"unchanged":"false"}'],
+  ['invalid flag', '{"rev":4,"unchanged":"false"}'],
   ['error object', '{"rev":4,"error":{"message":"refused"}}'],
   ['missing revision', '{"ok":true}'], ['nested revision', '{"result":{"rev":4}}'],
   ['stale revision', '{"ok":true,"rev":2}'], ['coerced revision', '{"ok":true,"rev":"4"}'],
@@ -407,7 +448,7 @@ function cliFixture(t) {
         } else {
           state.hash = c;
           response = state.refuse ? { ok: false, error: { code: 'precondition_failed' } }
-            : { ok: true, slug: id, rev: ++state.rev, bpmlView: state.receipt };
+            : { ok: true, slug: id, rev: ++state.rev, op_count: writes.at(-1).ops.length, bpmlView: state.receipt, ...state.answer };
         }
       }
       child.stdout.emit('data', JSON.stringify(response));
@@ -691,7 +732,7 @@ test('sync gets its own scoped view before editing and refreshes a proof-free re
         return new Response('BPML', { headers: { 'x-paper-rev': '2', 'x-bpml-view': b } });
       }
       calls.push(JSON.parse(options.body));
-      return Response.json({ ok: true, rev: 3 });
+      return Response.json({ ok: true, rev: 3, op_count: 1 });
     },
   });
   const { current, view } = await writer.readForEdit('note');

@@ -58,7 +58,7 @@ async function fixture(t, markdown, mode = 'replace_block', viewOptions = {}, { 
     binding = read.binding;
     rev = read.value.rev;
   };
-  const keep = (accept = true) => resolve({ slug: 'note', proposalId: proposal.id, accept, rev, binding });
+  const keep = (accept = true, input = {}) => resolve({ slug: 'note', proposalId: proposal.id, accept, rev, binding, ...input });
   return { keep, pending, proposal, posts, barkpark, view, reload, config, unsettled };
 }
 
@@ -185,6 +185,17 @@ test('Keep leaves a conflicted proposal available for Discard', async t => {
   await f.keep(false);
   assert.deepEqual(f.pending(), []);
   assert.equal(f.posts.length, 0);
+});
+
+test('Keep needs a known revision, from the window and from Barkpark', async t => {
+  for (const unknown of ['window', 'Barkpark']) {
+    const f = await fixture(t, 'A', 'append');
+    if (unknown === 'Barkpark') f.barkpark.getPaper = async () => ({ rev: null, blocks: [] });
+    await assert.rejects(f.keep(true, unknown === 'window' ? { rev: null } : {}), { code: 'paper_rev_unknown' });
+    assert.equal(f.posts.length, 0);
+    assert.deepEqual(f.pending(), [f.proposal]);
+    assert.deepEqual(f.unsettled(), []);
+  }
 });
 
 test('Keep cannot append a replacement when the target vanished', async t => {
@@ -355,7 +366,7 @@ for (const [reason, answer] of [
   test('Keep keeps the proposal when Barkpark answers with ' + reason, async t => {
     const f = await fixture(t, 'A\n\nB\n\nC'), lib = await library(t, f);
     lib.answer = answer;
-    await assert.rejects(f.keep(), /did not (confirm|acknowledge)/);
+    await assert.rejects(f.keep(), /did not confirm/);
     assert.equal(lib.sent.length, 1);
     assert.deepEqual(f.pending(), [f.proposal]);
     assert.deepEqual(f.unsettled().map(p => p.status), ['uncertain']);

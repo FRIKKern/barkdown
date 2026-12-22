@@ -866,7 +866,10 @@ function registerIpc() {
     let sent = false;
     return paperConnection.write(binding, (c, view) => documents.keepPaperProposal(slug, proposalId, c, async proposal => {
       const current = c.viaCli ? await barkpark.cliGetPaper(slug, c.cliRouting) : await barkpark.getPaper(c, slug);
-      if (rev != null && current.rev !== rev) return { conflict: true, rev: current.rev };
+      if (!Number.isSafeInteger(rev) || !Number.isSafeInteger(current.rev)) {
+        throw Object.assign(new Error('The revision of this Paper is unknown, so Keep could replace newer text. Nothing was changed. Reload the Paper before retrying.'), { code: 'paper_rev_unknown', status: 409 });
+      }
+      if (current.rev !== rev) return { conflict: true, rev: current.rev };
       const { markdownToBlocks } = require('../shared/portabledoc');
       const { appendOps, replaceBlockOps, replaceAllOps, provenTarget } = require('./paper-block-ops');
       const blocks = current.blocks || [];

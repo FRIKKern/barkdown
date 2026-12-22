@@ -72,8 +72,8 @@ async function read(id, readView, readJson) {
   return { ...paper, view: { id, rev: paper.rev, bpmlView, ...modeOf(view) } };
 }
 
-function unconfirmed() {
-  return Object.assign(new Error('The server did not acknowledge a valid Paper revision. Review the saved Paper before retrying.'), { code: 'paper_save_unconfirmed' });
+function unconfirmed(message = 'The server did not acknowledge a valid Paper revision. Review the saved Paper before retrying.') {
+  return Object.assign(new Error(message), { code: 'paper_save_unconfirmed' });
 }
 
 const modeOf = view => view?.mode === 'blocks' ? { mode: 'blocks' } : {};
@@ -124,16 +124,10 @@ async function send(id, ops, ifRev, view, post) {
     }
     throw error;
   }
-  receipt(id, ifRev, result);
-  // Barkpark counts the ops it applied. It answers 0 at the same revision when a table edit changed nothing.
-  // Any other count that is not ours leaves part of the edit unconfirmed.
-  const { op_count: count, rev } = result;
-  if (count !== undefined && count !== ops.length && !(count === 0 && (ifRev == null || rev === ifRev))) throw unconfirmed();
-  return result;
+  return receipt(id, ops, ifRev, result);
 }
 
-// Keep and the assistants' edits say "saved" only when the server itself counted every op. The adapters pass on
-// `opCount: null` when the answer had no count.
+// Keep and the assistants' edits replace or add text, so for them "nothing changed" is not saved either.
 function confirmed(result, ops) {
   return result?.opCount === ops.length && !result.unchanged;
 }
@@ -142,13 +136,20 @@ function jsonResponse(response) {
   return /^application\/(?:[\w.+-]+\+)?json(?:\s*;|$)/i.test(response.headers.get('content-type') || '');
 }
 
-function receipt(id, ifRev, result) {
-  // Existing libraries may return just the integer rev. A 2xx alone is
-  // inconclusive: a proxy can answer with a login page after a committed write.
+// Ops that may change nothing: Barkpark then writes no new revision and counts 0.
+const mayChangeNothing = op => op.op === 'patch-table-cells' || op.op === 'patch-table-structure' ||
+  (op.op === 'patch-block' && op.patch && !Object.keys(op.patch).length);
+
+function receipt(id, ops, ifRev, result) {
+  // A 2xx alone is inconclusive: a proxy can answer with a login page after a committed write.
   if (!Number.isSafeInteger(result?.rev) || result.rev < 0 || result.rev < ifRev ||
       ('ok' in result && result.ok !== true) || ('slug' in result && result.slug !== id) ||
-      'error' in result || ('op_count' in result && (!Number.isSafeInteger(result.op_count) || result.op_count < 0)) ||
-      ('unchanged' in result && typeof result.unchanged !== 'boolean')) throw unconfirmed();
+      'error' in result || ('unchanged' in result && typeof result.unchanged !== 'boolean')) throw unconfirmed();
+  // Every Barkpark with this route counts the ops it applied. A missing count, or another one, does not confirm the edit.
+  const { op_count: count, rev } = result;
+  if (count === 0 ? rev !== ifRev || !ops.every(mayChangeNothing) : count !== ops.length) {
+    throw unconfirmed('Barkpark did not confirm that every change was saved. Review the saved Paper before retrying.');
+  }
   return result;
 }
 

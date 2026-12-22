@@ -265,7 +265,7 @@ async function applyOps(config, slug, ops, ifRev, view) {
     return (await getPaper(captured, slug)).view;
   }, view);
   if (paperView.scoped(captured)) next.scope = { workspace: captured.workspace, project: captured.project };
-  return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? null,
+  return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count,
     view: next };
 }
 // Fixture seeding is create-only. Never upsert blocks into a taken slug.
@@ -477,7 +477,7 @@ async function cliApplyOps(slug, ops, ifRev, routing = [], view) {
   // The guard travels in the body as ifRev (the CLI's --if-rev flag is not honoured by the server).
   const result = await paperView.send(slug, ops, ifRev, view, body =>
     cli([...routing, 'bulldocs', 'patch', slug, '--file', '-', '--yes'], body));
-  return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? null,
+  return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count,
     view: await paperView.savedView(slug, result, () => cliPull(slug, routing), view) };
 }
 async function cliPatchTitle() {
