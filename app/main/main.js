@@ -52,13 +52,8 @@ const updateSnapshots = require('./update-snapshots').createUpdateSnapshots({ us
 function installUpdates() {
   const packaged = app.isPackaged;
   // codesign prints "Signature=adhoc" for an ad hoc signature; a Developer ID signature names its authority.
-<<<<<<< HEAD
-  let signed = false; try { if (packaged && process.platform === 'darwin') { const out = require('node:child_process').spawnSync('codesign', ['-dv', '--verbose=2', process.execPath], { encoding: 'utf8' }); signed = !/Signature=adhoc/.test(out.stderr + out.stdout) && /Authority=(Developer ID Application|Barkdown rehearsal)/.test(out.stderr + out.stdout); } } catch { signed = false; }
-  updates = require('./updates').createUpdates({ app, autoUpdater: require('electron-updater').autoUpdater, version: app.getVersion(), repository: { owner: 'FRIKKern', repo: 'barkdown' }, signed, configDir: app.getPath('userData'), snapshots: updateSnapshots, log: line => console.error(line), onChange: status => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('updates:changed', status); } });
-=======
-  let signed = false; try { if (packaged && process.platform === 'darwin') { const out = require('node:child_process').spawnSync('codesign', ['-dv', '--verbose=2', process.execPath], { encoding: 'utf8' }); signed = out.status === 0 && !/Signature=adhoc/.test(out.stderr + out.stdout) && /Authority=Developer ID Application/.test(out.stderr + out.stdout); } } catch { signed = false; }
+  let signed = false; try { if (packaged && process.platform === 'darwin') { const out = require('node:child_process').spawnSync('codesign', ['-dv', '--verbose=2', process.execPath], { encoding: 'utf8' }); signed = out.status === 0 && !/Signature=adhoc/.test(out.stderr + out.stdout) && /Authority=(Developer ID Application|Barkdown rehearsal)/.test(out.stderr + out.stdout); } } catch { signed = false; }
   updates = require('./updates').createUpdates({ app, autoUpdater: require('electron-updater').autoUpdater, native: process.platform === 'darwin' ? require('electron').autoUpdater : null, version: app.getVersion(), repository: { owner: 'FRIKKern', repo: 'barkdown' }, signed, configDir: app.getPath('userData'), snapshots: updateSnapshots, log: line => console.error(line), onChange: status => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('updates:changed', status); } });
->>>>>>> o3/self-update
   updates.start();
 }
 function loginService() { return providerLogin ||= require('./provider-login').createProviderLogin({ storeDir: app.getPath('userData'), binaryFor: provider => readSettings().providerBinary?.[provider] || '' }); }
