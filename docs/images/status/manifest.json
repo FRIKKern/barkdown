@@ -119,6 +119,26 @@
       "commit": "45081db4d0d54204bb6995cbd2dc862c4a6ebed5",
       "reason": "Markdown import reads an empty front matter block (--- right above ---). The change is in app/main/markdown-import.js with its test; no renderer or shared files changed, so no UI change.",
       "date": "2026-12-21"
+    },
+    {
+      "commit": "6d2d91dd17021e57fd081279b1b40b499c5b485c",
+      "reason": "Keep sends every paragraph of a proposal, in order, and holds the proposal until Barkpark confirms the write; both run in app/main. This commit also edited the op builders in app/shared/portabledoc.js, and merge 3ecc85a9 puts main's file back unchanged, so no renderer or shared file differs since the capture. In the window only the text of existing error toasts is new.",
+      "date": "2026-12-22"
+    },
+    {
+      "commit": "3283459ccf31c00300b266bae323cf111e626e18",
+      "reason": "A retried Keep reuses its block IDs and reports a possible earlier save, in app/main/main.js. No renderer or shared file changed; in the window only the text of an existing error toast is new.",
+      "date": "2026-12-22"
+    },
+    {
+      "commit": "dda1ae0267e0d728287ba0c723af6ca63a8af8b2",
+      "reason": "The op builders for Keep and direct block edits move to app/main/paper-block-ops.js. No renderer or shared file changed, and nothing in the window changes.",
+      "date": "2026-12-22"
+    },
+    {
+      "commit": "3ecc85a905e174b31cf303b6c998a4c979d389c1",
+      "reason": "Merge of main into the Keep fix: it joins two separate changes in app/main/main.js and the main README, and takes app/shared from main unchanged. No renderer or shared file changed, and nothing in the window changes.",
+      "date": "2026-12-22"
     }
   ]
 }
