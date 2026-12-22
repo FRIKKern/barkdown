@@ -3,6 +3,13 @@
 // Used by the agent (main process) and the document tab (renderer).
 const { allowedUrl } = require('./safe-url');
 
+// D-headings: limit the displayed level without changing the stored node.
+// A supplied zero is below H1, distinct from a missing level.
+function headingLevel(value, fallback = 2) {
+  const level = typeof value === 'string' && value.trim() ? Number(value) : value;
+  return Number.isFinite(level) ? Math.min(6, Math.max(1, Math.round(level))) : fallback;
+}
+
 // A code fence, as markdownToDoc reads one: ``` at the start of the line. `~~~` and an indented ``` are prose here.
 // Anything that must agree with the converter on what is code (the Markdown importer) uses this test.
 const isFenceLine = line => /^```/.test(line);
@@ -190,7 +197,7 @@ function inlineToMarkdown(nodes) {
 function blockToMarkdown(node, depth = 0) {
   const indent = '  '.repeat(depth);
   switch (node.type) {
-    case 'heading': return `${'#'.repeat(node.attrs?.level || 1)} ${inlineToMarkdown(node.content)}`;
+    case 'heading': return `${'#'.repeat(headingLevel(node.attrs?.level, 1))} ${inlineToMarkdown(node.content)}`;
     case 'paragraph': return inlineToMarkdown(node.content);
     case 'codeBlock': return '```' + (node.attrs?.language || '') + '\n' + (node.content || []).map(n => n.text || '').join('') + '\n```';
     case 'blockquote': return (node.content || []).map(n => blockToMarkdown(n, depth)).join('\n\n').split('\n').map(l => `> ${l}`).join('\n');
@@ -234,4 +241,4 @@ function docToText(doc) {
   return out.join('').replace(/\n{2,}/g, '\n').trim();
 }
 
-module.exports = { markdownToDoc, docToMarkdown, docToText, parseInline, isFenceLine, codeLines };
+module.exports = { markdownToDoc, docToMarkdown, docToText, parseInline, isFenceLine, codeLines, headingLevel };
