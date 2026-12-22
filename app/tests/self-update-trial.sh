@@ -29,7 +29,7 @@ for v in a b; do
   echo "== build $version"
   node ../scripts/build-mac-app.mjs "$T/runtime" --dmg --version $version --channel nightly > "$T/build-$v.log" 2>&1 || { tail -40 "$T/build-$v.log"; exit 1; }
   cat -vet release/mac*/Barkdown.app/Contents/Resources/app-update.yml; mv release/mac*/Barkdown.app "$T/$v/"
-  codesign --force --deep --sign "Barkdown rehearsal" --preserve-metadata=entitlements "$T/$v/Barkdown.app" 2>&1 | tail -1
+  codesign --force --deep --sign "Barkdown rehearsal" --options runtime --preserve-metadata=entitlements "$T/$v/Barkdown.app" 2>&1 | tail -1
   codesign --verify --deep --strict "$T/$v/Barkdown.app"; codesign -d -r- "$T/$v/Barkdown.app"
 done
 hdiutil create -quiet -volname Barkdown -srcfolder "$T/a" -format UDZO "$T/older.dmg"
