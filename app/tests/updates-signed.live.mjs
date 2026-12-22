@@ -132,6 +132,7 @@ try {
   const read = await page.evaluate(({ id, paperOwner }) => window.barkdown.barkpark.get(id, undefined, paperOwner), note);
   assert.equal(read.title, 'From the application'); assert.match(read.markdown, /Rhubarb notes written in the built application\./);
   report.checks.push({ name: `${to} opens the same library and the note written by ${from} reads the same` }); persist();
+  if (auto) assert.equal(await page.locator('.bw-preparation-notice').count(), 0, 'nothing is in the way after the update');
   assert.ok(now.snapshot, 'the snapshot taken before the update is shown: ' + JSON.stringify(now));
   assert.equal(now.snapshot.from, from); assert.equal(now.snapshot.to, to);
   assert.ok(fs.existsSync(path.join(now.snapshot.folder, 'manifest.json')), 'the snapshot folder holds its manifest');

@@ -159,7 +159,7 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
     assertOwned();
     const next = await paperView.savedView(id, result, () => paperView.pull(request, captured, id), view);
     assertOwned();
-    return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length, view: next };
+    return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count, view: next };
   }
   async function search(query) {
     assertOwned();

@@ -17,7 +17,7 @@ gh workflow run status-shots.yml -f ref=<branch or full SHA>
 gh run download <run id> -n status-shots-<full SHA> -D <empty folder>
 ```
 
-The download holds `README.md` and the new files under `docs/images/status/`. Copy them over a checkout of that same commit, look at every picture, and commit them on the branch. The workflow pushes nothing and has no secret, provider login or saved Barkpark server: the app runs with a throwaway profile against a Barkpark the job starts on 127.0.0.1, beside the sample transcript.
+The download holds `README.md` and the new files under `docs/images/status/`. Copy them over a checkout of that same commit, look at every picture, and commit them on the branch. The workflow pushes nothing and has no secret, provider login or saved Barkpark server: the app runs with a throwaway profile against a Barkpark the job starts on 127.0.0.1, beside the sample transcript. The app shows Claude Code as signed in, through a [stand-in](../app/tests/signed-in-capture.mjs) that the manifest names; a picture that would show "not signed in" or the box asking to set up an assistant fails the job. The capture script comes from the commit being pictured, not from main.
 
 `npm run check` compares commits and file names, never pixels, so a picture from another Mac cannot fail it by its fonts or screen. Text may still be drawn slightly differently than on the Mini. The offline proof is `node --test scripts/status-shots-workflow.test.mjs`.
 

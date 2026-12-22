@@ -1,12 +1,12 @@
 {
-  "capturedAt": "2026-12-13T04:45:20.574Z",
-  "barkdownCommit": "f7400d4d50b4aaf952d6bdbc9a829a067b2fe74c",
+  "capturedAt": "2026-12-22T20:58:03.711Z",
+  "barkdownCommit": "5a76ae04cc87e06a096553bd2fc2d63b8f7a7edc",
   "barkdownTreeDirty": false,
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
   "server": {
-    "url": "http://127.0.0.1:59468",
+    "url": "http://127.0.0.1:49424",
     "version": "0.2.27.806"
   },
   "chat": {
@@ -14,135 +14,41 @@
     "seeded": true,
     "provider": "claude",
     "providersAttempted": false,
-    "reason": "Air visual check: no provider login is used"
+    "reason": "GitHub-hosted Mac: no provider login is used",
+    "signIn": "a stand-in: the app shows Claude Code as signed in, but nobody was and no provider was used"
   },
   "split": "36fr",
   "rows": {},
   "shots": [
     {
-      "file": "paper-dark.fe94c8a8.png",
-      "caption": "Dark-mode Paper edited live beside a labeled sample transcript (providers unavailable): quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark."
+      "file": "paper-dark.85307213.png",
+      "caption": "Dark-mode Paper edited live beside a labeled sample transcript (no provider was used): quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark."
     },
     {
-      "file": "paper-light.1eeafc2e.png",
+      "file": "paper-light.46109da8.png",
       "caption": "Light-theme contrast comparison of the same live Paper and conversation; other capture frames use dark mode."
     },
     {
-      "file": "slash-menu.0caba82b.png",
+      "file": "slash-menu.d0c4d1d7.png",
       "caption": "Dark-mode slash menu showing paragraph and heading choices; more block choices continue below the visible menu."
     },
     {
-      "file": "quick-open.6ee2a35a.png",
+      "file": "quick-open.279e96ce.png",
       "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
     },
     {
-      "file": "settings-barkpark.858cae55.png",
-      "caption": "Settings \u203a Barkpark: the connection Barkdown edits through \u2014 here the local server."
+      "file": "settings-barkpark.80344f97.png",
+      "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
     },
     {
-      "file": "editing.d5967065.gif",
-      "caption": "An editing loop in the canvas: slash menu \u2192 Quote, typing, Tab through the table, quick open."
+      "file": "editing.59d27c98.gif",
+      "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
     }
   ],
   "uiExemptions": [
     {
-      "commit": "589e837354b9b9713ef4dfa901f65c621491264d",
-      "reason": "Main-process-only parseDiff hunk line-count fix in app/main/git.js; no renderer or visual change",
-      "date": "2026-12-18"
-    },
-    {
-      "commit": "cf87cf6ebb7baf09c8f4546a0e240c159a23ed9a",
-      "reason": "Paper view headers, save receipts and draft protection run in app/main. They reuse the existing conflict UI and add a native notification outside the captured screens. No renderer or shared changes.",
-      "date": "2026-12-20"
-    },
-    {
-      "commit": "4efc85c9718b4f9b7549b63a2d288b41f12b079d",
-      "reason": "Paper source routing, CLI and sync writes, and conflict bindings run in app/main and reuse the existing editor controls. No renderer or shared changes.",
-      "date": "2026-12-20"
-    },
-    {
-      "commit": "4a5b32406667af6d8c0f11dc43d2c80af1d3c0a1",
-      "reason": "Direct Paper connections retain their tenant and verify unresolved project links in app/main. No renderer, shared code or screenshot content changed.",
-      "date": "2026-12-20"
-    },
-    {
-      "commit": "75ba76e427c8d00f0c6ee5ae9645c618d516e2fa",
-      "reason": "Paper row verification on read and receipt refresh is confined to app/main. Existing editor controls and rendering are unchanged.",
-      "date": "2026-12-20"
-    },
-    {
-      "commit": "7fe53019742046ab125185a4ce7de2677f95cfbe",
-      "reason": "Mixed Paper sync writes and HTML conversion now check the originating view in app/main. The existing conflict card and error toast handle refusals. No renderer or shared code changed.",
-      "date": "2026-12-20"
-    },
-    {
-      "commit": "db9b26e9a5588b984a1caad79dc7eba9c62336ba",
-      "reason": "Native Paper reads, write guards and receipt handling run in app/main. The existing conflict card displays refusals. No renderer or shared files changed.",
-      "date": "2026-12-20"
-    },
-    {
-      "commit": "e8d0ef04468fe0e4d0e6facc8bade4e897c512fa",
-      "reason": "The main process accepts native insert-after operations and preserves headerless saves and fenced sync. Refusals use the existing card. No renderer or shared changes.",
-      "date": "2026-12-20"
-    },
-    {
-      "commit": "646dc689c75caea4f642f55bff97bd0c3ca7453f",
-      "reason": "Paper transport errors and save guards run in app/main. The existing conflict card retains the draft. No renderer or shared files changed.",
-      "date": "2026-12-20"
-    },
-    {
-      "commit": "be60f757a2efbbc757c995a9c09cc4e28284d271",
-      "reason": "CLI pull errors, project verification and revision mismatch classification run in app/main. Existing draft and conflict UI unchanged.",
-      "date": "2026-12-20"
-    },
-    {
-      "commit": "41adf11bc31307b897c7be36e06ec3a9564cd3df",
-      "reason": "Paper pull diagnostics, compatibility warnings and revision conflict messages use the existing main-process notification paths. No renderer or shared changes.",
-      "date": "2026-12-20"
-    },
-    {
-      "commit": "704940efee6b58b60cbce7f3351077bb87fa905b",
-      "reason": "Note export keeps the title when the body opens on another H1. The change is in app/main/note-export.js with its test; no renderer or shared files changed, so no UI change.",
-      "date": "2026-12-21"
-    },
-    {
-      "commit": "ed6f2f35f128bfb473b3a45df349413d8ef7e6cc",
-      "reason": "Main-process Markdown import title-extraction change only; no UI change.",
-      "date": "2026-12-21"
-    },
-    {
-      "commit": "ff911a1f858c17b47e48818633363cad76dd1ea9",
-      "reason": "A .zip import reads entry names in the DOS code page or Info-ZIP's Unicode Path field. The change is in app/main/zip-read.js with its test and the main README; no renderer or shared files changed, so no UI change.",
-      "date": "2026-12-21"
-    },
-    {
-      "commit": "45081db4d0d54204bb6995cbd2dc862c4a6ebed5",
-      "reason": "Markdown import reads an empty front matter block (--- right above ---). The change is in app/main/markdown-import.js with its test; no renderer or shared files changed, so no UI change.",
-      "date": "2026-12-21"
-    },
-    {
-      "commit": "6d2d91dd17021e57fd081279b1b40b499c5b485c",
-      "reason": "Keep sends every paragraph of a proposal, in order, and holds the proposal until Barkpark confirms the write; both run in app/main. This commit also edited the op builders in app/shared/portabledoc.js, and merge 3ecc85a9 puts main's file back unchanged, so no renderer or shared file differs since the capture. In the window only the text of existing error toasts is new.",
-      "date": "2026-12-22"
-    },
-    {
-      "commit": "3283459ccf31c00300b266bae323cf111e626e18",
-      "reason": "A retried Keep reuses its block IDs and reports a possible earlier save, in app/main/main.js. No renderer or shared file changed; in the window only the text of an existing error toast is new.",
-      "date": "2026-12-22"
-    },
-    {
-      "commit": "dda1ae0267e0d728287ba0c723af6ca63a8af8b2",
-      "reason": "The op builders for Keep and direct block edits move to app/main/paper-block-ops.js. No renderer or shared file changed, and nothing in the window changes.",
-      "date": "2026-12-22"
-    },
-    {
-      "commit": "3ecc85a905e174b31cf303b6c998a4c979d389c1",
-      "reason": "Merge of main into the Keep fix: it joins two separate changes in app/main/main.js and the main README, and takes app/shared from main unchanged. No renderer or shared file changed, and nothing in the window changes.",
-      "date": "2026-12-22"
-    },
-    {
-      "commit": "3065700774aa122203120d8259818088fb145352",
-      "reason": "A Keep refused before anything is sent gets a status, so the writer fence in app/main settles it. No renderer or shared file changed, and the text of the error toasts is the same.",
+      "commit": "70525a7bb8aea872abce12d8738d791e2477a15c",
+      "reason": "Rewords one sentence in the changelog in app/main/README.md. No code, renderer or shared file changed, and nothing in the window changes.",
       "date": "2026-12-22"
     }
   ]
