@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { demoDecision, isDemoEntry } from '../app/tests/lib/demo-guard.mjs';
+import { demoDecision, isDemoEntry, isGitHubHosted } from '../app/tests/lib/demo-guard.mjs';
 import { assertBrowserAllowed } from '../app/tests/lib/no-browser.mjs';
 
 const mini = 'db98299b-fcf7-4b9c-919c-94c34c583881';
@@ -24,7 +24,9 @@ function fixture(t, id) {
 
 // Pass the incident argv to the real startup guard, never to a live suite. Isolate
 // both markers, the account and the lock so a developer's machine cannot affect CI.
-function probe({ home, lock }, file, actions = 'true') {
+const runnerOs = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' }[process.platform];
+const hosted = { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', RUNNER_OS: runnerOs, GITHUB_RUN_ID: '42' };
+function probe({ home, lock }, file, runner = hosted) {
   const code = `
     import fs from 'node:fs';
     import os from 'node:os';
@@ -43,7 +45,7 @@ function probe({ home, lock }, file, actions = 'true') {
     console.log('allowed');
   `;
   return spawnSync(process.execPath, ['--input-type=module', '-e', code, file], {
-    encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: actions },
+    encoding: 'utf8', env: { ...process.env, ...runner },
   });
 }
 
@@ -98,8 +100,50 @@ test('hosted status-shots and other capture scripts reach the ordinary marker ch
 
 test('a missing identity outside Actions still waits', t => {
   const config = fixture(t);
-  assert.equal(probe(config, 'x.live.mjs', 'false').status, 75);
-  assert.equal(probe(config, shots, 'false').status, 75);
+  assert.equal(probe(config, 'x.live.mjs', { GITHUB_ACTIONS: 'false' }).status, 75);
+  assert.equal(probe(config, shots, { GITHUB_ACTIONS: 'false' }).status, 75);
+  // GitHub's other signs do not help when the runner program did not start the job.
+  assert.equal(probe(config, shots, { ...hosted, GITHUB_ACTIONS: 'false' }).status, 75);
+});
+
+test('our own Actions runner without a fleet identity refuses before any launch', t => {
+  const config = fixture(t);
+  for (const file of [shots, 'app/tests/status-shots-isolated.mjs', 'x.live.mjs']) {
+    const result = probe(config, file, { ...hosted, RUNNER_ENVIRONMENT: 'self-hosted' });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /REFUSED: Mac mini only/);
+    assert.equal(result.stdout, '');
+  }
+});
+
+test('only the exact signs of a GitHub-owned Mac open the marker route', t => {
+  const config = fixture(t);
+  const mac = { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', RUNNER_OS: 'macOS', GITHUB_RUN_ID: '42' };
+  const refuse = { status: 1, message: 'REFUSED: Mac mini only. Never Air or Studio.' };
+  assert.deepEqual(demoDecision({ ...config, env: mac }), { status: 0, route: 'markers' });
+  for (const value of [undefined, '', 'self-hosted', 'GitHub-hosted', 'github-hosted ', 'github-hosted,self-hosted', 'true', '1']) {
+    const env = { ...mac, RUNNER_ENVIRONMENT: value };
+    if (value === undefined) delete env.RUNNER_ENVIRONMENT;
+    assert.deepEqual(demoDecision({ ...config, env }), refuse, String(value));
+  }
+  for (const [name, values] of Object.entries({ RUNNER_OS: [undefined, '', 'macos', 'Linux'], GITHUB_RUN_ID: [undefined, '', '0', 'abc'] })) {
+    for (const value of values) {
+      const env = { ...mac, [name]: value };
+      if (value === undefined) delete env[name];
+      assert.deepEqual(demoDecision({ ...config, env }), refuse, name + '=' + value);
+    }
+  }
+  assert.equal(isGitHubHosted(mac, 'freebsd'), false);
+});
+
+test('Studio, Air and Mini refuse or wait even with every sign of a GitHub-owned Mac', t => {
+  const env = { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', RUNNER_OS: 'macOS', GITHUB_RUN_ID: '42' };
+  for (const id of ['studio', 'e38ca825-bbd8-425e-b189-c3fb0f3d0e69']) assert.equal(demoDecision({ ...fixture(t, id), env }).status, 1, id);
+  assert.equal(demoDecision({ ...fixture(t, mini), env, verify: () => ({ status: 75 }) }).status, 75);
+  // An identity that is there but cannot be read is not an absent one.
+  const unreadable = fixture(t);
+  fs.mkdirSync(path.join(unreadable.home, '.t3/userdata/environment-id'));
+  assert.equal(demoDecision({ ...unreadable, env }).status, 75);
 });
 
 test('Actions cannot turn a missing, busy or unverified Mini lock into marker-only access', t => {

@@ -72,6 +72,8 @@ Barkdown demos and all similar screenshot, screen recording or desktop-control d
 
 This rule supersedes previous Air routing and the Mini ban only for demos. Never fall back to Air or Studio. Wait if Mini is unavailable, busy, locked or lacks permissions. Leave the watcher, both no-browser markers and privacy settings untouched. Ordinary browser tests remain off Studio and Mini. Normal coding and MinMacs `mm` + `gui` routing to Air or hosted macOS are unchanged.
 
+One addition, 22 Dec 2026: the README's status pictures may also be taken on a Mac that GitHub owns, through the hand-started [status-shots workflow](scripts/README.md#status-pictures-on-githubs-mac). No Mac of ours opens a window for it, and our own Actions runners refuse.
+
 ## Visual tripwires
 
 Follow `docs/visual/RULES.md`. App/dependency/capture changes require `visual:capture`, `visual:compare`, actual agent/human image inspection and explicit `visual:approve`, plus behavior tests. Never auto-accept a visual baseline or remove old evidence to pass CI. Review intermediate frames, geometry, narrow layouts and the code-area README changelogs. Keep live Paper evidence distinct from deterministic fixture tours. Existing `shots` freshness rules still apply.

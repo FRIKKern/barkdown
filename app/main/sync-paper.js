@@ -171,7 +171,7 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
           // Even an append can succeed without proof on the server.
           if (!body.bpmlView) viewConflict();
           const result = await call('POST', `${BULLDOCS}/${enc(id)}/ops`, body, headers, { requireJson: true });
-          const receipt = paperView.receipt(id, current.rev, result);
+          const receipt = paperView.receipt(id, ops, current.rev, result);
           const saved = await paperView.savedView(id, receipt, () => readView(id));
           if (!fields.length) return { changed: true };
 

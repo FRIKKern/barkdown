@@ -258,8 +258,9 @@ function addPaperProposal(slug, proposal, config) {
 const keeping = new Set();
 function pendingProposal(all, slug, proposalId, config) {
   const proposal = (all[slug] || []).find(p => p.id === proposalId);
-  if (!proposal) throw new Error('Proposal not found');
-  paperOwnership.assert(proposal, config);
+  // Refused before anything is written, so the writer fence settles these too.
+  if (!proposal) throw Object.assign(new Error('Proposal not found'), { status: 409 });
+  try { paperOwnership.assert(proposal, config); } catch (error) { error.status ??= 409; throw error; }
   if (keeping.has(proposalId)) throw Object.assign(new Error('This proposal is already being applied.'), { status: 409 });
   return proposal;
 }
