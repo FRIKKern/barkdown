@@ -1,0 +1,148 @@
+name: Status pictures
+# The README's status pictures (docs/images/status/, `npm run shots`) taken on a Mac GitHub owns, so that none of our
+# own Macs opens a window. Started by hand only: nothing a pull request does can start it. It hands the pictures over
+# as one downloadable file and changes nothing: it cannot push, and no secret reaches it.
+#   gh workflow run status-shots.yml -f ref=<branch or full commit SHA>
+# Unpack the file over a checkout of the same commit and commit what changed (scripts/README.md, "Status pictures").
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or full 40-character commit SHA in this repository to take the pictures of
+        required: true
+        type: string
+permissions:
+  contents: read
+# One at a time across the repository; a running capture is never cancelled.
+concurrency:
+  group: status-shots
+  cancel-in-progress: false
+jobs:
+  shots:
+    name: Status pictures (GitHub's own Mac)
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Only on GitHub's own Mac
+        # A runner of ours could carry the label macos-15 too. The demo guard in the checked-out commit may be older
+        # than the rule that tells the two apart, so it is checked here first, before any code is fetched.
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || [ "${RUNNER_OS:-}" != macOS ]; then
+            echo "::error::This job runs only on a Mac that GitHub owns"; exit 1
+          fi
+      - name: The commit to picture
+        id: commit
+        env:
+          REF: ${{ inputs.ref }}
+        # A commit must be on a branch of this repository: GitHub also serves the commits of outside pull requests
+        # under this repository's address, and those are refused.
+        run: |
+          export LC_ALL=C GIT_NO_LAZY_FETCH=1
+          case "$REF" in
+            '' | -* | refs/* | *..* | *[!A-Za-z0-9._/-]*) echo "::error::ref must be a branch name or a full commit SHA"; exit 1 ;;
+          esac
+          heads="$RUNNER_TEMP/status-shots-heads"
+          git init -q --bare "$heads"
+          git -C "$heads" fetch -q --no-tags --filter=tree:0 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" '+refs/heads/*:refs/heads/*'
+          if [[ "$REF" =~ ^[0-9a-f]{40}$ ]]; then
+            sha="$REF"
+            if [ -z "$(git -C "$heads" for-each-ref --contains "$sha" --count=1 refs/heads 2>/dev/null)" ]; then
+              echo "::error::$sha is on no branch of this repository"; exit 1
+            fi
+          elif ! sha="$(git -C "$heads" rev-parse -q --verify "refs/heads/$REF^{commit}")"; then
+            echo "::error::No branch named $REF"; exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Pictures of $sha"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.commit.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: npm 11 (the lockfiles are written by npm 11)
+        run: npm install -g npm@11
+      - name: Barkpark at the pin (outside the checkout, which must stay clean)
+        run: |
+          pin="$(tr -d '[:space:]' < app/BARKPARK_REF)"
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::app/BARKPARK_REF is not a full commit SHA"; exit 1; }
+          git clone -q --filter=blob:none https://github.com/FRIKKern/barkpark.git "$RUNNER_TEMP/barkpark"
+          git -C "$RUNNER_TEMP/barkpark" checkout -q "$pin"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ runner.temp }}/barkpark/go.mod
+          cache: false
+      - name: Barkpark CLI
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          ( cd "$RUNNER_TEMP/barkpark" && go build -o "$RUNNER_TEMP/bin/bp" ./cmd/barkpark )
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Barkdown (root holds playwright; app holds electron and the app's deps)
+        run: |
+          npm ci
+          cd app && npm ci && npx install-electron --no
+      - name: Barkpark's runtime at the pin, built here as release.yml builds it
+        # Not the runtime that runtime.yml publishes: that one is built on macOS 26 and names it as the oldest system it
+        # runs on, and this Mac runs macOS 15. Postgres is Homebrew's, the major version the shipped runtime carries.
+        run: |
+          brew install --quiet elixir postgresql@15
+          mix local.hex --force && mix local.rebar --force
+          node scripts/build-runtime-release.mjs "$RUNNER_TEMP/barkpark"
+          echo "BARKDOWN_TEST_BP_SOURCE=$GITHUB_WORKSPACE/runtime/barkpark-$(cut -c1-9 app/BARKPARK_REF)-darwin-arm64" >> "$GITHUB_ENV"
+          echo "$(brew --prefix postgresql@15)/bin" >> "$GITHUB_PATH"
+      - name: A screen the window fits on
+        # As in desktop.yml: the hosted Mac's display may be shorter than the window.
+        run: |
+          brew install --quiet jakehilborn/jakehilborn/displayplacer || true
+          if command -v displayplacer >/dev/null; then
+            id=$(displayplacer list | awk '/Persistent screen id:/{print $4; exit}')
+            displayplacer "id:$id res:1920x1080 scaling:off origin:(0,0) degree:0" || true
+          fi
+      - name: Take the pictures
+        # The app gets a throwaway profile and a Barkpark this step starts on 127.0.0.1 and stops again. No provider is
+        # asked: the chat beside the note is the sample transcript, and the manifest says so.
+        working-directory: app
+        env:
+          BARKDOWN_SHOTS_SAMPLE_REASON: "GitHub-hosted Mac: no provider login is used"
+          BARKDOWN_TEST_FOREGROUND: '1'
+          BARKDOWN_MOCK_KEYCHAIN: '1'
+          LC_ALL: en_US.UTF-8 # Homebrew's Postgres refuses to start on a Mac without a locale
+        run: |
+          # The runner's temp folder sits behind a link (/var), which the runtime refuses.
+          TMPDIR="$(node -p 'require("fs").realpathSync(require("os").tmpdir())')"
+          export TMPDIR
+          npm run shots
+      - name: Collect what changed
+        id: collect
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          node -e '
+            const m = JSON.parse(require("fs").readFileSync("docs/images/status/manifest.json", "utf8"));
+            if (m.barkdownCommit !== process.env.SHA || m.barkdownTreeDirty || !m.isolatedRuntime || m.shots.length !== 6) { console.error("::error::The manifest does not describe a clean capture of " + process.env.SHA); process.exit(1); }'
+          out="$RUNNER_TEMP/status-shots"
+          mkdir "$out"
+          git status --porcelain=v1 --untracked-files=all -z -- README.md docs/images/status > "$RUNNER_TEMP/changed"
+          while IFS= read -r -d '' record; do
+            file="${record:3}"
+            mkdir -p "$out/$(dirname "$file")"
+            cp "$file" "$out/$file"
+          done < "$RUNNER_TEMP/changed"
+          { echo "Status pictures of \`$SHA\`. Look at every picture before committing it."; echo; echo '```'; (cd "$out" && find . -type f | sort); echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: status-shots-${{ steps.commit.outputs.sha }}
+          path: ${{ runner.temp }}/status-shots
+          if-no-files-found: error
+          retention-days: 7
+      - name: Why it failed
+        # The runtime's own logs, with its throwaway password and token already redacted by the app.
+        if: failure()
+        run: |
+          for log in "$(node -p 'require("fs").realpathSync(require("os").tmpdir())')"/barkdown-shots-runtime-*/{capture-result.json,server.log,postgres-*.log}; do
+            if [ -f "$log" ]; then echo "== ${log##*/}"; tail -n 80 "$log"; fi
+          done
