@@ -71,10 +71,17 @@ async function once(n, place) {
     // The row's own steps from here.
     const target = pm.locator('p:has-text("Block 482:")').first();
     await target.scrollIntoViewIfNeeded();
-    await target.click();
+    const person = place === 'click and type at once' || place === 'key before the button is up';
+    if (person) {
+      const box = await target.boundingBox(); await page.mouse.move(box.x + 60, box.y + 12); await page.waitForTimeout(150);
+      await page.mouse.down();
+      if (place === 'key before the button is up') await page.keyboard.press('q');
+      await page.mouse.up();
+      await page.keyboard.type('qqqq');
+    } else await target.click();
     await page.evaluate(sel => window.__t.note('after the click'), CANVAS);
-    await page.evaluate(sel => { const ed = document.querySelector(sel)._editor; ed.commands.setTextSelection(1); window.__t.note('caret put in the title on purpose'); }, CANVAS);
-    if (place === 'old steps') {
+    if (!person) await page.evaluate(sel => { const ed = document.querySelector(sel)._editor; ed.commands.setTextSelection(1); window.__t.note('caret put in the title on purpose'); }, CANVAS);
+    if (person) { /* nothing touches the caret: only a hand on the mouse and one on the keys */ } else if (place === 'old steps') {
       await page.evaluate(() => { const ed = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor; const $f = ed.state.selection.$from; ed.commands.setTextSelection($f.end($f.depth)); ed.commands.focus(); });
     } else {
   const typedInto = await page.evaluate(() => {
@@ -86,7 +93,7 @@ async function once(n, place) {
     }
     await page.waitForTimeout(300);
     await page.evaluate(() => window.__t.note('before typing'));
-    if (place !== 'none') await page.keyboard.type(text, { delay: 28 });
+    if (!person) await page.keyboard.type(text, { delay: 28 });
     await page.waitForTimeout(700);
     await page.waitForFunction(() => !/Saving/.test(document.querySelector('.bw-paper-pane:not([hidden]) #save-state')?.textContent || ''), null, { timeout: 30000 }).catch(() => {}); await page.waitForTimeout(400);
     let has = false; for (let k = 0; k < 20 && !has; k++) { const b = getPaper(slug).blocks.find(x => plain(x).startsWith('Block 482:')); has = !!b && plain(b).endsWith(text); }
@@ -114,7 +121,8 @@ async function once(n, place) {
   return r;
 }
 const out = []; let n = 0;
-for (const place of ['old steps', 'new steps', 'old steps', 'new steps', 'old steps', 'new steps']) out.push(await once(n++, place));
-const good = out.filter(r => !r.error && (r.place === 'new steps') === r.serverHasText && r.server.changed.length === 1);
-console.log(JSON.stringify({ summary: `${good.length}/${out.length} green`, runs: out.map(r => ({ steps: r.place, wordsIn482: r.serverHasText, changed: r.server?.changed.map(c => c.id), patched: r.ops?.flatMap(b => b.ops.map(o => o.id)), error: r.error })), results: [] }, null, 1));
+for (const place of [...Array(3).fill(['old steps', 'new steps']).flat(), ...Array(12).fill(['click and type at once', 'key before the button is up']).flat()]) out.push(await once(n++, place));
+const in482 = r => r.server?.changed.length === 1 && r.server.changed[0].i === 482;
+const good = out.filter(r => !r.error && (r.place === 'old steps' ? !r.serverHasText : in482(r)));
+console.log(JSON.stringify({ summary: `${good.length}/${out.length} green`, runs: out.map(r => ({ steps: r.place, wordsIn482: r.serverHasText, changed: r.server?.changed.map(c => [c.i, c.t.slice(0, 40)]), firstKey: r.log?.find(l => l.line.startsWith('key'))?.line, patched: r.ops?.flatMap(b => b.ops.map(o => o.id)), error: r.error })), results: [] }, null, 1));
 process.exitCode = 1; // a proof, not a row: never green
