@@ -93,11 +93,14 @@ function inlineMd(nodes, ctx = {}) {
   }).join('');
 }
 const indent = (text, pad) => text.split('\n').map((line, i) => i && line ? pad + line : line).join('\n');
+// An ordered list's first number, zero included. Markdown reads at most nine digits as a list marker.
+const LAST_NUMBER = 999_999_999;
+const listStart = block => Number.isInteger(block.start) && block.start >= 0 && block.start <= LAST_NUMBER ? block.start : 1;
 function listMd(block) {
-  const start = Number.isInteger(block.start) && block.start > 0 ? block.start : 1;
+  const start = listStart(block);
   return (block.items || []).map((item, n) => {
     const { content, checked, children = [] } = itemParts(item);
-    const marker = block.ordered ? `${start + n}. ` : '- ', pad = ' '.repeat(marker.length);
+    const marker = block.ordered ? `${start + n > LAST_NUMBER ? start : start + n}. ` : '- ', pad = ' '.repeat(marker.length);
     const body = (block.task ? (checked ? '[x] ' : '[ ] ') : '') + mdLineStarts(inlineMd(content));
     return marker + indent([body, ...children.filter(c => c && typeof c === 'object').map(listMd)].join('\n'), pad);
   }).join('\n');
@@ -182,7 +185,7 @@ function inlineHtml(nodes) {
   }).join('');
 }
 function listHtml(block) {
-  const tag = block.ordered ? 'ol' : 'ul', start = Number.isInteger(block.start) && block.start > 1 ? ` start="${block.start}"` : '';
+  const tag = block.ordered ? 'ol' : 'ul', start = block.ordered && listStart(block) !== 1 ? ` start="${listStart(block)}"` : '';
   return `<${tag}${start}${block.task ? ' class="tasks"' : ''}>` + (block.items || []).map(item => {
     const { content, checked, children = [] } = itemParts(item);
     return '<li>' + (block.task ? `<input type="checkbox" disabled${checked ? ' checked' : ''}> ` : '') + inlineHtml(content) + children.filter(c => c && typeof c === 'object').map(listHtml).join('') + '</li>';

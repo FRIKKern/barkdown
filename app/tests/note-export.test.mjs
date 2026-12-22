@@ -191,6 +191,20 @@ test('Markdown links and pictures stay one link: no javascript: under CommonMark
   assert.ok(hrefs(md).some(h => decodeURIComponent(h) === 'https://en.wikipedia.org/wiki/Mercury_(planet)'), JSON.stringify(hrefs(md)));
 });
 
+test('a numbered list exports from its own first number, in Markdown and HTML', () => {
+  const list = start => [{ type: 'list', ordered: true, ...(start === undefined ? {} : { start }), items: [[t('a')], [t('b')]] }];
+  for (const [start, numbers, html] of [[undefined, [1, 2], '<ol>'], [1, [1, 2], '<ol>'], [0, [0, 1], '<ol start="0">'], [5, [5, 6], '<ol start="5">'],
+    // Ten digits are no list marker, so the last possible number is repeated; Markdown counts on from the first.
+    [999_999_999, [999_999_999, 999_999_999], '<ol start="999999999">'],
+    // Not a number Markdown can start a list with.
+    [-1, [1, 2], '<ol>'], ['5', [1, 2], '<ol>'], [10_000_000_000, [1, 2], '<ol>']]) {
+    assert.equal(toMarkdown(list(start)), `${numbers[0]}. a\n${numbers[1]}. b\n`, String(start));
+    assert.ok(toHtml(list(start)).startsWith(html + '<li>a'), toHtml(list(start)));
+  }
+  const nested = [{ type: 'list', ordered: true, start: 9, items: [{ content: [t('a')], children: list(0) }, [t('b')]] }];
+  assert.equal(toMarkdown(nested), '9. a\n   0. a\n   1. b\n10. b\n');
+});
+
 test('a heading with a line break exports as one Markdown heading line', () => {
   const md = toMarkdown([{ type: 'heading', level: 2, content: [t('a'), { type: 'hardBreak' }, t('b')] }, { type: 'paragraph', content: [t('c\nd')] }]);
   assert.equal(md.split('\n')[0], '## a b');

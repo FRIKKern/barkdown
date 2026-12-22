@@ -525,6 +525,16 @@ test('a Markdown file keeps all six heading levels under its locked title, inclu
   assert.equal(toMarkdown(blocks), source);
 });
 
+test('a Markdown file keeps the first number of each numbered list, zero included, and exports it again', () => {
+  const root = tempFolder('bd-md-numbers-');
+  const source = '# Title\n\n5. Five\n6. Six\n\nThen\n\n0. Zero\n1. One\n\nThen\n\n1. First\n2. Second\n\nThen\n\n999999999. Last\n';
+  fs.writeFileSync(path.join(root, 'a.md'), source);
+  const plan = planImport([root]), note = plan.notes.find(n => n.kind === 'file');
+  const { blocks } = noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title });
+  assert.deepEqual(blocks.filter(b => b.type === 'list').map(b => b.start), [5, 0, undefined, 999999999]);
+  assert.equal(toMarkdown(blocks), source);
+});
+
 test('a heading indented by up to three spaces is the note title', () => {
   const { title, body } = titleAndBody('  # Plan\n\ntext', 'x.md');
   assert.equal(title, 'Plan');
