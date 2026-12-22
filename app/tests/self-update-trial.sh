@@ -27,12 +27,11 @@ security find-identity -v -p codesigning
 for v in a b; do
   [ $v = a ] && version=$A || version=$B
   echo "== build $version"
-  node ../scripts/build-mac-app.mjs "$T/runtime" --version $version --channel nightly > "$T/build-$v.log" 2>&1 || { tail -40 "$T/build-$v.log"; exit 1; }
-  mv release/mac*/Barkdown.app "$T/$v/"
+  node ../scripts/build-mac-app.mjs "$T/runtime" --dmg --version $version --channel nightly > "$T/build-$v.log" 2>&1 || { tail -40 "$T/build-$v.log"; exit 1; }
+  cat -vet release/mac*/Barkdown.app/Contents/Resources/app-update.yml; mv release/mac*/Barkdown.app "$T/$v/"
   codesign --force --deep --sign "Barkdown rehearsal" --preserve-metadata=entitlements "$T/$v/Barkdown.app" 2>&1 | tail -1
   codesign --verify --deep --strict "$T/$v/Barkdown.app"; codesign -d -r- "$T/$v/Barkdown.app"
 done
-cat -vet "$T/a/Barkdown.app/Contents/Resources/app-update.yml"
 hdiutil create -quiet -volname Barkdown -srcfolder "$T/a" -format UDZO "$T/older.dmg"
 z="Barkdown-$B-$ARCH.zip"; ditto -c -k --keepParent "$T/b/Barkdown.app" "$T/feed/$z"
 h=$(openssl dgst -sha512 -binary "$T/feed/$z" | base64 | tr -d '\n'); n=$(stat -f %z "$T/feed/$z")
