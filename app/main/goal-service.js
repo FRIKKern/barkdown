@@ -101,6 +101,7 @@ function createGoalService({ registry, profiles, agent, sendEvent = () => {}, se
     return history(profileId).filter(g => g.chatId === owner.chatId);
   }
   function history(profileId) { return drained.has(profileId) ? structuredClone(drained.get(profileId)) : scheduler(profileId).list(profileId); }
+  function working(profileId) { return history(profileId).some(g => g.status === 'active' || g.tasks.some(t => t.status === 'running')); }
   function create(owner, input) {
     input = structuredClone(input);
     const { profileId, chat } = ownerChat(owner, true), settings = profiles.settings(profileId);
@@ -210,7 +211,7 @@ function createGoalService({ registry, profiles, agent, sendEvent = () => {}, se
     closePromise = Promise.all([...schedulers.values()].map(s => s.close()));
     return closePromise;
   }
-  return Object.freeze({ list, create, command, tick, close, drain });
+  return Object.freeze({ list, working, create, command, tick, close, drain });
 }
 
 // register is C006's sender-checked, generation-gated handler registration. Its

@@ -1,4 +1,5 @@
 import { mountProviderLogin } from './provider-login.js';
+import { restartToUpdate, selfUpdateText } from './update-notice.js';
 import { openOriginalHistory } from './original-history.js';
 import { openRetainedDrafts } from './retained-drafts.js';
 // Settings sheet: a navigation column and one pane at a time, in the app's own controls.
@@ -169,7 +170,7 @@ export function openSettings(onChange, options = {}) {
       </section>
       <section data-pane="about" ${pane !== 'about' ? 'hidden' : ''}>
         <div class="bw-about"><span class="bw-mark">b</span><div><b>Barkdown</b><small id="about-version">…</small></div></div>
-        ${setting('Updates', '<span id="about-updates">…</span>', '<div class="bw-inline"><button type="button" class="bw-btn" data-act="update-check">Check for updates</button><button type="button" class="bw-btn" data-act="update-download" hidden>Download</button><button type="button" class="bw-btn bw-primary" data-act="update-install" hidden>Restart to update</button><button type="button" class="bw-btn" data-act="snapshot-open" hidden>Open the copy from before the update</button></div>')}
+        ${setting('Updates', '<span id="about-updates">…</span>', '<div class="bw-inline"><button type="button" class="bw-btn" data-act="update-check">Check for updates</button><button type="button" class="bw-btn" data-act="update-download" hidden>Download</button><button type="button" class="bw-btn bw-primary" data-act="update-install" hidden>Restart now</button><button type="button" class="bw-btn" data-act="snapshot-open" hidden>Open the copy from before the update</button></div>')}
         <h3>Runtime</h3>
         <table class="bw-keys" id="about-runtime"><tr><td>Loading…</td></tr></table>
         <h3>Data</h3>
@@ -186,17 +187,16 @@ export function openSettings(onChange, options = {}) {
   // Install links open in the browser, never in this window.
   q('#providers')?.addEventListener('click', e => { const a = e.target.closest('a[data-external]'); if (a) { e.preventDefault(); api.app.openExternal(a.href); } });
   api.providers.tools().then(tools => { for (const name of ['claude', 'codex']) { const el = q(`[data-tool-status="${name}"]`); if (el) el.innerHTML = describeTool(tools[name]); } }).catch(() => {});
-  // Updates: what the checker knows, and the one action that fits it. Nothing starts on its own.
+  // Updates: what the checker knows, and the one action that fits it. A signed copy looks, downloads and installs by itself (update-notice.js).
   // The copy of the profile taken before the last update (main/updates.js), kept until the next one replaces it.
-  const snapshotNote = u => !u.snapshot ? '' : ` ${u.version === u.snapshot.to ? `Updated from ${esc(u.snapshot.from)}.` : `The update to ${esc(u.snapshot.to)} did not install.`} A copy of the profile from before it is kept; import it from Settings › Profile if anything is missing.`;
-  const describeUpdates = u => { const when = u.checkedAt ? ` Checked ${new Date(u.checkedAt).toLocaleTimeString()}.` : ''; return (({ off: u.message, idle: `Version ${esc(u.version)} on the ${esc(u.channel)} channel. Not checked yet.`, checking: 'Checking…', snapshotting: 'Taking a copy of the profile before the update…', current: `Version ${esc(u.version)} is the newest on the ${esc(u.channel)} channel.${when}`, available: `Barkdown ${esc(u.latest)} is available.${when}`, downloading: `Downloading Barkdown ${esc(u.latest)}… ${u.percent}%`, downloaded: `Barkdown ${esc(u.latest)} is downloaded.${u.message ? ' <span class="bw-warn">' + esc(u.message) + '</span>' : ''}`, error: `<span class="bw-warn">${esc(u.message || 'The update check failed.')}</span>` })[u.phase] || esc(u.phase)) + snapshotNote(u); };
+  const snapshotNote = u => !u.snapshot ? '' : ` ${u.version === u.snapshot.to ? `Updated from ${esc(u.snapshot.from)}.` : `The update to ${esc(u.snapshot.to)} did not install.`} A copy of the profile from before it is kept${u.snapshot.kind === 'files' ? '' : '; import it from Settings › Profile if anything is missing'}.`;
+  const describeUpdates = u => { const when = u.checkedAt ? ` Checked ${new Date(u.checkedAt).toLocaleTimeString()}.` : ''; const own = selfUpdateText(u); return (own ? esc(own) : ({ off: u.message, idle: `Version ${esc(u.version)} on the ${esc(u.channel)} channel. Not checked yet.`, checking: 'Checking…', snapshotting: 'Taking a copy of the profile before the update…', current: `Version ${esc(u.version)} is the newest on the ${esc(u.channel)} channel.${when}`, available: `Barkdown ${esc(u.latest)} is available.${when}`, downloading: `Downloading Barkdown ${esc(u.latest)}… ${u.percent}%`, downloaded: `Barkdown ${esc(u.latest)} is downloaded.${u.message ? ' <span class="bw-warn">' + esc(u.message) + '</span>' : ''}`, error: `<span class="bw-warn">${esc(u.message || 'The update check failed.')}</span>` })[u.phase] || esc(u.phase)) + snapshotNote(u); };
   const renderUpdates = u => { const el = q('#about-updates'); if (!el) return; el.innerHTML = describeUpdates(u); const show = (sel, on) => { const b = q(sel); if (b) b.hidden = !on; }; show('[data-act="update-check"]', ['idle', 'current', 'error', 'available'].includes(u.phase)); show('[data-act="update-download"]', u.phase === 'available' || (u.phase === 'error' && u.latest)); show('[data-act="update-install"]', u.phase === 'downloaded' && u.signed); show('[data-act="snapshot-open"]', Boolean(u.snapshot)); };
   api.updates.status().then(renderUpdates).catch(() => {});
   const stopUpdates = api.updates.onChange(renderUpdates);
   q('[data-act="update-check"]').onclick = () => api.updates.check().then(renderUpdates).catch(error => toast(errorMessage(error), 'error'));
   q('[data-act="update-download"]').onclick = () => api.updates.download().then(renderUpdates).catch(error => toast(errorMessage(error), 'error'));
-  // With a local runtime the profile is prepared first (editors frozen, as for an export): the install takes its copy from that.
-  q('[data-act="update-install"]').onclick = async () => { try { const u = await api.updates.status(); if (u.snapshots) await window.__barkdown.prepareProfile(); renderUpdates(await api.updates.install()); } catch (error) { toast(errorMessage(error), 'error'); } };
+  q('[data-act="update-install"]').onclick = async () => { try { renderUpdates(await restartToUpdate({ api, prepareProfile: window.__barkdown.prepareProfile, preparationStatus: window.__barkdown.preparationStatus })); } catch (error) { toast(errorMessage(error), 'error'); } };
   q('[data-act="snapshot-open"]').onclick = () => api.updates.status().then(u => u.snapshot && api.app.openPath(u.snapshot.folder)).catch(error => toast(errorMessage(error), 'error'));
   const loginDisposers = qa('[data-login-provider]').map(host => mountProviderLogin(host, host.dataset.loginProvider, result => { const badge = host.closest('[data-provider]').querySelector('.bw-badge'); const ok = result.state === 'signed-in'; badge.textContent = ok ? 'Signed in' : 'Not signed in'; badge.classList.toggle('ok', ok); badge.classList.toggle('off', !ok); }));
 

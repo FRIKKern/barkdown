@@ -3,6 +3,9 @@
 // installed, writes a note (the packaged rehearsal), checks for an update, downloads the newer nightly's zip,
 // takes the profile snapshot and installs it: Squirrel.Mac replaces the bundle and relaunches it. The installed
 // copy must then be the newer version, open the same library with the note, and show the snapshot taken before.
+// A previous nightly that keeps itself up to date is not asked for anything: it must find and download the newer one
+// on its own, and it installs either when the application is quit (Apple silicon; it must stay closed) or by Restart
+// now (Intel). BARKDOWN_UPDATE_WAY=quit|restart chooses.
 //
 // Squirrel relaunches the application without the test's arguments, so that launch opens the default profile of
 // the Mac it runs on: this runs only on a disposable runner (CI=true) or with BARKDOWN_TEST_DISPOSABLE_MAC=1.
@@ -71,24 +74,35 @@ try {
   // someone opening Settings a little later would, so the rehearsal tests installing rather than that race.
   await sleep(Math.max(0, 75000 - (Date.now() - launchedAt)));
   const idle = await page.evaluate(() => window.barkdown.updates.status());
+  const auto = idle.auto === true, way = auto ? process.env.BARKDOWN_UPDATE_WAY || (process.arch === 'arm64' ? 'quit' : 'restart') : 'settings'; report.way = way;
   assert.equal(idle.version, from); assert.equal(idle.channel, 'nightly'); assert.equal(idle.signed, true, 'the running copy knows it is signed: ' + JSON.stringify(idle));
-  const found = await page.evaluate(() => window.barkdown.updates.check());
-  assert.equal(found.phase, 'available', 'the GitHub feed offers a newer nightly: ' + JSON.stringify(found));
+  let found = idle;
+  if (auto) for (let i = 0; i < 600 && found.phase !== 'downloaded'; i++) { await sleep(1000); found = await page.evaluate(() => window.barkdown.updates.status()); }
+  else found = await page.evaluate(() => window.barkdown.updates.check());
+  assert.equal(found.phase, auto ? 'downloaded' : 'available', 'the GitHub feed offers a newer nightly: ' + JSON.stringify(found));
   const to = found.latest; report.to = to;
   if (process.env.BARKDOWN_UPDATE_TO) assert.equal('v' + to, process.env.BARKDOWN_UPDATE_TO, 'the feed offers the newest nightly');
   report.checks.push({ name: `The updater reads the nightly feed on GitHub and offers ${to}` }); persist();
-  const got = await page.evaluate(() => window.barkdown.updates.download());
+  const got = auto ? found : await page.evaluate(() => window.barkdown.updates.download());
   assert.equal(got.phase, 'downloaded', JSON.stringify(got));
   report.checks.push({ name: `The ${process.arch} zip of ${to} is downloaded and its digest verified against the feed` }); persist();
   // Installing quits the application: Squirrel.Mac checks the new bundle's signature against this one, replaces it and relaunches.
   const closed = new Promise(resolve => app.once('close', resolve));
   // Installed the way a person does it, from Settings › About: that button prepares the profile (saves paused) before
   // the snapshot's export. Calling updates.install() directly skips the preparation, and the export refuses.
-  await page.click('#bw-settings');
-  await page.click('.bw-settings-nav button[data-pane="about"]');
-  const install = page.locator('[data-act="update-install"]');
-  await install.waitFor({ state: 'visible' });
-  await install.click();
+  // One that keeps itself up to date says so in the sidebar and prepares the profile itself.
+  if (auto) {
+    const line = page.locator('#bw-update'); await line.waitFor({ state: 'visible' });
+    assert.match(await line.innerText(), /A new version is ready\. It installs when you quit\./);
+    await page.screenshot({ path: path.join(out, '00-ready.png') });
+    if (way === 'quit') await app.evaluate(({ app: running }) => { setImmediate(() => running.quit()); }); else await line.locator('button').click();
+  } else {
+    await page.click('#bw-settings');
+    await page.click('.bw-settings-nav button[data-pane="about"]');
+    const install = page.locator('[data-act="update-install"]');
+    await install.waitFor({ state: 'visible' });
+    await install.click();
+  }
   const settings = () => page.locator('#about-updates').innerText({ timeout: 2000 }).catch(() => '');
   await Promise.race([closed, sleep(120000).then(async () => {
     const status = await page.evaluate(() => window.barkdown.updates.status()).catch(error => ({ unreadable: String(error.message) }));
@@ -105,6 +119,7 @@ try {
   // The relaunch Squirrel started (without the test's arguments) is stopped; it is this run's own copy, found by its path.
   for (let i = 0; i < 30 && !running().length; i++) await sleep(1000);
   report.relaunched = running().length > 0;
+  if (way === 'quit') { assert.equal(report.relaunched, false, 'an application the person quit stays closed'); report.checks.push({ name: 'Quitting installed the update; the application stayed closed' }); persist(); }
   for (const pid of running()) try { process.kill(pid, 'SIGTERM'); } catch {}
   for (let i = 0; i < 60 && running().length; i++) await sleep(1000);
   for (const pid of running()) try { process.kill(pid, 'SIGKILL'); } catch {}

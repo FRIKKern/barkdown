@@ -79,3 +79,20 @@ test('renderer refusal leaves open writers editable and preserves the original e
   await assert.rejects(pending, /Finish composing/);
   assert.equal(await f.foreground.run('a', 'state:save', () => 'allowed'), 'allowed');
 });
+test('an update asks the window whether everything is saved without holding anything', async () => {
+  const f = fixture(), asked = f.bridge.check('a'); await turn();
+  assert.equal(f.sent[0].method, 'check'); assert.equal(await f.foreground.run('a', 'files:write', () => 'open'), 'open');
+  f.bridge.reply({ id: f.sent[0].id, error: 'A note is not saved yet.' }); await assert.rejects(asked, /not saved yet/);
+});
+test('without a window there is nothing to hold, until one opens', async () => {
+  let window = null, phase = 'open';
+  const foreground = createPreparationForeground({ isClosed: () => false });
+  const bridge = createPreparationBridge({ foreground, webContents: () => window, writerState: () => ({ phase }), profiles: {}, draftsFor: () => null });
+  assert.equal(await bridge.check('a'), true);
+  const held = await bridge.freeze('a', { writerOpen: true });
+  assert.deepEqual([held.profileId, held.draftKeys], ['a', []]); assert.equal(await held.assertCurrent(), true);
+  assert.throws(() => foreground.run('a', 'state:save', () => {}), /preparing/);
+  window = new EventEmitter(); assert.equal(await held.assertCurrent(), false); window = null;
+  phase = 'quiescing'; await assert.rejects(held.release(), /closed/);
+  phase = 'open'; await held.release(); assert.equal(await foreground.run('a', 'state:save', () => 'saved'), 'saved');
+});
