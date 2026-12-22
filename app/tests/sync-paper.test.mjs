@@ -371,7 +371,7 @@ test('a tag made by hand here is registered in the cloud (a draft and a publish)
   assert.equal(env.cloudServer.get('tag', 'garden').title, 'Garden work');
   const sent = env.cloudServer.requests.slice(mark).filter(r => r.method === 'POST');
   assert.deepEqual(sent.map(r => r.path), ['/w/acme/p/notes/v1/data/mutate/production'], 'one draft-first registration, no exact-id create');
-  assert.deepEqual(sent[0].body.mutations.map(m => Object.keys(m)[0]), ['createOrReplace', 'publish']);
+  assert.deepEqual(sent[0].body.mutations.map(m => Object.keys(m)[0]), ['create', 'publish']);
   assert.equal(env.state().documents['["tag","garden"]'].rev, env.cloudServer.get('tag', 'garden')._rev);
   env.tick();
   await env.pull();

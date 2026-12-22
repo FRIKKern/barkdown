@@ -25,6 +25,10 @@
 // `…/papers/:slug/ops` (block ops, atomic, fenced on the integer `rev`; 412 on a
 // stale one). Every paper write derives the integer `rev`; block ops add no history
 // revision and no changes-feed event, as on a real server today. Tags are registered through `/v1/…/mutate`: a draft, then a publish.
+// That route is atomic, and `create` is a 409 `conflict` when the draft exists. With `approval: true` it follows
+// Barkpark main since barkpark#37156 (publish_batch.ex, publish_approval.ex): a publish without a signed review is a 428
+// `publish_approval_required`, except in a batch of exactly [create, publish] for an id with no published version.
+// Without it, the rules of the servers released before that: a publish always folds the draft in.
 // An exact-id `patch` of a paper (its description, tags, style, title, and blocks with
 // them) is fenced on `_rev` and runs the publish wall, as on the e2e pin: 422
 // `label_spine` without a description of 20+ characters or a tag, 422 `unknown_tag`
@@ -62,7 +66,7 @@ import crypto from 'node:crypto';
 // What Barkpark derives on a paper write; a client never sends these.
 const PAPER_DERIVED = ['body', 'body_html', 'body_html_sv', 'preview', 'main_tag', 'rev'];
 
-export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false } = {}) {
+export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false, approval = false } = {}) {
   const imagePaper = doc => doc.blocks?.some(b => b.type === 'image');
   const blockView = doc => crypto.createHash('sha256').update(JSON.stringify([projectId, doc._id, doc.blocks])).digest('hex');
   const docs = new Map(); // `${type}\u0000${id}` -> doc
@@ -269,7 +273,9 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       if (m[1] !== dataset || !docs.has(k) || hiddenDocs.has(k)) return send(404, {});
       return send(200, { result: docs.get(k) });
     }
-    const scoped = url.pathname.match(/^\/w\/([^/]+)\/p\/([^/]+)\/(v[^/]+)\/data\/(.*)$/);
+    // The flat /v1 tag reads and mutations land in the token's own workspace and project.
+    const flat = url.pathname.match(/^\/v1\/data\/(mutate\/[^/]+|doc\/[^/]+\/tag\/[^/]+)$/);
+    const scoped = flat ? [null, workspace, project, 'v1', flat[1]] : url.pathname.match(/^\/w\/([^/]+)\/p\/([^/]+)\/(v[^/]+)\/data\/(.*)$/);
     if (!scoped) return send(404, { error: { code: 'not_found' } });
     const [, ws, proj, version, rest] = scoped;
     if (ws !== workspace || proj !== project) return send(404, { error: { code: 'not_found' } });
@@ -317,16 +323,33 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       return send(200, { revisions: out, count: out.length, limit, since_rev: sinceRev, has_more: after.length > page.length, next_since_rev: page.length ? page[page.length - 1].id : null });
     }
     if (req.method === 'POST' && version === 'v1' && (m = rest.match(/^mutate\/([^/]+)$/))) {
-      // Draft-first: createOrReplace writes drafts.<id>; publish folds the draft into <id>.
-      for (const mutation of JSON.parse(body || '{}').mutations || []) {
-        if (mutation.createOrReplace) { const { _id, _type, ...fields } = mutation.createOrReplace; api.put(_type, 'drafts.' + _id, fields); }
-        else if (mutation.publish) {
+      // Draft-first: create and createOrReplace write drafts.<id>; publish folds the draft into <id>.
+      const batch = JSON.parse(body || '{}').mutations || [];
+      // Checked as a whole first: a refused mutation leaves nothing of the batch behind.
+      const drafts = new Map();
+      const hasDraft = (type, id) => drafts.get(key(type, id)) ?? docs.has(key(type, 'drafts.' + id));
+      for (const mutation of batch) {
+        const written = mutation.create ?? mutation.createOrReplace;
+        if (written) {
+          if (mutation.create && hasDraft(written._type, written._id)) return send(409, { error: { code: 'conflict', message: 'document already exists' } });
+          drafts.set(key(written._type, written._id), true);
+        } else if (mutation.publish) {
+          const { id, type } = mutation.publish;
+          if (!hasDraft(type, id)) return send(404, { error: { code: 'not_found' } });
+          const birth = batch.length === 2 && batch[0].create?._id === id && batch[0].create._type === type && mutation === batch[1] && !docs.has(key(type, id));
+          if (approval && !birth) return send(428, { error: { code: 'publish_approval_required', message: 'Review the full document and confirm publication.' } });
+          drafts.set(key(type, id), false);
+        } else return send(400, { error: { code: 'malformed' } });
+      }
+      for (const mutation of batch) {
+        const written = mutation.create ?? mutation.createOrReplace;
+        if (written) { const { _id, _type, ...fields } = written; api.put(_type, 'drafts.' + _id, fields); }
+        else {
           const { id, type } = mutation.publish, draft = docs.get(key(type, 'drafts.' + id));
-          if (!draft) return send(404, { error: { code: 'not_found' } });
           docs.delete(key(type, 'drafts.' + id)); record(type, 'drafts.' + id, 'delete');
           const { _id, _type, _rev, _updatedAt, ...fields } = draft;
           api.put(type, id, fields);
-        } else return send(400, { error: { code: 'malformed' } });
+        }
         api.writes++;
       }
       return send(200, { results: [] });
@@ -353,7 +376,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
         const named = mutation.createOrReplace?._id ?? mutation.create?._id ?? mutation.patch?.id ?? mutation.delete?.id;
         if (refusedWrites.has(named)) { const r = refusedWrites.get(named); return send(r.status, { error: { code: r.code, message: 'refused' } }); }
         const written = mutation.createOrReplace ?? mutation.create;
-        if (written && (written._type === 'paper' || written._type === 'tag')) return send(422, { error: { code: 'validation_failed', message: `createOrReplace with publish: true is not supported for type "${written._type}"` } });
+        if (written && !String(written._id).startsWith('drafts.') && (written._type === 'paper' || written._type === 'tag')) return send(422, { error: { code: 'validation_failed', message: `createOrReplace with publish: true is not supported for type "${written._type}"` } });
         if (mutation.createOrReplace) {
           const doc = mutation.createOrReplace;
           if (twin(doc._type, doc._id)) return send(409, { error: { code: 'conflict', message: 'draft twin exists' } });

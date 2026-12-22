@@ -10,8 +10,13 @@
 // - A new paper goes through `…/papers/:slug/create` (409 `paper_exists` if the
 //   slug is taken), which runs the publish wall: it needs a description and
 //   weighted tags, and every tag must be registered (a published `tag`
-//   document). The writer registers the paper's tags first, as a draft and a
-//   publish, which is how Barkpark registers one.
+//   document). The writer registers the paper's tags first (`publishTag`).
+// - A tag is registered with exactly `[create, publish]`. Since barkpark#37156 a
+//   publish needs a signed review by a person (428 `publish_approval_required`),
+//   except in that batch for an id with no published version. A tag that is
+//   already published is never published again. One that waits as an unpublished
+//   draft is a person's to review: servers with that rule refuse it, and the
+//   refusal names the tag (`tags`), so sync holds what uses it and goes on.
 // - Only authored fields are sent (`internals.authored`); the server derives
 //   `body`, `body_html*`, `preview`, `main_tag` and the integer `rev` itself.
 // - Block ops reach only blocks and a title derived from them. Other fields
@@ -25,7 +30,7 @@
 //   the workspace and project, and the body names the dataset.
 const { internals } = require('./sync-pull');
 const paperView = require('./paper-view');
-const { requestJson, fail, isObject, contentOf, authored, EXACT_API } = internals;
+const { requestJson, fail, isObject, contentOf, authored, isRefusedWrite, EXACT_API } = internals;
 
 const PAPER = 'paper';
 const TAG = 'tag';
@@ -112,18 +117,25 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
   const ws = `/w/${enc(scope.workspace)}/p/${enc(scope.project)}`;
 
   // A tag is registered when a published `tag` document of that id exists. A
-  // missing one is registered as a draft and a publish: from `tagSource(id)`,
-  // the other side's own tag document, when it has one; else by its name.
+  // missing one is registered from `tagSource(id)`, the other side's own tag
+  // document, when it has one; else by its name. A refused tag does not keep the
+  // others from being registered; the error then names every refused one.
   async function registerTags(tags, tagSource = null) {
     if (!Array.isArray(tags)) return;
+    const refused = [];
     for (const entry of tags) {
       const tag = isObject(entry) && typeof entry.tag === 'string' ? entry.tag : null;
       if (!tag || await getDocument(TAG, tag)) continue;
       const source = tagSource ? await tagSource(tag) : null;
-      await registerTag(isObject(source) && source._id === tag && source._type === TAG ? source : { _id: tag, _type: TAG, title: tag });
+      try { await registerTag(isObject(source) && source._id === tag && source._type === TAG ? source : { _id: tag, _type: TAG, title: tag }); }
+      catch (error) { if (!isRefusedWrite(error)) throw error; refused.push(error); }
     }
+    if (refused.length) throw Object.assign(refused.find(error => error.status === 428) ?? refused[0], { tags: refused.flatMap(error => error.tags) });
   }
-  const registerTag = doc => call('POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations: tagMutations(doc) });
+  const registerTag = doc => publishTag({
+    published: () => getDocument(TAG, doc._id),
+    mutate: mutations => call('POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations }),
+  }, doc);
 
   return {
     // A separate read on each target. Never put a view in synced content,
@@ -184,17 +196,33 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       }
     },
     registerTags,
-    // A tag made by hand: the exact-id route refuses to create one (422), so it
-    // is registered as Barkpark registers one, a draft and a publish.
+    // A tag made by hand: the exact-id route refuses to create one (422).
+    // False when the tag was already there.
     registerTag,
   };
 }
 
-// `tag` documents take the same refusal on the exact-id route; Barkpark registers
-// one as a draft and a publish.
-function tagMutations(doc) {
+// Register a tag the caller did not find published. True when this call made it;
+// false when someone else had. `published` reads the published tag, or null.
+async function publishTag({ published, mutate }, doc) {
   const { _rev, _id, _type, ...content } = doc;
-  return [{ createOrReplace: { ...authored(contentOf(content), TAG), _id, _type } }, { publish: { id: _id, type: _type } }];
+  const publish = { publish: { id: _id, type: _type } };
+  try {
+    await mutate([{ create: { ...authored(contentOf(content), TAG), _id, _type } }, publish]);
+    return true;
+  } catch (error) {
+    if (!isRefusedWrite(error)) throw error;
+    // Registered between the caller's read and this write.
+    if (await published()) return false;
+    error.tags = [_id];
+    if (error.status !== 409 || error.serverCode !== 'conflict') throw error;
+    // The id holds an unpublished draft. Its words are not replaced: servers without
+    // the review rule publish it as it stands; the others answer 428 and keep it.
+    try { await mutate([publish]); return false; } catch (draftError) {
+      if (await published()) return false;
+      throw isRefusedWrite(draftError) ? Object.assign(draftError, { tags: [_id] }) : draftError.status === 404 ? error : draftError;
+    }
+  }
 }
 
-module.exports = { PAPER, TAG, paperWriter, blockOps, fieldChanges, blocksTitle, tagMutations };
+module.exports = { PAPER, TAG, paperWriter, blockOps, fieldChanges, blocksTitle, publishTag };
