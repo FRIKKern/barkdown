@@ -19,7 +19,7 @@ let requests=[];const papers=new Map();
 const route=c=>c.server+'|'+c.dataset+'|'+c.token;
 const seed=(c,text)=>papers.set(route(c),{id:'same',rev:1,blocks:[{id:'body',type:'paragraph',content:[{type:'text',value:text}]}]});
 barkpark.getPaper=async c=>{requests.push('read:'+route(c));return structuredClone(papers.get(route(c)));};
-barkpark.applyOps=async(c,id,ops,rev)=>{requests.push('write:'+route(c));const p=papers.get(route(c));assert.equal(p.rev,rev);for(const op of ops){if(op.op==='remove-block')p.blocks=p.blocks.filter(b=>b.id!==op.id);else if(op.op==='append-block')p.blocks.push(structuredClone(op.block));else throw Error(op.op);}return {rev:++p.rev};};
+barkpark.applyOps=async(c,id,ops,rev)=>{requests.push('write:'+route(c));const p=papers.get(route(c));assert.equal(p.rev,rev);for(const op of ops){if(op.op==='remove-block')p.blocks=p.blocks.filter(b=>b.id!==op.id);else if(op.op==='append-block')p.blocks.push(structuredClone(op.block));else throw Error(op.op);}return {rev:++p.rev,opCount:ops.length};};
 const input={id:'bp:same',baseRev:1,mode:'append',markdown:'Assistant text',summary:'Scoped edit'};
 try {
 await check('foreign same-ID/revision Undo refuses before any remote access',async()=>{const f=fixture(),b={...base,token:'B'};seed(base,'A original');seed(b,'B original');const receipt=await f.edits.apply(input,base);papers.get(route(b)).rev=receipt.afterRev;requests=[];await assert.rejects(()=>f.edits.undo(input.id,receipt.id,b),e=>/no longer available to undo/.test(e.message)&&e.status===409);assert.equal(requests.length,0);assert.equal(f.edits.latest(input.id,b),null);assert.equal(f.edits.latest(input.id,base).id,receipt.id);assert(!JSON.stringify(receipt).includes(base.token));});

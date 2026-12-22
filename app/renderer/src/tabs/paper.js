@@ -290,7 +290,7 @@ export function mountPaper(tab, host, ctx) {
 
   async function resolveProposal(id, accept) {
     try {
-      if (accept && canvas) canvas.flushPendingChanges();
+      if (accept && hasUnsavedWork()) throw new Error('Finish saving your edit before Keep.');
       const result = await api.docs.resolvePaperProposal(slug(), id, accept, rev, paper?.binding);
       if (result.conflict) { toast('The paper changed on the server; reloading before applying.', 'error'); await load(); return; }
       toast(accept ? 'Change applied on Barkpark' : 'Proposal discarded');

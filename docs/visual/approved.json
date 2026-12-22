@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-11-21T02-01-30-384Z/manifest.json",
-  "report": "docs/visual/runs/2026-11-21T02-01-30-384Z/comparison.json",
-  "manifestHash": "03cc310269ed5bacfcf091ecc4d0b766985260ac1de9c8f600025aa6ee49cfad",
-  "reportHash": "3717cd6c3b918f4c38e2e46adc989c870a7d30b6a86b66f318189d931c16e48b",
-  "reviewer": "feat-barkdown-3 builder (Opus)",
-  "note": "No frame changed: all 44 within tolerance with no changed pixel and no layout change; the recapture records the new fingerprint inputs (the launch fixtures module).",
-  "reviewedAt": "2026-11-21T02:03:29.587Z",
-  "reviewPath": "docs/visual/reviews/approval-86bbcefa6f88df4b5d210e94a3d1508ce7b5c3c5287258090358c7898f2e3b7c.json",
-  "reviewHash": "86bbcefa6f88df4b5d210e94a3d1508ce7b5c3c5287258090358c7898f2e3b7c"
+  "manifest": "docs/visual/runs/2026-12-22T20-50-46-793Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-22T20-50-46-793Z/comparison.json",
+  "manifestHash": "7bba1d04f3069eadd54789c19b576ca81f17e256d0bc9cbb826a47053b03c1c0",
+  "reportHash": "6290d52e5985d5a516acc693cb70d89f5977bc8a64469c634684405ecf8025ec",
+  "reviewer": "O3, Apps & Fleet Ops lead (agent)",
+  "note": "Looked at all 47 captures from run 51166200638 at 5a76ae04. Text is readable, nothing is cut off, and dark, light and narrow windows hold. The change since November comes from work already on main; this PR changes no layout. Known and accepted: the \"No assistant is set up yet\" notice overlaps the lower edge of Save in Settings.",
+  "reviewedAt": "2026-12-22T21:01:38.407Z",
+  "reviewPath": "docs/visual/reviews/approval-a14690297edbf894057b1b794145679b0db9d549ed615c3ad8eed2b23e5f9cc3.json",
+  "reviewHash": "a14690297edbf894057b1b794145679b0db9d549ed615c3ad8eed2b23e5f9cc3"
 }

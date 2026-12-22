@@ -13,7 +13,7 @@ const { createPaperConnection } = require('../main/paper-connection');
 const { createDraftNotes } = require('../main/draft-notes');
 const { createAgentEdits } = require('../main/agent-edits');
 const { createStore } = require('../main/store');
-const { savedView } = require('../main/paper-view');
+const { savedView, send } = require('../main/paper-view');
 const a = 'a'.repeat(64), b = 'b'.repeat(64), c = 'c'.repeat(64);
 const ops = [{ op: 'remove-block', id: 'word' }];
 
@@ -32,7 +32,7 @@ function fixture(t, client = barkpark) {
       const verified = body.bpmlView === state.hash && body.ifRev === state.rev;
       state.rev++;
       state.hash = (verified && state.receipt) || state.afterSave || c;
-      return Response.json({ ok: true, rev: state.rev, bpmlView: verified ? state.receipt : null });
+      return Response.json({ ok: true, rev: state.rev, op_count: body.ops?.length, bpmlView: verified ? state.receipt : null, ...state.answer });
     }
     if (pathname.endsWith('/source')) {
       pulls.push({ pathname, query: Object.fromEntries(searchParams), authenticated: options.headers.authorization === 'Bearer fixture' });
@@ -301,11 +301,88 @@ test('an agent guard read cannot silently replace the view behind its edit', asy
   assert.equal(edits.latest('bp:note', f.config).view, undefined, 'no view stored in the durable Undo receipt');
 });
 
+// JSON drops an undefined op_count, so that answer has no count at all.
+for (const [reason, answer] of Object.entries({
+  'no count': { op_count: undefined }, 'too few ops': { op_count: 1 }, 'no ops at a new revision': { op_count: 0 }, 'unchanged': { unchanged: true },
+})) test('an assistant edit is not saved when Barkpark answers with ' + reason, async t => {
+  const f = fixture(t);
+  f.state.blocks = [{ id: 'word', type: 'paragraph', content: [] }, { id: 'table', type: 'table', rows: [['A', 'B']] }];
+  const edits = createAgentEdits({ store: createStore(tempFolder('bd-count-edit-')), documents: {} });
+  const append = async () => edits.apply({ id: 'bp:note', mode: 'append', markdown: 'One\n\nTwo', baseRev: f.state.rev }, f.config);
+  const saved = await append();
+  f.state.blocks = [...f.state.blocks, ...f.posts[0].body.ops.map(op => op.block)];
+
+  f.state.answer = answer;
+  await assert.rejects(edits.undo('bp:note', saved.id, f.config), /not acknowledged|did not confirm/);
+  await assert.rejects(append(), /did not confirm/);
+  // One op here, so "too few" would be a correct count.
+  if (answer.op_count !== 1) await assert.rejects(edits.applyTable({ id: 'bp:note', blockId: 'table', baseRev: f.state.rev, cells: [{ row: 0, column: 0, text: 'C' }] }, f.config), /did not confirm/);
+  const latest = edits.latest('bp:note', f.config);
+  assert.equal(latest.id, saved.id, 'no receipt claims the unconfirmed edits');
+  assert.equal(latest.undone, undefined);
+});
+
+const notConfirmed = { code: 'paper_save_unconfirmed', message: /did not confirm that every change was saved/ };
+for (const op_count of [undefined, null, '1', 0, 2]) test('an ordinary save is not confirmed by the count ' + op_count, async t => {
+  const f = fixture(t), paper = await f.read();
+  f.state.answer = { op_count };
+  await assert.rejects(f.save(paper.binding), notConfirmed);
+  assert.equal(f.posts.length, 1, 'never sent twice');
+});
+
+test('HTML conversion is not confirmed without a count', async t => {
+  const f = fixture(t);
+  f.state.html = '<p>Words</p>';
+  const paper = await f.read();
+  f.state.answer = { op_count: undefined };
+  await assert.rejects(f.convert({ binding: paper.binding, slug: 'note', blocks: [{ id: 'one', type: 'paragraph', content: [] }] }), notConfirmed);
+});
+
+for (const [name, answer] of Object.entries({ 'no count': { op_count: undefined }, 'another count': { op_count: 2 }, 'a count of 0': { op_count: 0 } })) {
+  test('a CLI save is not confirmed by ' + name, async t => {
+    const f = cliFixture(t), paper = await f.read();
+    f.state.answer = answer;
+    await assert.rejects(f.save(paper.binding, 2), notConfirmed);
+    assert.equal(f.writes.length, 1);
+  });
+}
+
+test('a CLI save with the count Barkpark sent is saved', async t => {
+  const f = cliFixture(t), paper = await f.read(), saved = await f.save(paper.binding, 2);
+  assert.equal(saved.rev, 3);
+  assert.equal(saved.opCount, 1);
+});
+
+test('a count of 0 is saved only for ops that may change nothing, at the known revision', async () => {
+  const answer = (batch, op_count, rev, ifRev = 2) => send('note', batch, ifRev, null, async () => ({ ok: true, rev, op_count }));
+  const cells = { op: 'patch-table-cells', id: 'table', shape: {}, cells: [] }, structure = { op: 'patch-table-structure', id: 'table', shape: {}, action: {} };
+  const empty = { op: 'patch-block', id: 'word', patch: {} }, words = { op: 'patch-block', id: 'word', patch: { text: 'New' } };
+  for (const batch of [[], [cells], [structure], [empty], [cells, structure, empty]]) {
+    assert.equal((await answer(batch, 0, 2)).rev, 2);
+    await assert.rejects(answer(batch, 0, 3), notConfirmed, 'a new revision');
+    await assert.rejects(answer(batch, 0, 2, null), notConfirmed, 'an unknown revision');
+  }
+  for (const batch of [ops, [...ops, ...ops], [words], [cells, words]]) await assert.rejects(answer(batch, 0, 2), notConfirmed);
+  assert.equal((await answer([...ops, ...ops], 2, 3)).rev, 3);
+  for (const count of [1, 3, -1]) await assert.rejects(answer([...ops, ...ops], count, 3), notConfirmed);
+});
+
+for (const [name, answer] of Object.entries({ 'no count': {}, 'too few': { op_count: 0 } })) test('sync does not take an edit as sent with ' + name, async () => {
+  const { paperWriter } = require('../main/sync-paper');
+  const writer = paperWriter({ scope: { server: 'https://sync.invalid', workspace: 'team', project: 'notes', dataset: 'test' }, token: 'fixture',
+    getDocument: async (type, id) => ({ _id: id, _type: type, rev: 2, blocks: [{ id: 'word', type: 'paragraph' }] }),
+    fetchImpl: async (url, options) => options.method === 'GET'
+      ? new Response('BPML', { headers: { 'x-paper-rev': '2', 'x-bpml-view': b } })
+      : Response.json({ ok: true, rev: 3, ...answer }) });
+  const { current, view } = await writer.readForEdit('note');
+  await assert.rejects(writer.edit(current, { blocks: [] }, null, { view }), notConfirmed);
+});
+
 for (const [reason, body, type = 'application/json'] of [
   ['HTML', '<html>Sign in</html>', 'text/html'],
   ['empty body', ''], ['invalid JSON', '<html>Sign in</html>'],
   ['wrong content type', '{"ok":true,"rev":4}', 'text/plain'],
-  ['invalid count', '{"ok":true,"rev":4,"op_count":-1}'], ['invalid flag', '{"rev":4,"unchanged":"false"}'],
+  ['invalid flag', '{"rev":4,"unchanged":"false"}'],
   ['error object', '{"rev":4,"error":{"message":"refused"}}'],
   ['missing revision', '{"ok":true}'], ['nested revision', '{"result":{"rev":4}}'],
   ['stale revision', '{"ok":true,"rev":2}'], ['coerced revision', '{"ok":true,"rev":"4"}'],
@@ -371,7 +448,7 @@ function cliFixture(t) {
         } else {
           state.hash = c;
           response = state.refuse ? { ok: false, error: { code: 'precondition_failed' } }
-            : { ok: true, slug: id, rev: ++state.rev, bpmlView: state.receipt };
+            : { ok: true, slug: id, rev: ++state.rev, op_count: writes.at(-1).ops.length, bpmlView: state.receipt, ...state.answer };
         }
       }
       child.stdout.emit('data', JSON.stringify(response));
@@ -655,7 +732,7 @@ test('sync gets its own scoped view before editing and refreshes a proof-free re
         return new Response('BPML', { headers: { 'x-paper-rev': '2', 'x-bpml-view': b } });
       }
       calls.push(JSON.parse(options.body));
-      return Response.json({ ok: true, rev: 3 });
+      return Response.json({ ok: true, rev: 3, op_count: 1 });
     },
   });
   const { current, view } = await writer.readForEdit('note');

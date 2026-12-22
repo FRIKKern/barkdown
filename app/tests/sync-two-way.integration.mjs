@@ -126,9 +126,15 @@ function device(runtime) {
     },
     async remove(type, id) { const doc = await api.get(type, id); return api.mutate([{ delete: { id, ifRevisionID: doc._rev } }], `delete ${id}`); },
     // Papers are written the way Barkdown writes them: Bulldocs block ops under the paper's integer rev.
-    async paperOps(slug, ops) { const doc = await api.get('paper', slug); return call('POST', `/v1/plugins/bulldocs/papers/${slug}/ops`, { ifRev: doc.rev, ops }); },
+    // A newer Barkpark also wants the fingerprint of the blocks this device read (x-bpml-view); an older one sends none.
+    async paperOps(slug, ops) {
+      const read = await fetch(`${runtime.server}${base}/v1/data/doc/${SCOPE.dataset}/paper/${slug}?perspective=raw&bpmlView=blocks`, { headers: { authorization: 'Bearer ' + runtime.token } });
+      assert.equal(read.status, 200, `${runtime.name}: read ${slug}`);
+      const data = await read.json(), doc = data?.result ?? data, bpmlView = read.headers.get('x-bpml-view');
+      return call('POST', `/v1/plugins/bulldocs/papers/${slug}/ops`, { ifRev: doc.rev, ...(bpmlView ? { bpmlView } : {}), ops });
+    },
     paperCreate: (slug, fields) => call('POST', `/v1/plugins/bulldocs/papers/${slug}/create`, fields),
-    // The draft-first route, where a tag is registered: a draft, then a publish.
+    // The draft-first route. A new tag is registered with a create and a publish.
     mutateDraftFirst: mutations => ok(call('POST', `${base}/v1/data/mutate/${SCOPE.dataset}`, { mutations }), 'draft-first mutate'),
   };
   return api;
@@ -288,7 +294,7 @@ test('papers, the laptop offline: written through Bulldocs on both sides, both e
   const edit = async (device, slug, ops) => { const r = await device.paperOps(slug, ops); assert.equal(r.status, 200, `${slug}: ${JSON.stringify(r.data).slice(0, 300)}`); };
 
   // 1. The cloud registers a tag and creates the papers through Bulldocs, as the publish wall wants them.
-  await cloud.mutateDraftFirst([{ createOrReplace: { _id: 'planning', _type: 'tag', title: 'planning' } }, { publish: { id: 'planning', type: 'tag' } }]);
+  await cloud.mutateDraftFirst([{ create: { _id: 'planning', _type: 'tag', title: 'planning' } }, { publish: { id: 'planning', type: 'tag' } }]);
   const papers = {
     'road-trip': { title: 'Road trip north', blocks: [para('p1', 'Pack'), para('p2', 'Drive'), para('p3', 'Arrive')] },
     'garden': { title: 'Garden in spring', blocks: [para('s1', 'Monday: dig'), para('s2', 'Tuesday: sow')] },
@@ -448,7 +454,7 @@ test('paper fields, the laptop offline: field and block edits land on both sides
   const ops = async (device, slug, list) => { const r = await device.paperOps(slug, list); assert.equal(r.status, 200, `${slug}: ${JSON.stringify(r.data).slice(0, 300)}`); };
   // A field edit as the editor or another device makes one: an exact-id patch of what changed, fenced on _rev.
   const fields = (device, slug, change) => device.edit('paper', slug, change);
-  const register = (device, id, title) => device.mutateDraftFirst([{ createOrReplace: { _id: id, _type: 'tag', title } }, { publish: { id, type: 'tag' } }]);
+  const register = (device, id, title) => device.mutateDraftFirst([{ create: { _id: id, _type: 'tag', title } }, { publish: { id, type: 'tag' } }]);
   const weighted = (tag, strength, why) => ({ tag, strength, rationale: why });
   // The cloud writes this run sent, per paper: exact-id mutations naming it, and Bulldocs requests for it.
   const writesPerPaper = from => {

@@ -2,14 +2,15 @@
 
 A real saved side conversation and its independent composer, using disposable fixture state.
 
-![Current view](../runs/2026-11-21T02-01-30-384Z/side-chat-3.png)
+![Current view](../runs/2026-12-22T20-50-46-793Z/side-chat-3.png)
 
-![Recorded interaction](../runs/2026-11-21T02-01-30-384Z/side-chat.gif)
+![Recorded interaction](../runs/2026-12-22T20-50-46-793Z/side-chat.gif)
 
-[Full comparison](../runs/2026-11-21T02-01-30-384Z/README.md) · [Capture manifest](../runs/2026-11-21T02-01-30-384Z/manifest.json)
+[Full comparison](../runs/2026-12-22T20-50-46-793Z/README.md) · [Capture manifest](../runs/2026-12-22T20-50-46-793Z/manifest.json)
 
 ## Changelog
 
+- 2026-12-22T21:01:38.407Z: Looked at all 47 captures from run 51166200638 at 5a76ae04. Text is readable, nothing is cut off, and dark, light and narrow windows hold. The change since November comes from work already on main; this PR changes no layout. Known and accepted: the "No assistant is set up yet" notice overlaps the lower edge of Save in Settings. Source 5a76ae04c; [review](../reviews/approval-a14690297edbf894057b1b794145679b0db9d549ed615c3ad8eed2b23e5f9cc3.json) - [comparison](../runs/2026-12-22T20-50-46-793Z/comparison.json).
 - 2026-11-21T02:03:29.587Z: No frame changed: all 44 within tolerance with no changed pixel and no layout change; the recapture records the new fingerprint inputs (the launch fixtures module). Source c8acff17d; [review](../reviews/approval-86bbcefa6f88df4b5d210e94a3d1508ce7b5c3c5287258090358c7898f2e3b7c.json) - [comparison](../runs/2026-11-21T02-01-30-384Z/comparison.json).
 - 2026-11-21T00:39:30.664Z: Settings › Assistant shows fixture tool lines; rows below the fold move up; no pixel changed. Source 25448754a; [review](../reviews/approval-2f22e5e1167c0300e46ea7f3e965333083d9ee2521a770142593c263676d8eaa.json) - [comparison](../runs/2026-11-21T00-37-00-393Z/comparison.json).
 - 2026-11-20T04:42:27.595Z: Windows run 2026-11-20T04-40-14-532Z on 1e7600e8 (visual.yml 44675783157), bundle verified review-ready. Inspected by eye: Settings > Assistant now shows the fixed command-line path C:/Barkdown visual fixture/bin/barkdown.cmd where the baseline showed the runner's temp profile path; every other step is within tolerance of the baseline. The Settings > Assistant frame is byte-identical across two earlier runs on 6e044ff3 and to this run. No frame was refused by the machine-path check. Source 1e7600e86; [review](../reviews/approval-5b17b0f868932e6b952855e7f910a22ad471849472bff134cfc60388c63c6aa9.json) - [comparison](../runs/2026-11-20T04-40-14-532Z/comparison.json).

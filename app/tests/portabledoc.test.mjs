@@ -71,7 +71,7 @@ const originalGet=barkpark.cliGetPaper,originalApply=barkpark.cliApplyOps;
 const calls=[];
 try {
  barkpark.cliGetPaper=async()=>({rev:1,blocks:[{id:'existing',type:'paragraph',content:[{type:'text',value:'Keep existing content'}]}]});
- barkpark.cliApplyOps=async(...args)=>{calls.push(args);return{rev:2};};
+ barkpark.cliApplyOps=async(...args)=>{calls.push(args);return{rev:2,opCount:args[1].length};};
  const config={enabled:true,writes:true,viaCli:true,server:'https://fixture.invalid',dataset:'production',cliRouting:['-s','https://fixture.invalid','-d','production','-w','fixture','-p','fixture']};
  for(const mode of ['replace','replace_block','append']) {
   await strict.rejects(()=>edits.apply({id:'bp:fixture',baseRev:1,mode,blockIndex:0,markdown:'Valid sibling\n\n> | Name | Value |\n> | --- | --- |\n> | Nested | table |',summary:'Unsupported nested table'},config),/Cannot convert/);

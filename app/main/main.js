@@ -841,18 +841,27 @@ function registerIpc() {
   handle('docs:history', id => documents.history(id));
   handle('docs:paperProposals', async ({ slug, binding }) => (await paperConnection.read(binding, c => documents.paperProposals(slug, c), true)).value);
   handle('docs:resolvePaperProposal', async ({ slug, proposalId, accept, rev, binding }) => {
-    if (!accept) return (await paperConnection.read(binding, c => {
-      documents.takePaperProposal(slug, proposalId, c);
-      return { ok: true };
-    }, true)).value;
+    if (!accept) {
+      // Discard changes only this profile's proposal file. Refused before that write, it leaves nothing uncertain.
+      let taking = false;
+      return (await paperConnection.read(binding, c => {
+        taking = true;
+        documents.takePaperProposal(slug, proposalId, c);
+        taking = false;
+        return { ok: true };
+      }, true).catch(error => { if (!taking) error.status ??= 409; throw error; })).value;
+    }
     // Until the ops go out, no failure can have changed the Paper. The 409 says so to the writer fence, which
     // keeps an error without a status as a write that may have landed and then holds back export and the Paper switch.
     let sent = false;
     return paperConnection.write(binding, (c, view) => documents.keepPaperProposal(slug, proposalId, c, async proposal => {
       const current = c.viaCli ? await barkpark.cliGetPaper(slug, c.cliRouting) : await barkpark.getPaper(c, slug);
-      if (rev != null && current.rev !== rev) return { conflict: true, rev: current.rev };
+      if (!Number.isSafeInteger(rev) || !Number.isSafeInteger(current.rev)) {
+        throw Object.assign(new Error('The revision of this Paper is unknown, so Keep could replace newer text. Nothing was changed. Reload the Paper before retrying.'), { code: 'paper_rev_unknown', status: 409 });
+      }
+      if (current.rev !== rev) return { conflict: true, rev: current.rev };
       const { markdownToBlocks } = require('../shared/portabledoc');
-      const { appendOps, replaceBlockOps, replaceAllOps } = require('./paper-block-ops');
+      const { appendOps, replaceBlockOps, replaceAllOps, provenTarget } = require('./paper-block-ops');
       const blocks = current.blocks || [];
       // A lost reply can leave an already committed proposal pending. Retrying
       // must reuse the inserted IDs so Barkpark rejects a second copy.
@@ -861,11 +870,11 @@ function registerIpc() {
       }));
       const expected = added.length;
       let ops;
-      if (proposal.mode === 'replace_block') {
-        const target = blocks[proposal.blockIndex ?? -1]?.id;
-        if (!target) throw Object.assign(new Error('The proposed block no longer exists. The proposal is still pending.'), { status: 409 });
-        ops = replaceBlockOps(target, added);
-      } else ops = proposal.mode === 'replace' ? replaceAllOps(blocks, added) : appendOps(added);
+      if (proposal.mode === 'append') ops = appendOps(added);
+      else {
+        const target = provenTarget(proposal, blocks);
+        ops = proposal.mode === 'replace' ? replaceAllOps(target, added) : replaceBlockOps(target[0].id, added);
+      }
       // Removals in a full replacement must not mask a missing paragraph.
       if (ops.filter(op => op.block).length !== expected) {
         throw Object.assign(new Error('Could not prepare every proposed block. Nothing was sent. The proposal is still pending.'), { status: 409 });
@@ -881,7 +890,7 @@ function registerIpc() {
         }
         throw error;
       }
-      if (result.opCount !== ops.length) throw new Error('Barkpark did not confirm the complete change. The proposal is still pending. Check the Paper before retrying.');
+      if (!require('./paper-view').confirmed(result, ops)) throw new Error('Barkpark did not confirm the complete change. The proposal is still pending. Check the Paper before retrying.');
       return { ok: true, rev: result.rev };
     })).catch(error => { if (!sent) error.status ??= 409; throw error; });
   });
