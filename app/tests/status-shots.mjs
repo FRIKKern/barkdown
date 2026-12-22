@@ -135,6 +135,30 @@ await page.locator('.bw-menu:visible').waitFor({ state: 'hidden' });
 // Fold the tool steps (their summaries still say what was read and edited) and scroll the transcript.
 const tidyChat = (where = 'top') => page.evaluate(w => { document.querySelectorAll('details.bw-step').forEach(d => { d.open = false; }); const t = document.querySelector('#bw-transcript'); if (t) t.scrollTop = w === 'bottom' ? t.scrollHeight : 0; }, where);
 await tidyChat('top');
+// Trial only: the self-update's words in every state, on the real window, with the state sent as main sends it.
+{
+  const base = { auto: true, signed: true, snapshots: true, snapshot: null, version: '0.6.0-nightly.20261222.8', latest: '0.6.0-nightly.20261222.9', channel: 'nightly', percent: 100, message: null, failures: 0, trouble: null, checkedAt: new Date().toISOString() };
+  const tell = patch => app.evaluate(({ BrowserWindow }, status) => BrowserWindow.getAllWindows()[0].webContents.send('updates:changed', status), { ...base, ...patch });
+  const offline = { phase: 'current', latest: null, failures: 3, trouble: 'net::ERR_INTERNET_DISCONNECTED' };
+  const settings = async on => { if (on) { await page.evaluate(() => document.querySelector('#bw-settings').click()); await page.locator('.bw-settings-nav [data-pane="about"]').click(); await page.waitForTimeout(400); } else { await page.evaluate(() => document.querySelector('.bw-settings [data-act="cancel"]')?.click()); await page.waitForTimeout(200); } };
+  for (const width of [1440, 390]) for (const colorScheme of ['light', 'dark']) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 }); await page.emulateMedia({ colorScheme }); await page.waitForTimeout(400);
+    const save = async name => { await page.waitForTimeout(350); await refuseMachineText(page); await page.screenshot({ path: path.join(out, `update-${name}-${width}-${colorScheme}.png`) }); };
+    const pages = async () => { if (width === 390) { await page.evaluate(() => { if (!document.querySelector('#app').classList.contains('bw-pages-open')) document.querySelector('#bw-pages-toggle').click(); }); await page.waitForTimeout(300); } };
+    await tell({ phase: 'downloaded' }); if (width === 390) await save('ready-sidebar-closed');
+    await pages(); await save('ready');
+    await page.locator('#bw-update button').focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+    console.log('focus', width, await page.evaluate(() => document.activeElement?.textContent)); await save('restart-focus');
+    await tell({ phase: 'downloaded', message: 'An assistant is still working. Nothing was installed.' }); await save('waiting');
+    await tell({ phase: 'installing' }); await save('installing');
+    await tell({ phase: 'idle', latest: null });
+    if (width === 390) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); }
+    await settings(true); await tell(offline); await save('settings-offline'); await tell({ phase: 'downloaded' }); await save('settings-ready'); await settings(false);
+    await tell({ phase: 'idle', latest: null });
+  }
+  await page.evaluate(() => document.querySelector('#app').classList.remove('bw-pages-open'));
+  await page.setViewportSize({ width: 1760, height: 1000 }); await page.waitForTimeout(400);
+}
 const shots = [];
 const shot = async (file, caption, fn, check) => { await split(36); if (fn) await fn(); await settled(); if (check) await check(); await refuseSetupPrompts(page); await refuseMachineText(page); await page.screenshot({ path: path.join(out, file) }); await refuseSetupPrompts(page); shots.push({ file, caption }); console.log('shot', file); };
 await page.emulateMedia({ colorScheme: 'dark' });
