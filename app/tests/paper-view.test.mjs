@@ -32,7 +32,7 @@ function fixture(t, client = barkpark) {
       const verified = body.bpmlView === state.hash && body.ifRev === state.rev;
       state.rev++;
       state.hash = (verified && state.receipt) || state.afterSave || c;
-      return Response.json({ ok: true, rev: state.rev, op_count: body.ops.length, bpmlView: verified ? state.receipt : null, ...state.answer });
+      return Response.json({ ok: true, rev: state.rev, op_count: body.ops?.length, bpmlView: verified ? state.receipt : null, ...state.answer });
     }
     if (pathname.endsWith('/source')) {
       pulls.push({ pathname, query: Object.fromEntries(searchParams), authenticated: options.headers.authorization === 'Bearer fixture' });
