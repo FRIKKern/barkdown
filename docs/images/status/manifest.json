@@ -144,6 +144,11 @@
       "commit": "3065700774aa122203120d8259818088fb145352",
       "reason": "A Keep refused before anything is sent gets a status, so the writer fence in app/main settles it. No renderer or shared file changed, and the text of the error toasts is the same.",
       "date": "2026-12-22"
+    },
+    {
+      "commit": "8f53d3ae634cabe5198783eb9d1e279e69c2e0e0",
+      "reason": "Assistant edits, Undo and Keep require the server's own count of saved changes, Keep checks the text it is about to replace, and a refused Discard is settled; all of it runs in app/main. No renderer or shared file changed; in the window only the text of error toasts is new.",
+      "date": "2026-12-22"
     }
   ]
 }
