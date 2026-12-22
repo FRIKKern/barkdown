@@ -1,15 +1,15 @@
 {
   "version": 1,
   "purpose": "Synthetic preparation only; no Paper writes, save/reload, migration, retry or rollback was executed.",
-  "sourceCommit": "182d952ee348e1ad2a999f71a24cccbc3b2ce6e7",
+  "sourceCommit": "4ccc1562583b2d5f8780ced42b06d6a7e41d6634",
   "inputs": {
-    "docs/migration/corpus.mjs": "0d273ca1527d91b90a41141703728955cdeaf1ffc6418264e88cb9a65f860d22",
+    "docs/migration/corpus.mjs": "835d4651e77028af0945f6907261bb3e1dbaa4d92a0461edbd60ad3b000a0ae8",
     "docs/migration/audit.mjs": "4fb0ac6fedb30be5ef3741b1a6cc95265e6cbe29932db776be61e28aec1586fb",
-    "app/shared/portabledoc.js": "20b6f153fb51e9a4b25f20dcd8d1d130d69e1966b889305303cfe7d358a7e9fe"
+    "app/shared/portabledoc.js": "231b7639fa67b363ed9797ebd287e98bc2c5e96f299959200c8918af84416ac6"
   },
   "summary": {
-    "representation-preserved": 22,
-    "lossy": 1,
+    "representation-preserved": 23,
+    "lossy": 0,
     "unresolved-reference": 2,
     "rejected": 7
   },
@@ -413,12 +413,13 @@
     },
     {
       "id": "ordered-offset",
-      "classification": "lossy",
+      "classification": "representation-preserved",
       "sourceHash": "3eede924e036a2517d0d721c6bb2b03726f186eacdcd4f40d65ec3fc4b7cdef3",
       "blocks": [
         {
           "type": "list",
           "ordered": true,
+          "start": 7,
           "items": [
             [
               {
@@ -429,11 +430,9 @@
           ]
         }
       ],
-      "outputHash": "dc233046f437a86aeb9049784ce6d535601259c97e7c7cae0c53141d7c98445f",
-      "concerns": [
-        "list-start"
-      ],
-      "note": "Current converter drops non-default ordered-list start."
+      "outputHash": "f648d19661b70535dd42a054eb55c8a28993f704a60a547c3b16dd86fad6fe9e",
+      "concerns": [],
+      "note": "The converter retains the start. Native migration still requires save and reload evidence."
     },
     {
       "id": "checklist",
