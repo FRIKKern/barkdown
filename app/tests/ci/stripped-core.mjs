@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ownedRuntime } from '../lib/bp-runner.mjs';
+import { ownedServer } from '../lib/bp-runner.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const SOURCE = path.join(root, 'app/main/local-barkpark-source.js');
@@ -70,10 +70,11 @@ async function main([server, checkout]) {
   const ci = workflowPlugins(fs.readFileSync(WORKFLOW, 'utf8'));
   if (ci !== ours) throw new Error(`parity.yml boots ${JSON.stringify(ci)}, Barkdown's runtime boots ${JSON.stringify(ours)}`);
   const expected = registered(ours);
-  const own = ownedRuntime();
+  const own = ownedServer();
+  if (!own) throw new Error('this run started no Barkpark of its own (BARKDOWN_OWNED_RUNTIME is not set)');
   if (new URL(server).origin !== new URL(own.server).origin) throw new Error(`${server} is not the server this run started (${own.server})`);
   const res = await fetch(new URL('/v1/plugins', own.server), {
-    headers: { authorization: `Bearer ${process.env.BARKPARK_API_TOKEN}` }, signal: AbortSignal.timeout(15000),
+    headers: { authorization: `Bearer ${own.token}` }, signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) throw new Error(`/v1/plugins answered ${res.status}`);
   const roster = await res.json();
