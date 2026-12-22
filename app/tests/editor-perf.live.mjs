@@ -75,15 +75,17 @@ await page.evaluate(() => {
 await row('typing for two seconds near the end: keystroke-to-paint p95 ≤ 50 ms, max ≤ 150 ms; no batch while typing; one patch after; the diff over 500 blocks ≤ 150 ms', async () => {
   const target = pm.locator('p:has-text("Block 482:")').first();
   await target.scrollIntoViewIfNeeded();
-  await target.click();
-  // The click may not have reached the editor's own selection yet, so the caret is never read back from it: the
-  // paragraph is found in the document and the caret put at its end. Then wait until page and editor agree.
+  // The paragraph is read from the document; the caret is left alone until the click itself has landed there. A click
+  // that leaves the caret in another block, the title say, fails here. Only then is the caret moved to the end.
   const typedInto = await page.evaluate(() => {
     const ed = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor; let found = null;
     ed.state.doc.forEach((node, at) => { if (!found && node.textContent.startsWith('Block 482:')) found = { id: node.attrs.bpId, end: at + node.nodeSize - 1, text: node.textContent }; });
-    ed.commands.setTextSelection(found.end); ed.commands.focus(); return found;
+    return found;
   });
-  await waitForPaperCaret(page, { text: typedInto.text, edge: 'end', position: typedInto.end });
+  await target.click();
+  await waitForPaperCaret(page, { type: 'paragraph', text: typedInto.text });
+  await page.evaluate(end => { const ed = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor; ed.commands.setTextSelection(end); ed.commands.focus(); }, typedInto.end);
+  await waitForPaperCaret(page, { type: 'paragraph', text: typedInto.text, edge: 'end', position: typedInto.end });
   await page.waitForTimeout(300);
   await page.evaluate(() => { window.__perf.keys.length = 0; window.__perf.paints.length = 0; window.__perf.batches.length = 0; window.__perf.emits.length = 0; });
   const text = ' typed for two seconds while five hundred blocks sit in the same paper';
