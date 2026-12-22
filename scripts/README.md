@@ -6,7 +6,20 @@ On `mac-mini` only, prefix the entire foreground job with `~/fleet-ops/demo-rout
 
 The wrapper holds `/tmp/fleet-visual.lock` for one PID. The existing `no.fleet.no-browser-watch` watcher admits descendants of this PID (`allowed-lock`). The [guard](../app/tests/lib/demo-guard.mjs) checks the local Mini identity and asks the fleet gate to verify ancestry, session and permissions. Air and Studio refuse. On WAIT (75), including an unavailable, busy or locked Mini or missing permissions, retry later on Mini only. Never change privacy settings, remove either no-browser marker or disable the watcher.
 
-Ordinary browser tests still honor `/Users/Shared/fleet/no-browser` and `~/.config/fleet/no-browser`. On GitHub Actions runners without a fleet identity, the same markers apply to live, Electron and visual checks, including direct invocations of capture scripts such as `status-shots.mjs`. A known fleet identity takes precedence over the CI flag. Dedicated desktop demos still require the Mini. The offline proof is `node --test scripts/demo-route.test.mjs` in `npm run check`.
+Ordinary browser tests still honor `/Users/Shared/fleet/no-browser` and `~/.config/fleet/no-browser`. On GitHub's own Actions runners, known by `RUNNER_ENVIRONMENT=github-hosted` together with `GITHUB_ACTIONS`, `RUNNER_OS` and `GITHUB_RUN_ID`, and without a fleet identity, the same markers apply to live, Electron and visual checks, including direct invocations of capture scripts such as `status-shots.mjs`. A self-hosted runner refuses: it sets `GITHUB_ACTIONS` too, so that alone opens nothing. A known fleet identity takes precedence over every CI variable. Dedicated desktop demos still require the Mini. The offline proof is `node --test scripts/demo-route.test.mjs` in `npm run check`.
+
+### Status pictures on GitHub's Mac
+
+[status-shots.yml](../.github/workflows/status-shots.yml) runs `npm run shots` on a `macos-15` machine GitHub owns, for one branch or full commit SHA of this repository:
+
+```sh
+gh workflow run status-shots.yml -f ref=<branch or full SHA>
+gh run download <run id> -n status-shots-<full SHA> -D <empty folder>
+```
+
+The download holds `README.md` and the new files under `docs/images/status/`. Copy them over a checkout of that same commit, look at every picture, and commit them on the branch. The workflow pushes nothing and has no secret, provider login or saved Barkpark server: the app runs with a throwaway profile against a Barkpark the job starts on 127.0.0.1, beside the sample transcript.
+
+`npm run check` compares commits and file names, never pixels, so a picture from another Mac cannot fail it by its fonts or screen. Text may still be drawn slightly differently than on the Mini. The offline proof is `node --test scripts/status-shots-workflow.test.mjs`.
 
 ## Root npm commands
 
