@@ -50,12 +50,12 @@ test('a local library is exported', async () => {
 function readiness(over = {}) {
   const calls = [], preparation = { prepare: async () => { calls.push('prepare'); }, inspect: () => ({ phase: 'prepared' }), abort: async () => { calls.push('abort'); } };
   const update = createUpdateReady({ profileId: () => 'p1', localEnabled: () => true, paused: () => false, working: () => null, check: async () => { calls.push('check'); },
-    settlement: { settle: async () => { calls.push('settle'); return over.notes || []; }, release: () => calls.push('release') }, preparation: () => preparation, take: async () => { calls.push('take'); return 'marker'; }, ...over });
+    settlement: { settle: async () => { calls.push('settle'); return over.notes || []; }, release: () => calls.push('release') }, preparation: () => preparation, take: async () => { calls.push('take'); return 'marker'; }, said: () => calls.push('said'), ...over });
   return { calls, update };
 }
 test('ready settles the notes, lets the window go and asks it once more', async () => {
   const f = readiness({ notes: [{ saved: true }] }); await f.update.ready(); assert.deepEqual(f.calls, ['settle', 'release', 'check']);
-  assert.equal(await f.update.take({}), 'marker'); assert.deepEqual(f.calls.slice(3), ['prepare', 'take']);
+  assert.equal(await f.update.take({}), 'marker'); assert.deepEqual(f.calls.slice(3), ['prepare', 'take', 'said']);
 });
 test('an update waits for an assistant, a paused library and anything not saved', async () => {
   for (const [over, reason, calls] of [

@@ -678,8 +678,9 @@ function registerIpc() {
       webContents: () => win?.webContents, draftsFor: paperDrafts, writerState });
     preparation = require('./profile-preparation').createProfilePreparation({ registry: profileRegistry, profiles: profileService, goals: goalService, checkpoint: (phase, detail) => console.error(`[preparation] ${phase}`),
       freezeForeground: bridge.freeze, drainForeground: preparationForeground.drain, drainTerminals: profileId => terminal.stopAll(profileId) });
+    const dismissNotice = profileId => store.createStore(profileRegistry.storeFor(profileId).storeDir, { create: false }).writeJson('preparation-notice.json', { version: 1, dismissed: preparation.inspect(profileId).id });
     updateReady = require('./update-ready').createUpdateReady({ profileId: () => profileService.view().profileId, localEnabled: () => Boolean(readSettings().barkpark.local?.enabled),
-      paused: profileId => preparationStatus(profileId).readOnly, check: bridge.check, settlement: quitSettlement, preparation: () => preparation, take: updateSnapshots.take, log: line => console.error(line),
+      paused: profileId => preparationStatus(profileId).readOnly, check: bridge.check, settlement: quitSettlement, preparation: () => preparation, take: updateSnapshots.take, said: profileId => dismissNotice(profileId), log: line => console.error(line),
       working: profileId => require('./providers/runs').runs.size > 0 || goalService.working(profileId) ? 'An assistant is still working.' : Object.values(profileService.workspaces.load(profileId).ownership?.attempts || {}).some(attempt => !attempt.goalId && !attempt.driverFinished) ? 'An interrupted answer needs review first.' : null });
     handle('preparation:prepare', () => preparation.prepare(profileService.view().profileId));
     handle('preparation:abort', () => preparation.abort(profileService.view().profileId));
