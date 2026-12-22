@@ -104,7 +104,8 @@ const args = process.argv.slice(2);
 if (args.includes('--check')) { console.log(`parity floors match ${ROWS.length} rows`); process.exit(0); }
 
 const wanted = (process.env.PARITY_ROWS ? process.env.PARITY_ROWS.split(',') : args).map(s => s.trim()).filter(Boolean);
-const rows = wanted.length ? ROWS.filter(([name]) => wanted.includes(name)) : ROWS;
+// PROOF BRANCH, never merged: main's row with every native key 1.5 s late, the fixed row with the same delay, then the fixed row 40 times.
+const rows = [['subsup', 'editor-subsup-old-late.live.mjs', 'main, keys 1.5 s late: must be red'], ...Array.from({ length: 3 }, (_, i) => ['subsup', 'editor-subsup-new-late.live.mjs', `fixed, keys 1.5 s late, ${i + 1} of 3`]), ...Array.from({ length: 40 }, (_, i) => ['subsup', 'editor-subsup.live.mjs', `fixed, ${i + 1} of 40`])];
 const unknown = wanted.filter(w => !ROWS.some(([name]) => name === w));
 if (unknown.length) { console.error('unknown rows: ' + unknown.join(', ') + '\nknown: ' + ROWS.map(r => r[0]).join(', ')); process.exit(2); }
 
@@ -151,4 +152,6 @@ fs.writeFileSync(path.join(appDir, 'test-results', 'parity.md'), md + '\n');
 fs.writeFileSync(path.join(appDir, 'test-results', 'parity.json'), JSON.stringify({ at: new Date().toISOString(), greens, total: results.length, rows: results }, null, 2) + '\n');
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + '\n');
 console.log(`\n${greens}/${results.length} rows green`);
-process.exitCode = greens === results.length ? 0 : 1;
+const proven = !results[0].green && results.slice(1).every(r => r.green);
+console.log(proven ? 'PROOF HOLDS' : 'PROOF FAILS');
+process.exitCode = proven ? 0 : 1;
