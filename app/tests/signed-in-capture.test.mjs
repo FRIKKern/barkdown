@@ -48,7 +48,7 @@ test('the start file runs the real sign-in service: Claude Code answers signed i
 // A picture that already shows the box must not pass because the box came up between the look and the picture,
 // so both places that take one look before and after it.
 test('every status picture is checked before and after it is taken', () => {
-  const lines = fs.readFileSync(path.join(here, 'status-shots.mjs'), 'utf8').split(/\r?\n/).filter(line => line.includes('page.screenshot('));
+  const lines = fs.readFileSync(path.join(here, 'status-shots.mjs'), 'utf8').split(/\r?\n/).filter(line => line.includes('screenshot('));
   assert.equal(lines.length, 2);
-  for (const line of lines) assert.match(line, /await refuseSetupPrompts\(page\);.*page\.screenshot\(.*await refuseSetupPrompts\(page\);/);
+  for (const line of lines) assert.match(line, /await refuseSetupPrompts\(page\);.*\bscreenshot\(.*await refuseSetupPrompts\(page\);/);
 });
