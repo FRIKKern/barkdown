@@ -369,7 +369,7 @@ function plainError(error) {
   if (error?.status === 409 && error?.serverCode === 'duplicate_of') return { code: 'duplicate', message: 'The cloud library won’t keep a second paper this close to an existing one, so “Keep both” can’t be saved for this paper. Nothing was changed on this computer. Choose “Keep my version” or “Keep the cloud version”.' };
   if (error?.status === 428) {
     const names = (error.tags || []).map(tag => `“${tag}”`).join(', ');
-    return { code: 'unpublished', message: `Barkpark won’t publish ${names ? `the tag ${names}` : 'this'} without a review, so your choice can’t be saved yet. Both versions are kept. Review and publish ${names ? 'the tag' : 'it'} in Barkpark, then choose again.` };
+    return { code: 'unpublished', message: `Barkpark won’t publish ${names ? `the tag ${names}` : 'this'} without a review, so your choice isn’t finished yet. The note stays here until it is. Review and publish ${names ? 'the tag' : 'it'} in Barkpark, then choose again.` };
   }
   if (code === 'sync_unwritable') return { code: 'unwritable', message: 'Sync cannot write this paper as it is (a block without an id, or no revision to check against), so this choice can’t be saved. Nothing was changed on this computer.' };
   if (code === 'sync_transport') return { code: 'offline', message: 'The cloud could not be reached. Nothing was changed on this computer. Try again when you are online.' };

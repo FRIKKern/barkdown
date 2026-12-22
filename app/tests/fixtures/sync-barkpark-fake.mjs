@@ -331,6 +331,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       for (const mutation of batch) {
         const written = mutation.create ?? mutation.createOrReplace;
         if (written) {
+          if (refusedWrites.has(written._id)) { const r = refusedWrites.get(written._id); return send(r.status, { error: { code: r.code, message: 'refused' } }); }
           if (mutation.create && hasDraft(written._type, written._id)) return send(409, { error: { code: 'conflict', message: 'document already exists' } });
           drafts.set(key(written._type, written._id), true);
         } else if (mutation.publish) {

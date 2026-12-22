@@ -278,6 +278,8 @@ async function pushOne(item, ctx) {
 
   // A local delete.
   if (!localDoc) {
+    // Refused by the cloud, then deleted here: nothing waits to be sent any more.
+    if (!synced && held?.reason === 'write_refused' && held.localRev && held.side !== 'local') return { kind: 'withdrawn' };
     if (!synced) return { kind: 'skip' };
     if (held?.cloudDeleted) return { kind: 'deleted', reconciled: true };
     try {
@@ -404,13 +406,15 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     const localDoc = await local.getDocument(type, docId);
     const item = { key, type, docId, localDoc, entry: state.documents[key], held: state.held[key] };
     // The cloud's version waits here for a review (sync-pull.js) and nothing was edited since: there is nothing to send.
-    if (awaitsReview(item.held) && item.held.side === 'local' && (localDoc?._rev ?? null) === (item.entry?.localRev ?? null)) { tally.skipped++; continue; }
+    if (awaitsReview(item.held) && item.held.side === 'local' && (localDoc?._rev ?? null) === (item.held.localRev ?? null)) { tally.skipped++; continue; }
     // Refused before and unchanged since: wait for the hour to pass before trying the same write again.
     if (item.held?.reason === 'write_refused' && (localDoc?._rev ?? null) === (item.held.localRev ?? null) && now() - (item.held.refusedAt ?? 0) < REFUSED_RETRY_MS) { tally.skipped++; continue; }
     let outcome;
     try { outcome = await pushOne(item, { cloud, profileId, bases, local }); } catch (error) {
       if (!error?.refusedWrite) throw error;
       outcome = { kind: 'refused', ...refusal(error) };
+      // A paper's blocks may have landed before the refusal: the pull waits on the cloud version as it is now.
+      if (error.status === 428) item.cloudRev = (await cloud.getDocument(type, docId))?._rev ?? null;
     }
     outcomes.push({ item, outcome });
   }
@@ -430,7 +434,14 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
       state.held[key] = { ...before, type, docId, reason: 'write_refused', ...refused, ...more, localRev: doc?._rev ?? null, refusedAt: now(), ...reviewDetails(refused.status, side, doc, now) };
       tally.refused.push({ type, docId, ...refused });
     };
-    if (outcome.kind === 'refused') { recordRefused(outcome, 'cloud', item.localDoc); continue; }
+    if (outcome.kind === 'refused') { recordRefused(outcome, 'cloud', item.localDoc, outcome.status === 428 ? { cloudRev: item.cloudRev } : {}); continue; }
+    if (outcome.kind === 'withdrawn') {
+      // The cloud has its own document by that id: the pull brings it here on the next run.
+      if (item.held.cloudRev && awaitsReview(item.held)) state.held[key] = { ...item.held, side: 'local', localRev: null, refusedAt: 0 };
+      else if (!item.held.cloudRev) delete state.held[key];
+      tally.skipped++;
+      continue;
+    }
     const recordConflict = ({ kind, ...rest }) => {
       state.conflicts[key] = { type, docId, baseRev: entry && !entry.deleted ? entry.rev : null, ...rest, at: new Date(now()).toISOString() };
       state.held[key] = { ...(state.held[key] || {}), type, docId, reason: 'conflict', conflict: rest.reason };

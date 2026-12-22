@@ -378,7 +378,9 @@ async function applyChange(change, state, cloud, local, tally, bases, now) {
   try { await local.write(remote, { tagSource: id => cloud.getDocument(TAG, id), expectedRev: localDoc?._rev ?? null }); } catch (error) {
     if (error.paperViewConflict) return hold('paper_view_changed', { cloudRev: remote._rev });
     if (!isRefusedWrite(error)) throw error;
-    return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error), ...reviewDetails(error.status, 'local', remote, now) });
+    // Blocks may have landed before the refusal: the push compares with the copy as it is now.
+    const localRev = error.status === 428 ? { localRev: (await local.getDocument(change.type, change.doc_id))?._rev ?? null } : {};
+    return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error), ...localRev, ...reviewDetails(error.status, 'local', remote, now) });
   }
   tally.changed.push({ type: change.type, docId: change.doc_id });
   const saved = await local.getDocument(change.type, change.doc_id);

@@ -202,7 +202,6 @@ test('new rules: an edited note with a refused tag: its words reach the cloud, i
   await env.run();
   assert.deepEqual(words(env.cloudServer.get('paper', 'trip')), ['Pack the tent']);
   assert.deepEqual(env.status().unpublished.map(d => [d.docId, d.tags]), [['trip', ['travel']]]);
-  await env.run();
   const mark = env.cloudServer.requests.length;
   for (let i = 0; i < 3; i++) await env.run();
   assert.deepEqual(env.cloudServer.requests.slice(mark).filter(r => r.method === 'POST'), []);
@@ -243,8 +242,9 @@ test('new rules: this computer refuses a tag added to a synced cloud note: sync 
   await env.run();
   env.localServer.put('tag', 'drafts.travel', { title: 'Unreviewed here' });
   edit(env.cloudServer, 'paper', 'trip', f => ({ ...f, tags: [weighted('travel'), ...f.tags], blocks: [para('p1', 'Pack the tent')] }));
-  const rev = env.cloudServer.get('paper', 'trip')._rev;
+  const rev = env.cloudServer.get('paper', 'trip')._rev, before = env.localServer.requests.length;
   await env.run();
+  assert.equal(tagWrites(env.localServer, before).flat().filter(w => w === 'create travel').length, 1, 'tried once, not again by the push');
   env.localServer.put('note', 'later', { title: 'Later', blocks: [para('l1', 'Still syncing')] });
   await env.run();
   assert.ok(env.cloudServer.get('note', 'later'));
@@ -259,6 +259,41 @@ test('new rules: this computer refuses a tag added to a synced cloud note: sync 
   await env.run(HOUR);
   assert.deepEqual(env.localServer.get('paper', 'trip').tags.map(x => x.tag), ['travel', 'planning']);
   assert.deepEqual(env.status().unpublished, []);
+});
+
+test('new rules: a new note that waits for a tag is deleted here: the status forgets it', async t => {
+  const env = await setup(t, true);
+  env.cloudServer.put('tag', 'drafts.travel', { title: 'Unreviewed' });
+  env.localServer.put('paper', 'trip', paper('Road trip', ['travel'], 'Pack'));
+  await env.run();
+  assert.deepEqual(env.status().unpublished.map(d => d.docId), ['trip']);
+  env.localServer.remove('paper', 'trip');
+  await env.run();
+  assert.deepEqual([env.state().held, env.status().unpublished, env.status().waiting], [{}, [], 0]);
+});
+
+test('new rules: a waiting note is deleted here while the cloud has its own by that name: the cloud note arrives', async t => {
+  const env = await setup(t, true);
+  env.cloudServer.put('tag', 'planning', { title: 'Planning' });
+  env.cloudServer.put('tag', 'drafts.travel', { title: 'Unreviewed' });
+  env.cloudServer.put('paper', 'trip', paper('Their trip', ['planning'], 'Theirs'));
+  env.localServer.put('paper', 'trip', paper('Road trip', ['travel'], 'Mine'));
+  await env.run();
+  assert.deepEqual(env.status().unpublished.map(d => d.docId), ['trip']);
+  env.localServer.remove('paper', 'trip');
+  await env.run();
+  await env.run();
+  assert.deepEqual(words(env.localServer.get('paper', 'trip')), ['Theirs']);
+  assert.deepEqual([env.state().held, env.status().unpublished], [{}, []]);
+});
+
+test('new rules: a note with one tag that waits for a review and one refused for another reason names only the first', async t => {
+  const env = await setup(t, true);
+  env.cloudServer.put('tag', 'drafts.travel', { title: 'Unreviewed' });
+  env.cloudServer.refuseWrites('broken', 422, 'validation_failed');
+  env.localServer.put('paper', 'trip', paper('Road trip', ['broken', 'travel'], 'Pack'));
+  await env.run();
+  assert.deepEqual(env.status().unpublished, [{ type: 'paper', docId: 'trip', title: 'Road trip', tags: ['travel'] }]);
 });
 
 test('the conflict card says in words that a tag needs a review', () => {

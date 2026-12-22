@@ -119,7 +119,7 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
   // A tag is registered when a published `tag` document of that id exists. A
   // missing one is registered from `tagSource(id)`, the other side's own tag
   // document, when it has one; else by its name. A refused tag does not keep the
-  // others from being registered; the error then names every refused one.
+  // others from being registered; the error then names those that wait for a review.
   async function registerTags(tags, tagSource = null) {
     if (!Array.isArray(tags)) return;
     const refused = [];
@@ -130,7 +130,9 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       try { await registerTag(isObject(source) && source._id === tag && source._type === TAG ? source : { _id: tag, _type: TAG, title: tag }); }
       catch (error) { if (!isRefusedWrite(error)) throw error; refused.push(error); }
     }
-    if (refused.length) throw Object.assign(refused.find(error => error.status === 428) ?? refused[0], { tags: refused.flatMap(error => error.tags) });
+    const review = refused.filter(error => error.status === 428);
+    if (review.length) throw Object.assign(review[0], { tags: review.flatMap(error => error.tags) });
+    if (refused.length) throw refused[0];
   }
   const registerTag = doc => publishTag({
     published: () => getDocument(TAG, doc._id),
