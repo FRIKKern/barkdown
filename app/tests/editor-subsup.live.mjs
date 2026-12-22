@@ -1,136 +1,75 @@
-import { openFixturePaper } from './lib/paper-fixture.mjs';
-import { connectPaperFixture, paperFixtureScope } from './lib/paper-fixture.mjs';
-// Plan #20: subscript and superscript marks — Ctrl+, / Ctrl+. and the bubble in the canvas, `sub` / `sup`
-// inline wrappers on the server, <sub>/<sup> on the paper page. Live against the bp-connected server.
+// PROOF RUN, never merge. The first Ctrl+, step of the subsup row, repeated on a fresh app each time, with every
+// step of the key logged: where focus was when the key arrived, and whether the menu or the page opened Settings.
+import { openFixturePaper, connectPaperFixture, publishFixture, para } from './lib/paper-fixture.mjs';
 import { _electron as electron } from './lib/playwright.mjs';
 import { createRequire } from 'module';
-import { execFileSync } from 'child_process';
-import fs from 'fs'; import os from 'os'; import path from 'path';
-import { publishFixture, getPaper, para } from './lib/paper-fixture.mjs';
+import path from 'path';
 import { MOD } from './helpers/keys.mjs';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
 const require = createRequire(import.meta.url);
 const SLUG = 'barkdown-editor-subsup';
 publishFixture({ slug: SLUG, title: 'Below and above the line', description: 'Scratch paper for the Barkdown subscript/superscript row: the 2 in H2O goes below the line with Ctrl+, and the 2 in mc2 above it with Ctrl+., the server holds sub and sup wrappers, the reader renders the tags. Rewritten on every run of tests/editor-subsup.live.mjs.', blocks: [{ type: 'heading', level: 1, text: 'Below and above the line' }, para('Water is H2O and energy is mc2 in this line.'), { type: 'paragraph', content: [{ type: 'text', value: 'Already ' }, { type: 'sup', children: [{ type: 'text', value: 'raised' }] }, { type: 'text', value: ' on the server.' }] }] });
 
-const userData = fixtureFolder('bd-subsup-');
-const app = await electron.launch({ executablePath: require('electron'), args: [path.resolve('.'), '--legacy', `--user-data=${userData}`], recordVideo: { dir: path.join(userData, 'video'), size: { width: 1400, height: 900 } }, env: { ...process.env, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: '' } });
-const page = await app.firstWindow();
-await app.evaluate(({ nativeTheme, BrowserWindow }) => { nativeTheme.themeSource = 'dark'; const win = BrowserWindow.getAllWindows()[0]; win.setContentSize(1400, 900); win.focus(); });
-const errors = []; page.on('pageerror', e => errors.push('PAGE ' + e.message)); page.on('console', m => { if (m.type() === 'error') errors.push('CONSOLE ' + m.text().slice(0, 200)); });
-await page.waitForSelector('#bw-pages .bw-page-row');
-await page.locator('#bw-prompt').focus();
-await page.keyboard.press(`${MOD}+,`);
-await page.locator('#theme [data-value="dark"]').click();
-await page.locator('.bw-settings [data-act="save"]').click();
-await page.waitForFunction(() => !document.querySelector('.bw-settings'));
-await connectPaperFixture(page);
-await page.waitForFunction(() => window.__barkdown.state.barkparkDocs.length > 0, null, { timeout: 90000 });
-const open = async () => { await openFixturePaper(page, SLUG); await page.waitForSelector('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror', { timeout: 60000 }); await page.waitForFunction(() => (document.querySelector('.bw-paper-pane:not([hidden]) #meta')?.textContent || '').includes('Editing live'), null, { timeout: 30000 }); await page.waitForTimeout(500); };
-await open();
-// PROBE, never merge: every animation frame arrives 400 ms late, as on a stalled runner.
-await page.evaluate(() => { const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = cb => { setTimeout(() => raf(cb), 400); return 0; }; });
-
-const results = [];
-const row = async (name, fn) => { try { const r = await fn(); results.push({ name, pass: !!r.pass, ...r }); } catch (e) { results.push({ name, pass: false, error: e.message.slice(0, 240) }); } };
-// Electron input reaches before-input-event and native accelerators, unlike a synthetic DOM event.
-const nativeKey = (key, modifiers = ['control']) => app.evaluate(({ BrowserWindow }, { key, modifiers }) => {
-  const contents = BrowserWindow.getAllWindows()[0].webContents;
-  contents.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers });
-  contents.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers });
-}, { key, modifiers });
-const editorState = () => page.evaluate(() => ({ settingsClosed: !document.querySelector('.bw-settings'), editorFocused: Boolean(document.activeElement?.closest('bp-paper-canvas')) }));
-// Each paragraph as text with <sub>…</sub> / <sup>…</sup> around marked runs, canvas and server alike.
-const canvasShape = () => page.evaluate(() => { const c = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas'); return c._editor.getJSON().content.filter(n => n.type === 'paragraph').map(n => (n.content || []).map(x => { const m = (x.marks || []).map(k => k.type); const t = x.text; return m.includes('subscript') ? `<sub>${t}</sub>` : m.includes('superscript') ? `<sup>${t}</sup>` : t; }).join('')); });
-const serverShape = () => { const d = getPaper(SLUG); const inline = a => (a || []).map(x => x.type === 'sub' ? `<sub>${inline(x.children)}</sub>` : x.type === 'sup' ? `<sup>${inline(x.children)}</sup>` : x.type === 'text' ? x.value : inline(x.children)).join(''); return d.blocks.filter(b => b.type === 'paragraph').map(b => inline(b.content)); };
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const waitAgree = async () => { for (let i = 0; i < 20; i++) { const c = await canvasShape(); const s = serverShape(); if (same(c, s)) return { canvas: c, server: s, agree: true }; await page.waitForTimeout(1000); } return { canvas: await canvasShape(), server: serverShape(), agree: false }; };
-// Select `word` inside the first paragraph through ProseMirror, and return once the editor holds the keyboard.
-// Tiptap's focus() moves focus in the next animation frame, not at once. A key sent before that frame goes to the
-// page: Ctrl+, there opens Settings, and Shift+Left selects nothing, so the bubble never shows.
-const selectWord = async (word, nth = 0) => {
-  const found = await page.evaluate(([word, nth]) => { const c = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas'); const ed = c._editor; let hit = -1, k = -1; ed.state.doc.descendants((n, pos) => { if (hit >= 0 || !n.isText) return; let i = -1; while ((i = n.text.indexOf(word, i + 1)) !== -1) { k++; if (k === nth) { hit = pos + i; break; } } }); if (hit < 0) return false; ed.commands.setTextSelection({ from: hit, to: hit + word.length }); ed.commands.focus(); return true; }, [word, nth]);
-  if (found) await page.waitForFunction(() => document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')?._editor.view.hasFocus());
-  return found;
-};
-
-await row('a sup stored on the server mounts as the superscript mark', async () => { const c = await canvasShape(); return { pass: c.some(s => s.includes('<sup>raised</sup>')), canvas: c }; });
-await row('Ctrl+, makes the 2 of H2O a subscript; the server holds a sub wrapper', async () => {
-  const sel = await selectWord('2', 0); await nativeKey(',');
-  const r = await waitAgree(); const ui = await editorState();
-  await page.screenshot({ path: 'test-results/40-subsup-shortcut.png' });
-  return { ...r, ...ui, pass: sel && r.agree && r.canvas[0].includes('H<sub>2</sub>O') && ui.settingsClosed && ui.editorFocused };
-});
-// Preserve the failed action above before resetting the sheet for independent rows.
-while (await page.locator('.bw-settings').count()) await page.locator('.bw-settings [data-act="cancel"]').last().click();
-await row('the bubble’s x² makes the 2 of mc2 a superscript; the server follows', async () => {
-  const sel = await selectWord('2', 1);
-  await page.evaluate(() => { const c = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas'); const ed = c._editor; ed.commands.setTextSelection(ed.state.selection.to); ed.commands.focus(); });
-  await page.keyboard.press('Shift+ArrowLeft'); await page.waitForTimeout(400);
-  await page.locator('body .bp-paper-format__btn--superscript').first().click();
-  const r = await waitAgree(); return { ...r, pass: sel && r.agree && r.canvas[0].includes('mc<sup>2</sup>') };
-});
-await row('the paper page renders <sub>2</sub> and <sup>2</sup>', async () => {
-  const server = paperFixtureScope().server.replace(/\/$/, '');
-  const html = await (await fetch(`${server.replace(/\/$/, '')}/papers/${SLUG}`)).text();
-  return { pass: /H<span>?<sub>2<\/sub>/.test(html.replace(/<span[^>]*>/g, '<span>')) && /<sup>2<\/sup>/.test(html), sample: (html.match(/.{0,40}<sub>.{0,60}/) || [''])[0] };
-});
-await row('Ctrl+. on the superscript removes it again; server follows', async () => {
-  await selectWord('2', 1); await page.keyboard.press('Control+.');
-  const r = await waitAgree(); return { ...r, pass: r.agree && r.canvas[0].includes('mc2') };
-});
-await row('reload: the marks come back from the server as shown', async () => {
-  const before = await canvasShape();
-  await page.reload();
-  await page.waitForFunction(() => window.__barkdown?.state.loaded);
-  await open();
-  const after = await canvasShape();
-  return { pass: same(before, after) && same(after, serverShape()), before, after };
-});
-
-await row('Settings shortcut opens from the composer and native menu remains available from Paper', async () => {
-  await page.locator('#bw-prompt').focus();
-  await nativeKey(',', [MOD === 'Meta' ? 'meta' : 'control']);
-  await page.locator('.bw-settings').waitFor({ timeout: 5000 });
-  if (await page.locator('.bw-settings').count() !== 1) throw Error('Settings opened more than once');
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: 'test-results/40-subsup-settings.png' });
-  await page.locator('.bw-settings [data-act="cancel"]').click();
-  await selectWord('2', 0);
-  await app.evaluate(({ Menu, BrowserWindow }) => {
-    const settings = Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Settings…');
-    settings.click(undefined, BrowserWindow.getAllWindows()[0]);
-  });
-  await page.locator('.bw-settings').waitFor({ timeout: 5000 });
-  await page.locator('.bw-settings [data-act="cancel"]').click();
-  return { pass: true };
-});
-
-await row('a focused website keeps the native Settings accelerator and Close tab still works afterward', async () => {
-  const url = paperFixtureScope().server.replace(/\/$/, '') + '/papers/' + SLUG;
-  await page.evaluate(url => window.__barkdown.openTarget({ kind: 'web', url, title: 'Subscript reader' }), url);
-  const view = page.locator('webview#view').last(); await view.waitFor();
-  await page.waitForFunction(() => { const view = [...document.querySelectorAll('webview#view')].at(-1); try { return view && !view.isLoading() && view.getURL().includes('/papers/'); } catch { return false; } });
-  const id = await view.evaluate(view => { view.focus(); return view.getWebContentsId(); });
-  await app.evaluate(({ webContents }, { id, meta }) => {
-    const contents = webContents.fromId(id); contents.focus();
-    for (const type of ['keyDown', 'keyUp']) contents.sendInputEvent({ type, keyCode: ',', modifiers: [meta ? 'meta' : 'control'] });
-  }, { id, meta: MOD === 'Meta' });
-  await page.locator('.bw-settings').waitFor({ timeout: 5000 });
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: 'test-results/40-subsup-website-settings.png' });
-  await page.locator('.bw-settings [data-act="cancel"]').click();
-  await page.locator('#bw-prompt').focus();
-  await nativeKey('w', [MOD === 'Meta' ? 'meta' : 'control']);
-  await view.waitFor({ state: 'detached', timeout: 5000 });
-  return { pass: true };
-});
-
-await open();
-await page.screenshot({ path: 'test-results/40-subsup.png' });
+const started = Date.now(), results = [];
+for (let i = 0; i < 28 && Date.now() - started < 8.5 * 60 * 1000; i++) {
+  const wait = i % 2 === 1, throttle = [1, 1, 4, 4][i % 4];
+  const userData = fixtureFolder('bd-subsup-');
+  const app = await electron.launch({ executablePath: require('electron'), args: [path.resolve('.'), '--legacy', `--user-data=${userData}`], recordVideo: { dir: path.join(userData, 'video'), size: { width: 1400, height: 900 } }, env: { ...process.env, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: '' } });
+  const run = { name: `run ${i} ${wait ? 'waits for focus' : 'as it was'} cpu/${throttle}`, wait, throttle };
+  try {
+    const page = await app.firstWindow();
+    await app.evaluate(({ nativeTheme, BrowserWindow }) => { nativeTheme.themeSource = 'dark'; const win = BrowserWindow.getAllWindows()[0]; win.setContentSize(1400, 900); win.focus(); });
+    await page.waitForSelector('#bw-pages .bw-page-row');
+    await page.locator('#bw-prompt').focus();
+    await page.keyboard.press(`${MOD}+,`);
+    await page.locator('#theme [data-value="dark"]').click();
+    await page.locator('.bw-settings [data-act="save"]').click();
+    await page.waitForFunction(() => !document.querySelector('.bw-settings'));
+    await connectPaperFixture(page);
+    await page.waitForFunction(() => window.__barkdown.state.barkparkDocs.length > 0, null, { timeout: 90000 });
+    await openFixturePaper(page, SLUG);
+    await page.waitForSelector('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror', { timeout: 60000 });
+    await page.waitForFunction(() => (document.querySelector('.bw-paper-pane:not([hidden]) #meta')?.textContent || '').includes('Editing live'), null, { timeout: 30000 });
+    if (throttle > 1) { const cdp = await page.context().newCDPSession(page); await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle }); }
+    await app.evaluate(({ BrowserWindow, Menu }) => {
+      const log = globalThis.__log = [], win = BrowserWindow.getAllWindows()[0], contents = win.webContents;
+      const add = (what, more = {}) => log.push({ t: Date.now(), at: 'main', what, windowFocused: win.isFocused(), ...more });
+      contents.on('before-input-event', (_e, input) => add('before-input', { type: input.type, key: input.key, control: input.control }));
+      win.on('focus', () => add('window focus')); win.on('blur', () => add('window blur'));
+      const item = Menu.getApplicationMenu().items.find(x => x.label === 'File').submenu.items.find(x => x.label === 'Settings…');
+      const click = item.click; item.click = (...a) => { add('MENU Settings clicked'); return click(...a); };
+    });
+    await page.evaluate(() => {
+      const log = window.__log = [];
+      const name = n => !n ? null : n === document ? 'document' : n === window ? 'window' : n.closest?.('bp-paper-canvas') ? 'PAPER ' + n.tagName : n.tagName + (n.id ? '#' + n.id : '');
+      const add = (what, more = {}) => log.push({ t: Date.now(), at: 'page', what, active: name(document.activeElement), docFocus: document.hasFocus(), ...more });
+      for (const type of ['keydown', 'keyup']) window.addEventListener(type, e => { add(type, { key: e.key, ctrl: e.ctrlKey, target: name(e.target) }); setTimeout(() => add(type + ' done', { key: e.key, prevented: e.defaultPrevented }), 0); }, true);
+      for (const type of ['focusin', 'focusout']) document.addEventListener(type, e => add(type, { target: name(e.target) }), true);
+      window.addEventListener('focus', e => { if (e.target === window) add('page focus'); }); window.addEventListener('blur', e => { if (e.target === window) add('page blur'); });
+      for (const fn of ['focus', 'blur']) { const orig = HTMLElement.prototype[fn]; HTMLElement.prototype[fn] = function (...a) { add('call ' + fn, { target: name(this), stack: (new Error().stack || '').split('\n').slice(2, 6).map(s => s.trim().replace(/file:\S*\//, '').slice(0, 90)) }); return orig.apply(this, a); }; }
+      new MutationObserver(() => { const n = document.querySelectorAll('.bw-settings').length; if (n !== log.sheets) { log.sheets = n; add('settings sheets', { n }); } }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.waitForTimeout(500);
+    const shape = () => page.evaluate(() => { const ed = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor; return JSON.stringify(ed.getJSON().content[1]); });
+    const before = await shape();
+    const sel = await page.evaluate(() => { const ed = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor; let hit = -1; ed.state.doc.descendants((n, pos) => { if (hit >= 0 || !n.isText) return; const at = n.text.indexOf('2'); if (at !== -1) hit = pos + at; }); ed.commands.setTextSelection({ from: hit, to: hit + 1 }); ed.commands.focus(); return Date.now(); });
+    if (wait) await page.waitForFunction(() => document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')?._editor.view.hasFocus());
+    const sent = Date.now();
+    await app.evaluate(({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      contents.sendInputEvent({ type: 'keyDown', keyCode: ',', modifiers: ['control'] });
+      contents.sendInputEvent({ type: 'keyUp', keyCode: ',', modifiers: ['control'] });
+    });
+    await page.waitForTimeout(1500);
+    const settings = await page.locator('.bw-settings').count();
+    const changed = (await shape()) !== before;
+    const log = [...await app.evaluate(() => globalThis.__log), ...await page.evaluate(() => [...window.__log])].sort((a, b) => a.t - b.t).map(e => ({ ...e, t: e.t - sel }));
+    Object.assign(run, { pass: changed && settings === 0, changed, settings, sentAt: sent - sel, menuClicked: log.some(e => /^MENU/.test(e.what)), keyTarget: log.find(e => e.what === 'keydown')?.target ?? null, log: log.map(e => JSON.stringify(e)) });
+  } catch (error) { run.pass = false; run.error = error.message.slice(0, 300); }
+  await app.close().catch(() => {});
+  results.push(run);
+}
 const passed = results.filter(r => r.pass).length;
-console.log(JSON.stringify({ summary: `${passed}/${results.length} green`, results, errors: [...new Set(errors)].slice(0, 10) }, null, 1));
-const video = await page.video().path();
-await app.close(); fs.copyFileSync(video, 'test-results/40-subsup.webm');
-// Retain this owned temporary profile and raw video for diagnosis.
+for (const r of results) console.log(`PROOF ${r.name}: pass=${r.pass} changed=${r.changed} settings=${r.settings} menu=${r.menuClicked} target=${r.keyTarget} sentAt=${r.sentAt} ${r.error || ''}`);
+console.log(JSON.stringify({ summary: `${passed}/${results.length} green`, results, errors: [] }, null, 1));
 process.exitCode = passed === results.length ? 0 : 1;
