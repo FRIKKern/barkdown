@@ -30,14 +30,18 @@ const response = ({ body, status, type, headers }) => [body, status, type, heade
 const ops = [{ op: 'remove-block', id: 'p' }];
 
 const source = (id, reply) => [`GET ${scope}/papers/${id}/source`, ...response(reply)];
+// The first read, answered here with the plain row and no fingerprint.
+const blocks = (id, row, status = 200) => [`GET ${scope}/v1/data/doc/production/paper/${id}`, row, status];
 const digest = reply => createHash('sha256').update(reply.body).digest('hex');
 const paperScope = { workspace: 'team', project: 'books' };
 const readPaper = (bpml = replies.paperSource, row = replies.paper) => [
+  blocks('field', row),
   source('field', bpml),
   ['GET /v1/data/doc/production/paper/field', row],
   [`GET ${scope}/v1/data/doc/production/paper/field`, row],
 ];
 const readDraft = (bpml = replies.draftSource, row = replies.draft, status = 200) => [
+  blocks('drafts.field', row, status),
   source('drafts.field', bpml),
   ['GET /v1/data/doc/production/paper/drafts.field', row, status],
 ];
@@ -93,8 +97,8 @@ test('catalog, paper and discovery keep identity, both revisions and the serverâ
   assert.deepEqual((await barkpark.listAllPapers(config)).map(p => [p.id, p.title]), [['field', 'Field notes']]);
   assert.equal(calls[0].query.get('perspective'), 'published');
   const paper = await barkpark.getPaper(config, 'field');
-  assert.equal(calls[2].query.get('perspective'), 'raw');
-  assert.equal(calls[3].query.get('perspective'), 'raw');
+  for (const call of calls.slice(1, 5)) assert.equal(call.query.get('perspective'), 'raw');
+  assert.equal(calls[1].query.get('bpmlView'), 'blocks');
   assert.deepEqual(paper.view, { id: 'field', rev: 3, bpmlView: digest(replies.paperSource), scope: paperScope });
   assert.deepEqual([paper.id, paper.revision, paper.rev, paper.markdown], ['field', 'row-3', 3, 'Birch']);
   assert.deepEqual((await barkpark.search(config, 'Birch')).map(p => [p.id, p.snippet, p.score]), [['field', 'Birch', 2]]);
@@ -149,7 +153,7 @@ test('draft writes refuse missing, renamed, stale and non-JSON revisions without
   const edit = `POST ${papers}/drafts.field/ops`;
   const invalid = [[edit, { ok: true }], [edit, { revision: 4 }], [edit, { rev: 2 }],
     [edit, { version: 2, result: { rev: 4 } }], [edit, replies.html, 200, 'text/html']];
-  const calls = replay(t, ...readDraft(), [edit, ...response(replies.ops)], source('drafts.field', replies.savedSource), ...invalid);
+  const calls = replay(t, ...readDraft(), [edit, ...response(replies.ops)], blocks('drafts.field', replies.draft), source('drafts.field', replies.savedSource), ...invalid);
   const notes = createDraftNotes(library(t));
   const draft = await notes.read('drafts.field');
   const saved = await notes.apply('drafts.field', ops, draft.rev, draft.view);
@@ -180,7 +184,7 @@ test('an HTML delete receipt keeps the snapshot until matching history proves de
   const deletions = createPaperDeletions(options);
   const receipt = await deletions.remove('drafts.field', 'draft-3');
   assert.equal(receipt.status, 'sent');
-  assert.equal(JSON.parse(calls[2].body).mutations[0].deleteExactDraft.ifRevisionID, 'draft-3');
+  assert.equal(JSON.parse(calls[3].body).mutations[0].deleteExactDraft.ifRevisionID, 'draft-3');
   const snapshot = () => options.store.readJson(`paper-deletions/${receipt.key}.json`).snapshot;
   assert.deepEqual(snapshot(), replies.draft.result);
   assert.equal((await createPaperDeletions(options).reconcile(receipt.key)).status, 'deleted');

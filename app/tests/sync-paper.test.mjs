@@ -116,7 +116,7 @@ test('pull: a cloud block-op edit, which the feed does not report, is found by i
   assert.equal(sent.path, '/v1/plugins/bulldocs/papers/trip/ops');
   assert.equal(sent.body.ifRev, localRev);
   assert.equal(sent.body.bpmlView, 'a'.repeat(64), 'the local target supplied this view');
-  assert.equal(env.localServer.requests[env.localServer.requests.indexOf(sent) + 1].path, '/w/default/p/default/papers/trip/source');
+  assert.equal(env.localServer.requests[env.localServer.requests.indexOf(sent) + 2].path, '/w/default/p/default/papers/trip/source');
   assert.deepEqual(sent.body.ops, [{ op: 'replace-block', id: 'p2', block: para('p2', 'Drive north') }]);
   assert.equal(env.state().documents['["paper","trip"]'].rev, env.cloudServer.get('paper', 'trip')._rev);
   env.tick();
@@ -137,7 +137,7 @@ test('push: a local block-op edit is found by its rev and pushed as ops under th
   assert.deepEqual(texts(env.localServer.get('paper', 'trip')), want, 'the local copy takes the merge');
   const sent = env.posts(env.cloudServer).filter(r => r.path.endsWith('/ops')).at(-1);
   assert.equal(sent.body.bpmlView, 'b'.repeat(64), 'the cloud target supplied this view');
-  assert.equal(env.cloudServer.requests[env.cloudServer.requests.indexOf(sent) + 1].path, '/w/acme/p/notes/papers/trip/source');
+  assert.equal(env.cloudServer.requests[env.cloudServer.requests.indexOf(sent) + 2].path, '/w/acme/p/notes/papers/trip/source');
   for (const op of sent.body.ops) assert.ok(op.op !== 'replace-block' || op.id !== 'p3', 'the cloud edit is not overwritten');
   assert.ok(!env.posts(env.cloudServer).some(r => r.path.includes('/v2021-06-07/')), 'no exact-id write');
   env.tick();
@@ -275,7 +275,7 @@ test('mixed edit rebases, sends one guarded batch, then patches only metadata un
   assert.deepEqual(batches[0].body, { ifRev: before.rev, bpmlView: 'b'.repeat(64), dataset: 'production',
     ops: [{ op: 'replace-block', id: 'p1', block: para('p1', 'Pack light') }] });
   const requests = env.cloudServer.requests;
-  assert.equal(requests[requests.indexOf(batches[0]) + 1].path, '/w/acme/p/notes/papers/trip/source');
+  assert.equal(requests[requests.indexOf(batches[0]) + 2].path, '/w/acme/p/notes/papers/trip/source');
   assert.ok(requests.indexOf(batches[0]) < requests.indexOf(sent[0]));
   assert.notEqual(sent[0].idempotencyKey, batches[0].idempotencyKey);
   const { patch } = sent[0].body.mutations[0];

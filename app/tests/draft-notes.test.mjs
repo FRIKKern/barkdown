@@ -43,6 +43,7 @@ test('ordinary empty create keeps exact row, distinct revisions and durable read
   assert.equal((await f.service().create(f.requestId)).title, 'Later human title');
   assert.equal(f.requests.filter(r => r.method === 'POST').length, 1);
   assert.deepEqual([...new Set(f.requests.filter(r => r.method === 'GET').map(r => r.route))], [
+    `/w/one/p/notes/v1/data/doc/test/paper/${a.id}?perspective=raw&bpmlView=blocks`,
     `/w/one/p/notes/papers/${a.id}/source?format=bpml&perspective=raw&dataset=test`,
     `/v1/data/doc/test/paper/${a.id}?perspective=drafts`,
   ]);

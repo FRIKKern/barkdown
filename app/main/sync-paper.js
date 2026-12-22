@@ -129,9 +129,9 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
     // A separate read on each target. Never put a view in synced content,
     // the ledger or a conflict record, or reuse it across sync runs.
     async readForEdit(id) {
-      const view = await readView(id);
-      if (view?.document) return { current: view.document, view };
-      return { current: await getDocument(PAPER, id), view };
+      // The proof view can leave out block properties; the whole row is compared.
+      const { document: _shown, ...view } = await readView(id) ?? {};
+      return { current: await getDocument(PAPER, id), view: view.id ? view : null };
     },
     // A new paper: 409 when the slug is taken.
     async create(id, content, { tagSource } = {}) {
