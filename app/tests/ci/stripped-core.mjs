@@ -6,11 +6,13 @@
 //
 // Three things fail it: Barkdown's two runtime launches (main/local-barkpark-source.js) asking for
 // different plugins; the parity workflow booting a list other than Barkdown's; and the running
-// server reporting a plugin count (/status.json capabilities.plugins_enabled) other than that list's.
-// A server that reports no count fails too: nothing to check is not a pass.
+// server naming (GET /v1/plugins, read with the token this run's own server was started with) a plugin
+// outside that list, or missing one on it. The one plugin allowed beyond the list is in ADDED_BY_BARKPARK.
+// A server that names no plugins fails too: nothing to check is not a pass.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ownedServer } from '../lib/bp-runner.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const SOURCE = path.join(root, 'app/main/local-barkpark-source.js');
@@ -29,6 +31,12 @@ export const barkdownPlugins = (text) => unique([...text.matchAll(/BARKPARK_PLUG
 /** The plugin list the parity workflow boots its Barkpark with (one env line, quoted or not). */
 export const workflowPlugins = (text) => unique([...text.matchAll(/^\s*BARKPARK_PLUGINS:\s*['"]?([^'"#\n]*?)['"]?\s*(?:#.*)?$/gm)].map((m) => m[1]), 'parity.yml');
 
+/** Plugins Barkpark adds to any non-empty list by itself, so a server may run them although Barkdown never
+ *  asked. indx (its optional search engine) was part of core at app/BARKPARK_REF and got a manifest of its
+ *  own in barkpark#36668; without an Indx address and login it stays idle and search uses Postgres, so
+ *  nothing in Barkdown changes. An older Barkpark does not name it, so it is allowed, never required. */
+export const ADDED_BY_BARKPARK = Object.freeze(['indx']);
+
 /** The plugins a Barkpark registers for a BARKPARK_PLUGINS value, as Barkpark.Plugins.EnvConfig.parse
  *  reads it: names trimmed, blanks dropped, media added to any non-empty list; empty means none. */
 export function registered(value) {
@@ -42,11 +50,17 @@ export function available(checkout) {
   return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
 }
 
-/** Whether a /status.json body says the server runs exactly the expected plugins; the reason if not. */
-export function judge(status, expected) {
-  const got = status?.capabilities?.plugins_enabled;
-  if (!Number.isInteger(got)) return `the server reports no plugin count (capabilities.plugins_enabled is ${JSON.stringify(got)})`;
-  if (got !== expected.length) return `the server runs ${got} plugins, the stripped core is ${expected.length} (${expected.join(', ')})`;
+/** Whether a GET /v1/plugins body names exactly the expected plugins, give or take the ones Barkpark adds
+ *  itself; the reason if not. An empty expected list is the kill switch, which adds nothing. */
+export function judge(roster, expected) {
+  const names = Array.isArray(roster?.plugins) ? roster.plugins.map((p) => p?.name) : null;
+  if (!names?.every((n) => typeof n === 'string' && n)) return 'the server does not name its plugins (GET /v1/plugins)';
+  const allowed = expected.length ? [...expected, ...ADDED_BY_BARKPARK] : [];
+  const unknown = names.filter((n) => !allowed.includes(n));
+  const missing = expected.filter((n) => !names.includes(n));
+  const core = `the stripped core is ${expected.join(', ') || 'empty'}`;
+  if (unknown.length) return `the server also runs ${unknown.join(', ')}; ${core}`;
+  if (missing.length) return `the server does not run ${missing.join(', ')}; ${core}`;
   return null;
 }
 
@@ -56,13 +70,21 @@ async function main([server, checkout]) {
   const ci = workflowPlugins(fs.readFileSync(WORKFLOW, 'utf8'));
   if (ci !== ours) throw new Error(`parity.yml boots ${JSON.stringify(ci)}, Barkdown's runtime boots ${JSON.stringify(ours)}`);
   const expected = registered(ours);
-  const res = await fetch(new URL('/status.json', server), { signal: AbortSignal.timeout(15000) });
-  if (!res.ok) throw new Error(`/status.json answered ${res.status}`);
-  const why = judge(await res.json(), expected);
+  const own = ownedServer();
+  if (!own) throw new Error('this run started no Barkpark of its own (BARKDOWN_OWNED_RUNTIME is not set)');
+  if (new URL(server).origin !== new URL(own.server).origin) throw new Error(`${server} is not the server this run started (${own.server})`);
+  const res = await fetch(new URL('/v1/plugins', own.server), {
+    headers: { authorization: `Bearer ${own.token}` }, signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`/v1/plugins answered ${res.status}`);
+  const roster = await res.json();
+  const why = judge(roster, expected);
   if (why) throw new Error(why);
+  const on = roster.plugins.map((p) => p.name);
+  const added = on.filter((p) => !expected.includes(p));
   const all = checkout ? available(checkout) : null;
-  const off = all ? all.filter((p) => !expected.includes(p)) : null;
-  console.log(`Stripped core: ${expected.length}${all ? ` of ${all.length}` : ''} plugins on (${expected.join(', ')})${off ? `; off: ${off.join(', ')}` : ''}`);
+  const off = all ? all.filter((p) => !on.includes(p)) : null;
+  console.log(`Stripped core: ${on.length}${all ? ` of ${all.length}` : ''} plugins on (${expected.join(', ')}${added.length ? `; added by Barkpark: ${added.join(', ')}` : ''})${off ? `; off: ${off.join(', ')}` : ''}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
