@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { fixtureFolder } from './lib/fixture-folder.mjs';
 import { refuseSetupPrompts, signedInBoot, NO_CREDENTIALS } from './signed-in-capture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -26,7 +26,7 @@ test('the refused words are the ones the app writes', () => {
 });
 
 test('the start file runs the real sign-in service: Claude Code answers signed in, Codex signed out, a login is refused', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'signed-in-capture-'));
+  const dir = fixtureFolder('signed-in-capture-');
   try {
     const appDir = path.join(dir, 'app'), put = (file, text) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), text); };
     put('node_modules/electron/index.js', "const calls = {}; exports.app = new Proxy({}, { get: (_, name) => name === 'calls' ? calls : value => { calls[name] = value; } });");
