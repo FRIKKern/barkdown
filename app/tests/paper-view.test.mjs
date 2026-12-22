@@ -13,7 +13,7 @@ const { createPaperConnection } = require('../main/paper-connection');
 const { createDraftNotes } = require('../main/draft-notes');
 const { createAgentEdits } = require('../main/agent-edits');
 const { createStore } = require('../main/store');
-const { savedView } = require('../main/paper-view');
+const { savedView, send } = require('../main/paper-view');
 const a = 'a'.repeat(64), b = 'b'.repeat(64), c = 'c'.repeat(64);
 const ops = [{ op: 'remove-block', id: 'word' }];
 
@@ -32,7 +32,7 @@ function fixture(t, client = barkpark) {
       const verified = body.bpmlView === state.hash && body.ifRev === state.rev;
       state.rev++;
       state.hash = (verified && state.receipt) || state.afterSave || c;
-      return Response.json({ ok: true, rev: state.rev, bpmlView: verified ? state.receipt : null });
+      return Response.json({ ok: true, rev: state.rev, op_count: body.ops.length, bpmlView: verified ? state.receipt : null, ...state.answer });
     }
     if (pathname.endsWith('/source')) {
       pulls.push({ pathname, query: Object.fromEntries(searchParams), authenticated: options.headers.authorization === 'Bearer fixture' });
@@ -299,6 +299,42 @@ test('an agent guard read cannot silently replace the view behind its edit', asy
   assert.equal(f.posts[0].body.bpmlView, a);
   assert.equal(edit.view.bpmlView, c);
   assert.equal(edits.latest('bp:note', f.config).view, undefined, 'no view stored in the durable Undo receipt');
+});
+
+// JSON drops an undefined op_count, so that answer has no count at all.
+for (const [reason, answer] of Object.entries({
+  'no count': { op_count: undefined }, 'too few ops': { op_count: 1 }, 'no ops at a new revision': { op_count: 0 }, 'unchanged': { unchanged: true },
+})) test('an assistant edit is not saved when Barkpark answers with ' + reason, async t => {
+  const f = fixture(t);
+  f.state.blocks = [{ id: 'word', type: 'paragraph', content: [] }, { id: 'table', type: 'table', rows: [['A', 'B']] }];
+  const edits = createAgentEdits({ store: createStore(tempFolder('bd-count-edit-')), documents: {} });
+  const append = async () => edits.apply({ id: 'bp:note', mode: 'append', markdown: 'One\n\nTwo', baseRev: f.state.rev }, f.config);
+  const saved = await append();
+  f.state.blocks = [...f.state.blocks, ...f.posts[0].body.ops.map(op => op.block)];
+
+  f.state.answer = answer;
+  await assert.rejects(edits.undo('bp:note', saved.id, f.config), /not acknowledged|did not acknowledge/);
+  await assert.rejects(append(), /did not confirm|did not acknowledge/);
+  // One op here, so "too few" would be a correct count.
+  if (answer.op_count !== 1) await assert.rejects(edits.applyTable({ id: 'bp:note', blockId: 'table', baseRev: f.state.rev, cells: [{ row: 0, column: 0, text: 'C' }] }, f.config), /did not confirm|did not acknowledge/);
+  const latest = edits.latest('bp:note', f.config);
+  assert.equal(latest.id, saved.id, 'no receipt claims the unconfirmed edits');
+  assert.equal(latest.undone, undefined);
+});
+
+test('an ordinary save passes on that the count is missing and never invents one', async t => {
+  const f = fixture(t), paper = await f.read();
+  f.state.answer = { op_count: undefined };
+  const saved = await f.save(paper.binding);
+  assert.equal(saved.rev, 3);
+  assert.equal(saved.opCount, null);
+});
+
+test('a save needs every op counted; only a table edit that changed nothing may answer 0', async () => {
+  const answer = (op_count, rev) => send('note', [...ops, ...ops], 2, null, async () => ({ ok: true, rev, op_count }));
+  assert.equal((await answer(2, 3)).rev, 3);
+  assert.equal((await answer(0, 2)).rev, 2);
+  for (const [count, rev] of [[1, 3], [0, 3], [3, 3]]) await assert.rejects(answer(count, rev), { code: 'paper_save_unconfirmed' });
 });
 
 for (const [reason, body, type = 'application/json'] of [
