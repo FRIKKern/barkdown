@@ -28,6 +28,8 @@ await connectPaperFixture(page);
 await page.waitForFunction(() => window.__barkdown.state.barkparkDocs.length > 0, null, { timeout: 90000 });
 const open = async () => { await openFixturePaper(page, SLUG); await page.waitForSelector('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror', { timeout: 60000 }); await page.waitForFunction(() => (document.querySelector('.bw-paper-pane:not([hidden]) #meta')?.textContent || '').includes('Editing live'), null, { timeout: 30000 }); await page.waitForTimeout(500); };
 await open();
+// PROBE, never merge: every animation frame arrives 400 ms late, as on a stalled runner.
+await page.evaluate(() => { const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = cb => { setTimeout(() => raf(cb), 400); return 0; }; });
 
 const results = [];
 const row = async (name, fn) => { try { const r = await fn(); results.push({ name, pass: !!r.pass, ...r }); } catch (e) { results.push({ name, pass: false, error: e.message.slice(0, 240) }); } };
