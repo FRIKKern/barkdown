@@ -699,7 +699,7 @@ for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412,
       // A blind retry would succeed and destroy the unreviewed draft.
       if (posts.length > 1) {
         if (reapply && (posts[1].bpmlView !== 'b'.repeat(64) || posts[1].ifRev !== 2)) return Response.json({}, { status: 412 });
-        return Response.json({ rev: 3, bpmlView: 'c'.repeat(64) });
+        return Response.json({ rev: 3, op_count: posts[1].ops.length, bpmlView: 'c'.repeat(64) });
       }
       if (status === 409) return Response.json({ error: { code: 'halted', message: 'Keep some content below the heading.' } }, { status });
       if (status === 200) return new Response('<html>Login</html>', { headers: { 'content-type': 'text/html' } });
