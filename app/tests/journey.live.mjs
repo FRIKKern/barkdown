@@ -173,6 +173,37 @@ try {
   await quit(); await launch(first); await runtimeReady(); await dismissAll();
   assert.equal(await page.evaluate(() => window.__barkdown.state.profileId), desk, 'the profile is still selected');
   check('a clean quit and reopen keeps everything', await verify('after a clean restart'));
+  // PROOF BRANCH, never merged: is End late, or is its caret put back?
+  {
+    const watch = () => page.evaluate(() => {
+      const v = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor.view, log = window.__caretLog = [];
+      const at = () => { const d = getSelection(); return { dom: d.anchorOffset, state: v.state.selection.$head.parentOffset, t: Math.round(performance.now() * 10) / 10 }; };
+      if (v.__watched) return; v.__watched = true;
+      const push = what => window.__caretLog.push({ what, ...at() });
+      const update = v.updateState.bind(v);
+      v.updateState = next => { const why = new Error().stack.split('\n').slice(2, 7).map(l => l.trim().slice(0, 90)); push('update before'); update(next); push('update after'); window.__caretLog.at(-1).why = why; };
+      document.addEventListener('selectionchange', () => push('selectionchange'), true);
+      for (const type of ['mousedown', 'mouseup', 'keydown', 'keyup']) document.addEventListener(type, e => push(type + ' ' + (e.key || '')), true);
+    });
+    const tries = [];
+    const probe = async kind => {
+      await pane().locator('p').last().hover(); await watch();
+      await pane().locator('p').last().click(); await caretHeard(); await page.keyboard.press(LINE_END); await caretHeard();
+      const now = await caret(); await page.waitForTimeout(1500); const later = await caret();
+      const good = c => c.atEnd && c.editor?.atEnd;
+      tries.push({ kind, now: good(now), later: good(later), offsets: [now.offset, later.offset], log: good(now) ? undefined : await page.evaluate(() => window.__caretLog) });
+    };
+    for (let i = 0; i < 45; i++) {
+      await page.reload(); await page.waitForFunction(() => window.__barkdown?.state.loaded); await runtimeReady();
+      await pane().filter({ hasText: ledger.lines.at(-1) }).waitFor({ timeout: 60000 });
+      await probe('just opened'); await probe('open a while');
+    }
+    for (let i = 0; i < 150; i++) await probe('open a while');
+    const count = (kind, test) => tries.filter(t => t.kind === kind && test(t)).length;
+    for (const kind of ['just opened', 'open a while']) console.log(`CARET ${kind}: ${count(kind, () => true)} tries, ${count(kind, t => t.now)} at the end at once, ${count(kind, t => !t.now && t.later)} late, ${count(kind, t => !t.later)} never`);
+    for (const t of tries.filter(t => !t.now).slice(0, 6)) console.log('CARET MISS ' + JSON.stringify(t));
+    await quit(); process.exit(0);
+  }
   ledger.lines.push('Typed just before the power went.');
   await typeAtEnd(ledger.lines.at(-1));
   await kill(); await launch(first); await runtimeReady(); await dismissAll();
