@@ -139,6 +139,11 @@
       "commit": "3ecc85a905e174b31cf303b6c998a4c979d389c1",
       "reason": "Merge of main into the Keep fix: it joins two separate changes in app/main/main.js and the main README, and takes app/shared from main unchanged. No renderer or shared file changed, and nothing in the window changes.",
       "date": "2026-12-22"
+    },
+    {
+      "commit": "3065700774aa122203120d8259818088fb145352",
+      "reason": "A Keep refused before anything is sent gets a status, so the writer fence in app/main settles it. No renderer or shared file changed, and the text of the error toasts is the same.",
+      "date": "2026-12-22"
     }
   ]
 }

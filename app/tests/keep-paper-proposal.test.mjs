@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -9,6 +10,8 @@ const main = new URL('../main/main.js', import.meta.url);
 const require = createRequire(main);
 const { createDocuments } = require('./documents');
 const { createStore } = require('./store');
+const { controller } = require('./writer-admission');
+const realBarkpark = require('./barkpark');
 const { createPaperConnection } = require('./paper-connection');
 const { batch } = require('./paper-view');
 const blockOps = require('./paper-block-ops');
@@ -17,15 +20,16 @@ const source = fs.readFileSync(main, 'utf8');
 const start = source.indexOf("  handle('docs:resolvePaperProposal',");
 const end = source.indexOf("  handle('docs:exportMarkdown',", start);
 
-async function fixture(t, markdown, mode = 'replace_block') {
+async function fixture(t, markdown, mode = 'replace_block', viewOptions = {}) {
   const config = { enabled: true, writes: true, server: 'https://library.invalid' };
   const directory = tempFolder('bd-keep-');
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const documents = createDocuments(createStore(directory));
+  const store = createStore(directory), documents = createDocuments(store);
+  const unsettled = () => controller(store).inspect().pending;
   const proposal = documents.addPaperProposal('note', { mode, blockIndex: 1, markdown }, config);
   const pending = () => documents.paperProposals('note', config);
   const paperConnection = createPaperConnection({ config: () => config });
-  const view = { id: 'note', rev: 7, bpmlView: 'a'.repeat(64) };
+  const view = { id: 'note', rev: 7, bpmlView: 'a'.repeat(64), ...viewOptions };
   const paper = { id: 'note', rev: 7, blocks: [{ id: 'title' }, { id: 'body' }, { id: 'tail' }], view };
   let { binding } = await paperConnection.read(undefined, () => paper);
   let rev = paper.rev;
@@ -38,10 +42,11 @@ async function fixture(t, markdown, mode = 'replace_block') {
       return { rev: 8, opCount: ops.length };
     },
   };
+  // main.js runs every channel in noteMutationChannels as one admitted write, so the handler does here too.
   // Exercise the registered Keep handler without starting Electron (as in paper-view.test.mjs).
   let resolve;
   vm.runInNewContext(source.slice(start, end), {
-    handle: (_, fn) => { resolve = fn; }, require, documents, paperConnection, barkpark,
+    handle: (channel, fn) => { resolve = input => documents.writer.run(channel, () => fn(input)); }, require, documents, paperConnection, barkpark,
   });
   const reload = async () => {
     const read = await paperConnection.read(binding, () => barkpark.getPaper());
@@ -49,7 +54,7 @@ async function fixture(t, markdown, mode = 'replace_block') {
     rev = read.value.rev;
   };
   const keep = (accept = true) => resolve({ slug: 'note', proposalId: proposal.id, accept, rev, binding });
-  return { keep, pending, proposal, posts, barkpark, view, reload };
+  return { keep, pending, proposal, posts, barkpark, view, reload, config, unsettled };
 }
 
 function checkReplacement(ops, paragraphs) {
@@ -205,4 +210,53 @@ test('Keep an empty Markdown replacement preserves the target as a blank paragra
   const [{ ops }] = f.posts;
   assert.deepEqual(ops, [{ op: 'replace-block', id: 'body', block: { id: 'body', type: 'paragraph', content: [] } }]);
   assert.deepEqual(f.pending(), []);
+});
+
+// The writer fence settles an error that carries a status and keeps any other as a write that may have landed.
+const lostRead = () => { throw new TypeError('fetch failed'); };
+for (const [name, markdown, view, prepare, error] of [
+  ['a nested quote', '> > Nested quote', {}, () => {}, /nested blockquote/],
+  ['a nested list', '- one\n  - two', {}, () => {}, /nested/i],
+  ['unverified blocks', 'A', { mode: 'blocks', bpmlView: null }, () => {}, { code: 'bpml_unavailable' }],
+  ['a failed read of the Paper', 'A', {}, f => { f.barkpark.getPaper = lostRead; }, /fetch failed/],
+  ['writes turned off', 'A', {}, f => { f.config.writes = false; }, /writes are off/],
+]) {
+  test('Keep refused before sending leaves no unsettled write: ' + name, async t => {
+    const f = await fixture(t, markdown, 'replace_block', view);
+    prepare(f);
+    await assert.rejects(f.keep(), error);
+    assert.equal(f.posts.length, 0, 'nothing was sent');
+    assert.deepEqual(f.unsettled(), []);
+    assert.deepEqual(f.pending(), [f.proposal]);
+  });
+}
+
+test('a batch with an op this view cannot carry is refused before sending', () => {
+  const view = { id: 'note', rev: 7, bpmlView: 'a'.repeat(64), mode: 'blocks' };
+  assert.throws(() => batch('note', [{ op: 'set-title' }], 7, view), { code: 'paper_blocks_only', status: 409 });
+});
+
+test('a connection lost after Keep was sent stays an uncertain write', async t => {
+  const f = await fixture(t, 'A\n\nB\n\nC');
+  const received = [];
+  const server = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', chunk => { body += chunk; });
+    request.on('end', () => { received.push(JSON.parse(body)); response.destroy(); });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  f.barkpark.applyOps = (c, ...rest) => realBarkpark.applyOps({ ...c, server: 'http://127.0.0.1:' + server.address().port }, ...rest);
+  await assert.rejects(f.keep(), /fetch failed/);
+  assert.equal(received.length, 1);
+  assert.equal(received[0].ops.length, 3);
+  assert.deepEqual(f.unsettled().map(p => [p.operation, p.status]), [['docs:resolvePaperProposal', 'uncertain']]);
+  assert.deepEqual(f.pending(), [f.proposal]);
+});
+
+test('a receipt that does not confirm every op stays an uncertain write', async t => {
+  const f = await fixture(t, 'A\n\nB\n\nC');
+  f.barkpark.applyOps = async () => ({ rev: 8, opCount: 2 });
+  await assert.rejects(f.keep(), /did not confirm the complete change/);
+  assert.deepEqual(f.unsettled().map(p => p.status), ['uncertain']);
 });

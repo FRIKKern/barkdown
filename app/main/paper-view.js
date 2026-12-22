@@ -79,12 +79,13 @@ function unconfirmed() {
 const modeOf = view => view?.mode === 'blocks' ? { mode: 'blocks' } : {};
 const blockOps = new Set(['append-block', 'insert-after', 'move-block', 'patch-block', 'remove-block', 'replace-block']);
 
+// These refusals come before anything is sent. The 409 lets the writer fence settle them.
 function batch(id, ops, ifRev, view) {
   const bpmlView = match(view, id, ifRev);
   if (view?.mode === 'blocks') {
-    if (!bpmlView) throw Object.assign(new Error('Barkdown could not verify the current Paper blocks. Your edits were not saved. Keep your draft and reload the Paper before retrying.'), { code: 'bpml_unavailable' });
+    if (!bpmlView) throw Object.assign(new Error('Barkdown could not verify the current Paper blocks. Your edits were not saved. Keep your draft and reload the Paper before retrying.'), { code: 'bpml_unavailable', status: 409 });
     if (!Array.isArray(ops) || !ops.length || ops.some(op => !blockOps.has(op?.op))) {
-      throw Object.assign(new Error('This Paper view supports only block edits. Your changes were not saved.'), { code: 'paper_blocks_only' });
+      throw Object.assign(new Error('This Paper view supports only block edits. Your changes were not saved.'), { code: 'paper_blocks_only', status: 409 });
     }
   }
   return { ...(ifRev != null ? { ifRev } : {}), ...(bpmlView ? { bpmlView } : {}), ops };
