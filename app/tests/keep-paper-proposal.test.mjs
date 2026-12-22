@@ -11,6 +11,7 @@ const { createDocuments } = require('./documents');
 const { createStore } = require('./store');
 const { createPaperConnection } = require('./paper-connection');
 const { batch } = require('./paper-view');
+const blockOps = require('./paper-block-ops');
 const pd = require('../shared/portabledoc');
 const source = fs.readFileSync(main, 'utf8');
 const start = source.indexOf("  handle('docs:resolvePaperProposal',");
@@ -81,10 +82,24 @@ for (const count of [1, 2, 3, 6]) {
   });
 }
 
+test('the main-process builder turns 1, 2, 3 and 6 paragraphs into one chained op each', () => {
+  for (const count of [1, 2, 3, 6]) {
+    const paragraphs = ['A', 'B', 'C', 'D', 'E', 'F'].slice(0, count);
+    const parsed = pd.markdownToBlocks(paragraphs.join('\n\n'));
+    // Parsed Markdown has no IDs; Keep and direct edits set them first. Neither may shorten the chain.
+    for (const blocks of [parsed, parsed.map((block, i) => ({ ...block, id: 'given-' + i }))]) {
+      const ops = blockOps.replaceBlockOps('body', blocks);
+      checkReplacement(ops, paragraphs);
+      assert.equal(new Set(ops.map(op => op.block.id)).size, count);
+      if (blocks !== parsed) assert.deepEqual(ops.slice(1).map(op => op.block.id), blocks.slice(1).map(b => b.id));
+    }
+  }
+});
+
 test('Keep refuses a truncated batch before sending or removing the proposal', async t => {
   const f = await fixture(t, 'A\n\nB\n\nC');
-  const build = pd.replaceBlockOps;
-  t.mock.method(pd, 'replaceBlockOps', (...args) => build(...args).slice(0, 2));
+  const build = blockOps.replaceBlockOps;
+  t.mock.method(blockOps, 'replaceBlockOps', (...args) => build(...args).slice(0, 2));
   await assert.rejects(f.keep(), /Nothing was sent/);
   assert.equal(f.posts.length, 0);
   assert.deepEqual(f.pending(), [f.proposal]);

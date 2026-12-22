@@ -858,7 +858,8 @@ function registerIpc() {
     return paperConnection.write(binding, (c, view) => documents.keepPaperProposal(slug, proposalId, c, async proposal => {
       const current = c.viaCli ? await barkpark.cliGetPaper(slug, c.cliRouting) : await barkpark.getPaper(c, slug);
       if (rev != null && current.rev !== rev) return { conflict: true, rev: current.rev };
-      const { markdownToBlocks, appendOps, replaceBlockOps, replaceAllOps } = require('../shared/portabledoc');
+      const { markdownToBlocks } = require('../shared/portabledoc');
+      const { appendOps, replaceBlockOps, replaceAllOps } = require('./paper-block-ops');
       const blocks = current.blocks || [];
       // A lost reply can leave an already committed proposal pending. Retrying
       // must reuse the inserted IDs so Barkpark rejects a second copy.

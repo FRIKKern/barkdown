@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const barkpark = require('./barkpark');
 const { markdownToDoc } = require('../shared/markdown');
-const { markdownToBlocks, replaceBlockOps } = require('../shared/portabledoc');
+const { markdownToBlocks } = require('../shared/portabledoc');
+const { replaceBlockOps } = require('./paper-block-ops');
 
 function createAgentEdits({ store, documents, retiredLegacyWrites = false }) {
 const writer = documents.writer || require('./writer-admission').writerForStore(store);
