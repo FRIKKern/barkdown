@@ -24,9 +24,9 @@ async function request(config, method, route, body, { maxBytes, viewHeaders = fa
     signal: AbortSignal.timeout(viewHeaders ? 4000 : 20000),
   });
   if (response.ok && !response.redirected) onHeaders?.(response.headers);
-  if (viewHeaders) {
+  if (viewHeaders && response.ok) {
     await response.body?.cancel();
-    return response.status === 200 ? response.headers : null;
+    return response.headers;
   }
   if (requireJson && response.ok && !paperView.jsonResponse(response)) {
     await response.body?.cancel();
@@ -51,6 +51,11 @@ async function request(config, method, route, body, { maxBytes, viewHeaders = fa
     const error = new Error(data?.error?.message || data?.message || `${response.status} ${response.statusText}`);
     error.status = response.status;
     error.code = data?.error?.code || data?.code;
+    const details = data?.error?.details;
+    if (response.status === 412) {
+      error.revisionMismatch = Number.isSafeInteger(details?.expected) && Number.isSafeInteger(details?.actual) &&
+        details.expected !== details.actual;
+    }
     throw error;
   }
   return data;
@@ -140,18 +145,14 @@ async function listAllPapers(config) {
 function samePaperRow(paper, other) {
   return typeof paper.revision === 'string' && paper.revision.length > 0 &&
     other?.id === paper.id && other.rev === paper.rev && other.revision === paper.revision &&
-    require('node:util').isDeepStrictEqual(other.blocks, paper.blocks);
+    (paper.blocks || other.html === paper.html) && require('node:util').isDeepStrictEqual(other.blocks, paper.blocks);
 }
 
 async function scopedPaper(config, id) {
   const server = config.server + '/w/' + config.workspace + '/p/' + config.project;
-  try {
-    let direct = false;
-    const scoped = await readPaperJson({ ...config, server }, id, () => { direct = true; });
-    return direct ? scoped : null;
-  } catch {
-    return null;
-  }
+  let direct = false;
+  const scoped = await readPaperJson({ ...config, server }, id, () => { direct = true; });
+  return direct ? scoped : null;
 }
 
 // Non-default workspaces can have an unresolved :project_slug in the
@@ -159,16 +160,16 @@ async function scopedPaper(config, id) {
 // same server for its projects and verify the exact row before using one.
 async function resolveProject(config, workspace, initial) {
   if (!initial.revision || typeof initial.revision !== 'string') return null;
-  try {
-    const list = await request(config, 'GET', '/api/workspaces/' + workspace + '/projects');
-    if (list?.workspace?.slug !== workspace || !Array.isArray(list.projects) || list.projects.length !== 1) return null;
-    const project = list.projects[0]?.slug;
-    if (!paperView.scoped({ workspace, project }) || (config.project && config.project !== project)) return null;
-    if (samePaperRow(initial, await scopedPaper({ ...config, workspace, project }, initial.id))) return project;
-  } catch {
-    // Discovery is optional. Keep the original read available for review.
-  }
-  return null;
+  const list = await request(config, 'GET', '/api/workspaces/' + workspace + '/projects');
+  if (list?.workspace?.slug !== workspace || !Array.isArray(list.projects) || list.projects.length !== 1) return null;
+  const project = list.projects[0]?.slug;
+  if (!paperView.scoped({ workspace, project }) || (config.project && config.project !== project)) return null;
+  return samePaperRow(initial, await scopedPaper({ ...config, workspace, project }, initial.id)) ? project : null;
+}
+
+// Keep the flat read available, but discard its proof if project verification failed.
+function unverifiedPaper(paper, id, error) {
+  return { ...paper, view: { id, rev: paper.rev, bpmlView: null, ...paperView.failedRead(id, error.status) } };
 }
 
 async function getPaper(config, id) {
@@ -189,15 +190,30 @@ async function getPaper(config, id) {
     });
     if (unresolved && initial.id === id) {
       captured.workspace = unresolved;
-      captured.project = await resolveProject(captured, unresolved, initial);
+      try { captured.project = await resolveProject(captured, unresolved, initial); }
+      catch (error) { return unverifiedPaper(initial, id, error); }
       verifiedRow = initial;
     }
     if (!paperView.scoped(captured)) return { ...initial, view: { id, rev: initial.rev, bpmlView: null } };
     // Read the displayed JSON after the pull, as on a known connection.
   }
-  const paper = await paperView.read(id, () => paperView.pull(request, captured, id), () => readPaperJson(captured, id));
-  if (paper.view.bpmlView && !samePaperRow(paper, verifiedRow ?? await scopedPaper(captured, id))) {
-    paper.view.bpmlView = null;
+  const paper = await paperView.read(id, () => paperView.pull(request, captured, id),
+    doc => doc ? paperFromDocument(doc) : readPaperJson(captured, id));
+  if (paper.view.mode === 'blocks' && paper.view.bpmlView) {
+    // /ops is flat. Check its identity, but never display a privileged flat
+    // row's blocks in place of the scoped response's redacted blocks.
+    const flat = verifiedRow ?? await readPaperJson(captured, id);
+    if (flat.id === id && ((flat.rev ?? 0) !== paper.rev || flat.revision !== paper.revision)) {
+      throw Object.assign(new Error('This Paper changed while it was opening. Reopen it to see the latest revision.'), { code: 'precondition_failed' });
+    }
+    if (!paper.revision || flat.id !== id) {
+      throw Object.assign(new Error('The selected library returned a different Paper. Reopen the Paper before editing.'), { code: 'paper_connection_changed' });
+    }
+  } else if (paper.view.bpmlView) {
+    let scoped;
+    try { scoped = verifiedRow ?? await scopedPaper(captured, id); }
+    catch (error) { return unverifiedPaper(paper, id, error); }
+    if (!samePaperRow(paper, scoped)) paper.view.bpmlView = null;
   }
   if (paperView.scoped(captured)) paper.view.scope = { workspace: captured.workspace, project: captured.project };
   return paper;
@@ -206,7 +222,10 @@ async function getPaper(config, id) {
 async function readPaperJson(config, id, onHeaders) {
   const { dataset } = normalise(config);
   const doc = unwrap(await request(config, 'GET', `/v1/data/doc/${encodeURIComponent(dataset)}/paper/${encodeURIComponent(id)}?perspective=raw`, undefined, { onHeaders }));
-  const paper = doc?.document || doc;
+  return paperFromDocument(doc?.document || doc);
+}
+
+function paperFromDocument(paper) {
   const view = markdownView(paper.blocks);
   return { ...paperToSummary(paper), raw: paper, ...view, html: paper.body_html || null, blocks: paper.blocks || null, revision: paper._rev, rev: paper.rev ?? null, description: paper.description || '' };
 }
@@ -243,13 +262,20 @@ async function applyOps(config, slug, ops, ifRev, view) {
   const next = await paperView.savedView(slug, result, async () => {
     // A proof-free save must not reintroduce an unverified project's view.
     if (!captured.token || !paperView.scoped(captured)) return null;
-    try { return (await getPaper(captured, slug)).view; } catch { return null; }
-  });
+    return (await getPaper(captured, slug)).view;
+  }, view);
   if (paperView.scoped(captured)) next.scope = { workspace: captured.workspace, project: captured.project };
   return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length,
     view: next };
 }
-async function publish(config, payload) { return request(config, 'POST', '/v1/plugins/bulldocs/papers', payload); }
+// Fixture seeding is create-only. Never upsert blocks into a taken slug.
+async function publish(config, payload) {
+  const papers = '/v1/plugins/bulldocs/papers';
+  if (Array.isArray(payload.blocks)) return request(config, 'POST', papers + '/' + encodeURIComponent(payload.slug) + '/create', payload);
+  if (payload.bpml != null || payload.body_html != null) throw new Error('Publish requires native blocks for a new Paper.');
+  // Keep the legacy slug-only transport probe free of document content.
+  return request(config, 'POST', papers, { slug: payload.slug });
+}
 
 async function propose(config, slug, proposal) {
   return request(config, 'POST', `/v1/plugins/bulldocs/papers/${encodeURIComponent(slug)}/proposals`, proposal);
@@ -337,7 +363,7 @@ function cli(args, input, paperDir) {
       if (settled) return; settled = true; clearTimeout(timer);
       let data = null;
       for (const text of [stdout, stderr]) { if (data) break; try { const parsed = JSON.parse(String(text || '').trim()); if (parsed && typeof parsed === 'object') data = parsed; } catch {} }
-      if (data && data.ok === false && data.error) { const e = new Error(data.error.message || 'The CLI call failed'); e.code = data.error.code; if (!e.code && /ifRev did not match|precondition/i.test(e.message)) e.code = 'precondition_failed'; e.status = e.code === 'precondition_failed' ? 412 : undefined; return reject(e); }
+      if (data && data.ok === false && data.error) { const e = new Error(data.error.message || 'The CLI call failed'); e.code = data.error.code; if (!e.code && /ifRev did not match|precondition/i.test(e.message)) e.code = 'precondition_failed'; e.status = e.code === 'precondition_failed' ? 412 : data.error.status; return reject(e); }
       if (error) { const e = new Error((stderr || stdout || error.message).trim().slice(0, 500)); if (/ifRev did not match|precondition_failed/i.test(e.message)) { e.code = 'precondition_failed'; e.status = 412; } return reject(e); }
       resolve(data ?? { raw: stdout });
     };
@@ -379,6 +405,18 @@ async function cliListAllPapers(config) {
   return catalogSummaries(documents);
 }
 
+// renderPaperAPIErr prints "code (status): message". Native pulls use
+// PaperAPIErr.Error, which may only include the code. Ignore prose and hints.
+function pullStatus(error) {
+  if (Number.isInteger(error.status)) return error.status;
+  const text = error.message.replace(/^(?:bp: )?paper pull \S+(?: --blocks)?: /, '');
+  const status = /^[\w-]+ \(([45]\d\d)\)(?=:|$)/.exec(text);
+  if (status) return Number(status[1]);
+  const code = error.code || text.split(':', 1)[0];
+  if (code === 'not_found') return 404;
+  return /^http_[45]\d\d$/.test(code) ? Number(code.slice(5)) : undefined;
+}
+
 // The CLI owns the credential. Its pull records x-bpml-view and x-paper-rev
 // in state.json, not stdout. Never overwrite the user's working copy. The
 // development document channel is read-only and cannot issue a patch.
@@ -391,23 +429,46 @@ async function cliPull(id, routing) {
   try {
     dir = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'barkdown-view-'));
     const result = await cli([...routing, 'paper', 'pull', id], undefined, dir);
-    if (result.ok !== true || result.slug !== id) return null;
+    if (result.ok !== true || result.slug !== id) return paperView.failedRead(id);
     const state = JSON.parse(await fs.readFile(path.join(dir, 'state.json'), 'utf8'));
     const anchor = state.papers?.[id];
-    if (!anchor || anchor.rev !== result.rev || anchor.server?.replace(/\/+$/, '') !== routing[1]) return null;
+    if (!anchor || anchor.rev !== result.rev || anchor.server?.replace(/\/+$/, '') !== routing[1]) return paperView.failedRead(id);
     return { id, rev: anchor.rev, bpmlView: anchor.view };
-  } catch {
-    return null; // Older CLIs can still open Papers.
+  } catch (error) {
+    const status = pullStatus(error);
+    // An older CLI can print usage after the diagnostic. Both the client
+    // and the CLI may prefix a missing revision with the pull command.
+    if (status == null) {
+      const message = error.message.split(/\r?\n/, 1)[0].replace(/^bp: /, '');
+      const prefix = 'paper pull ' + id + ': ';
+      const missing = 'server sent no x-paper-rev anchor';
+      if (message === 'unknown command "paper" "pull"' ||
+          [missing, prefix + missing, prefix + prefix + missing].includes(message)) return null;
+    }
+    if (status === 422 || (status == null && /bpml_unprintable|bpml_unshown/.test(error.code || error.message))) {
+      try {
+        const result = await cli([...routing, 'paper', 'pull', id, '--blocks']);
+        return paperView.nativeView(id, result.ok === true && result.slug === id ? result.document : null,
+          result.rev, result.bpmlView);
+      } catch (nativeError) {
+        // The installed CLI reports a missing anchor or unsupported flag
+        // without an HTTP status. Do not confuse either with a timeout.
+        const nativeStatus = pullStatus(nativeError);
+        if (nativeStatus == null && /no matching block read and fingerprint|paper pull: exactly one <slug>|unknown flag.*--blocks/i.test(nativeError.message)) return null;
+        return paperView.failedRead(id, nativeStatus);
+      }
+    }
+    return paperView.failedRead(id, status);
   } finally {
     if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
   }
 }
 
 async function cliGetPaper(id, routing = []) {
-  return paperView.read(id, () => cliPull(id, routing), async () => {
+  return paperView.read(id, () => cliPull(id, routing), async doc => {
+    if (doc) return paperFromDocument(doc);
     const data = unwrap(await cli([...routing, 'doc', 'get', 'paper', id, '--perspective', 'raw']));
-    const paper = data?.document || data;
-    return { ...paperToSummary(paper), raw: paper, ...markdownView(paper.blocks), html: paper.body_html || null, blocks: paper.blocks || null, revision: paper._rev, rev: paper.rev ?? null, description: paper.description || '' };
+    return paperFromDocument(data?.document || data);
   });
 }
 
@@ -417,9 +478,8 @@ async function cliApplyOps(slug, ops, ifRev, routing = [], view) {
   const result = await paperView.send(slug, ops, ifRev, view, body =>
     cli([...routing, 'bulldocs', 'patch', slug, '--file', '-', '--yes'], body));
   return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length,
-    view: await paperView.savedView(slug, result, () => cliPull(slug, routing)) };
+    view: await paperView.savedView(slug, result, () => cliPull(slug, routing), view) };
 }
-async function cliPublish(payload, routing = []) { return cli([...routing, 'bulldocs', 'publish', payload.slug, '--file', '-', '--yes'], payload); }
 async function cliPatchTitle() {
   // Generic doc patch creates a draft twin; it does not rename the published
   // Paper. The audited Paper ops API has no guarded title operation. Refuse
@@ -437,4 +497,4 @@ async function cliSearch(query, limit = 20, routing = []) {
 async function cliBacklinks(id, routing = []) { try { return envelopeDocs(await cli([...routing, 'doc', 'backlinks', id])).map(paperToSummary); } catch { return []; } }
 async function cliHistory(id, routing = []) { try { return envelopeDocs(await cli([...routing, 'doc', 'history', 'paper', id])).map(rev => ({ rev: rev._rev || rev.rev, at: rev._createdAt || rev.at, actor: rev.actor || rev.author || 'barkpark', summary: rev.summary || rev.message || '' })); } catch { return []; } }
 
-module.exports = { request, paperToSummary, cli, cliSpawn, cliScope, uploadMedia, test, listPapers, listAllPapers, getPaper, search, backlinks, related, history, applyOps, publish, propose, importFromCli, cliListPapers, cliListAllPapers, cliGetPaper, cliSearch, cliBacklinks, cliHistory, cliApplyOps, cliPublish, cliPatchTitle, blocksToMarkdown, markdownView, readablePaper, htmlToText };
+module.exports = { request, paperToSummary, cli, cliSpawn, cliScope, uploadMedia, test, listPapers, listAllPapers, getPaper, search, backlinks, related, history, applyOps, publish, propose, importFromCli, cliListPapers, cliListAllPapers, cliGetPaper, cliSearch, cliBacklinks, cliHistory, cliApplyOps, cliPatchTitle, blocksToMarkdown, markdownView, readablePaper, htmlToText };

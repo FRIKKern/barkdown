@@ -83,7 +83,10 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
       const samePaper = !rebind && prior?.view.id === value.id;
       const review = samePaper && !conflict && prior.view.rev === value.rev &&
         (prior.review || (prior.blocksKey && prior.blocksKey !== blocksKey));
-      remember(handle, { view: value.view, blocksKey, review, warned: samePaper && prior.warned });
+      // A rendered HTML cache is never permission to append a second copy
+      // of existing blocks, including the legacy body.blocks shape.
+      const htmlOnly = Boolean(value.html && !value.blocks && !Array.isArray(value.raw?.body?.blocks));
+      remember(handle, { view: value.view, blocksKey, htmlOnly, review, warned: samePaper && prior.warned });
       // The host adopts handle on Load server version. Re-apply instead
       // retains the draft's handle and submits the reviewed server rev.
       // Pin just that conflict read, never a subsequent background read.
@@ -99,6 +102,20 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
     // while an acknowledged operation is in flight.
     return operation(bound.config, views.get(binding)?.view);
   }
+  async function convertHtml({ binding, slug, blocks }, operation) {
+    return write(binding, (c, view) => {
+      const entry = views.get(binding);
+      // HTML-only Papers currently return bpml_unavailable. Never obtain a
+      // newer proof at click time for the HTML the user already reviewed.
+      if (!entry?.htmlOnly || entry.review || entry.conflict || !paperView.match(view, slug, view?.rev)) {
+        throw Object.assign(new Error('Cannot convert this HTML without a matching Paper view fingerprint. The original is unchanged.'), { code: 'bpml_unavailable' });
+      }
+      if (!Array.isArray(blocks) || !blocks.length) throw new Error('The HTML produced no blocks to save.');
+      // A double click or lost response must not append the same blocks twice.
+      entry.htmlOnly = false;
+      return operation(c, blocks.map(block => ({ op: 'append-block', block })), view);
+    });
+  }
   async function save({ binding, slug, ifRev }, operation) {
     return write(binding, async (c, view) => {
       const entry = views.get(binding);
@@ -110,8 +127,9 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
         } else if (entry?.review && view.id === slug) {
           throw Object.assign(new Error('Visible blocks changed. Review the current Paper before editing again.'), { code: 'precondition_failed' });
         }
-        if (!paperView.match(view, slug, ifRev) && !entry?.warned) {
-          notify('No view fingerprint is available. The server may reject changes to existing blocks.');
+        if (view?.mode !== 'blocks' && !paperView.match(view, slug, ifRev) && !entry?.warned) {
+          const advice = c.viaCli ? ' Check that the CLI and server support Paper fingerprints.' : '';
+          notify('No view fingerprint is available. The server may reject changes to existing blocks.' + advice);
           if (entry) entry.warned = true;
         }
         const result = await operation(c, view);
@@ -128,6 +146,6 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
       }
     });
   }
-  return { currentIdentity, read, write, save };
+  return { currentIdentity, read, write, save, convertHtml };
 }
 module.exports = { createPaperConnection };

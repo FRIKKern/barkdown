@@ -25,7 +25,7 @@ export function ensureTags(tags = DEFAULT_TAGS) {
 
 // publishFixture({ slug, title, description, blocks, tags? }) → the publish result. `title` and
 // `description` are required and must be the fixture's own words (the wall's title-token score).
-export function publishFixture({ slug, title, description, blocks, tags }) {
+export function publishFixture({ slug, title, description, blocks, tags }, proof = {}) {
   if (!slug || !title || !description) throw new Error('publishFixture needs slug, title and description');
   ensureTags();
   const weighted = tags || [
@@ -33,7 +33,7 @@ export function publishFixture({ slug, title, description, blocks, tags }) {
     { tag: 'scratch', strength: 40, rationale: 'disposable test fixture, rewritten on every run' },
   ];
   try {
-    return runOwned(['bulldocs', 'publish', slug, '--file', '-', '--yes'], { slug, title, description, tags: weighted, blocks });
+    return runOwned(['bulldocs', 'publish', slug, '--file', '-', '--yes'], { slug, title, description, tags: weighted, blocks, ...proof });
   } catch (e) {
     const out = (e.stdout || e.message || '').toString();
     let hint = '';
@@ -41,6 +41,61 @@ export function publishFixture({ slug, title, description, blocks, tags }) {
     else if (/label_spine|unknown_tag/.test(out)) hint = ' — the publish wall wants a description and registered tags (see tests/lib/paper-fixture.mjs)';
     throw new Error(`publish of ${slug} refused${hint}:\n${out.slice(0, 600)}`);
   }
+}
+
+// Row 9 shares a scratch slug with an earlier suite. Only reset the exact
+// published row on this run's server. The runner pins default/default.
+export async function readFixturePaper(slug, mode = 'blocks') {
+  const own = ownedServer();
+  if (!own) throw new Error('No owned Paper fixture server');
+  const path = '/w/default/p/default/v1/data/doc/' + encodeURIComponent(own.dataset) + '/paper/' + encodeURIComponent(slug);
+  const response = await fetch(own.server + path + '?perspective=raw&bpmlView=' + mode, {
+    headers: { authorization: 'Bearer ' + own.token }, redirect: 'error', signal: AbortSignal.timeout(15000),
+  });
+  if (mode === 'blocks' && [400, 404, 405].includes(response.status)) return null;
+  if (!response.ok) throw new Error('Paper fixture read failed with HTTP ' + response.status);
+  const data = await response.json();
+  const doc = data.result ?? data;
+  const rev = response.headers.get('x-paper-rev'), view = response.headers.get('x-bpml-view');
+  if (doc._id !== slug || doc._draft || !Array.isArray(doc.blocks) || !Number.isSafeInteger(doc.rev) ||
+      ((rev !== null || view !== null) && (String(doc.rev) !== rev || !/^[a-f0-9]{64}$/.test(view)))) {
+    throw new Error('Paper fixture row or fingerprint mismatch');
+  }
+  return { rev: doc.rev, blocks: doc.blocks, bpmlView: view };
+}
+
+export function patchFixture(slug, { rev, bpmlView }, ops) {
+  return runOwned(['bulldocs', 'patch', slug, '--file', '-', '--yes'], {
+    ifRev: rev, ...(bpmlView ? { bpmlView } : {}), ops,
+  });
+}
+
+export async function resetPaperFixture(fixture) {
+  const { slug, blocks } = fixture;
+  let row = await readFixturePaper(slug);
+  if (!row) return publishFixture(fixture);
+
+  // Empty and title-only Papers have no proof until the first content.
+  // Append first, then read the new row before removing any existing block.
+  if (!row.bpmlView && row.blocks.every((b, i) => b.locked || ['title', 'featured'].includes(b.role) ||
+      (i === 0 && b.type === 'heading') || (b.type === 'paragraph' && !/[\p{L}\p{N}\p{S}]/u.test(b.text || b.content?.map(t => t.value).join('') || '')))) {
+    const added = patchFixture(slug, row, [{ op: 'append-block', block: blocks.find(b => b.type === 'paragraph') || para('Preparing the editor fixture') }]);
+    row = await readFixturePaper(slug);
+    if (!row || row.rev !== added.rev) throw new Error('Paper changed during fixture preparation');
+  }
+  if (!row.bpmlView) return publishFixture(fixture); // Older server.
+  const ops = row.blocks.map(({ id }) => {
+    if (!id) throw new Error('Cannot reset a fixture block without an id');
+    return { op: 'remove-block', id };
+  });
+  for (const block of blocks) ops.push({ op: 'append-block', block });
+  const saved = patchFixture(slug, row, ops);
+
+  // A native proof covers only blocks. Restore title and labels with the
+  // printable view of exactly the revision just saved, preserving block ids.
+  const printed = await readFixturePaper(slug, 'true');
+  if (!printed?.bpmlView || printed.rev !== saved.rev) throw new Error('No matching printable fixture receipt');
+  return publishFixture({ ...fixture, blocks: printed.blocks }, { ifRev: printed.rev, bpmlView: printed.bpmlView });
 }
 
 // The paper as the server holds it (raw perspective).

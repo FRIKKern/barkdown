@@ -28,6 +28,7 @@ function fixture(t, client = barkpark) {
     if (options.method === 'POST') {
       const body = JSON.parse(options.body);
       posts.push({ pathname, body });
+      if (state.refuse) return Response.json({ error: { code: 'precondition_failed', message: state.message, details: state.details } }, { status: 412 });
       const verified = body.bpmlView === state.hash && body.ifRev === state.rev;
       state.rev++;
       state.hash = (verified && state.receipt) || state.afterSave || c;
@@ -44,21 +45,29 @@ function fixture(t, client = barkpark) {
         'x-paper-rev': String(state.sourceRev ?? state.rev), ...(state.hash ? { 'x-bpml-view': state.hash } : {}),
       } });
     }
-    return Response.json({ result: { _id: id, _type: 'paper', _rev: 'unrelated', _draft: id.startsWith('drafts.'),
-      _publishedId: id.replace(/^drafts\./, ''), rev: state.rev, blocks: [{ id: state.blockId || 'word', type: 'paragraph', content: [] }] } }, { headers: state.link ? { link: state.link } : {} });
+    if (searchParams.get('bpmlView') === 'blocks' && state.native) {
+      if (state.nativeError instanceof Error) throw state.nativeError;
+      if (state.nativeError) return Response.json({}, { status: state.nativeError });
+      const headers = { 'x-paper-rev': String(state.nativeRev ?? state.rev), 'x-bpml-view': state.hash };
+      return Response.json({ result: { _id: id, _type: 'paper', _rev: 'unrelated', rev: state.rev,
+        _draft: id.startsWith('drafts.'), _publishedId: id.replace(/^drafts\./, ''), blocks: state.native } }, { headers });
+    }
+    if (state.flatError) throw new Error('Read interrupted');
+    return Response.json({ result: { _id: id, _type: 'paper', _rev: state.flatRev ?? 'unrelated', _draft: id.startsWith('drafts.'),
+      _publishedId: id.replace(/^drafts\./, ''), rev: state.rev, ...(state.html ? { body_html: state.html, body: state.nested } : { blocks: state.blocks ?? [{ id: state.blockId || 'word', type: 'paragraph', content: [] }] }) } }, { headers: state.link ? { link: state.link } : {} });
   });
   // Exercise the actual IPC registrations without starting Electron.
   const source = fs.readFileSync(new URL('../main/main.js', import.meta.url), 'utf8');
   const handlers = {};
   const start = source.indexOf("  handle('barkpark:get',");
-  const end = source.indexOf("  handle('barkpark:uploadMedia',", start);
+  const end = source.indexOf("  handle('barkpark:patchTitle',", start);
   vm.runInNewContext(source.slice(start, end), {
     handle: (name, fn) => { handlers[name] = fn; }, input: value => value, profileService: null, paperOrigin: () => ({ kind: 'cloud' }),
     paperConnection: connection, paperNavigation: { identify: () => 'owner' }, barkpark: client,
   });
   const read = (id = 'note', binding) => handlers['barkpark:get']({ id, binding });
   const save = (binding, ifRev = state.rev, slug = 'note') => handlers['barkpark:applyOps']({ binding, slug, ifRev, ops });
-  return { config, state, notices, posts, pulls, read, save, connection };
+  return { config, state, notices, posts, pulls, read, save, connection, apply: handlers['barkpark:applyOps'], convert: handlers['barkpark:publish'] };
 }
 
 test('same-rev reread replaces the hash, server still gets the same batch plus bpmlView', async t => {
@@ -103,7 +112,7 @@ test('a parallel read cannot lend its view to another tab, document, revision or
 
 for (const [reason, patch] of Object.entries({
   missing: { hash: null }, malformed: { hash: 'A'.repeat(64) }, stale: { sourceRev: '1' },
-  unavailable: { offline: true }, refused: { status: 422 }, unsupported: { status: 404 },
+  refused: { status: 422 }, unsupported: { status: 404 },
 })) test(reason + ' view does not inherit a prior hash, sends the original batch and warns', async t => {
   const f = fixture(t), first = await f.read();
   Object.assign(f.state, patch);
@@ -167,6 +176,120 @@ test('the exact managed draft binds its own revision zero and refreshes after sa
   assert.deepEqual(f.pulls.map(p => p.pathname), ['/w/one/p/notes/papers/drafts.note/source', '/w/one/p/notes/papers/drafts.note/source']);
 });
 
+test('an empty Paper without a fingerprint accepts its first paragraph and warns once', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 422, blocks: [] });
+  const paper = await f.read();
+  assert.deepEqual(paper.blocks, []);
+  const ops = [{ op: 'append-block', block: { id: 'first', type: 'paragraph', text: 'First line' } }];
+  const result = await f.apply({ binding: paper.binding, slug: paper.id, ifRev: paper.rev, ops });
+  assert.equal(result.rev, 3);
+  assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, ops }]);
+  assert.equal(f.notices.length, 1);
+  assert.match(f.notices[0], /fingerprint/i);
+});
+
+test('native managed draft takes the exact image and revision zero from the scoped read', async t => {
+  const f = fixture(t);
+  const image = { id: 'pic', type: 'image', src: 'https://example.org/a.png' };
+  Object.assign(f.state, { status: 422, native: [image], rev: 0, receipt: b });
+  const service = createDraftNotes({ config: f.config, store: createStore(tempFolder('bd-native-')),
+    profileId: crypto.randomUUID(), paperOwner: '1'.repeat(64), assertOwned() {} });
+  const doc = await service.read('drafts.note');
+  assert.deepEqual(doc.blocks, [image]);
+  const ops = [{ op: 'replace-block', id: 'pic', block: { ...image, alt: 'Draft only' } }];
+  const saved = await service.apply(doc.id, ops, doc.rev, doc.view);
+  assert.deepEqual(f.posts, [{ pathname: '/v1/plugins/bulldocs/papers/drafts.note/ops', body: { ifRev: 0, bpmlView: a, ops } }]);
+  assert.equal(saved.view.bpmlView, b);
+  assert.equal(saved.view.mode, 'blocks');
+});
+
+const unavailable = { code: 'bpml_unavailable', message: /not saved.*draft/i };
+for (const failure of [new DOMException('Timeout', 'TimeoutError'), new TypeError('Offline'), 503, 408, 429]) {
+  test('transient native read failure stops before dispatch: ' + failure, async t => {
+    const f = fixture(t);
+    Object.assign(f.state, { status: 422, native: [], nativeError: failure });
+    const paper = await f.read();
+    await assert.rejects(f.save(paper.binding), unavailable);
+    assert.deepEqual(f.posts, []);
+    assert.deepEqual(f.notices, []);
+  });
+}
+
+test('an interrupted source reread cannot authorize an edit or reuse the earlier proof', async t => {
+  const f = fixture(t), old = await f.read();
+  f.state.offline = true;
+  const paper = await f.read('note', old.binding);
+  await assert.rejects(f.save(paper.binding), unavailable);
+  assert.deepEqual(f.posts, []);
+});
+
+for (const status of [401, 403, 409, 423, 425]) test('native refusal ' + status + ' cannot authorize a legacy save', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 422, native: [], nativeError: status });
+  await assert.rejects(f.save((await f.read()).binding), unavailable);
+  assert.deepEqual(f.posts, []);
+});
+
+for (const status of [400, 404, 405]) test('older native route ' + status + ' still warns and sends the original edit', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 422, native: [], nativeError: status });
+  const paper = await f.read();
+  await f.save(paper.binding);
+  assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, ops }]);
+  assert.equal(f.notices.length, 1);
+});
+
+for (const failure of [{ nativeError: 502 }, { flatError: true }, { offline: true }, { status: 503 }]) {
+  test('a null receipt followed by a failed read stops only the queued edit: ' + JSON.stringify(failure), async t => {
+    const f = fixture(t);
+    Object.assign(f.state, { status: 422, native: [], receipt: null });
+    const paper = await f.read();
+    Object.assign(f.state, failure);
+    const saved = await f.save(paper.binding);
+    assert.equal(saved.rev, 3);
+    await assert.rejects(f.save(paper.binding, 3), unavailable);
+    assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, bpmlView: a, ops }]);
+  });
+}
+
+test('a concurrent opaque revision change at equal integer rev asks to reopen the Paper', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 422, native: [], flatRev: 'next' });
+  await assert.rejects(f.read(), { code: 'precondition_failed', message: /changed while.*opening/i });
+});
+
+test('legacy 412 revision mismatch is distinct from an unverified block edit', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 404, refuse: true, details: { expected: 2, actual: 3 } });
+  const paper = await f.read();
+  await assert.rejects(f.save(paper.binding), { code: 'precondition_failed', message: /revision.*changed/i });
+  delete f.state.details;
+  const other = await f.read();
+  await assert.rejects(f.save(other.binding), { code: 'precondition_failed', message: /could not verify/i });
+});
+
+test('legacy 412 without details still reports an explicit ifRev mismatch', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 404, refuse: true, message: 'ifRev did not match' });
+  await assert.rejects(f.save((await f.read()).binding), { code: 'precondition_failed', message: /revision changed/i });
+});
+
+test('fingerprints in 412 details are not integer Paper revisions', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 404, refuse: true, details: { expected: a, actual: b } });
+  await assert.rejects(f.save((await f.read()).binding), { code: 'precondition_failed', message: /could not verify/i });
+});
+
+test('a mismatched native revision stops locally without a server warning', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 422, native: [], nativeRev: 1 });
+  const paper = await f.read();
+  await assert.rejects(f.save(paper.binding), { code: 'bpml_unavailable', message: /not saved/i });
+  assert.deepEqual(f.posts, []);
+  assert.deepEqual(f.notices, []);
+});
+
 test('an agent guard read cannot silently replace the view behind its edit', async t => {
   const f = fixture(t);
   const first = await barkpark.getPaper(f.config, 'note');
@@ -222,18 +345,29 @@ function cliFixture(t) {
       let response = scope;
       if (!args.includes('whoami')) {
         assert.deepEqual([...args.slice(0, routing.length)], routing);
-        const [verb, action, id] = args.slice(routing.length);
-        commands.push(verb + ' ' + action);
-        if (verb === 'paper') {
+        const [verb, action, id, flag] = args.slice(routing.length);
+        commands.push(verb + ' ' + action + (flag === '--blocks' ? ' --blocks' : ''));
+        const failure = flag === '--blocks' ? state.blockStderr : state.pullStderr;
+        if (verb === 'paper' && failure) {
+          child.stderr.emit('data', failure);
+          child.emit('close', 1);
+          return;
+        }
+        if (verb === 'paper' && state.image) {
+          const document = { _id: id, rev: state.rev, blocks: [state.image] };
+          response = flag === '--blocks' ? { ok: true, slug: id, rev: String(state.rev), bpmlView: state.hash, document }
+            : { ok: false, error: { code: 'bpml_unprintable' } };
+          if (flag === '--blocks' && state.nativeError) response = { ok: false, error: state.nativeError };
+        } else if (verb === 'paper') {
           const dir = options.env.BARKPARK_PAPER_DIR;
           assert.ok(dir && !dirs.includes(dir));
           dirs.push(dir);
           const rev = String(state.rev);
           assert.equal(action, 'pull');
-          fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ papers: { [id]: { server, rev, view: state.hash } } }));
-          response = { ok: true, slug: id, rev };
+          fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ papers: { [id]: state.noAnchor ? undefined : { server, rev, view: state.hash, ...state.anchor } } }));
+          response = { ok: true, slug: id, rev, ...state.result };
         } else if (verb === 'doc') {
-          response = { _id: args[routing.length + 3], rev: state.rev, blocks: [] };
+          response = { _id: args[routing.length + 3], rev: state.rev, ...(state.html ? { body_html: state.html } : { blocks: [] }) };
         } else {
           state.hash = c;
           response = state.refuse ? { ok: false, error: { code: 'precondition_failed' } }
@@ -255,6 +389,164 @@ function cliFixture(t) {
   t.after(() => { for (const dir of dirs) assert.ok(!fs.existsSync(dir)); });
   return { ...f, state, writes, commands };
 }
+
+for (const message of [
+  'bp: unknown command "paper" "pull"\nUsage: ...',
+  'bp: paper pull note: paper pull note: server sent no x-paper-rev anchor',
+]) test('legacy CLI warns once and keeps revision guards for ' + message.split('\n')[0], async t => {
+  const f = cliFixture(t);
+  f.state.pullStderr = message;
+  const paper = await f.read();
+  await f.save(paper.binding, 2);
+  await f.save(paper.binding, 3);
+  assert.deepEqual(f.writes, [{ ifRev: 2, ops }, { ifRev: 3, ops }]);
+  assert.equal(f.notices.length, 1);
+  assert.match(f.notices[0], /fingerprint.*may reject.*CLI.*server/i);
+  assert.ok(!f.commands.includes('paper pull --blocks'));
+});
+
+for (const [reason, state] of [
+  ['wrong slug', { result: { slug: 'elsewhere' } }],
+  ['missing success flag', { result: { ok: undefined } }],
+  ['missing record', { noAnchor: true }],
+  ['wrong revision', { anchor: { rev: '1' } }],
+  ['wrong server', { anchor: { server: 'https://elsewhere.invalid' } }],
+  ['explicit refusal', { pullStderr: JSON.stringify({ ok: false, error: { status: 403, message: 'server sent no x-paper-rev anchor' } }) }],
+]) test('invalid CLI pull stops dispatch: ' + reason, async t => {
+  const f = cliFixture(t);
+  Object.assign(f.state, state);
+  await assert.rejects(f.save((await f.read()).binding, 2), unavailable);
+  assert.deepEqual(f.writes, []);
+  assert.deepEqual(f.notices, []);
+});
+
+for (const queued of [false, true]) test('initial CLI pull failure stops ' + (queued ? 'a queued edit' : 'the first edit'), async t => {
+  const f = cliFixture(t);
+  if (!queued) f.state.pullStderr = 'paper pull note: dial tcp: connection reset';
+  const paper = await f.read();
+  if (queued) {
+    f.state.pullStderr = 'The CLI timed out after 60 seconds';
+    assert.equal((await f.save(paper.binding, 2)).rev, 3);
+  }
+  await assert.rejects(f.save(paper.binding, queued ? 3 : 2), unavailable);
+  assert.deepEqual(f.writes, queued ? [{ ifRev: 2, bpmlView: a, ops }] : []);
+  assert.deepEqual(f.notices, []);
+});
+
+for (const [message, allowed] of [
+  ['not_found (404): missing', true], ['http_405: method not allowed', true], ['not_found: document not found', true],
+  ['forbidden (403): denied', false], ['server_error (503): unavailable', false],
+]) test('native CLI stderr ' + message, async t => {
+  const f = cliFixture(t);
+  f.state.pullStderr = 'paper pull note: bpml_unprintable (422): image';
+  f.state.blockStderr = 'bp: paper pull note --blocks: ' + message;
+  const paper = await f.read();
+  assert.ok(f.commands.includes('paper pull --blocks'));
+  const save = f.save(paper.binding, 2);
+  if (allowed) await save;
+  else await assert.rejects(save, unavailable);
+  assert.deepEqual(f.writes, allowed ? [{ ifRev: 2, ops }] : []);
+});
+
+test('CLI status takes precedence over a compatibility hint in the message', async t => {
+  const f = cliFixture(t);
+  f.state.image = { id: 'pic', type: 'image', src: 'https://example.org/a.png' };
+  f.state.nativeError = { status: 403, message: 'Access denied. Check for an unknown flag --blocks.' };
+  await assert.rejects(f.save((await f.read()).binding, 2), unavailable);
+  assert.deepEqual(f.writes, []);
+});
+
+test('CLI native timeout cannot silently authorize the queued patch after a null receipt', async t => {
+  const f = cliFixture(t);
+  f.state.image = { id: 'word', type: 'image', src: 'https://example.org/a.png' };
+  const paper = await f.read();
+  f.state.nativeError = { message: 'The CLI timed out after 60 seconds' };
+  const saved = await f.save(paper.binding, 2);
+  assert.equal(saved.rev, 3);
+  await assert.rejects(f.save(paper.binding, 3), unavailable);
+  assert.deepEqual(f.writes, [{ ifRev: 2, bpmlView: a, ops }]);
+});
+
+test('CLI pulls the exact native document and patches it with its own proof and receipt', async t => {
+  const f = cliFixture(t);
+  f.state.image = { id: 'pic', type: 'image', src: 'https://example.org/a.png' };
+  const paper = await f.read('drafts.note');
+  assert.deepEqual(structuredClone(paper.blocks), [f.state.image]);
+  const ops = [{ op: 'replace-block', id: 'pic', block: { ...f.state.image, alt: 'New' } }];
+  const save = ifRev => f.apply({ binding: paper.binding, slug: paper.id, ifRev, ops });
+  f.state.receipt = b;
+  await save(2);
+  f.state.receipt = null;
+  await save(3);
+  f.state.receipt = a;
+  await save(4);
+  assert.deepEqual(f.writes, [{ ifRev: 2, bpmlView: a, ops }, { ifRev: 3, bpmlView: b, ops }, { ifRev: 4, bpmlView: c, ops }]);
+  assert.equal(f.commands.filter(cmd => cmd === 'paper pull --blocks').length, 2);
+  assert.ok(!f.commands.includes('doc get'));
+  assert.deepEqual(f.posts, []);
+});
+
+const converted = [{ type: 'paragraph', content: [{ type: 'text', value: 'My draft' }] }];
+const append = [{ op: 'append-block', block: converted[0] }];
+
+test('native fixture publishing uses the create-only route even for an occupied slug', async t => {
+  const f = fixture(t);
+  await barkpark.publish(f.config, { slug: 'note', blocks: converted });
+  assert.deepEqual(f.posts.map(p => p.pathname), ['/v1/plugins/bulldocs/papers/note/create']);
+});
+
+test('HTML conversion uses only its own mounted proof and refreshes a null receipt', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { html: '<p>My draft</p>', receipt: null });
+  const first = await f.read();
+  f.state.hash = b;
+  await f.read(); // Another tab sees a different view at the same revision.
+  f.state.hash = a;
+  const input = { binding: first.binding, slug: 'note', blocks: structuredClone(converted), ifRev: 9, bpmlView: b };
+  const result = await f.convert(input);
+  assert.deepEqual(f.posts, [{ pathname: '/v1/plugins/bulldocs/papers/note/ops', body: { ifRev: 2, bpmlView: a, ops: append } }]);
+  assert.equal(f.pulls.length, 3);
+  assert.equal(result.view.bpmlView, c);
+  assert.deepEqual(input.blocks, converted);
+  await assert.rejects(f.convert(input), { code: 'bpml_unavailable' });
+  assert.equal(f.posts.length, 1);
+});
+
+test('HTML conversion rejects an unavailable view, a mismatched slug and an existing block list before POST', async t => {
+  const f = fixture(t);
+  const convert = (paper, slug = 'note') => f.convert({ binding: paper.binding, slug, blocks: converted, bpmlView: a, ifRev: 2 });
+  await assert.rejects(convert(await f.read()), /fingerprint/);
+  f.state.html = '<p>My draft</p>';
+  await assert.rejects(convert(await f.read(), 'other'), /fingerprint/);
+  f.state.nested = { blocks: converted };
+  await assert.rejects(convert(await f.read()), /fingerprint/);
+  f.state.nested = undefined;
+  f.state.status = 422; // A real HTML-only source returns bpml_unavailable.
+  await assert.rejects(convert(await f.read()), { code: 'bpml_unavailable', message: /fingerprint/ });
+  assert.deepEqual(f.posts, []);
+});
+
+test('HTML conversion on 412 refreshes once, keeps the draft and cannot replay it', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { html: '<p>My draft</p>', refuse: true });
+  const input = { binding: (await f.read()).binding, slug: 'note', blocks: structuredClone(converted) };
+  f.state.hash = b;
+  await assert.rejects(f.convert(input), { code: 'precondition_failed' });
+  assert.equal(f.pulls.length, 2);
+  assert.deepEqual(input.blocks, converted);
+  await assert.rejects(f.convert(input), { code: 'bpml_unavailable' });
+  assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, bpmlView: a, ops: append }]);
+});
+
+test('CLI HTML conversion uses the captured pull and patch instead of publishing a whole row', async t => {
+  const f = cliFixture(t);
+  Object.assign(f.state, { html: '<p>My draft</p>', receipt: null });
+  const first = await f.read();
+  await f.convert({ slug: 'note', blocks: converted, binding: first.binding });
+  assert.deepEqual(f.commands, ['paper pull', 'doc get', 'bulldocs patch', 'paper pull']);
+  assert.deepEqual(f.writes, [{ ifRev: 2, bpmlView: a, ops: append }]);
+  assert.deepEqual(f.posts, []);
+});
 
 test('installed CLI writes its own pull anchor, refreshes a missing receipt and uses a returned view', async t => {
   const f = cliFixture(t);
@@ -371,7 +663,21 @@ test('sync gets its own scoped view before editing and refreshes a proof-free re
   assert.deepEqual(calls, ['source', 'doc', { ifRev: 2, bpmlView: b, ops, dataset: 'test' }, 'source']);
 });
 
-for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different document', 'unavailable']) {
+for (const queued of [false, true]) test('scoped comparison timeout stops ' + (queued ? 'a queued edit' : 'the first edit'), async t => {
+  const f = fixture(t), fetchFixture = globalThis.fetch;
+  let offline = !queued;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (offline && url.includes('/w/one/p/notes/v1/data/doc/')) throw new DOMException('Timeout', 'TimeoutError');
+    return fetchFixture(url, options);
+  });
+  const paper = await f.read();
+  offline = true;
+  if (queued) assert.equal((await f.save(paper.binding, 2)).rev, 3);
+  await assert.rejects(f.save(paper.binding, queued ? 3 : 2), unavailable);
+  assert.equal(f.posts.length, queued ? 1 : 0);
+});
+
+for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different document', 'unavailable', 'offline', 'row outage', 400, 404, 405]) {
   test('unresolved project in the document Link: ' + scenario, async t => {
     const f = fixture(t);
     delete f.config.workspace;
@@ -383,19 +689,28 @@ for (const scenario of ['unique', 'ambiguous', 'wrong workspace', 'different doc
       if (pathname === '/api/workspaces/team/projects') {
         lookups.push(pathname);
         assert.equal(options.headers.authorization === 'Bearer fixture', true);
+        if (typeof scenario === 'number') return new Response(null, { status: scenario });
         if (scenario === 'unavailable') return new Response(null, { status: 403 });
+        if (scenario === 'offline') throw new TypeError('Offline');
         return Response.json({ workspace: { slug: scenario === 'wrong workspace' ? 'other' : 'team' },
           projects: scenario === 'ambiguous' ? [{ slug: 'first' }, { slug: 'library' }] : [{ slug: 'library' }] });
       }
       if (pathname === '/w/team/p/library/v1/data/doc/production/paper/note') {
         lookups.push(pathname);
+        if (scenario === 'row outage') return new Response(null, { status: 503 });
         if (scenario === 'different document') return Response.json({ _id: 'note', _rev: 'different', rev: 2, blocks: [] });
       }
       return fetchFixture(url, options);
     });
     const paper = await f.read();
-    await f.save(paper.binding);
     assert.equal(lookups[0], '/api/workspaces/team/projects');
+    if (['unavailable', 'offline', 'row outage'].includes(scenario)) {
+      await assert.rejects(f.save(paper.binding), unavailable);
+      assert.deepEqual(f.posts, []);
+      return;
+    }
+    await f.save(paper.binding);
+    if (typeof scenario === 'number') assert.equal(f.notices.length, 1);
     if (scenario === 'unique') {
       assert.equal(lookups[1], '/w/team/p/library/v1/data/doc/production/paper/note');
       assert.deepEqual(f.pulls.map(p => p.pathname), Array(2).fill('/w/team/p/library/papers/note/source'));

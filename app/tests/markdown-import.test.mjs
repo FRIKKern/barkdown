@@ -562,3 +562,74 @@ test('an Obsidian [!warning] callout imports as a callout with its title and bod
   assert.ok(JSON.stringify(body[5]).includes('> [!note] Code'), 'a callout written in code stays code');
   assert.equal(body.length, 6);
 });
+
+// Only a leading H1 is the note title. One further down is body content: it stays where it is and
+// the title falls back to the file name.
+test('a leading H1 is the title, after any blank lines, and leaves the body', () => {
+  for (const [text, body] of [['# Plan\n\ntext', 'text'], ['\n\n\n# Plan\n\ntext\n', 'text\n'], ['   # Plan #\ntext', 'text'],
+    ['---\ntags: [a]\n---\n\n# Plan\n\ntext', 'text']]) {
+    assert.deepEqual(titleAndBody(text, 'file.md'), { title: 'Plan', aliases: [], body }, JSON.stringify(text));
+  }
+});
+
+test('an H1 after a paragraph stays in the body and the file name is the title', () => {
+  for (const text of ['Intro paragraph.\n\n# Section\n\nMore text.', '\n\nIntro\n# Section', '- item\n\n# Section\n',
+    '## Sub\n\n# Section\n\ntext', '> quote\n\n# Section']) {
+    assert.deepEqual(titleAndBody(text, 'Meeting notes.md'), { title: 'Meeting notes', aliases: [], body: text.replace(/^\n+/, '') }, JSON.stringify(text));
+  }
+  assert.equal(titleAndBody('Intro\n\n# Section', '').title, 'Untitled', 'no file name falls back to Untitled');
+});
+
+test('an H1 after a code block stays in the body', () => {
+  for (const text of ['```\nx\n```\n\n# Section', '    code\n\n# Section']) {
+    assert.deepEqual(titleAndBody(text, 'a.md'), { title: 'a', aliases: [], body: text }, JSON.stringify(text));
+  }
+  const fenced = '```\n# not a title\n```\n\n# Section';
+  assert.deepEqual(titleAndBody(fenced, 'a.md'), { title: 'a', aliases: [], body: fenced }, 'an H1 inside a fence is code');
+});
+
+test('a mid-note H1 after front matter stays in the body, even with the title text', () => {
+  const plain = '---\ntags: [a]\n---\nIntro\n\n# Section';
+  assert.deepEqual(titleAndBody(plain, 'a.md'), { title: 'a', aliases: [], body: 'Intro\n\n# Section' });
+  const titled = '---\ntitle: Section\n---\nIntro\n\n# Section';
+  assert.deepEqual(titleAndBody(titled, 'a.md'), { title: 'Section', aliases: [], body: 'Intro\n\n# Section' }, 'only a leading duplicate is dropped');
+  assert.deepEqual(titleAndBody('---\ntitle: Plan\n---\n\n# plan\n\ntext', 'a.md'), { title: 'Plan', aliases: [], body: 'text' }, 'a leading duplicate still goes');
+  assert.deepEqual(titleAndBody('---\ntitle: Plan\n---\n# Other\n\ntext', 'a.md'), { title: 'Plan', aliases: [], body: '# Other\n\ntext' }, 'a leading H1 unlike the title stays');
+});
+
+test('an empty front matter block (--- then ---, as Jekyll and Obsidian write it) is metadata, not two dividers', () => {
+  for (const eol of ['\n', '\r\n']) {
+    const text = ['---', '---', '# Real title', '', 'Body text', ''].join(eol);
+    assert.deepEqual(titleAndBody(text, 'a.md'), { title: 'Real title', aliases: [], body: 'Body text\n' }, JSON.stringify(text));
+  }
+  assert.deepEqual(titleAndBody('---\n...\nBody', 'a.md'), { title: 'a', aliases: [], body: 'Body' }, 'YAML\'s ... closes it too');
+  assert.deepEqual(titleAndBody('---\n---', 'a.md'), { title: 'a', aliases: [], body: '' }, 'a file that is only the block');
+  const later = '---\n---\n# Plan\n\nIntro\n\n---\n\nMore';
+  assert.deepEqual(titleAndBody(later, 'a.md'), { title: 'Plan', aliases: [], body: 'Intro\n\n---\n\nMore' }, 'a divider further down stays in the body');
+  const root = tempFolder('bd-md-empty-front-');
+  fs.writeFileSync(path.join(root, 'post.md'), '---\n---\n# Launch notes\n\nShipped.\n');
+  const plan = planImport([root], { fileBytes: 4096, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 });
+  const note = plan.notes.find(n => n.kind === 'file');
+  assert.equal(note.title, 'Launch notes');
+  const blocks = noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title }).blocks;
+  assert.deepEqual(blocks.slice(1).map(b => b.type), ['paragraph'], JSON.stringify(blocks));
+});
+
+test('an imported note keeps its mid-note H1 as a heading block', () => {
+  const root = tempFolder('bd-md-mid-h1-');
+  fs.writeFileSync(path.join(root, 'Notes.md'), 'Intro paragraph.\n\n# Section\n\nMore text.\n');
+  fs.writeFileSync(path.join(root, 'Lead.md'), '\n# Lead title\n\nBody.\n');
+  const plan = planImport([root], { fileBytes: 4096, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 });
+  assert.deepEqual(plan.notes.filter(n => n.kind === 'file').map(n => n.title).sort(), ['Lead title', 'Notes']);
+  const note = plan.notes.find(n => n.title === 'Notes'), parsed = readNote(note, plan);
+  assert.equal(parsed.title, 'Notes');
+  assert.equal(parsed.body, 'Intro paragraph.\n\n# Section\n\nMore text.\n');
+  const blocks = noteBlocks(parsed, note, plan, { docId: n => 'doc-' + n.title }).blocks;
+  assert.deepEqual(blocks[0], { id: 'tpl-title', type: 'heading', level: 1, role: 'title', locked: true, text: 'Notes' });
+  const headings = blocks.slice(1).filter(b => b.type === 'heading');
+  assert.equal(headings.length, 1, JSON.stringify(blocks));
+  assert.equal(headings[0].level, 1);
+  assert.ok(JSON.stringify(headings[0]).includes('Section'), JSON.stringify(headings[0]));
+  const lead = plan.notes.find(n => n.title === 'Lead title'), leadBlocks = noteBlocks(readNote(lead, plan), lead, plan, { docId: n => 'doc-' + n.title }).blocks;
+  assert.equal(leadBlocks.filter(b => b.type === 'heading').length, 1, 'a leading H1 is only the title: ' + JSON.stringify(leadBlocks));
+});

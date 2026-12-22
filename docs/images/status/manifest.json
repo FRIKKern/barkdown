@@ -37,11 +37,11 @@
     },
     {
       "file": "settings-barkpark.858cae55.png",
-      "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
+      "caption": "Settings \u203a Barkpark: the connection Barkdown edits through \u2014 here the local server."
     },
     {
       "file": "editing.d5967065.gif",
-      "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
+      "caption": "An editing loop in the canvas: slash menu \u2192 Quote, typing, Tab through the table, quick open."
     }
   ],
   "uiExemptions": [
@@ -69,6 +69,56 @@
       "commit": "75ba76e427c8d00f0c6ee5ae9645c618d516e2fa",
       "reason": "Paper row verification on read and receipt refresh is confined to app/main. Existing editor controls and rendering are unchanged.",
       "date": "2026-12-20"
+    },
+    {
+      "commit": "7fe53019742046ab125185a4ce7de2677f95cfbe",
+      "reason": "Mixed Paper sync writes and HTML conversion now check the originating view in app/main. The existing conflict card and error toast handle refusals. No renderer or shared code changed.",
+      "date": "2026-12-20"
+    },
+    {
+      "commit": "db9b26e9a5588b984a1caad79dc7eba9c62336ba",
+      "reason": "Native Paper reads, write guards and receipt handling run in app/main. The existing conflict card displays refusals. No renderer or shared files changed.",
+      "date": "2026-12-20"
+    },
+    {
+      "commit": "e8d0ef04468fe0e4d0e6facc8bade4e897c512fa",
+      "reason": "The main process accepts native insert-after operations and preserves headerless saves and fenced sync. Refusals use the existing card. No renderer or shared changes.",
+      "date": "2026-12-20"
+    },
+    {
+      "commit": "646dc689c75caea4f642f55bff97bd0c3ca7453f",
+      "reason": "Paper transport errors and save guards run in app/main. The existing conflict card retains the draft. No renderer or shared files changed.",
+      "date": "2026-12-20"
+    },
+    {
+      "commit": "be60f757a2efbbc757c995a9c09cc4e28284d271",
+      "reason": "CLI pull errors, project verification and revision mismatch classification run in app/main. Existing draft and conflict UI unchanged.",
+      "date": "2026-12-20"
+    },
+    {
+      "commit": "41adf11bc31307b897c7be36e06ec3a9564cd3df",
+      "reason": "Paper pull diagnostics, compatibility warnings and revision conflict messages use the existing main-process notification paths. No renderer or shared changes.",
+      "date": "2026-12-20"
+    },
+    {
+      "commit": "704940efee6b58b60cbce7f3351077bb87fa905b",
+      "reason": "Note export keeps the title when the body opens on another H1. The change is in app/main/note-export.js with its test; no renderer or shared files changed, so no UI change.",
+      "date": "2026-12-21"
+    },
+    {
+      "commit": "ed6f2f35f128bfb473b3a45df349413d8ef7e6cc",
+      "reason": "Main-process Markdown import title-extraction change only; no UI change.",
+      "date": "2026-12-21"
+    },
+    {
+      "commit": "ff911a1f858c17b47e48818633363cad76dd1ea9",
+      "reason": "A .zip import reads entry names in the DOS code page or Info-ZIP's Unicode Path field. The change is in app/main/zip-read.js with its test and the main README; no renderer or shared files changed, so no UI change.",
+      "date": "2026-12-21"
+    },
+    {
+      "commit": "45081db4d0d54204bb6995cbd2dc862c4a6ebed5",
+      "reason": "Markdown import reads an empty front matter block (--- right above ---). The change is in app/main/markdown-import.js with its test; no renderer or shared files changed, so no UI change.",
+      "date": "2026-12-21"
     }
   ]
 }

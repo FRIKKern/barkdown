@@ -14,17 +14,10 @@
 //   publish, which is how Barkpark registers one.
 // - Only authored fields are sent (`internals.authored`); the server derives
 //   `body`, `body_html*`, `preview`, `main_tag` and the integer `rev` itself.
-// - Block ops reach only `blocks`; a paper's title follows its title block, so
-//   a title the blocks carry goes with them. No Bulldocs route on Barkpark main
-//   writes a paper's other fields fenced: `…/ops` and the BPML `…/sync` derive
-//   block ops only, and `POST …/papers` is an unfenced create-or-replace that
-//   refuses `ifRev`. So a change to any other field (a description, tags, a
-//   style, a title no block carries) goes as ONE exact-id `patch` of the paper
-//   (`/v2021-06-07/…/mutate`), fenced on its `_rev` (`ifRevisionID`, 412 on a
-//   stale one). It carries the blocks too when they changed, so each paper is
-//   one write per run, and the server's webhooks and site deploy fire once. On
-//   the e2e pin this patch runs the publish wall (`label_spine`, `unknown_tag`),
-//   re-derives `body_html`, bumps the integer `rev` and records a feed event.
+// - Block ops reach only blocks and a title derived from them. Other fields
+//   use an exact-id patch under ifRevisionID. On mixed edits, verify the
+//   post-ops row before using its _rev. Never patch blocks or retry a refused
+//   batch with a fresh view. The two writes can commit separately.
 // - Every tag the paper names that the target lacks is registered first, from
 //   the source's own `tag` document when the caller can read it (`tagSource`),
 //   so a tag made by hand on one side reaches the other as it was made.
@@ -107,6 +100,10 @@ function blockOps(from, to) {
 // A write this one paper cannot take: the sync holds it (`write_refused`).
 const unwritable = (serverCode, message) => fail('unwritable', message, { status: null, serverCode });
 
+function viewConflict() {
+  fail('http', 'Review the current Paper and its visibility before syncing again.', { status: 412, serverCode: 'precondition_failed' });
+}
+
 // Paper writes against one server. `getDocument` is the target's own exact-id read.
 function paperWriter({ fetchImpl, scope, token, getDocument, before = async () => {} }) {
   const call = async (method, route, body, headers, options) => { await before(); return requestJson(fetchImpl, scope, token, method, route, body, headers, options); };
@@ -133,6 +130,7 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
     // the ledger or a conflict record, or reuse it across sync runs.
     async readForEdit(id) {
       const view = await readView(id);
+      if (view?.document) return { current: view.document, view };
       return { current: await getDocument(PAPER, id), view };
     },
     // A new paper: 409 when the slug is taken.
@@ -141,44 +139,49 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       await registerTags(body.tags, tagSource);
       await call('POST', `${BULLDOCS}/${enc(id)}/create`, { ...body, dataset: scope.dataset });
     },
-    // Turn the paper `current` (as the server holds it) into `content`. Blocks
-    // alone: one batch of ops fenced on its integer rev. Any other field: one
-    // exact-id patch fenced on its `_rev`, with the blocks when they changed.
     async edit(current, content, idempotencyKey, { tagSource, view } = {}) {
       const from = authored(contentOf(current), PAPER), to = authored(contentOf(content), PAPER);
-      const fields = fieldChanges(from, to);
+      const id = current._id, fields = fieldChanges(from, to);
+      const blocksChanged = !equal(from.blocks, to.blocks);
+      if (blocksChanged && !Array.isArray(to.blocks)) unwritable('paper_blocks_missing', 'A paper cannot lose its blocks');
+      const ops = blocksChanged ? blockOps(from.blocks, to.blocks) : [];
+      if (ops === null) unwritable('paper_blocks_without_ids', 'A paper block has no unique id');
+      if (!ops.length && !fields.length) return { changed: false };
+      if (fields.length && (typeof current._rev !== 'string' || !current._rev)) unwritable('paper_rev_unreadable', 'The paper has no revision to fence on');
       const headers = idempotencyKey ? { 'idempotency-key': idempotencyKey } : {};
-      if (fields.length) {
-        if (typeof current._rev !== 'string' || !current._rev) unwritable('paper_rev_unreadable', 'The paper has no revision to fence on');
+      let row = current;
+      try {
+        if (ops.length) {
+          if (view?.mode === 'blocks' && !paperView.match(view, id, current.rev)) viewConflict();
+          const body = { ...paperView.batch(id, ops, current.rev, view), dataset: scope.dataset };
+          // Even an append can succeed without proof on the server.
+          if (!body.bpmlView) viewConflict();
+          const result = await call('POST', `${BULLDOCS}/${enc(id)}/ops`, body, headers, { requireJson: true });
+          const receipt = paperView.receipt(id, current.rev, result);
+          const saved = await paperView.savedView(id, receipt, () => readView(id));
+          if (!fields.length) return { changed: true };
+
+          // The receipt has an integer rev, not the opaque patch fence. A
+          // concurrent edit between requests must never supply that fence.
+          row = await getDocument(PAPER, id);
+          if (!saved.bpmlView || row?._id !== id || row.rev !== receipt.rev || typeof row._rev !== 'string' || !row._rev ||
+              !equal(row.blocks, to.blocks) || fields.some(k => !equal(row[k], from[k]) && !equal(row[k], to[k]))) viewConflict();
+        }
+
+        await registerTags(to.tags, tagSource);
         const set = {}, unset = [];
         for (const field of fields) (to[field] === undefined ? unset.push(field) : (set[field] = to[field]));
-        if (!equal(from.blocks, to.blocks)) {
-          if (to.blocks === undefined) unwritable('paper_blocks_missing', 'A paper cannot lose its blocks');
-          set.blocks = to.blocks;
-        }
-        await registerTags(to.tags, tagSource);
-        const patch = { id: current._id, ifRevisionID: current._rev, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) };
-        await call('POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=false`, { mutations: [{ patch }] }, headers);
+        const patch = { id, ifRevisionID: row._rev, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) };
+        const patchHeaders = ops.length && idempotencyKey ? { 'idempotency-key': idempotencyKey + '-fields' } : headers;
+        await call('POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=false`, { mutations: [{ patch }] }, patchHeaders);
         return { changed: true, fields };
-      }
-      const ops = blockOps(from.blocks, to.blocks);
-      if (ops === null) unwritable('paper_blocks_without_ids', 'A paper block has no unique id');
-      if (!ops.length) return { changed: false };
-      if (!Number.isInteger(current.rev)) unwritable('paper_rev_unreadable', 'The paper has no integer rev to fence on');
-      const id = current._id;
-      const body = { ...paperView.batch(id, ops, current.rev, view), dataset: scope.dataset };
-      try {
-        const receipt = await call('POST', `${BULLDOCS}/${enc(id)}/ops`, body, headers, { requireJson: true });
-        paperView.receipt(id, current.rev, receipt);
-        await paperView.savedView(id, receipt, () => readView(id));
       } catch (error) {
-        if (error.status === 412) {
+        if (ops.length && (error.status === 412 || error.serverCode === 'bpml_unshown')) {
           error.paperViewConflict = true;
           await readView(id);
         }
         throw error;
       }
-      return { changed: true };
     },
     registerTags,
     // A tag made by hand: the exact-id route refuses to create one (422), so it
