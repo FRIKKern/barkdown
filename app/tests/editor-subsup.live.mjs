@@ -45,8 +45,14 @@ const canvasShape = () => page.evaluate(() => { const c = document.querySelector
 const serverShape = () => { const d = getPaper(SLUG); const inline = a => (a || []).map(x => x.type === 'sub' ? `<sub>${inline(x.children)}</sub>` : x.type === 'sup' ? `<sup>${inline(x.children)}</sup>` : x.type === 'text' ? x.value : inline(x.children)).join(''); return d.blocks.filter(b => b.type === 'paragraph').map(b => inline(b.content)); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const waitAgree = async () => { for (let i = 0; i < 20; i++) { const c = await canvasShape(); const s = serverShape(); if (same(c, s)) return { canvas: c, server: s, agree: true }; await page.waitForTimeout(1000); } return { canvas: await canvasShape(), server: serverShape(), agree: false }; };
-// Select `word` inside the first paragraph through ProseMirror.
-const selectWord = async (word, nth = 0) => page.evaluate(([word, nth]) => { const c = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas'); const ed = c._editor; let hit = -1, k = -1; ed.state.doc.descendants((n, pos) => { if (hit >= 0 || !n.isText) return; let i = -1; while ((i = n.text.indexOf(word, i + 1)) !== -1) { k++; if (k === nth) { hit = pos + i; break; } } }); if (hit < 0) return false; ed.commands.setTextSelection({ from: hit, to: hit + word.length }); ed.commands.focus(); return true; }, [word, nth]);
+// Select `word` inside the first paragraph through ProseMirror, and return once the editor holds the keyboard.
+// Tiptap's focus() moves focus in the next animation frame, not at once. A key sent before that frame goes to the
+// page: Ctrl+, there opens Settings, and Shift+Left selects nothing, so the bubble never shows.
+const selectWord = async (word, nth = 0) => {
+  const found = await page.evaluate(([word, nth]) => { const c = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas'); const ed = c._editor; let hit = -1, k = -1; ed.state.doc.descendants((n, pos) => { if (hit >= 0 || !n.isText) return; let i = -1; while ((i = n.text.indexOf(word, i + 1)) !== -1) { k++; if (k === nth) { hit = pos + i; break; } } }); if (hit < 0) return false; ed.commands.setTextSelection({ from: hit, to: hit + word.length }); ed.commands.focus(); return true; }, [word, nth]);
+  if (found) await page.waitForFunction(() => document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')?._editor.view.hasFocus());
+  return found;
+};
 
 await row('a sup stored on the server mounts as the superscript mark', async () => { const c = await canvasShape(); return { pass: c.some(s => s.includes('<sup>raised</sup>')), canvas: c }; });
 await row('Ctrl+, makes the 2 of H2O a subscript; the server holds a sub wrapper', async () => {
