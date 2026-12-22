@@ -6,18 +6,18 @@ import { toast, errorMessage } from './ui.js';
 
 export function updateModel(u) {
   if (!u?.auto) return { kind: 'none' };
-  if (u.phase === 'snapshotting') return { kind: 'busy', text: 'Keeping a copy of your notes before the update…' };
+  if (u.phase === 'snapshotting') return { kind: 'busy', text: 'Keeping a copy of your notes before the update. Barkdown closes when it is done.' };
   if (u.phase === 'installing') return { kind: 'busy', text: 'Installing the update. Barkdown closes in a moment.' };
-  if (u.phase !== 'downloaded') return { kind: 'none' };
-  return { kind: 'ready', text: u.message || 'A new version is ready. It installs when you quit.', title: `Barkdown ${u.latest}` };
+  if (u.phase !== 'downloaded') return u.missed ? { kind: 'note', text: 'The update did not install. Barkdown works as before.' } : { kind: 'none' };
+  return { kind: 'ready', text: u.message || (u.atQuit ? 'A new version is ready. It installs when you quit.' : 'A new version is ready. It did not install last time.'), title: `Barkdown ${u.latest}` };
 }
 
 // Settings › About: what the checker knows, in one sentence; null keeps the ordinary text for the phase.
 export function selfUpdateText(u) {
   if (!u?.auto) return null;
-  if (u.phase === 'downloaded' && !u.message) return `Barkdown ${u.latest} is ready. It installs when you quit.`;
+  if (u.phase === 'downloaded' && !u.message) return `Barkdown ${u.latest} is ready. ${u.atQuit ? 'It installs when you quit.' : 'It did not install last time; Restart now tries again.'}`;
   if (u.phase === 'installing') return `Installing Barkdown ${u.latest}…`;
-  if (u.failures >= 3 && ['idle', 'current', 'available'].includes(u.phase)) return `Version ${u.version} on the ${u.channel} channel. The last ${u.failures} tries to get a newer one did not succeed${u.trouble ? ` (${u.trouble})` : ''}. Barkdown keeps trying.`;
+  if (u.failures >= 3 && ['idle', 'current', 'available'].includes(u.phase)) return `Version ${u.version} on the ${u.channel} channel. The last ${u.failures} tries to get a newer one did not succeed${!u.trouble ? '' : /^net::/.test(u.trouble) ? ' because the network did not answer' : ` (${u.trouble})`}. Barkdown keeps trying.`;
   return null;
 }
 
@@ -30,15 +30,23 @@ export async function restartToUpdate({ api, prepareProfile, preparationStatus =
   return after;
 }
 
-export function installUpdateNotice({ api, root, prepareProfile, preparationStatus }) {
-  const line = root.querySelector('#bw-update'), text = line.querySelector('span'), button = line.querySelector('button');
+export function installUpdateNotice({ api, root, prepareProfile, preparationStatus = async () => {} }) {
+  // Screen readers hear the words from one line outside the workspace: it is there from the start, holds no button and
+  // is not paused with the workspace.
+  const line = root.querySelector('#bw-update'), spoken = document.querySelector('#bw-update-status'), text = line.querySelector('span'), button = line.querySelector('button');
   let busy = null;
   function render(u) {
-    const model = updateModel(u), ready = model.kind === 'ready';
-    if (line.hidden === ready) line.hidden = !ready;
-    if (ready) { if (text.textContent !== model.text) text.textContent = model.text; line.title = model.title; }
-    if (model.kind !== 'busy') { busy?.remove(); busy = null; return; }
-    if (!busy) { busy = document.createElement('aside'); busy.className = 'bw-preparation-notice bw-update-progress'; busy.setAttribute('role', 'status'); busy.append(document.createElement('p')); document.body.append(busy); }
+    const model = updateModel(u), ready = model.kind === 'ready', shown = ready || model.kind === 'note';
+    if (spoken.textContent !== (model.text || '')) spoken.textContent = model.text || '';
+    if (line.hidden === shown) line.hidden = !shown;
+    button.hidden = !ready;
+    if (shown) { if (text.textContent !== model.text) text.textContent = model.text; line.title = model.title || ''; }
+    if (model.kind !== 'busy') {
+      // Back from a copy without having closed: the window says what it needs to be written in again.
+      if (busy) { busy.remove(); busy = null; void preparationStatus().catch(() => {}); }
+      return;
+    }
+    if (!busy) { busy = document.createElement('aside'); busy.className = 'bw-preparation-notice bw-update-progress'; busy.append(document.createElement('p')); document.body.append(busy); }
     if (busy.firstChild.textContent !== model.text) busy.firstChild.textContent = model.text;
   }
   button.onclick = async () => {

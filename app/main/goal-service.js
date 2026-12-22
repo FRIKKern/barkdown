@@ -101,7 +101,8 @@ function createGoalService({ registry, profiles, agent, sendEvent = () => {}, se
     return history(profileId).filter(g => g.chatId === owner.chatId);
   }
   function history(profileId) { return drained.has(profileId) ? structuredClone(drained.get(profileId)) : scheduler(profileId).list(profileId); }
-  function working(profileId) { return history(profileId).some(g => g.status === 'active' || g.tasks.some(t => t.status === 'running')); }
+  // In any profile: a goal runs only where its scheduler was opened in this session.
+  function working() { return [...schedulers.keys()].some(id => history(id).some(g => g.status === 'active' || g.tasks.some(t => t.status === 'running'))); }
   function create(owner, input) {
     input = structuredClone(input);
     const { profileId, chat } = ownerChat(owner, true), settings = profiles.settings(profileId);
