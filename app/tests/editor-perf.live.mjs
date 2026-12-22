@@ -28,106 +28,56 @@ for (let i = 1; i < N; i++) {
 }
 publishFixture({ slug: SLUG, title: 'Five hundred blocks of prose', description: 'Scratch paper for Barkdown row 16: five hundred blocks the canvas must open, type into and reorder without lag, with the ops batched. Rewritten on every run of tests/editor-perf.live.mjs.', blocks });
 
-const userData = fixtureFolder('bd-perf-');
-const app = await electron.launch({ executablePath: require('electron'), args: [path.resolve('.'), '--legacy', `--user-data=${userData}`], env: { ...process.env, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: '' } });
-const page = await app.firstWindow();
-const errors = []; page.on('pageerror', e => errors.push('PAGE ' + e.message)); page.on('console', m => { if (m.type() === 'error') errors.push('CONSOLE ' + m.text().slice(0, 200)); });
-await page.waitForSelector('#bw-pages .bw-page-row');
-await page.setViewportSize({ width: 1400, height: 900 });
-await connectPaperFixture(page);
-await page.waitForFunction(() => window.__barkdown.state.barkparkDocs.length > 0, null, { timeout: 90000 });
-
-const results = [];
-const row = async (name, fn) => { try { const r = await fn(); results.push({ name, pass: !!r.pass, ...r }); } catch (e) { results.push({ name, pass: false, error: e.message.slice(0, 240) }); } };
-const pm = page.locator('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror');
-const canvasEl = () => page.evaluate(() => !!document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor);
-const settled = async () => { await page.waitForFunction(() => !/Saving/.test(document.querySelector('.bw-paper-pane:not([hidden]) #save-state')?.textContent || ''), null, { timeout: 30000 }).catch(() => {}); await page.waitForTimeout(400); };
-const pct = (arr, p) => { if (!arr.length) return null; const s = [...arr].sort((a, b) => a - b); return Math.round(s[Math.min(s.length - 1, Math.floor(p * s.length))] * 10) / 10; };
-const canvasOrder = () => page.evaluate(() => document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor.getJSON().content.map(n => n.attrs?.bpId || null));
-const serverOrder = () => getPaper(SLUG).blocks.map(b => b.id);
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-
-let openMs = null;
-await row(`opens a ${N}-block paper in under 6 s`, async () => {
-  const t0 = Date.now();
-  await openFixturePaper(page, SLUG);
-  await page.waitForSelector('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror', { timeout: 60000 });
-  await page.waitForFunction(() => (document.querySelector('.bw-paper-pane:not([hidden]) #meta')?.textContent || '').includes('Editing live'), null, { timeout: 30000 });
-  openMs = Date.now() - t0;
-  const count = await page.evaluate(() => document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor.state.doc.childCount);
-  return { pass: count === N && openMs < 6000, blocks: count, openMs };
-});
-
-// Hooks: keystroke → next paint after ProseMirror's transaction; ops batches; the diff's own duration.
-await page.evaluate(() => {
-  const c = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas');
-  const ed = c._editor;
-  window.__perf = { keys: [], paints: [], batches: [], emits: [] };
-  let lastKey = null;
-  ed.view.dom.addEventListener('keydown', () => { lastKey = performance.now(); window.__perf.keys.push(lastKey); }, true);
-  ed.on('transaction', ({ transaction }) => { if (!transaction.docChanged || lastKey == null) return; const k = lastKey; lastKey = null; requestAnimationFrame(() => window.__perf.paints.push(performance.now() - k)); });
-  c.addEventListener('bp-canvas-ops', e => window.__perf.batches.push({ at: performance.now(), ops: (e.detail?.ops || e.detail || []).length }));
-  const orig = c._emitOps.bind(c);
-  c._emitOps = function () { const t = performance.now(); const r = orig(); window.__perf.emits.push(performance.now() - t); return r; };
-});
-
-await row('typing for two seconds near the end: keystroke-to-paint p95 ≤ 50 ms, max ≤ 150 ms; no batch while typing; one patch after; the diff over 500 blocks ≤ 150 ms', async () => {
-  const target = pm.locator('p:has-text("Block 482:")').first();
-  await target.scrollIntoViewIfNeeded();
-  await target.click();
-  await page.evaluate(() => { const ed = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor; const $f = ed.state.selection.$from; ed.commands.setTextSelection($f.end($f.depth)); ed.commands.focus(); });
-  await page.waitForTimeout(300);
-  await page.evaluate(() => { window.__perf.keys.length = 0; window.__perf.paints.length = 0; window.__perf.batches.length = 0; window.__perf.emits.length = 0; });
-  const text = ' typed for two seconds while five hundred blocks sit in the same paper';
-  const t0 = Date.now();
-  await page.keyboard.type(text, { delay: 28 });
-  const typingMs = Date.now() - t0;
-  const during = await page.evaluate(() => window.__perf.batches.length);
-  await page.waitForTimeout(700);
-  await settled();
-  const p = await page.evaluate(() => ({ keys: window.__perf.keys.length, paints: window.__perf.paints.slice(), batches: window.__perf.batches.length, emits: window.__perf.emits.slice() }));
-  const p95 = pct(p.paints, 0.95), max = pct(p.paints, 1), median = pct(p.paints, 0.5), emitMax = pct(p.emits, 1);
-  const server = (() => { for (let i = 0; i < 20; i++) { const b = getPaper(SLUG).blocks.find(x => (x.content || []).map(n => n.value || '').join('').startsWith('Block 482:')); const t = b ? (b.content || []).map(n => n.value || '').join('') : ''; if (t.endsWith(text)) return true; } return false; })();
-  const patches = await page.evaluate(() => window.__perf.batches.reduce((n, b) => n + b.ops, 0));
-  return { pass: p95 != null && p95 <= 50 && max <= 150 && during === 0 && p.batches === 1 && patches === 1 && emitMax != null && emitMax <= 150 && server, keystrokes: p.keys, samples: p.paints.length, typingMs, paintMs: { median, p95, max }, batchesWhileTyping: during, batchesAfter: p.batches, opsInBatch: patches, diffMs: { max: emitMax, all: p.emits.map(x => Math.round(x)) }, serverHasText: server };
-});
-
-await row('scroll to the end and drag a block up two places with the grip: one batch, the server holds the canvas order', async () => {
-  const src = pm.locator('p:has-text("Block 496:")').first();
-  const dst = pm.locator('p:has-text("Block 494:")').first();
-  await src.scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
-  const before = await canvasOrder();
-  const sb = await src.boundingBox(); const db = await dst.boundingBox();
-  // The gutter handle follows the hovered block; then the grip is dragged with real pointer events.
-  await page.mouse.move(sb.x + 40, sb.y + sb.height / 2); await page.waitForTimeout(250);
-  const grip = page.locator('body .bp-block-handle__grip, .bw-paper-pane:not([hidden]) .bp-block-handle__grip').first();
-  const gb = await grip.boundingBox();
-  if (!gb) return { pass: false, error: 'no grip visible after hovering the block' };
-  await page.evaluate(() => { window.__perf.batches.length = 0; window.__perf.emits.length = 0; });
-  const t0 = Date.now();
-  await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2, { steps: 4 });
-  await page.waitForTimeout(100);
-  await page.mouse.down();
-  await page.mouse.move(gb.x + gb.width / 2, db.y + 2, { steps: 12 });
-  await page.waitForTimeout(100);
-  const dragState = await page.evaluate(() => { const c = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas'); const h = c._handle; return { index: h?._index, dragging: !!h?._drag, dropShown: h?._drop?.style.display !== 'none' }; });
-  await page.mouse.up();
-  const menuOpen = await page.evaluate(() => !!document.querySelector('.bp-block-menu'));
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(700);
-  await settled();
-  const dragMs = Date.now() - t0;
-  const after = await canvasOrder();
-  const moved = before.indexOf(after[before.indexOf(after.find((id, i) => id !== before[i]))]);
-  let server = serverOrder(); for (let i = 0; i < 20 && !same(server, after); i++) { await page.waitForTimeout(1000); server = serverOrder(); }
-  const batches = await page.evaluate(() => window.__perf.batches.length);
-  const srcText = await page.evaluate(() => { const ed = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor; const i = ed.state.doc.content.content.findIndex(n => n.textContent.startsWith('Block 496:')); return { index: i, above: ed.state.doc.child(Math.max(0, i - 1)).textContent.slice(0, 10), below: ed.state.doc.child(Math.min(ed.state.doc.childCount - 1, i + 1)).textContent.slice(0, 10) }; });
-  const orderChanged = !same(before, after);
-  return { pass: orderChanged && same(server, after) && batches === 1, orderChanged, moved, position: srcText, batches, dragMs, serverMatches: same(server, after), dragState, menuOpen, grip: gb };
-});
-
-await page.screenshot({ path: 'test-results/44-perf.png' });
-const passed = results.filter(r => r.pass).length;
-console.log(JSON.stringify({ summary: `${passed}/${results.length} green`, results, errors: [...new Set(errors)].slice(0, 10) }, null, 1));
-await app.close(); fs.rmSync(userData, { recursive: true, force: true });
-process.exitCode = passed === results.length ? 0 : 1;
+// PROOF RUN, never merged. The caret step of row 16 exactly as it was, repeated on a fresh app each time:
+// which block was the caret in when it was read, which block did the patch name, and where do the words end up?
+const words2 = i => ` proof${String(i).padStart(2, '0')}x`;
+const where = (blocks, t) => blocks.map((b, i) => ({ i, id: b.id, s: JSON.stringify(b) })).filter(b => b.s.includes(t.trim())).map(b => ({ index: b.i, id: b.id }));
+const runs = [];
+const REPS = 24;
+for (let i = 0; i < REPS; i++) {
+  const throttle = [1, 4, 10][i % 3], t = words2(i), r = { i, throttle };
+  const userData = fixtureFolder('bd-perf-');
+  const app = await electron.launch({ executablePath: require('electron'), args: [path.resolve('.'), '--legacy', `--user-data=${userData}`], env: { ...process.env, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: '' } });
+  try {
+    const page = await app.firstWindow();
+    await page.waitForSelector('#bw-pages .bw-page-row');
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await connectPaperFixture(page);
+    await page.waitForFunction(() => window.__barkdown.state.barkparkDocs.length > 0, null, { timeout: 90000 });
+    await openFixturePaper(page, SLUG);
+    const pm = page.locator('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror');
+    await pm.waitFor({ timeout: 60000 });
+    await page.waitForFunction(() => (document.querySelector('.bw-paper-pane:not([hidden]) #meta')?.textContent || '').includes('Editing live'), null, { timeout: 30000 });
+    await page.evaluate(() => {
+      const c = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas');
+      window.__proof = { ops: [], states: [] };
+      c.addEventListener('bp-canvas-ops', e => window.__proof.ops.push(...(e.detail?.ops || []).map(o => ({ op: o.op, id: o.id, at: Math.round(performance.now()), text: JSON.stringify(o).slice(-160) }))));
+      const s = document.querySelector('.bw-paper-pane:not([hidden]) #save-state');
+      new MutationObserver(() => window.__proof.states.push([Math.round(performance.now()), s.textContent])).observe(s, { childList: true, characterData: true, subtree: true });
+    });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
+    const target = pm.locator('p:has-text("Block 482:")').first();
+    await target.scrollIntoViewIfNeeded();
+    await target.click();
+    r.caretWhenRead = await page.evaluate(() => { const ed = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor; const $f = ed.state.selection.$from; const at = { index: $f.index(0), id: $f.node(1)?.attrs?.bpId ?? null, text: $f.parent.textContent.slice(0, 28) }; ed.commands.setTextSelection($f.end($f.depth)); ed.commands.focus(); return at; });
+    await page.waitForTimeout(300);
+    await page.keyboard.type(t, { delay: 15 });
+    await page.waitForTimeout(700);
+    await page.waitForFunction(() => !/Saving/.test(document.querySelector('.bw-paper-pane:not([hidden]) #save-state')?.textContent || ''), null, { timeout: 30000 }).catch(() => {});
+    r.serverAtOnce = where(getPaper(SLUG).blocks, t);
+    await page.waitForTimeout(3000);
+    r.serverAfter3s = where(getPaper(SLUG).blocks, t);
+    r.canvas = await page.evaluate(t => document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor.getJSON().content.map((n, i) => ({ index: i, id: n.attrs?.bpId ?? null, s: JSON.stringify(n) })).filter(n => n.s.includes(t)).map(({ index, id }) => ({ index, id })), t.trim());
+    Object.assign(r, await page.evaluate(() => window.__proof));
+  } catch (e) { r.error = e.message.slice(0, 300); }
+  await app.close().catch(() => {}); fs.rmSync(userData, { recursive: true, force: true });
+  runs.push(r); console.error(JSON.stringify(r));
+}
+// Nothing may be lost: every run's words are read back at the end, after every app is closed.
+const last = getPaper(SLUG).blocks;
+const block482 = last.findIndex(b => JSON.stringify(b).includes('Block 482:'));
+for (const r of runs) r.serverAtTheEnd = where(last, words2(r.i));
+const elsewhere = runs.filter(r => r.caretWhenRead && r.caretWhenRead.index !== block482), lost = runs.filter(r => !r.error && !r.serverAtTheEnd.length), late = runs.filter(r => !r.error && !r.serverAtOnce.length && r.serverAfter3s.length);
+console.log(JSON.stringify({ summary: `${REPS - elsewhere.length}/${REPS} green`, block482, caretElsewhere: elsewhere.length, lost: lost.length, late: late.length, errors: runs.filter(r => r.error).length, results: runs }, null, 1));
+process.exitCode = 1; // a proof, not a row: never green
