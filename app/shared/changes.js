@@ -30,6 +30,12 @@ export function diffCounts(lines) {
   return { additions, deletions };
 }
 
+// Lines in written text: a final newline ends the last line, it does not start another ("a\nb\n" is two lines).
+function lineCount(text) {
+  const s = String(text ?? '');
+  return s === '' ? 0 : s.split('\n').length - (s.endsWith('\n') ? 1 : 0);
+}
+
 const FILE_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'write_file']);
 
 // The file and document changes in one reply, one row per path, with line counts where the tool
@@ -49,8 +55,8 @@ export function summariseChanges(tools = [], events = []) {
       if (input.old_string != null || input.new_string != null) { const c = diffCounts(lineDiff(input.old_string || '', input.new_string || '')); row.additions += c.additions; row.deletions += c.deletions; row.known = true; }
     }
     else if (t.tool === 'MultiEdit') { for (const e of input.edits || []) { const c = diffCounts(lineDiff(e.old_string || '', e.new_string || '')); row.additions += c.additions; row.deletions += c.deletions; } row.kinds.add('edited'); row.known = true; }
-    else if (t.tool === 'Write' || t.tool === 'write_file') { const text = input.content ?? input.contents ?? ''; row.additions += text ? String(text).split('\n').length : 0; row.kinds.add('wrote'); row.known = true; }
-    else if (t.tool === 'NotebookEdit') { row.additions += String(input.new_source || '').split('\n').length; row.kinds.add('edited'); row.known = true; }
+    else if (t.tool === 'Write' || t.tool === 'write_file') { row.additions += lineCount(input.content ?? input.contents); row.kinds.add('wrote'); row.known = true; }
+    else if (t.tool === 'NotebookEdit') { row.additions += lineCount(input.new_source); row.kinds.add('edited'); row.known = true; }
     if (t.kind) row.kinds.add(t.kind);
     files.set(path, row);
   }
