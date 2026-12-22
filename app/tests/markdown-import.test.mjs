@@ -535,6 +535,31 @@ test('a Markdown file keeps the first number of each numbered list, zero include
   assert.equal(toMarkdown(blocks), source);
 });
 
+for (const [name, list, blocks] of [
+  ['a checkbox under a checkbox', '- [ ] A\n  - [x] B\n    - [ ] C\n- [x] D',
+    ['task', [false, 'A', ['task', [true, 'B', ['task', [false, 'C']]]]], [true, 'D']]],
+  ['checkboxes under a bullet', '- A\n  - [ ] B\n  - [x] C\n- D', ['bullet', [null, 'A', ['task', [false, 'B'], [true, 'C']]], [null, 'D']]],
+  ['a checkbox under a number', '3. A\n   - [x] B\n4. C', ['ordered', [null, 'A', ['task', [true, 'B']]], [null, 'C']]],
+  ['a bullet and a number under a checkbox', '- [x] A\n  - B\n  1. C', ['task', [true, 'A', ['bullet', [null, 'B']], ['ordered', [null, 'C']]]]],
+]) test('a Markdown file keeps ' + name + ' and exports it again', () => {
+  const root = tempFolder('bd-md-nested-tasks-'), source = '# Title\n\n' + list + '\n';
+  fs.writeFileSync(path.join(root, 'a.md'), source);
+  const plan = planImport([root]), note = plan.notes.find(n => n.kind === 'file');
+  const imported = noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title }).blocks;
+  // [kind, ...items], an item as [checked or null, words, ...its lists].
+  const words = item => (Array.isArray(item) ? item : item.content).map(part => part.value).join('');
+  const shape = block => [block.task ? 'task' : block.ordered ? 'ordered' : 'bullet',
+    ...block.items.map(item => [item.checked ?? null, words(item), ...(item.children || []).map(shape)])];
+  assert.deepEqual(imported.slice(1).map(shape), [blocks]);
+  assert.equal(toMarkdown(imported), source);
+});
+
+test('a checkbox beside a plain item keeps its box, and a wrapped line stays with its checkbox', () => {
+  const items = markdownToDoc('- a\n- [x] b\n  more\n- [ ] c').content;
+  assert.deepEqual(items.map(list => [list.type, list.content.map(item => [item.attrs?.checked ?? null, item.content[0].content.map(n => n.text).join('')])]),
+    [['bulletList', [[null, 'a']]], ['taskList', [[true, 'b more'], [false, 'c']]]]);
+});
+
 test('a heading indented by up to three spaces is the note title', () => {
   const { title, body } = titleAndBody('  # Plan\n\ntext', 'x.md');
   assert.equal(title, 'Plan');

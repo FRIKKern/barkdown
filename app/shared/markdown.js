@@ -80,18 +80,21 @@ function paragraph(text, legacy = false) {
 // Lists, with nesting by indentation. Returns the list node and the index after it.
 // GFM limits ordered markers to nine digits. Longer numbers are ordinary text.
 const LIST_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+const CHECKBOX = /^\[( |x|X)\]\s+(.*)$/;
+const listType = item => /\d/.test(item[2]) ? 'orderedList' : CHECKBOX.test(item[3]) ? 'taskList' : 'bulletList';
 function parseList(lines, start, legacy = false) {
   const first = LIST_ITEM.exec(lines[start]);
-  const indent = first[1].length, ordered = /\d/.test(first[2]);
-  const node = ordered ? { type: 'orderedList', attrs: { start: parseInt(first[2], 10) }, content: [] } : { type: 'bulletList', content: [] };
+  const indent = first[1].length, type = listType(first);
+  const node = { type, ...(type === 'orderedList' ? { attrs: { start: parseInt(first[2], 10) } } : {}), content: [] };
   let i = start;
   while (i < lines.length) {
     const m = LIST_ITEM.exec(lines[i]);
     if (!m || m[1].length < indent) break;
     if (m[1].length > indent) { const child = parseList(lines, i, legacy); const last = node.content.at(-1); if (last) last.content.push(child.node); else node.content.push({ type: 'listItem', content: [child.node] }); i = child.next; continue; }
-    if (/\d/.test(m[2]) !== ordered) break; // the other kind at the same indent starts a new list
-    const body = paragraph(m[3], legacy);
-    node.content.push({ type: 'listItem', content: [body] });
+    if (listType(m) !== type) break; // another kind at the same indent starts a new list
+    const box = type === 'taskList' ? CHECKBOX.exec(m[3]) : null;
+    const body = paragraph(box ? box[2] : m[3], legacy);
+    node.content.push(box ? { type: 'taskItem', attrs: { checked: box[1] !== ' ' }, content: [body] } : { type: 'listItem', content: [body] });
     i++;
     // An empty marker line may be followed by the item's first text.
     while (i < lines.length && lines[i].trim() && !LIST_ITEM.test(lines[i]) && /^\s{2,}/.test(lines[i]) && lines[i].search(/\S/) > indent) {
@@ -148,19 +151,10 @@ function markdownToDoc(markdown, options = {}) {
       content.push({ type: 'blockquote', content: markdownToDoc(quoted.join('\n'), options).content });
       continue;
     }
-    if (/^\s*[-*+]\s+\[( |x|X)\]\s+/.test(line)) {
-      const items = [];
-      while (i < lines.length && /^\s*[-*+]\s+\[( |x|X)\]\s+/.test(lines[i])) {
-        const m = /^\s*[-*+]\s+\[( |x|X)\]\s+(.*)$/.exec(lines[i]);
-        items.push({ type: 'taskItem', attrs: { checked: m[1] !== ' ' }, content: [paragraph(m[2], legacy)] });
-        i++;
-      }
-      content.push({ type: 'taskList', content: items });
-      continue;
-    }
     if (LIST_ITEM.test(line)) {
       // A list: items at one indent, deeper lines become a child list of the item above (indentation of
-      // two or more spaces relative to the parent), an ordered list keeps its first number as `start`.
+      // two or more spaces relative to the parent), an ordered list keeps its first number as `start`, and an
+      // item that opens with [ ] or [x] is a checkbox at any depth.
       const { node, next } = parseList(lines, i, legacy);
       content.push(node); i = next;
       continue;

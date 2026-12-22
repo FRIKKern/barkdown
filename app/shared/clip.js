@@ -162,7 +162,8 @@ function converter(resolve) {
     let run = null; // the open inline run (text directly inside a container)
     const flush = () => { if (run !== null) { const p = paragraph(run); if (p) out.push(p); run = null; } };
     const list = (el, items) => {
-      let n = Number.parseInt(el.getAttribute('start'), 10) || 1;
+      const first = Number.parseInt(el.getAttribute('start'), 10);
+      let n = Number.isInteger(first) && first >= 0 && first <= 999_999_999 ? first : 1; // what Markdown can start a list with
       const ordered = tag(el) === 'ol';
       for (const li of el.children) {
         if (tag(li) !== 'li') { if (['ul', 'ol'].includes(tag(li))) list(li, items); continue; }
@@ -188,7 +189,7 @@ function converter(resolve) {
         continue;
       }
       flush();
-      if (/^h[1-6]$/.test(name)) { const text = oneLine(inline(child)); if (text.replace(WJ, '')) out.push(`${Number(name[1]) <= 2 ? '##' : '###'} ${text.replace(new RegExp('^' + WJ), '')}`); }
+      if (/^h[1-6]$/.test(name)) { const text = oneLine(inline(child)); if (text.replace(WJ, '')) out.push(`${'#'.repeat(Math.max(2, Number(name[1])))} ${text.replace(new RegExp('^' + WJ), '')}`); }
       else if (name === 'p' || name === 'summary' || name === 'dt' || name === 'caption' || name === 'figcaption' || name === 'legend') { const p = paragraph(inline(child)); if (p) out.push(p); }
       else if (name === 'ul' || name === 'ol') { const items = list(child, []); if (items.length) out.push(items.join('\n')); }
       else if (name === 'li') { const items = list({ children: [child], getAttribute: () => null, localName: 'ul', nodeType: 1 }, []); if (items.length) { if (lastLi) out[out.length - 1] += '\n' + items.join('\n'); else out.push(items.join('\n')); lastLi = true; } }
