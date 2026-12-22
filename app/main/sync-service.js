@@ -173,6 +173,7 @@ function createSyncService({
       return theRunner().run().catch(() => null);
     },
     stop() { runner?.stop(); },
+    busy: () => Boolean(runner?.busy()),
     // A person pressing "Sync now".
     async runNow() {
       if (!saved()) return service.status();

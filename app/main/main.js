@@ -45,14 +45,20 @@ const shellEnvironment = require('./shell-environment').install(require('./shell
 const providerEnvReady = () => require('./shell-environment').providerEnvReady();
 // Updates (C086, docs/RELEASE.md phase 3): checked and downloaded in the background, installed when the person quits
 // or presses Restart now (updates.js), never before the copy of the profile (update-snapshots.js).
-let updates, updateReady, updateAtQuit = null, poweringOffAt = 0;
+let updates, updateReady = null;
+const updateQuit = require('./update-quit').createUpdateQuit({ app, updates: () => updates, ready: () => updateReady, relaunch: () => app.relaunch({ args: relaunchArgs() }) });
 const updateSnapshots = require('./update-snapshots').createUpdateSnapshots({ userData: () => app.getPath('userData'), localEnabled: () => Boolean(readSettings().barkpark.local?.enabled), portable: () => portable,
   profileId: () => profileService?.view().profileId || null, storeDir: id => profileRegistry.storeFor(id).storeDir, trash: folder => shell.trashItem(folder), log: line => console.error(line) });
 function installUpdates() {
   const packaged = app.isPackaged;
   // codesign prints "Signature=adhoc" for an ad hoc signature; a Developer ID signature names its authority.
+<<<<<<< HEAD
   let signed = false; try { if (packaged && process.platform === 'darwin') { const out = require('node:child_process').spawnSync('codesign', ['-dv', '--verbose=2', process.execPath], { encoding: 'utf8' }); signed = !/Signature=adhoc/.test(out.stderr + out.stdout) && /Authority=(Developer ID Application|Barkdown rehearsal)/.test(out.stderr + out.stdout); } } catch { signed = false; }
   updates = require('./updates').createUpdates({ app, autoUpdater: require('electron-updater').autoUpdater, version: app.getVersion(), repository: { owner: 'FRIKKern', repo: 'barkdown' }, signed, configDir: app.getPath('userData'), snapshots: updateSnapshots, log: line => console.error(line), onChange: status => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('updates:changed', status); } });
+=======
+  let signed = false; try { if (packaged && process.platform === 'darwin') { const out = require('node:child_process').spawnSync('codesign', ['-dv', '--verbose=2', process.execPath], { encoding: 'utf8' }); signed = out.status === 0 && !/Signature=adhoc/.test(out.stderr + out.stdout) && /Authority=Developer ID Application/.test(out.stderr + out.stdout); } } catch { signed = false; }
+  updates = require('./updates').createUpdates({ app, autoUpdater: require('electron-updater').autoUpdater, native: process.platform === 'darwin' ? require('electron').autoUpdater : null, version: app.getVersion(), repository: { owner: 'FRIKKern', repo: 'barkdown' }, signed, configDir: app.getPath('userData'), snapshots: updateSnapshots, log: line => console.error(line), onChange: status => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('updates:changed', status); } });
+>>>>>>> o3/self-update
   updates.start();
 }
 function loginService() { return providerLogin ||= require('./provider-login').createProviderLogin({ storeDir: app.getPath('userData'), binaryFor: provider => readSettings().providerBinary?.[provider] || '' }); }
@@ -283,7 +289,7 @@ function syncService(profileId = profileService?.view().profileId) {
   return syncServices.get(profileId);
 }
 // The system's hint that the network or the machine is back: a runner that is offline tries at once.
-function syncOnline() { for (const service of syncServices.values()) service.online(); }
+function syncOnline() { if (updateQuit.busy()) return; for (const service of syncServices.values()) service.online(); }
 
 // ---------- window ----------
 let shellFallbackNoticeShown = false;
@@ -681,7 +687,8 @@ function registerIpc() {
     const dismissNotice = profileId => store.createStore(profileRegistry.storeFor(profileId).storeDir, { create: false }).writeJson('preparation-notice.json', { version: 1, dismissed: preparation.inspect(profileId).id });
     updateReady = require('./update-ready').createUpdateReady({ profileId: () => profileService.view().profileId, localEnabled: () => Boolean(readSettings().barkpark.local?.enabled),
       paused: profileId => preparationStatus(profileId).readOnly, check: bridge.check, settlement: quitSettlement, preparation: () => preparation, take: updateSnapshots.take, said: profileId => dismissNotice(profileId), log: line => console.error(line),
-      working: profileId => require('./providers/runs').runs.size > 0 || goalService.working(profileId) ? 'An assistant is still working.' : Object.values(profileService.workspaces.load(profileId).ownership?.attempts || {}).some(attempt => !attempt.goalId && !attempt.driverFinished) ? 'An interrupted answer needs review first.' : null });
+      working: require('./update-ready').createWorking({ runs: require('./providers/runs').runs, profiles: profileService, goals: goalService, syncs: () => syncServices.values(), importing: () => Boolean(markdownImportIpc?.busy()) }),
+      holdSync: () => { for (const service of syncServices.values()) service.stop(); return () => syncService()?.resume(); } });
     handle('preparation:prepare', () => preparation.prepare(profileService.view().profileId));
     handle('preparation:abort', () => preparation.abort(profileService.view().profileId));
     handle('preparation:reply', bridge.reply);
@@ -769,7 +776,7 @@ function registerIpc() {
   handle('updates:check', () => updates.check());
   handle('updates:download', () => updates.download());
   // A copy that keeps itself up to date prepares and copies the profile here; the other platforms' window prepared it.
-  handle('updates:install', () => updates.install(updates.status().auto ? { ...updateReady } : {}));
+  handle('updates:install', () => updates.status().auto && updateReady ? updateQuit.restart() : updates.install());
   // The browser (C089): site permissions, the import of places from a Chromium browser, suggestions.
   handle('browser:permission-answer', ({ id, decision }) => { permissionPrompts.get(id)?.(decision === 'allow' ? 'allow' : 'deny'); return true; }, true);
   handle('browser:permissions', () => browserSession().list());
@@ -1143,7 +1150,7 @@ const userDataArg = process.argv.find(a => a.startsWith('--user-data='));
 if (userDataArg) app.setPath('userData', require('./control-client').resolveUserData(userDataArg.slice('--user-data='.length)));
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('second-instance', () => { updateQuit.wake(); if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
 // A process that dies says why in the log: a website tab's page, the GPU or the network service.
 app.on('render-process-gone', (_e, contents, details) => console.error(`[process] ${contents.getType()} page gone: ${details.reason} (exit ${details.exitCode})`));
@@ -1154,7 +1161,7 @@ app.whenReady().then(async () => {
   // Waking from sleep: an offline sync runner tries at once (the window's `online` event does the same).
   powerMonitor.on('resume', syncOnline);
   // The Mac is shutting down or logging out: the quit it asks for is not held up by an update.
-  powerMonitor.on('shutdown', () => { poweringOffAt = Date.now(); });
+  powerMonitor.on('shutdown', () => updateQuit.powerOff());
   bootBusy = true;
   const { acquireAuthorityLease, createLegacyAdoption } = require('./legacy-authority-adoption');
   authorityOwnership = await acquireAuthorityLease(app.getPath('userData'));
@@ -1215,7 +1222,7 @@ app.whenReady().then(async () => {
   createWindow();
   bootBusy = false;
   adoptionView.close(); adoptionView = null;
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  app.on('activate', () => { if (updateQuit.wake()) return; if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 }).catch(async error => {
   console.error('Library startup:', error.message);
   bootBusy = false;
@@ -1242,17 +1249,8 @@ app.on('before-quit', event => {
     Promise.race([Promise.all([...browserSessions.keys()].map(p => session.fromPartition(p).cookies.flushStore().catch(() => {}))), new Promise(resolve => setTimeout(resolve, 2000))]).then(() => app.quit());
     return;
   }
-  // A downloaded update installs on the way out: the profile is copied while its library still runs, then the ordinary
-  // quit goes on and macOS replaces the closed application. Whatever stops the update, the quit goes on.
-  if (!localQuitDone && !localQuitting) {
-    if (!updateAtQuit && !relaunchRequested && Date.now() - poweringOffAt > 60000 && updateReady && updates?.readyAtQuit()) {
-      event.preventDefault(); updateAtQuit = 'copying';
-      const quit = () => { updateAtQuit = 'done'; app.quit(); };
-      updates.installAtQuit({ ...updateReady, quit }).catch(error => { console.error('[updates]', error.message); quit(); });
-      return;
-    }
-    if (updateAtQuit === 'copying' && updates.status().phase !== 'installing') { event.preventDefault(); return; }
-  }
+  // A downloaded update installs as the last step of a quit (update-quit.js). Whatever stops it, the quit goes on.
+  if (updateQuit.beforeQuit(event, { drained: localQuitDone, draining: localQuitting, relaunching: relaunchRequested })) return;
   if (!localQuitDone) {
     event.preventDefault();
     if (localQuitting) return;
@@ -1266,9 +1264,9 @@ app.on('before-quit', event => {
       const drivers = quitRuns.settle();
       await Promise.all([profiles, drivers, providerLogin?.shutdown(), terminal.shutdown(), goalService?.close()]);
     }).then(async () => { if (profilePool) await profilePool.shutdown(); else if (localRuntime) await localRuntime.stop(); }).then(() => {
-      localQuitDone = true; if (relaunchRequested) app.relaunch({ args: relaunchArgs() }); app.quit();
+      localQuitDone = true; if (updateQuit.drained()) return; if (relaunchRequested) app.relaunch({ args: relaunchArgs() }); app.quit();
     }).catch(error => {
-      localQuitting = false; relaunchRequested = false; updateAtQuit = null; quitSettlement.release(); console.error('Owned profile shutdown:', error.message);
+      localQuitting = false; relaunchRequested = false; updateQuit.refused(); quitSettlement.release(); console.error('Owned profile shutdown:', error.message);
       const guidance = error.code === 'QUIT_RUN_UNCONFIRMED' ? 'Quit will remain blocked in this session. Your saved work is retained.' : 'Wait for shutdown, then try quitting again.';
       if (win && !win.isDestroyed()) dialog.showMessageBox(win, { type: 'error', title: 'Shutdown not verified', message: 'Barkdown is still open because owned work has not been verified stopped.', detail: `${error.message}\n${guidance}`, buttons: ['Keep open'] }).catch(() => {});
     });

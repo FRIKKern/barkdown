@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { createUpdates: createPlatformUpdates, channelOf } = require('../main/updates');
+const { createUpdates: createPlatformUpdates, channelOf, HANDOVER_MS } = require('../main/updates');
 const createUpdates = options => createPlatformUpdates({ platform: 'darwin', ...options });
 import { EventEmitter } from 'node:events';
 function fakeUpdater() { const u = new EventEmitter();
@@ -33,10 +33,10 @@ assert.equal(channelOf('0.6.0-nightly.20261001.1'), 'nightly'); assert.equal(cha
   assert.equal(later.phase, 'downloaded'); assert.equal(u.checks, checks, 'no check while a download waits to install');
 }
 {
-  // Signed: the install proceeds. A rehearsal feed (generic provider) is used when given, even unpackaged.
-  const u = fakeUpdater(); const updates = createUpdates({ app: { isPackaged: false }, autoUpdater: u, version: '0.6.0', feedUrl: 'http://127.0.0.1:9/feed', signed: true });
+  // Asked for where the platform allows it: the install proceeds. A rehearsal feed (generic provider) is used when given, even unpackaged.
+  const u = fakeUpdater(); const updates = createUpdates({ platform: 'win32', app: { isPackaged: false }, autoUpdater: u, version: '0.6.0', feedUrl: 'http://127.0.0.1:9/feed', signed: true });
   assert.deepEqual(u.feed, { provider: 'generic', url: 'http://127.0.0.1:9/feed', channel: 'latest' }); assert.equal(u.forceDevUpdateConfig, true);
-  await updates.check(); await settled(); await updates.install(); assert.equal(u.installs, 1); assert.equal(u.reopens, true);
+  await updates.check(); await updates.download(); await updates.install(); assert.equal(u.installs, 1); assert.equal(u.reopens, true);
 }
 {
   // A failing check reports the error and stays usable; the timer starts only when enabled.
@@ -51,9 +51,9 @@ assert.equal(channelOf('0.6.0-nightly.20261001.1'), 'nightly'); assert.equal(cha
   // Signed with the snapshot collaborator: the copy is taken before the install; a copy that cannot be taken installs nothing.
   const u = fakeUpdater(); const taken = []; let failing = true;
   const snapshots = { current: () => taken.at(-1) || null, take: async ({ from, to }) => { if (failing) throw new Error('pg_dump failed'); const m = { from, to, folder: '/snap/' + to }; taken.push(m); return m; } };
-  const updates = createUpdates({ app: { isPackaged: false }, autoUpdater: u, version: '0.6.0', feedUrl: 'http://127.0.0.1:9/feed', signed: true, snapshots });
+  const updates = createUpdates({ platform: 'win32', app: { isPackaged: false }, autoUpdater: u, version: '0.6.0', feedUrl: 'http://127.0.0.1:9/feed', signed: true, snapshots });
   assert.equal(updates.status().snapshots, true); assert.equal(updates.status().snapshot, null);
-  await updates.check(); await settled();
+  await updates.check(); await updates.download();
   const kept = await updates.install(); assert.equal(u.installs, 0); assert.equal(kept.phase, 'downloaded'); assert.match(kept.message, /could not be taken: pg_dump failed\. Nothing was installed\.$/);
   failing = false; const went = await updates.install(); assert.equal(u.installs, 1); assert.deepEqual(went.snapshot, { from: '0.6.0', to: went.latest, folder: '/snap/' + went.latest });
 }
@@ -69,49 +69,47 @@ for (const platform of ['win32', 'linux']) {
 
 // A signed copy keeps itself up to date.
 const signedCopy = (u, options = {}) => createUpdates({ app: { isPackaged: true }, autoUpdater: u, version: '0.6.0-nightly.20261001.1', repository: { owner: 'o', repo: 'r' }, signed: true, ...options });
-const copies = ({ failing = false, marker = null } = {}) => { const taken = []; let last = marker; return { taken, current: () => last, take: async versions => { if (failing) throw new Error('disk full'); taken.push(versions); return last = { ...versions, folder: '/copy' }; } }; };
+const copies = ({ failing = false, marker = null } = {}) => { const taken = []; let last = marker; return { taken, current: () => last, take: async versions => { if (failing) throw new Error('disk full'); taken.push(versions); return last = { ...versions, folder: '/copy' }; }, tried: () => last = { ...last, tried: true } }; };
+const macOS = () => { const n = new EventEmitter(); return n; };
+// As MacUpdater does: it listens for macOS taking the update and then quits the application.
+function withMac(u) { const native = macOS(); u.quitAndInstall = function () { this.installs++; native.on('update-downloaded', () => { this.closed = this.autoRunAppAfterInstall ? 'reopens' : 'stays closed'; }); }; return native; }
+const clock = () => ({ fns: new Map(), n: 0, setTimeout(fn, ms) { this.fns.set(++this.n, { fn, ms }); return this.n; }, clearTimeout(id) { this.fns.delete(id); }, pass(ms) { for (const [id, t] of [...this.fns]) if (t.ms <= ms) { this.fns.delete(id); t.fn(); } } });
 {
-  // The background check downloads what it finds, once; the quit copies the profile, installs and does not open again.
-  const u = fakeUpdater(), snapshots = copies(), updates = signedCopy(u, { snapshots }); let quits = 0;
+  // The background check downloads what it finds, once. The copy comes first, and macOS gets the update only when asked.
+  const u = fakeUpdater(), native = withMac(u), snapshots = copies(), timers = clock(), updates = signedCopy(u, { snapshots, native, timers }), stopped = [];
   assert.equal(updates.status().auto, true); assert.equal(updates.readyAtQuit(), false, 'nothing to install yet');
   await updates.check({ background: true }); await settled();
-  assert.equal(updates.status().phase, 'downloaded'); assert.equal(u.downloads, 1); assert.equal(u.installs, 0, 'a download installs nothing by itself');
-  await updates.check({ background: true }); assert.equal(u.checks, 1);
-  assert.equal(updates.readyAtQuit(), true);
+  assert.equal(updates.status().phase, 'downloaded'); assert.equal(updates.status().atQuit, true); assert.equal(u.downloads, 1); assert.equal(u.installs, 0, 'a download installs nothing by itself');
+  await updates.check({ background: true }); assert.equal(u.checks, 1); assert.equal(updates.readyAtQuit(), true);
   const order = [];
-  assert.equal(await updates.installAtQuit({ quit: () => quits++, ready: async () => order.push('saved'), take: async versions => { order.push('copied'); assert.equal(u.installs, 0); return snapshots.take(versions); } }), true);
-  assert.deepEqual(order, ['saved', 'copied']); assert.deepEqual(snapshots.taken, [{ from: '0.6.0-nightly.20261001.1', to: newest }]);
-  assert.equal(u.installs, 1); assert.equal(u.reopens, false); assert.equal(updates.status().phase, 'installing');
-  assert.equal(quits, 0, 'the updater quits the application when macOS has the update'); assert.equal(updates.readyAtQuit(), false);
+  assert.equal(await updates.prepareInstall({ ready: async () => order.push('saved'), take: async versions => { order.push('copied'); return snapshots.take(versions); } }), true);
+  assert.deepEqual(order, ['saved', 'copied']); assert.equal(u.installs, 0, 'macOS has nothing yet'); assert.equal(updates.status().phase, 'installing'); assert.equal(updates.readyAtQuit(), false);
+  updates.handOver({ reopen: false, stopped: how => stopped.push(how) });
+  assert.equal(u.installs, 1); assert.equal(updates.handed(), false); assert.equal(updates.status().snapshot.tried, true, 'the try is on record before macOS answers');
+  native.emit('update-downloaded'); assert.equal(updates.handed(), true); assert.equal(u.closed, 'stays closed');
+  timers.pass(Infinity); assert.deepEqual(stopped, [], 'no time limit after macOS has the update');
 }
 for (const [name, options] of [['something is not saved', { ready: async () => { throw new Error('A note is not saved yet.'); } }], ['the copy fails', { take: async () => { throw new Error('disk full'); } }]]) {
-  // Nothing is installed, and the person's quit goes on.
-  const u = fakeUpdater(), updates = signedCopy(u, { snapshots: copies() }); let quits = 0;
+  const u = fakeUpdater(), updates = signedCopy(u, { snapshots: copies() }); await updates.check({ background: true }); await settled();
+  assert.equal(await updates.prepareInstall(options), false, name); assert.equal(u.installs, 0, name); assert.match(updates.status().message, /Nothing was installed\.$/); assert.equal(updates.status().phase, 'downloaded');
+}
+for (const stop of [u => u.emit('error', new Error('read-only volume')), (_u, timers) => timers.pass(HANDOVER_MS)]) {
+  // macOS refuses, or never answers: the same end, once, and a late answer closes and opens nothing.
+  const u = fakeUpdater(), native = withMac(u), timers = clock(), updates = signedCopy(u, { snapshots: copies(), native, timers }), stopped = [];
+  await updates.check({ background: true }); await settled(); await updates.prepareInstall({}); updates.handOver({ reopen: true, stopped: how => stopped.push(how) });
+  stop(u, timers); timers.pass(Infinity); native.emit('update-downloaded');
+  assert.deepEqual(stopped, [{ handed: false }]); assert.equal(u.closed, undefined);
+}
+{
+  // The next start after a try that left this version running: said, not repeated. The next version is tried again.
+  const marker = to => copies({ marker: { from: '0.6.0-nightly.20261001.1', to, tried: true } });
+  const u = fakeUpdater(), updates = signedCopy(u, { snapshots: marker(newest) }); assert.equal(updates.status().missed, true);
   await updates.check({ background: true }); await settled();
-  assert.equal(await updates.installAtQuit({ quit: () => quits++, ...options }), false, name);
-  assert.equal(u.installs, 0, name); assert.equal(quits, 1, name); assert.match(updates.status().message, /Nothing was installed\.$/); assert.equal(updates.status().phase, 'downloaded');
-  // Restart now answers with the reason and keeps the application open.
-  const kept = await updates.install(options); assert.equal(u.installs, 0); assert.match(kept.message, /Nothing was installed\.$/); assert.equal(quits, 1);
-}
-{
-  // macOS refuses the update, or does not take it in time: the quit goes on, once.
-  for (const stop of [(u, clock) => u.emit('error', new Error('read-only volume')), (u, clock) => clock.fire()]) {
-    const clock = { fire: null, setTimeout(fn) { this.fire = fn; return 1; }, clearTimeout() {} };
-    const u = fakeUpdater(), updates = signedCopy(u, { snapshots: copies(), timers: clock }); let quits = 0;
-    await updates.check({ background: true }); await settled();
-    await updates.installAtQuit({ quit: () => quits++ }); assert.equal(quits, 0);
-    stop(u, clock); clock.fire(); assert.equal(quits, 1); assert.equal(updates.status().phase, 'downloaded');
-  }
-}
-{
-  // A version that was tried and did not install is left to Restart now; the next version is tried again.
-  const tried = copies({ marker: { from: '0.6.0-nightly.20261001.1', to: newest } });
-  const u = fakeUpdater(), updates = signedCopy(u, { snapshots: tried }); await updates.check({ background: true }); await settled();
-  assert.equal(updates.status().phase, 'downloaded'); assert.equal(updates.readyAtQuit(), false);
-  await updates.install(); assert.equal(u.installs, 1); assert.equal(u.reopens, true);
-  u.emit('error', new Error('refused')); assert.equal(updates.status().phase, 'downloaded'); assert.match(updates.status().message, /did not install: refused/);
-  const next = signedCopy(fakeUpdater(), { snapshots: copies({ marker: { from: '0.6.0-nightly.20261001.1', to: '0.6.0-nightly.20261001.9' } }) });
-  await next.check({ background: true }); await settled(); assert.equal(next.readyAtQuit(), true);
+  assert.deepEqual([updates.status().phase, updates.status().atQuit, updates.readyAtQuit()], ['downloaded', false, false]);
+  assert.equal(await updates.prepareInstall({}), true, 'Restart now still tries');
+  const next = signedCopy(fakeUpdater(), { snapshots: marker('0.6.0-nightly.20261001.9') }); await next.check({ background: true }); await settled(); assert.equal(next.readyAtQuit(), true);
+  const copiedOnly = signedCopy(fakeUpdater(), { snapshots: copies({ marker: { from: '0.6.0-nightly.20261001.1', to: newest } }) }); await copiedOnly.check({ background: true }); await settled(); assert.equal(copiedOnly.readyAtQuit(), true, 'a copy alone is not a try');
+  const updated = signedCopy(fakeUpdater(), { snapshots: copies({ marker: { from: '0.6.0-nightly.20260930.1', to: '0.6.0-nightly.20261001.1', tried: true } }) }); assert.equal(updated.status().missed, false);
 }
 {
   // Background trouble is counted, never announced; an answer clears the count. A check a person asked for says why.
@@ -124,4 +122,4 @@ for (const [name, options] of [['something is not saved', { ready: async () => {
   await updates.check({ background: true }); await settled(); assert.deepEqual([updates.status().phase, updates.status().message, updates.status().trouble], ['available', null, 'reset']);
   u.downloadUpdate = fetch; await updates.check({ background: true }); await settled(); assert.deepEqual([updates.status().phase, updates.status().failures], ['downloaded', 0]);
 }
-console.log('Self-update: background download, copy before every install, install at quit without reopening, Restart now, refusals that let the quit go on and quiet trouble passed.');
+console.log('Self-update: background download, the copy before macOS gets anything, one try per version, a refusal and silence that end alike, and quiet trouble passed.');
