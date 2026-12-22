@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-22T20-50-46-793Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-22T20-50-46-793Z/comparison.json",
-  "manifestHash": "7bba1d04f3069eadd54789c19b576ca81f17e256d0bc9cbb826a47053b03c1c0",
-  "reportHash": "6290d52e5985d5a516acc693cb70d89f5977bc8a64469c634684405ecf8025ec",
-  "reviewer": "O3, Apps & Fleet Ops lead (agent)",
-  "note": "Looked at all 47 captures from run 51166200638 at 5a76ae04. Text is readable, nothing is cut off, and dark, light and narrow windows hold. The change since November comes from work already on main; this PR changes no layout. Known and accepted: the \"No assistant is set up yet\" notice overlaps the lower edge of Save in Settings.",
-  "reviewedAt": "2026-12-22T21:01:38.407Z",
-  "reviewPath": "docs/visual/reviews/approval-a14690297edbf894057b1b794145679b0db9d549ed615c3ad8eed2b23e5f9cc3.json",
-  "reviewHash": "a14690297edbf894057b1b794145679b0db9d549ed615c3ad8eed2b23e5f9cc3"
+  "manifest": "docs/visual/runs/2026-12-22T21-49-28-254Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-22T21-49-28-254Z/comparison.json",
+  "manifestHash": "16a643da5dab51fa11780471ae731b844f55322a88b12b0947568223ee9e1eb1",
+  "reportHash": "da805aace5146dbb49663d375e37ecd9c8e7cd0de7af557cdd0d2cc411095781",
+  "reviewer": "O3-BD-MARKDOWN-SAMLET-01 builder (agent)",
+  "note": "Run 51178331061 at a4ac3c4a against the baseline approved earlier today: 46 of 47 captures are byte-identical and the last (goals, new-goal-narrow) has no changed pixel within tolerance; all are within tolerance with no layout change. The builder looked at that capture and four others here, and at all 47 of the earlier run. No capture shows an H4-H6 title or outline row; tests cover those. The \"No assistant is set up yet\" notice over Save is known and unchanged.",
+  "reviewedAt": "2026-12-22T22:15:53.292Z",
+  "reviewPath": "docs/visual/reviews/approval-da9b4adfa94599835f19eadccd23bc9622e94a09d68644b52b7fa118fb02710f.json",
+  "reviewHash": "da9b4adfa94599835f19eadccd23bc9622e94a09d68644b52b7fa118fb02710f"
 }
