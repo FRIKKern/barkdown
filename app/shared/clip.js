@@ -163,7 +163,7 @@ function converter(resolve) {
     const flush = () => { if (run !== null) { const p = paragraph(run); if (p) out.push(p); run = null; } };
     const list = (el, items) => {
       const first = Number.parseInt(el.getAttribute('start'), 10);
-      let n = Number.isNaN(first) ? 1 : first;
+      let n = Number.isInteger(first) && first >= 0 && first <= 999_999_999 ? first : 1; // what Markdown can start a list with
       const ordered = tag(el) === 'ol';
       for (const li of el.children) {
         if (tag(li) !== 'li') { if (['ul', 'ol'].includes(tag(li))) list(li, items); continue; }

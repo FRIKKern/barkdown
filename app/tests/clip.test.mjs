@@ -94,6 +94,14 @@ test('a clip keeps heading levels 2 to 6 and the first number of a list, zero in
   assert.deepEqual(blocks.filter(b => b.type === 'list').map(b => b.start ?? 1), [0, 5, 1, 1]);
 });
 
+test('a clipped list whose start Markdown cannot write stays a list, from 1', () => {
+  for (const start of ['-3', '1000000000', '99999999999999999999999']) {
+    const { markdown } = clipPage({ html: `<title>T</title><main><p>Intro</p><ol start="${start}"><li>first</li><li>second</li></ol></main>`, url: 'https://example.com/', now, parse });
+    assert.ok(markdown.includes('1. first\n2. second'), start + ': ' + markdown);
+    assert.deepEqual(markdownToBlocks(markdown).filter(b => b.type === 'list').map(b => b.items.length), [2], start);
+  }
+});
+
 test('a page cannot assemble a javascript:, data: or file: link from separate pieces', () => {
   const cases = {
     span: '<p>[click me]<span>(javascript:alert(1))</span></p>',
