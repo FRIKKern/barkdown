@@ -18,7 +18,7 @@ async function request(config, method, route, body, { maxBytes, viewHeaders = fa
   if (!server) throw new Error('No Barkpark server configured');
   const response = await fetch(server + route, {
     method,
-    ...(viewHeaders ? { redirect: 'error', cache: 'no-store' } : {}),
+    ...(viewHeaders || (requireJson && onHeaders) ? { redirect: 'error', cache: 'no-store' } : {}),
     headers: { accept: viewHeaders ? '*/*' : 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(viewHeaders ? 4000 : 20000),
@@ -417,6 +417,21 @@ function pullStatus(error) {
   return /^http_[45]\d\d$/.test(code) ? Number(code.slice(5)) : undefined;
 }
 
+// The proof of the blocks, asked for first (paper-view.js pull). Null when there is none.
+async function cliPullBlocks(id, routing) {
+  try {
+    const result = await cli([...routing, 'paper', 'pull', id, '--blocks']);
+    return paperView.nativeView(id, result.ok === true && result.slug === id ? result.document : null,
+      result.rev, result.bpmlView);
+  } catch (error) {
+    // The installed CLI reports a missing anchor or unsupported flag
+    // without an HTTP status. Do not confuse either with a timeout.
+    const status = pullStatus(error);
+    if (status == null && /no matching block read and fingerprint|paper pull: exactly one <slug>|unknown flag.*--blocks|unknown command "paper" "pull"/i.test(error.message)) return null;
+    return paperView.failedRead(id, status);
+  }
+}
+
 // The CLI owns the credential. Its pull records x-bpml-view and x-paper-rev
 // in state.json, not stdout. Never overwrite the user's working copy. The
 // development document channel is read-only and cannot issue a patch.
@@ -424,6 +439,8 @@ async function cliPull(id, routing) {
   if (routing[0] !== '-s' || routing[2] !== '-d' || routing[4] !== '-w' || routing[6] !== '-p' ||
       !paperView.scoped({ workspace: routing[5], project: routing[7] })) return null;
   if (docChannel.routed() || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(id) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(id)) return null;
+  const native = await cliPullBlocks(id, routing);
+  if (native) return native;
   const fs = require('node:fs/promises'), path = require('node:path');
   let dir;
   try {
@@ -445,19 +462,7 @@ async function cliPull(id, routing) {
       if (message === 'unknown command "paper" "pull"' ||
           [missing, prefix + missing, prefix + prefix + missing].includes(message)) return null;
     }
-    if (status === 422 || (status == null && /bpml_unprintable|bpml_unshown/.test(error.code || error.message))) {
-      try {
-        const result = await cli([...routing, 'paper', 'pull', id, '--blocks']);
-        return paperView.nativeView(id, result.ok === true && result.slug === id ? result.document : null,
-          result.rev, result.bpmlView);
-      } catch (nativeError) {
-        // The installed CLI reports a missing anchor or unsupported flag
-        // without an HTTP status. Do not confuse either with a timeout.
-        const nativeStatus = pullStatus(nativeError);
-        if (nativeStatus == null && /no matching block read and fingerprint|paper pull: exactly one <slug>|unknown flag.*--blocks/i.test(nativeError.message)) return null;
-        return paperView.failedRead(id, nativeStatus);
-      }
-    }
+    if (status === 422 || (status == null && /bpml_unprintable|bpml_unshown/.test(error.code || error.message))) return null;
     return paperView.failedRead(id, status);
   } finally {
     if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 2 }).catch(() => {});

@@ -55,7 +55,82 @@ for (const shaped of [false, true]) test('Enter before an image, ' + (shaped ? '
   assert.deepEqual(f.row().blocks, [{ ...text, text: 'Orig' }, paragraph, image]);
 });
 
-test('negative control: removing the 422 fallback breaks the same image edit', async t => {
+// A note that holds only text when it is opened.
+async function textNote(t, blockProof) {
+  const f = await setup(t);
+  f.server.blockProof = blockProof;
+  f.server.put('paper', 'plain', { blocks: [text] });
+  const open = () => getPaper(f.config, 'plain');
+  return { ...f, open, save: (paper, ...ops) => applyOps(f.config, 'plain', ops, paper.rev, paper.view), blocks: () => f.server.get('paper', 'plain').blocks };
+}
+
+test('the first picture in a text note is saved with the proof of the blocks, and so is the next edit', async t => {
+  const f = await textNote(t, true), paper = await f.open();
+  assert.equal(paper.view.mode, 'blocks');
+  assert.ok(!f.server.requests.some(r => r.path.endsWith('/source')), 'the text is not asked for');
+  const next = await f.save(paper, { op: 'append-block', block: image });
+  await f.save(next, replace({ ...text, text: 'Edited' }));
+  assert.deepEqual(f.blocks(), [{ ...text, text: 'Edited' }, image]);
+});
+
+test('negative control: the same picture with the proof of the text is refused', async t => {
+  const f = await textNote(t, true), paper = await f.open();
+  await assert.rejects(f.save({ ...paper, view: { id: 'plain', rev: paper.rev, bpmlView: 'b'.repeat(64) } }, { op: 'append-block', block: image }), { status: 422, code: 'bpml_unprintable' });
+  assert.deepEqual(f.blocks(), [text]);
+});
+
+test('without a proof of the blocks, the proof of the text is used', async t => {
+  const f = await textNote(t, false), paper = await f.open();
+  assert.deepEqual([paper.view.mode, paper.view.bpmlView], [undefined, 'b'.repeat(64)]);
+  await f.save(paper, { op: 'append-block', block: image });
+  assert.deepEqual(f.blocks(), [text, image]);
+});
+
+test('sync adds the first picture with the proof of the blocks', async t => {
+  const f = await textNote(t, true);
+  const getDocument = async (type, id) => f.server.get(type, id);
+  const writer = paperWriter({ scope: f.config, token: f.config.token, fetchImpl: fetch, getDocument });
+  const { current, view } = await writer.readForEdit('plain');
+  assert.equal(view.mode, 'blocks');
+  await writer.edit(current, { blocks: [text, image] }, null, { view });
+  assert.deepEqual(f.blocks(), [text, image]);
+});
+
+// A block property left out of the proof view.
+const partial = { id: 's', type: 'paragraph', text: 'Budget', note: 'Only in the whole row' };
+async function partialNote(t) {
+  const f = await textNote(t, true);
+  f.server.leftOut = ['note'];
+  f.server.put('paper', 'plain', { blocks: [text, partial] });
+  return f;
+}
+
+test('block property left out of the proof view: an edit beside it and a move keep it', async t => {
+  const f = await partialNote(t), paper = await f.open();
+  assert.ok(!('note' in paper.blocks[1]));
+  const next = await f.save(paper, { op: 'patch-block', id: 'p', patch: { text: 'Edited' } });
+  await f.save(next, { op: 'move-block', id: 's', after: null });
+  assert.deepEqual(f.blocks(), [partial, { ...text, text: 'Edited' }]);
+});
+
+test('block property left out of the proof view: a refused edit is reported as not saved', async t => {
+  const f = await partialNote(t), paper = await f.open();
+  await assert.rejects(f.save(paper, { op: 'patch-block', id: 's', patch: { text: 'Budget, edited' } }), { code: 'bpml_unshown', message: /not saved/i });
+  assert.deepEqual(f.blocks(), [text, partial]);
+});
+
+test('block property left out of the proof view: sync compares the whole row and sends only what changed', async t => {
+  const f = await partialNote(t);
+  const writer = paperWriter({ scope: f.config, token: f.config.token, fetchImpl: fetch, getDocument: async (type, id) => f.server.get(type, id) });
+  const edited = { ...text, text: 'Edited on the laptop' };
+  const { current, view } = await writer.readForEdit('plain');
+  assert.equal(current.blocks[1].note, partial.note);
+  await writer.edit(current, { blocks: [edited, partial] }, null, { view });
+  assert.deepEqual(f.blocks(), [edited, partial]);
+  assert.deepEqual(f.posts().at(-1).ops, [replace(edited)]);
+});
+
+test('negative control: removing the pull breaks the same image edit', async t => {
   t.mock.method(require('../main/paper-view'), 'pull', async () => null);
   const f = await setup(t);
   const changed = { ...image, alt: 'New' };
@@ -97,7 +172,7 @@ for (const race of [false, true]) test('native mixed sync ' + (race ? 'preserves
     getDocument(type, id) {
       if (type !== 'paper') return f.server.get(type, id);
       afterOps = f.row();
-      if (race) f.server.put('paper', 'note', { blocks, description: 'Another writer changed this field.' });
+      if (race && f.posts().length) f.server.put('paper', 'note', { blocks, description: 'Another writer changed this field.' });
       return afterOps;
     },
   });
