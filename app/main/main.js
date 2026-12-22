@@ -46,7 +46,7 @@ const providerEnvReady = () => require('./shell-environment').providerEnvReady()
 // Updates (C086, docs/RELEASE.md phase 3): checked and downloaded in the background, installed when the person quits
 // or presses Restart now (updates.js), never before the copy of the profile (update-snapshots.js).
 let updates, updateReady = null;
-const updateQuit = require('./update-quit').createUpdateQuit({ app, updates: () => updates, ready: () => updateReady, relaunch: () => app.relaunch({ args: relaunchArgs() }) });
+const updateQuit = require('./update-quit').createUpdateQuit({ app, updates: () => updates, ready: () => updateReady, relaunch: () => openAgain() });
 const updateSnapshots = require('./update-snapshots').createUpdateSnapshots({ userData: () => app.getPath('userData'), localEnabled: () => Boolean(readSettings().barkpark.local?.enabled), portable: () => portable,
   profileId: () => profileService?.view().profileId || null, storeDir: id => profileRegistry.storeFor(id).storeDir, trash: folder => shell.trashItem(folder), log: line => console.error(line) });
 function installUpdates() {
@@ -1235,6 +1235,7 @@ function assertAgentLaunchOpen() {
 const quitRuns = require('./quit-runs').createQuitRuns({ runs: require('./providers/runs').runs, agent });
 const quitSettlement = require('./quit-settlement').createQuitSettlement({ getWindow: () => win });
 let cookiesFlushed = false;
+function openAgain() { app.relaunch({ args: relaunchArgs() }); }
 app.on('before-quit', event => {
   if (bootBusy) { event.preventDefault(); return; }
   // Sign-ins made in website tabs reach disk before the process ends: Chromium writes cookies lazily, and a
@@ -1259,7 +1260,7 @@ app.on('before-quit', event => {
       const drivers = quitRuns.settle();
       await Promise.all([profiles, drivers, providerLogin?.shutdown(), terminal.shutdown(), goalService?.close()]);
     }).then(async () => { if (profilePool) await profilePool.shutdown(); else if (localRuntime) await localRuntime.stop(); }).then(() => {
-      localQuitDone = true; if (updateQuit.drained()) return; if (relaunchRequested) app.relaunch({ args: relaunchArgs() }); app.quit();
+      localQuitDone = true; if (updateQuit.drained()) return; if (relaunchRequested) openAgain(); app.quit();
     }).catch(error => {
       localQuitting = false; relaunchRequested = false; updateQuit.refused(); quitSettlement.release(); console.error('Owned profile shutdown:', error.message);
       const guidance = error.code === 'QUIT_RUN_UNCONFIRMED' ? 'Quit will remain blocked in this session. Your saved work is retained.' : 'Wait for shutdown, then try quitting again.';
