@@ -253,11 +253,28 @@ function addPaperProposal(slug, proposal, config) {
   store.writeJson('paper-proposals.json', all);
   return entry;
 }
-function takePaperProposal(slug, proposalId, config) {
-  const all = paperProposalsAll();
+// Retain the on-disk proposal throughout Keep. A second Keep or Discard
+// cannot race that write in the main process.
+const keeping = new Set();
+function pendingProposal(all, slug, proposalId, config) {
   const proposal = (all[slug] || []).find(p => p.id === proposalId);
   if (!proposal) throw new Error('Proposal not found');
   paperOwnership.assert(proposal, config);
+  if (keeping.has(proposalId)) throw Object.assign(new Error('This proposal is already being applied.'), { status: 409 });
+  return proposal;
+}
+async function keepPaperProposal(slug, proposalId, config, apply) {
+  const proposal = pendingProposal(paperProposalsAll(), slug, proposalId, config);
+  keeping.add(proposalId);
+  let result;
+  try { result = await apply(proposal); }
+  finally { keeping.delete(proposalId); }
+  if (result.ok) takePaperProposal(slug, proposalId, config);
+  return result;
+}
+function takePaperProposal(slug, proposalId, config) {
+  const all = paperProposalsAll();
+  const proposal = pendingProposal(all, slug, proposalId, config);
   all[slug] = all[slug].filter(p => p.id !== proposalId);
   store.writeJson('paper-proposals.json', all);
   return proposal;
@@ -274,7 +291,7 @@ function assertLegacyWritable(name) {
   if (selection.status === 'selected') throw Object.assign(new Error('This profile\u2019s notes moved to Paper when the library was switched; the legacy note is retained read-only.'), { code: 'BARKDOWN_NOTES_ON_PAPER' });
   if (!['none', 'rolled-back'].includes(selection.status)) throw Object.assign(new Error('A library switch is in progress; resume or roll it back before editing legacy notes.'), { code: 'BARKDOWN_SELECTION_PENDING', selection: selection.status });
 }
-const mutations = { addPaperProposal, takePaperProposal, create, save, remove, restore, addProposal, resolveProposal };
+const mutations = { addPaperProposal, keepPaperProposal, takePaperProposal, create, save, remove, restore, addProposal, resolveProposal };
 return { writer, paperProposals, loadAll, reload, list, get, backlinks, related, history, search, summary,
   retained: () => require('./migration-selection').selectionStatus(store).status === 'selected',
   ...Object.fromEntries(Object.entries(mutations).map(([name, action]) => [name, (...args) => { assertLegacyWritable(name); return writer.run('documents.' + name, () => action(...args)); }])) };

@@ -5,6 +5,7 @@ const path = require('node:path');
 const barkpark = require('./barkpark');
 const { markdownToDoc } = require('../shared/markdown');
 const { markdownToBlocks } = require('../shared/portabledoc');
+const { replaceBlockOps } = require('./paper-block-ops');
 
 function createAgentEdits({ store, documents, retiredLegacyWrites = false }) {
 const writer = documents.writer || require('./writer-admission').writerForStore(store);
@@ -75,13 +76,7 @@ async function apply(input, config, persist) {
     else if (input.mode === 'replace') ops = require('./paper-edit-ops').replaceBody(blocks, added);
     else {
       if (blocks[input.blockIndex].locked) throw refused('This block is locked. Agent body edits preserve the title and locked slots.');
-      const target = blocks[input.blockIndex].id;
-      if (!added.length) ops = [{ op: 'remove-block', id: target }];
-      else {
-        ops = [{ op: 'replace-block', id: target, block: { ...added[0], id: target } }];
-        let afterId = target;
-        for (const block of added.slice(1)) { ops.push({ op: 'insert-after', afterId, block }); afterId = block.id; }
-      }
+      ops = replaceBlockOps(blocks[input.blockIndex].id, added);
     }
     // The guard read above builds ops. It cannot replace the view that the
     // assistant saw when it chose the edit, even at an identical revision.
