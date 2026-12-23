@@ -2,14 +2,15 @@
 
 Profile Settings controls with injected stable registry names. This tour makes no profile switch; real switching and Paper save protection have separate integration evidence.
 
-![Current view](../runs/2026-12-23T01-26-47-462Z/profiles-3.png)
+![Current view](../runs/2026-12-23T08-15-44-185Z/profiles-3.png)
 
-![Recorded interaction](../runs/2026-12-23T01-26-47-462Z/profiles.gif)
+![Recorded interaction](../runs/2026-12-23T08-15-44-185Z/profiles.gif)
 
-[Full comparison](../runs/2026-12-23T01-26-47-462Z/README.md) · [Capture manifest](../runs/2026-12-23T01-26-47-462Z/manifest.json)
+[Full comparison](../runs/2026-12-23T08-15-44-185Z/README.md) · [Capture manifest](../runs/2026-12-23T08-15-44-185Z/manifest.json)
 
 ## Changelog
 
+- 2026-12-23T08:25:18.211Z: Restart now for updates, with the copies kept: no frame differs from the approved baseline (47 of 47 within tolerance, geometry unchanged). All 47 frames were looked through as contact sheets. The update line and its button are not in this tour. Behavior: 145 local tests in the affected files. Source 1bbb2ad5d; [review](../reviews/approval-6174cbe6d221838e6f089213fc8bde4c42be116e50bad64332394ae30bb8b4b5.json) - [comparison](../runs/2026-12-23T08-15-44-185Z/comparison.json).
 - 2026-12-23T01:46:42.311Z: Run 51218048815 at 250395bc: 43 of 47 frames have no pixel over the tolerance. The builder looked at the four that differ. The only visible difference is the age of a chat, "just now" instead of "1 min ago", in goals worker-chat and, blurred behind Settings, in profiles settings, new-name and restore. The update line does not show here because the fixture has no update waiting; its states were pictured separately and tests/update-notice.test.mjs covers them. The "No assistant is set up yet" notice over Save is known and unchanged. Source 250395bc1; [review](../reviews/approval-3bee8b00b11fcf73f4f5c192f849534e402509b90708c73342bbfc154f163419.json) - [comparison](../runs/2026-12-23T01-26-47-462Z/comparison.json).
 - 2026-12-23T00:26:37.764Z: Run 51207268666 at 5cad079c against the baseline approved earlier tonight: 40 of 47 captures are byte-identical. The builder looked at the seven that differ. The only visible difference is the age of a chat, "1 min ago" instead of "just now", in goals worker-chat and, blurred behind Settings, in profiles settings, new-name and restore; settings approvals-narrow, goals new-goal-narrow and new-goal-restore have no pixel over the tolerance. No capture shows a list start, a clip or a mention of a nested list; tests cover those. The "No assistant is set up yet" notice over Save is known and unchanged. Source 5cad079cc; [review](../reviews/approval-6e993e999c504798abf7032d9c0d2a4918af378fc97f629e8f59717f4916ed26.json) - [comparison](../runs/2026-12-23T00-23-41-226Z/comparison.json).
 - 2026-12-22T23:56:03.801Z: Run 51198116224 at 1e148638 against the baseline approved earlier tonight: 41 of 47 captures are byte-identical. The builder looked at the six that differ. The only visible difference is the age of a chat, "just now" instead of "1 min ago", in goals worker-chat and, blurred behind Settings, in profiles settings, new-name and restore; settings approvals-narrow and goals new-goal-restore differ only by pixel noise. No capture shows an H4-H6 title, a list start or a nested checkbox; tests cover those. The "No assistant is set up yet" notice over Save is known and unchanged. Source 1e148638a; [review](../reviews/approval-7d469d493e0692e32d11dddf141992c92fdcfdf22d361f47b0ec1b2285066228.json) - [comparison](../runs/2026-12-22T23-32-06-185Z/comparison.json).
