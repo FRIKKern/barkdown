@@ -1255,7 +1255,8 @@ let cookiesFlushed = false;
 function flushCookies() { return Promise.race([Promise.all([...browserSessions.keys()].map(p => session.fromPartition(p).cookies.flushStore().catch(() => {}))), new Promise(resolve => setTimeout(resolve, 2000))]); }
 function openAgain() { app.relaunch({ args: relaunchArgs() }); }
 app.on('before-quit', event => {
-  if (bootBusy || windowLeave.leaving()) { event.preventDefault(); return; } // the window is asking already
+  if (bootBusy) { event.preventDefault(); return; }
+  if (windowLeave.leaving()) { event.preventDefault(); cookiesFlushed = false; return; } // the window is asking already; the next quit starts afresh
   if (!cookiesFlushed) {
     event.preventDefault(); cookiesFlushed = true;
     flushCookies().then(() => app.quit());

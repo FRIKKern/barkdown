@@ -54,7 +54,8 @@ let mainComposer;
 const controllers = new Map(); // tab.id -> mounted controller
 // A send waits for an open mentioned note to finish saving; the @ picker's Try again lists the library again.
 provideOpenPanes(() => controllers.values(), { refresh: options => refreshLibrary(options) });
-const profilePreparation = installProfilePreparation({ api, root, state, controllers, serialise, savePositions, dirtyCount, pauseSaves: pauseWorkspaceSaves });
+const profilePreparation = installProfilePreparation({ api, root, state, controllers, serialise, savePositions, dirtyCount, pauseSaves: pauseWorkspaceSaves,
+  beforeSwitch: paused => readyToSwitch({ paused }), unsaved: paused => paused ? dirtyCount() > 0 : unsavedWork() });
 const DIRECT = 'direct';
 let managedRefreshRequest = 0;
 async function refreshManagedChats() {
@@ -83,16 +84,19 @@ async function openConversationGoals() {
   } catch (error) { toast(error.message, 'error'); }
 }
 function openSettings(onChange, options = {}) {
-  return openSettingsSheet(onChange, { ...options, beforeProfileSwitch: async () => {
-    // A tab that cannot close says why itself (false); a reason returned here is said in Settings, once.
-    if ([...controllers.values()].some(controller => controller.canClose?.() === false)) return false;
-    if (dirtyCount()) return 'Save your project files before switching profiles.';
-    await api.state.save(serialise());
-    return true;
-  },
+  return openSettingsSheet(onChange, { ...options, beforeProfileSwitch: () => readyToSwitch(),
   // Asked again right before the reload into the other profile, without a word: a second guard behind the inert
   // workspace (profile-switch.js). Unsaved work then can no longer be saved, and a reload would drop it.
-  unsavedWork: () => dirtyCount() > 0 || [...controllers.values()].some(controller => controller.isDirty?.()) });
+  unsavedWork: () => unsavedWork() });
+}
+// Asked before every switch to another profile, from Settings, the assistant and the preparation notice: the window is
+// loaded anew after it. True, or false when a tab that cannot close has said why itself, or a reason to say once.
+// paused: a preparation holds the profile. Its drafts are kept already, and main refuses to save the view.
+async function readyToSwitch({ paused = false } = {}) {
+  if (!paused && [...controllers.values()].some(controller => controller.canClose?.() === false)) return false;
+  if (dirtyCount()) return 'Save your project files before switching profiles.';
+  if (!paused) await api.state.save(serialise());
+  return true;
 }
 
 // ---------- helpers ----------
@@ -1121,16 +1125,11 @@ function addFavorites(items) {
   return added;
 }
 // Barkdown controlling itself (C094): commands the main process allowed, carried out by the functions above.
-const beforeProfileSwitch = async () => {
-  if ([...controllers.values()].some(controller => controller.canClose?.() === false)) return false;
-  if (dirtyCount()) return false;
-  await api.state.save(serialise());
-  return true;
-};
+const beforeProfileSwitch = async () => await readyToSwitch() === true;
 // Asked again right before the assistant's switch reloads the window: a second guard behind the inert app root
 // (control.js). Unsaved work then can no longer be saved, and a reload would drop it. Can share profile-switch.js's
 // check once #263 lands.
-const unsavedWork = () => dirtyCount() > 0 || [...controllers.values()].some(controller => controller.isDirty?.());
+function unsavedWork() { return dirtyCount() > 0 || [...controllers.values()].some(controller => controller.isDirty?.()); }
 if (api.control) mountControl({ api, root, state, controllers, DIRECT, currentChat, createChat, switchChat, deleteChat, openTarget, openDirect, focusTab, closeTab, renameTab, addPage, pageKey, openPalette, refreshLibrary, render, save, serialise, toast, providerFor, respondApproval, cancelRun, applySettings, beforeProfileSwitch, unsavedWork,
   send: (chat, text, images = []) => { const hooks = { render: () => { renderChatViews(chat); renderSidebar(); }, runChanged: () => { renderChat(); renderSidebar(); } }; return sendMessage(chat, text, hooks, images); },
   deletePaper, prepareProfile: () => profilePreparation.prepare(), preparationStatus: () => profilePreparation.status(), refreshManagedChats,

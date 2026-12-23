@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { tempFolder } from './lib/temp-folder.mjs';
 import { installQuitSettlement } from '../renderer/src/quit-settlement.js';
@@ -14,24 +15,25 @@ const require = createRequire(new URL('../main/main.js', import.meta.url)), file
 const main = fs.readFileSync(new URL('../main/main.js', import.meta.url), 'utf8');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms)), part = (from, to) => { const i = main.indexOf(from), j = main.indexOf(to, i + 1); assert.ok(i >= 0 && j > i, from); return main.slice(i, j); };
 
-function fixture(answers, { note = null, platform = 'darwin', crashed = false } = {}) {
+function fixture(answers, { note = null, platform = 'darwin', crashed = false, loads = 'did-finish-load', flush = null } = {}) {
   const root = tempFolder('bd-window-leave-'), buffers = new Map(), asked = [], log = []; let page = null, handler = null, close = null;
   const open = (name, draft) => { fs.writeFileSync(path.join(root, name), 'old'); const b = { saved: 'old', draft, mtime: fs.statSync(path.join(root, name)).mtimeMs }; buffers.set(`${root}::${name}`, b); return b; };
   // A page: loading it anew drops what it held, as the real one does.
   const load = () => { const body = { inert: false }; page = { body }; const surface = { inert: false, ownerDocument: { body } };
     installQuitSettlement({ api: { app: { onSettle: fn => { page.settle = fn; }, onSettleRelease: fn => { page.release = fn; }, settled: async (id, result) => { context.answer = [id, structuredClone(result)]; vm.runInContext('quitSettlement.reply(answer[0], answer[1])', context); } } },
       root: surface, state: { loaded: true, profileId: 'p', generation: 'g' }, controllers: new Map(note ? [['n', { settle: note }]] : []), savePositions() {}, save: { settle: async () => ({ assertCurrent: () => true }) }, unsavedFiles: createUnsavedFiles({ buffers, write: async (...args) => files.write(...args) }) }); };
+  const contents = new EventEmitter();
   const win = { gone: false, isDestroyed: () => win.gone, getBounds: () => ({}), on(name, fn) { if (name === 'close') close = fn; },
     close() { let held = false; close({ preventDefault() { held = true; } }); if (!held) { win.gone = true; context.win = null; buffers.clear(); log.push('closed'); } },
-    webContents: { isDestroyed: () => false, isCrashed: () => crashed, reload() { log.push('reloaded'); buffers.clear(); load(); }, send(channel, id, choice) { const to = page; queueMicrotask(() => channel === 'app:settle' ? to.settle(id, structuredClone(choice ?? null)) : to.release(id)); } } };
+    webContents: Object.assign(contents, { isDestroyed: () => false, isCrashed: () => crashed, reload() { log.push('reloaded'); buffers.clear(); page = null; if (loads) setTimeout(() => { load(); contents.emit(loads); }, 50); }, send(channel, id, choice) { const to = page; assert.ok(to, 'a page that is loading is not asked'); queueMicrotask(() => channel === 'app:settle' ? to.settle(id, structuredClone(choice ?? null)) : to.release(id)); } }) };
   const app = { on(name, fn) { if (name === 'before-quit') handler = fn; }, quit() { let held = false; handler({ preventDefault() { held = true; } }); if (!held) log.push('quit'); } };
-  const context = vm.createContext({ require, app, win, process: { platform }, readSettings: () => ({}), writeSettings() {}, bootBusy: false, browserSessions: new Map(), session: {}, terminal: { shutdown: async () => {} }, providerLogin: null, goalService: null, profileService: null, profilePool: null, localRuntime: null, agent: {}, relaunchArgs: () => [],
+  const context = vm.createContext({ require, app, win, process: { platform }, readSettings: () => ({}), writeSettings() {}, bootBusy: false, browserSessions: new Map(flush ? [['web', {}]] : []), session: { fromPartition: () => ({ cookies: { flushStore: flush } }) }, terminal: { shutdown: async () => {} }, providerLogin: null, goalService: null, profileService: null, profilePool: null, localRuntime: null, agent: {}, relaunchArgs: () => [],
     updateRestart: { beforeQuit: () => false, drained: () => false, refused() {}, busy: () => context.updating }, updating: false,
     dialog: { showMessageBox: async (_w, box) => { asked.push(box); const next = answers.shift(); assert.ok(next, 'asked more often than expected: ' + box.message); return { response: box.buttons.indexOf(typeof next === 'function' ? await next() : next) }; } }, console: { error() {} }, setTimeout, clearTimeout });
   load(); vm.runInContext(part('let localQuitDone = false', "app.on('will-quit'") + part("  win.on('close', event =>", '\n'), context);
   const item = vm.runInContext(`(${/\{ label: 'Reload'.*?\} \}/.exec(main)[0]})`, context);
-  const settled = async () => { await pause(20); for (let i = 0; i < 200 && (vm.runInContext('windowLeave.leaving() || localQuitting && !localQuitDone', context) || page.body.inert && !win.gone); i++) await pause(10); };
-  return { root, buffers, open, asked, log, win, app, context, disk: name => fs.readFileSync(path.join(root, name), 'utf8'), inert: () => page.body.inert, close: async () => { win.close(); await settled(); }, reload: async focused => { item.click(item, focused === undefined ? win : focused); await settled(); }, quit: async () => { app.quit(); await settled(); } };
+  const settled = async () => { await pause(20); for (let i = 0; i < 200 && (vm.runInContext('windowLeave.leaving() || localQuitting && !localQuitDone', context) || page?.body.inert && !win.gone); i++) await pause(10); };
+  return { root, buffers, open, asked, log, win, app, context, disk: name => fs.readFileSync(path.join(root, name), 'utf8'), inert: () => page.body.inert, contents, leaving: () => vm.runInContext('windowLeave.leaving()', context), close: async () => { win.close(); await settled(); }, reload: async focused => { item.click(item, focused === undefined ? win : focused); await settled(); }, quit: async () => { app.quit(); await settled(); } };
 }
 for (const [how, done, words] of [['close', 'closed', /before closing the window\?/], ['reload', 'reloaded', /before reloading\?/]]) {
   test(`${how}: nothing unsaved asks nothing`, async () => { const f = fixture([]); f.open('a.js', 'old'); await f[how](); assert.deepEqual([f.log, f.asked.length], [[done], 0]); });
@@ -55,4 +57,18 @@ test('while Restart now works the window stays; after a finished shutdown it clo
 test('Reload in another window reloads that one, and closing the window elsewhere than on a Mac quits', async () => {
   const f = fixture([]); let other = 0; await f.reload({ webContents: { reload() { other++; } } }); assert.deepEqual([other, f.log], [1, []]);
   const g = fixture(['Save'], { platform: 'win32' }); g.open('a.js', 'new'); await g.close(); assert.deepEqual([g.log, g.disk('a.js')], [['quit'], 'new']); assert.match(g.asked[0].message, /before quitting\?/);
+});
+test('Reload twice in a row loads the page once; a quit meanwhile waits, and the next one closes', async () => {
+  const f = fixture(['Don’t Save']); f.open('a.js', 'new'); const first = f.reload(); await pause(35); assert.deepEqual(f.log, ['reloaded']); assert.equal(f.leaving(), true);
+  void f.reload(); f.app.quit(); f.contents.emit('did-fail-load', {}, -3, '', 'about:blank', false); assert.equal(f.leaving(), true, 'a frame inside the page says nothing about the page');
+  await first; await pause(80); assert.deepEqual([f.log, f.asked.length, f.leaving(), f.contents.eventNames().length], [['reloaded'], 1, false, 0]); await f.quit(); assert.deepEqual(f.log, ['reloaded', 'quit']);
+});
+test('a page that does not come, or never answers, does not hold a quit for good', async () => {
+  const f = fixture([], { loads: 'did-fail-load' }); await f.reload(); assert.equal(f.leaving(), false); await f.quit(); assert.deepEqual(f.log, ['reloaded', 'quit']);
+  const { createWindowLeave } = require('./window-leave'), silent = Object.assign(new EventEmitter(), { isCrashed: () => false, reload() {} }), window = { isDestroyed: () => false, webContents: silent };
+  const leave = createWindowLeave({ ask: async () => {}, settlement: { done() {} }, dialog: null, getWindow: () => window, limitMs: 40 }); const going = leave.reload(); await pause(10); assert.equal(leave.leaving(), true); await going; assert.equal(leave.leaving(), false); assert.deepEqual(silent.eventNames(), []);
+});
+test('the red button right after a quit: the quit gives way, and the next one writes the sign-ins again', async () => {
+  let written = 0; const f = fixture([async () => { await pause(80); return 'Cancel'; }, 'Don’t Save'], { flush: async () => { await pause(20); written++; } }); f.open('a.js', 'new'); f.app.quit(); await f.close();
+  assert.deepEqual([f.log, written, f.asked.length], [[], 1, 1], 'the quit came back while the window asked'); await f.quit(); await pause(60); assert.deepEqual([f.log, written], [['quit'], 2]);
 });
