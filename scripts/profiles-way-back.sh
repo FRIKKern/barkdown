@@ -18,7 +18,20 @@ while IFS= read -r file; do
   if kill -0 "$(head -1 "$file")" 2> /dev/null; then stop "a database is still running. Open Barkdown, quit it and try again."; fi
 done < <(find "$data" -name postmaster.pid)
 same() { diff -rq --no-dereference "$1" "$2" > /dev/null; }
-replace() { rsync -a --checksum --delete "$1/" "$data/" && same "$1" "$data"; } # checksum: a changed file can have the same size and time
+# A profile made after the copy keeps its folder: Barkdown knows a library by the folder it was made in, and `undo`
+# needs that one. The older version does not list it.
+later() { # the profiles that are here and not in $1
+  local folder; for folder in "$data"/profiles/*/; do folder=$(basename "$folder"); [ ! -d "$data/profiles/$folder" ] || [ -e "$1/profiles/$folder" ] || echo "$folder"; done
+}
+replace() { # the profiles become what $1 holds, and are checked: only such a later profile may be extra
+  local keep=() name expected='' found code=0
+  while IFS= read -r name; do [ -z "$name" ] || { keep+=(--exclude="/profiles/$name"); expected+="Only in $data/profiles: $name"$'\n'; }; done < <(later "$1")
+  # Contents are compared: a changed file can have the same size and time. Folder times are left alone: an earlier one
+  # moves the day the folder was made, which is part of how Barkdown knows it.
+  rsync -aO --checksum --delete ${keep[@]+"${keep[@]}"} "$1/" "$data/" || return 1
+  found=$(LC_ALL=C diff -rq --no-dereference "$1" "$data") || code=$?
+  [ $code -le 1 ] && [ "$(sort <<< "$found")" = "$(sort <<< "${expected%$'\n'}")" ]
+}
 case $what in
 back)
   aside="$2/profile-data before the way back $(date +%Y-%m-%d\ %H%M%S)"

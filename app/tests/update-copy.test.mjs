@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
 const require = createRequire(import.meta.url);
@@ -21,7 +22,7 @@ function library(t, over = {}) {
 }
 // Not a Mac unless a test says so: then every file goes through copyFile, where the tests break things.
 const files = over => ({ copyFile: fs.promises.copyFile, statfsSync: fs.statfsSync, platform: 'other', ...over });
-const go = (f, options) => f.copy.take({ from: '1.0.0', to: '1.0.1' }, options);
+const go = (f, options) => f.copy.take({ from: '1.0.0', to: '1.0.1' }, { works: true, ...options });
 
 test('every profile is copied as it is, checked, and one copy is kept', async t => {
   const f = library(t), first = await go(f); assert.equal(first.kind, 'profiles'); assert.deepEqual(f.copy.current(), first); assert.equal(first.files, 4);
@@ -29,7 +30,7 @@ test('every profile is copied as it is, checked, and one copy is kept', async t 
   assert.equal(fs.statSync(path.join(first.folder, 'profiles', 'one', 'local-barkpark', 'runtime', 'pgdata')).mode & 0o777, process.platform === 'win32' ? fs.statSync(f.database('one')).mode & 0o777 : 0o700, 'Postgres refuses a folder others can read');
   assert.equal(fs.readlinkSync(path.join(first.folder, 'profiles', 'link')), 'one');
   fs.writeFileSync(path.join(f.profiles, 'profiles', 'one', 'workspace.json'), 'later'); assert.equal(fs.readFileSync(path.join(first.folder, 'profiles', 'one', 'workspace.json'), 'utf8'), 'one');
-  const second = await f.copy.take({ from: '1.0.1', to: '1.0.2' }); assert.deepEqual(f.kept(), [path.basename(second.folder)]); assert.deepEqual(f.trashed, []);
+  const second = await f.copy.take({ from: '1.0.1', to: '1.0.2' }, { works: true }); assert.deepEqual(f.kept(), [path.basename(second.folder)]); assert.deepEqual(f.trashed, []);
 });
 test('the copy waits for a database to stop; one that does not stop in time means no copy', async t => {
   let up = true; const f = library(t, { running: () => up, stopMs: 5000 }); fs.writeFileSync(path.join(f.database('two'), 'postmaster.pid'), '4242\n');
@@ -69,6 +70,31 @@ test('a half copy left by a power cut is removed at the next start, and nothing 
 test('the reason a try failed is kept for the next start; an export from an older version goes to the trash', async t => {
   const f = library(t), old = path.join(f.userData, 'update-snapshots', 'Before Barkdown 0.9.0 - 2026-12-01 1000'); fs.mkdirSync(old, { recursive: true }); fs.writeFileSync(path.join(old, 'manifest.json'), '{}'); fs.writeFileSync(path.join(f.userData, 'update-snapshot.json'), JSON.stringify({ version: 1, from: '0', to: '0.9.0', folder: old }));
   assert.equal(f.copy.current().folder, old); await go(f); assert.deepEqual(f.trashed, [old]); assert.equal(f.copy.attempt().reason, null); f.copy.failed('macOS did not accept the update.'); assert.deepEqual([f.copy.attempt().to, f.copy.attempt().reason], ['1.0.1', 'macOS did not accept the update.']);
+});
+
+// Real application parts from the press on: main.js's own wiring, the runtime pool, Restart now and the copy.
+function pressed(t, { over = {}, broken = false, trash } = {}) {
+  const f = library(t, trash ? { trash } : {}), main = fs.readFileSync(new URL('../main/main.js', import.meta.url), 'utf8'), log = [];
+  let failed = broken; const pool = { status: () => [{ profileId: 'one', phase: failed === null ? 'stopped' : failed ? 'failed' : 'ready', error: null }], ...over };
+  const line = start => { const at = main.indexOf(start); assert.ok(at >= 0, start); return at; }, from = line('const updateRestart = '), to = line('// Where Barkdown does not update itself');
+  const context = { require: name => require(name.replace('./', '../main/')), app: { quit() { queueMicrotask(quit); } }, updates: { status: () => ({ version: '1.0.1', latest: '1.0.2' }), begin() {}, refuse: why => log.push(why), handed: () => false, reopenAfter() {}, handOver: ({ stopped }) => { log.push('macOS'); state.stopped = stopped; } },
+    updateReady: async () => {}, updateCopy: f.copy, openAgain: () => log.push('opens again'), syncServices: new Map(), syncService: () => null, profilePool: pool, profileService: { view: () => ({ profileId: 'one' }) }, localStartupError: null, localRuntime: null, readSettings: () => ({ barkpark: { local: { enabled: true } } }), console: { error() {} }, setTimeout };
+  const restart = vm.runInNewContext(`${/^function localStatus\(\).*$/m.exec(main)[0]}\n${main.slice(from, to)}\nupdateRestart`, context), state = { drained: false, draining: false, closed: false };
+  const quit = () => { if (state.closed || restart.beforeQuit({ preventDefault() {} }, state)) return; if (state.drained) { state.closed = true; return; } if (state.draining) return; state.draining = true; failed = null; /* the runtime stops: from here it only says stopped */ state.drained = true; if (!restart.drained()) quit(); };
+  return { ...f, log, state, quit, press: async () => { await restart.restart(); for (let i = 0; i < 400 && !log.includes('macOS') && !state.closed; i++) await new Promise(r => setTimeout(r, 10)); } };
+}
+test('a library that did not work when Restart now was pressed never costs the good copy, all the way from the press', async t => {
+  const p = pressed(t, { broken: true }), good = await go(p); await p.press(); assert.deepEqual(p.log, ['macOS'], 'the update itself goes on');
+  assert.ok(fs.existsSync(good.folder), 'the last good copy is still there'); const marker = p.copy.current(); assert.notEqual(marker.folder, good.folder); assert.equal(marker.works, false); assert.deepEqual(marker.earlier.map(copy => copy.folder), [good.folder]);
+  const more = await p.copy.take({ from: '1.0.2', to: '1.0.3' }, { works: false }); assert.deepEqual(more.earlier.map(copy => copy.folder), [marker.folder, good.folder]); assert.equal(p.kept().length, 3);
+  const healed = await p.copy.take({ from: '1.0.3', to: '1.0.4' }, { works: true }); assert.deepEqual(p.kept(), [path.basename(healed.folder)], 'an update from a library that works clears them'); assert.deepEqual(p.copy.current().earlier, []);
+  const fine = pressed(t), old = await go(fine); await fine.press(); assert.ok(!fs.existsSync(old.folder)); assert.equal(fine.kept().length, 1);
+  const unsaid = library(t), first = await go(unsaid); await unsaid.copy.take({ from: '1.0.1', to: '1.0.2' }); assert.ok(fs.existsSync(first.folder), 'not told means kept');
+});
+test('an old export that cannot be cleared away does not hold a quit, and stays named', { timeout: 20000 }, async t => {
+  const p = pressed(t, { trash: () => new Promise(() => {}) }), old = path.join(p.userData, 'update-snapshots', 'old'); fs.mkdirSync(old, { recursive: true }); fs.writeFileSync(path.join(old, 'manifest.json'), '{}'); fs.writeFileSync(path.join(p.userData, 'update-snapshot.json'), JSON.stringify({ version: 1, from: '0', to: '1', folder: old }));
+  void p.press(); for (let i = 0; i < 400 && p.copy.current()?.kind !== 'profiles'; i++) await new Promise(r => setTimeout(r, 10)); p.quit(); for (let i = 0; i < 100 && !p.state.closed; i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(p.state.closed, true); assert.ok(!p.log.includes('opens again')); assert.deepEqual(p.copy.current().earlier.map(copy => copy.folder), [old]);
 });
 
 const readiness = over => { const calls = []; return { calls, ready: createUpdateReady({ profileId: () => 'p1', paused: () => false, working: () => null, check: async () => { calls.push('check'); }, settlement: { settle: async () => { calls.push('settle'); return over.notes || [{ saved: true }]; }, release: () => calls.push('release') }, ...over }) }; };

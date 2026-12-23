@@ -57,14 +57,14 @@ Restart now goes in this order:
 
 If the copy cannot be made, or macOS refuses or does not answer within 90 seconds, the same version opens again and says why at its start. Quitting on the way gives the update up, and Barkdown stays closed. A Mac that shuts down waits for nothing. A half copy left by a power cut is removed at the next start. Checks and downloads that do not succeed are counted, and Settings › About says so after three in a row.
 
-The last complete copy is kept in `~/Library/Application Support/Barkdown/update-snapshots/`; the one before it is removed when the new one is complete and checked. The parts are `update-ready.js` (may it start), `update-restart.js` (the order), `update-copy.js` (the copy), `updates.js` (the feed and macOS) and `renderer/src/update-notice.js` (the words). Windows, Linux and copies signed ad hoc still download and install only when asked, with an export of the open profile first.
+The last complete copy is kept in `~/Library/Application Support/Barkdown/update-snapshots/`; the one before it is removed when the new one is complete and checked. If the library did not work when Restart now was pressed, the update still goes on, but no earlier copy is removed: `update-snapshot.json` names them under `earlier` until an update from a library that works. The parts are `update-ready.js` (may it start), `update-restart.js` (the order), `update-copy.js` (the copy), `updates.js` (the feed and macOS) and `renderer/src/update-notice.js` (the words). Windows, Linux and copies signed ad hoc still download and install only when asked, with an export of the open profile first.
 
 #### The way back to the version before
 
-The copy is the profiles exactly as the older version left them. A library belongs to the folder it was made in, and Barkdown refuses one that is put in as a new folder, so the way back replaces the content inside the folder that is there. [profiles-way-back.sh](../scripts/profiles-way-back.sh) does that. It stops if Barkdown is open, first copies everything that is there aside and checks that copy, and changes nothing if the copy is not complete. The trial of this change took this way back with real builds.
+The copy is the profiles exactly as the older version left them. A library belongs to the folder it was made in, and Barkdown refuses one that is put in as a new folder, so the way back replaces the content inside the folder that is there. [profiles-way-back.sh](../scripts/profiles-way-back.sh) does that. It stops if Barkdown is open, first copies everything that is there aside and checks that copy, and changes nothing if the copy is not complete. A profile made after the update keeps its folder, unseen by the older version, so `undo` can bring it back. The trial of this change took this way back with real builds.
 
 1. Note how many notes Barkdown shows beside "Barkpark" at the foot of the sidebar. Quit it and wait until it has closed.
-2. Find the copy: `cat ~/Library/Application\ Support/Barkdown/update-snapshot.json` names its folder.
+2. Find the copy: `cat ~/Library/Application\ Support/Barkdown/update-snapshot.json` names its folder. If it says `"works": false`, the library was already broken in that copy; take the first one under `earlier` that does not say so.
 3. Put its content back:
 
    ```sh

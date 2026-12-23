@@ -2,13 +2,16 @@
 // the person presses it; an ordinary quit, a restart or a shutdown never touches one. The order: everything is saved,
 // the application shuts down completely, the profiles are copied, macOS gets the update, and Barkdown opens again.
 // Whatever stops it after the shutdown, the same version opens again and says why at its next start. Quitting while
-// this runs gives it up: Barkdown then closes and stays closed.
-function createUpdateRestart({ app, updates, ready, copy, hold = () => () => {}, relaunch, log = message => console.error(message), pause = () => new Promise(resolve => setTimeout(resolve, 250)) }) {
+// this runs means Barkdown closes and stays closed. Until macOS has the update that also gives it up; after that the
+// new version may still be installed.
+function createUpdateRestart({ app, updates, ready, copy, works = () => false, hold = () => () => {}, relaunch, log = message => console.error(message), pause = () => new Promise(resolve => setTimeout(resolve, 250)) }) {
   // asking · closing · copying · handing (macOS is taking it) · over
-  let plan = null, reopen = true, stop = null, release = () => {};
+  let plan = null, reopen = true, stop = null, release = () => {}, worked = false;
   async function restart() {
     if (plan) return updates().status();
     plan = 'asking'; reopen = true;
+    // Asked now: after the shutdown every library only says that it has stopped.
+    try { worked = works() === true; } catch { worked = false; }
     updates().begin();
     await pause(); // the window says what happens before it stops taking input
     try { await ready(); }
@@ -41,7 +44,7 @@ function createUpdateRestart({ app, updates, ready, copy, hold = () => () => {},
       if (reopen && !handed) relaunch();
       app.quit();
     };
-    try { await copy.take({ from: updates().status().version, to: updates().status().latest }, { signal: stop.signal }); }
+    try { await copy.take({ from: updates().status().version, to: updates().status().latest }, { signal: stop.signal, works: worked }); }
     catch (error) { log(`[updates] copy: ${error.code || ''} ${error.detail || error.message}`); return end({ reason: error.message }); }
     if (stop.signal.aborted) return end({ reason: 'Barkdown was closed before it was done.' });
     plan = 'handing';

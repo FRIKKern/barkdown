@@ -1,7 +1,10 @@
 // The copy of the profiles before an update installs (docs/RELEASE.md, phase 3). It is taken after Barkdown has shut
 // down, when nothing writes and the databases have stopped: every profile's folder as it is, notes, databases and
 // all. On APFS it is a clone, so it takes a moment and next to no space. A library belongs to the folder it was made
-// in, so the way back puts this content into that folder (scripts/profiles-way-back.sh). One copy is kept; the one before it goes when the new one is complete and checked.
+// in, so the way back puts this content into that folder (scripts/profiles-way-back.sh). 
+// One copy is kept, the last from a library that worked; the one before it goes when the new one is complete and
+// checked. A library that did not work when the person pressed Restart now is copied too, but costs no earlier copy:
+// `update-snapshot.json` names them (`earlier`) until an update from a library that works clears them away.
 //
 // `update-attempt.json` is the record of the last try: written before anything is copied, with the reason when it
 // did not install. A half copy it names is removed at the next start; nobody is asked about it.
@@ -70,7 +73,23 @@ function createUpdateCopy({ userData, profiles, trash = async () => {}, now = ()
     if (print(list(from)) !== print(all)) throw problem('Your notes changed while they were copied.', 'the source changed');
     for (const folder of databases(all)) if (fs.readFileSync(path.join(to, folder, 'PG_VERSION'), 'utf8') !== fs.readFileSync(path.join(from, folder, 'PG_VERSION'), 'utf8')) throw problem('The copy of your notes was not complete.', 'PG_VERSION differs in ' + folder);
   }
-  async function take({ from, to }, { signal = new AbortController().signal } = {}) {
+  const stopped = signal => new Promise(resolve => signal.aborted ? resolve() : signal.addEventListener('abort', resolve, { once: true }));
+  // The new copy is safe and named. Clearing the earlier ones waits for nobody: what is left is named for the next time.
+  async function clear(marker, signal) {
+    const left = [...marker.earlier];
+    for (const copy of marker.earlier) {
+      if (signal.aborted) break;
+      // An older version of Barkdown kept an export here, which a person can import: that one goes to the trash.
+      const work = Promise.resolve().then(() => copy.kind === 'profiles' ? remove(copy.folder) : trash(copy.folder)).catch(error => log(`[updates] earlier copy kept: ${error.message}`));
+      await Promise.race([work, stopped(signal)]);
+      if (!fs.existsSync(copy.folder)) left.splice(left.indexOf(copy), 1);
+    }
+    const now = { ...marker, earlier: left };
+    if (left.length < marker.earlier.length) try { write('update-snapshot.json', now); } catch (error) { log(`[updates] ${error.message}`); }
+    return now;
+  }
+  // works: the library worked when the person asked. Not told means no.
+  async function take({ from, to }, { signal = new AbortController().signal, works = false } = {}) {
     const limit = AbortSignal.timeout(limitMs), either = AbortSignal.any([signal, limit]);
     const at = now(), source = profiles(), folder = path.join(parent(), `Before Barkdown ${to} - ${at.slice(0, 19).replace('T', ' ').replace(/:/g, '')}`), partial = folder + '.partial';
     let started = false;
@@ -88,11 +107,11 @@ function createUpdateCopy({ userData, profiles, trash = async () => {}, now = ()
       verify(source, partial, all);
       either.throwIfAborted();
       fs.renameSync(partial, folder); // the finished name means a finished copy
-      const earlier = current(), marker = { version: 1, kind: 'profiles', from, to, folder, at, files: all.filter(item => item.kind === 'file').length, bytes };
+      const last = read('update-snapshot.json'), { earlier: older = [], ...before } = last || {};
+      const earlier = [before, ...older].filter(copy => typeof copy.folder === 'string' && fs.existsSync(copy.folder));
+      const marker = { version: 1, kind: 'profiles', from, to, folder, at, works, files: all.filter(item => item.kind === 'file').length, bytes, earlier };
       try { write('update-snapshot.json', marker); } catch (error) { await remove(folder); throw error; }
-      // An older version of Barkdown kept an export here, which a person can import: that one goes to the trash.
-      if (earlier && earlier.folder !== folder) try { await (earlier.kind === 'profiles' ? remove(earlier.folder) : trash(earlier.folder)); } catch (error) { log(`[updates] earlier copy kept: ${error.message}`); }
-      return marker;
+      return works ? await clear(marker, either) : marker;
     } catch (error) {
       if (started) await remove(partial).catch(cleanup => log(`[updates] half copy kept until the next start: ${cleanup.message}`));
       if (signal.aborted) throw problem('Barkdown was closed before it was done.');
