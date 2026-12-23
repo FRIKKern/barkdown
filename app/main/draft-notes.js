@@ -111,6 +111,9 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
       } else {
         // A prepared request wrote nothing and can take the current content.
         if (record.status === 'prepared' && record.contentHash !== contentHash) { record.contentHash = contentHash; persist(); }
+        // Blocks from a file or a chat can come out differently in a newer version. What this request already sent
+        // is its note all the same: find it by the nonce and never call it other content.
+        if (native && sent && record.contentHash && record.contentHash !== contentHash) return { ...await reconcile(), importAlreadyLanded: true };
         if (record.contentHash ? record.contentHash !== contentHash : title !== '' || markdown !== '') throw invalid('This creation request has different content. Read its original note instead of replaying it.');
         if (record.status === 'refused') throw invalid('The server refused this creation. Its existing note was not changed.');
         // A sent intent is read-only on every retry, including after process restart.

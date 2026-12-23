@@ -191,6 +191,32 @@ test('Markdown links and pictures stay one link: no javascript: under CommonMark
   assert.ok(hrefs(md).some(h => decodeURIComponent(h) === 'https://en.wikipedia.org/wiki/Mercury_(planet)'), JSON.stringify(hrefs(md)));
 });
 
+test('a numbered list exports from its own first number, in Markdown and HTML', () => {
+  const list = start => [{ type: 'list', ordered: true, ...(start === undefined ? {} : { start }), items: [[t('a')], [t('b')]] }];
+  for (const [start, numbers, html] of [[undefined, [1, 2], '<ol>'], [1, [1, 2], '<ol>'], [0, [0, 1], '<ol start="0">'], [5, [5, 6], '<ol start="5">'],
+    // Ten digits are no list marker, so the last possible number is repeated; Markdown counts on from the first.
+    [999_999_999, [999_999_999, 999_999_999], '<ol start="999999999">'],
+    // Not a number a list can start with.
+    [-1, [1, 2], '<ol>'], ['5', [1, 2], '<ol>']]) {
+    assert.equal(toMarkdown(list(start)), `${numbers[0]}. a\n${numbers[1]}. b\n`, String(start));
+    assert.ok(toHtml(list(start)).startsWith(html + '<li>a'), toHtml(list(start)));
+  }
+  const nested = [{ type: 'list', ordered: true, start: 9, items: [{ content: [t('a')], children: list(0) }, [t('b')]] }];
+  assert.equal(toMarkdown(nested), '9. a\n   0. a\n   1. b\n10. b\n');
+});
+
+test('a number too long for a Markdown list, such as an order number, is kept in the exported file', () => {
+  const order = { type: 'list', ordered: true, start: 2026000123, items: [[t('Delivered')], [t('Paid')]] };
+  assert.equal(toMarkdown([order]), '2026000123. Delivered\n\n2026000124. Paid\n');
+  assert.equal(toHtml([order]), '<ol start="2026000123"><li>Delivered</li><li>Paid</li></ol>');
+  // Under a bullet, and with a list of its own, each part keeps its place and its number.
+  assert.equal(toMarkdown([{ type: 'list', items: [{ content: [t('Orders')], children: [order] }, [t('Notes')]] }]),
+    '- Orders\n\n  2026000123. Delivered\n\n  2026000124. Paid\n- Notes\n');
+  assert.equal(toMarkdown([{ ...order, items: [{ content: [t('Delivered')], children: [{ type: 'list', items: [[t('Tent')]] }] }] }]), '2026000123. Delivered\n\n- Tent\n');
+  // Read back it is text, and exporting that text again changes nothing.
+  assert.equal(toMarkdown([{ type: 'paragraph', content: [t('2026000123. Delivered')] }]), '2026000123. Delivered\n');
+});
+
 test('a heading with a line break exports as one Markdown heading line', () => {
   const md = toMarkdown([{ type: 'heading', level: 2, content: [t('a'), { type: 'hardBreak' }, t('b')] }, { type: 'paragraph', content: [t('c\nd')] }]);
   assert.equal(md.split('\n')[0], '## a b');

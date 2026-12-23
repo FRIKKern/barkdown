@@ -10,6 +10,11 @@ test('headings nest by level; a skipped level nests one step, not two', () => {
   assert.deepEqual(rows.map(r => r.index), [0, 1, 2, 3, 4, 5, 6], 'each row points at its heading');
 });
 
+test('out-of-range levels do not create extra outline depths', () => {
+  const rows = outlineRows([0, 1, 6, 7].map(level => ({ level, text: 'Heading' })));
+  assert.deepEqual(rows.map(row => [row.level, row.depth]), [[1, 0], [1, 0], [6, 1], [6, 1]]);
+});
+
 test('a note that starts below its top level keeps its first headings at the left edge', () => {
   const rows = outlineRows([{ level: 3, text: 'Notes' }, { level: 2, text: 'Later' }, { level: 3, text: 'Deeper' }]);
   assert.deepEqual(rows.map(r => r.depth), [0, 0, 1]);
