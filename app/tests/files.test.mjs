@@ -55,3 +55,25 @@ test('search in a missing working folder says the folder is gone', () => {
   assert.throws(() => files.search(gone, 'x'), { message: 'Working folder is not a directory: ' + gone });
   assert.throws(() => files.search(gone, 'x'), error => !error.message.includes('ENOENT'));
 });
+
+const folder = () => fs.mkdtempSync(path.join(root, 'write-')), only = (dir, names) => assert.deepEqual(fs.readdirSync(dir).sort(), names, 'nothing is left beside it');
+// The disk fills up after the first half has been written.
+function full(run) { const real = fs.writeFileSync; fs.writeFileSync = (file, text, ...rest) => { real(file, String(text).slice(0, Math.ceil(String(text).length / 2)), ...rest); throw Object.assign(new Error("ENOSPC: no space left on device, write '/a/full/path'"), { code: 'ENOSPC' }); }; try { return run(); } finally { fs.writeFileSync = real; } }
+test('a disk that fills up half way leaves the file as it was, and says so without a path', () => {
+  const dir = folder(), file = path.join(dir, 'a.js'); fs.writeFileSync(file, 'the old words'); const mtime = fs.statSync(file).mtimeMs;
+  for (const at of [mtime, undefined]) { assert.throws(() => full(() => files.write(dir, 'a.js', 'the new words', at)), error => error.code === 'ENOSPC' && /disk is full, so a\.js was not saved/.test(error.message) && !error.message.includes('/a/full')); assert.equal(fs.readFileSync(file, 'utf8'), 'the old words'); assert.equal(fs.statSync(file).mtimeMs, mtime); }
+  assert.throws(() => full(() => files.write(dir, 'new.js', 'words')), /was not saved/); only(dir, ['a.js']);
+  const saved = files.write(dir, 'a.js', 'the new words', mtime); assert.equal(fs.readFileSync(file, 'utf8'), 'the new words'); assert.equal(saved.mtime, fs.statSync(file).mtimeMs); assert.ok(files.write(dir, 'a.js', 'again', saved.mtime).ok); only(dir, ['a.js']);
+});
+test('a file changed while the new one is written is not replaced', () => {
+  const dir = folder(), file = path.join(dir, 'a.js'); fs.writeFileSync(file, 'old'); const mtime = fs.statSync(file).mtimeMs, real = fs.fsyncSync;
+  fs.fsyncSync = fd => { real(fd); fs.writeFileSync(file, 'someone else'); fs.utimesSync(file, 5, 5); };
+  let result; try { result = files.write(dir, 'a.js', 'mine', mtime); } finally { fs.fsyncSync = real; }
+  assert.equal(result.conflict, true); assert.equal(result.text, 'someone else'); assert.equal(fs.readFileSync(file, 'utf8'), 'someone else'); only(dir, ['a.js']);
+});
+test('rights are kept, a link still points at its file, and a file that may not be written is not replaced', { skip: process.platform === 'win32' }, () => {
+  const dir = folder(), file = path.join(dir, 'a.sh'); fs.writeFileSync(file, 'old'); fs.chmodSync(file, 0o640); fs.symlinkSync('a.sh', path.join(dir, 'link'));
+  files.write(dir, 'link', 'new'); assert.equal(fs.readFileSync(file, 'utf8'), 'new'); assert.equal(fs.readlinkSync(path.join(dir, 'link')), 'a.sh'); assert.equal(fs.statSync(file).mode & 0o7777, 0o640);
+  if (process.getuid() !== 0) { fs.chmodSync(file, 0o440); assert.throws(() => files.write(dir, 'a.sh', 'no'), /not allowed to write a\.sh/); assert.equal(fs.readFileSync(file, 'utf8'), 'new'); }
+  only(dir, ['a.sh', 'link']);
+});

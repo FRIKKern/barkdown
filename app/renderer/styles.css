@@ -97,6 +97,9 @@ h1,h2,h3,p{margin:0}
 .bw-nav{font-size:12px;width:100%;display:flex;gap:8px;align-items:center;margin-bottom:2px;padding:7px 8px;min-width:0}.bw-nav>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.bw-nav.selected{background:var(--bw-raised)}.bw-nav small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:10px;color:var(--bw-muted);font-weight:400;white-space:nowrap}
 .bw-chat-row{position:relative}.bw-chat-row>.bw-nav{padding-right:26px}.bw-chat-pin{flex-shrink:0;margin-left:auto;display:grid;place-items:center;color:var(--bw-muted)}.bw-chat-row:hover .bw-chat-pin,.bw-chat-row:focus-within .bw-chat-pin{visibility:hidden}.bw-chat-more{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:22px;height:22px;padding:0;display:grid;place-items:center;border-radius:4px;color:var(--bw-muted);opacity:0;pointer-events:none}.bw-chat-row:hover .bw-chat-more,.bw-chat-row:focus-within .bw-chat-more,.bw-chat-more[aria-expanded="true"]{opacity:1;pointer-events:auto}.bw-chat-more:hover,.bw-chat-more[aria-expanded="true"]{background:var(--bw-border);color:var(--bw-text)}.bw-chat-menu{width:272px}.bw-chat-menu button{white-space:nowrap}.bw-menu button.danger{color:var(--bw-delete)}
 .bw-nav .bw-src{flex-shrink:0;font-size:9px;color:var(--bw-muted);border:1px solid var(--bw-border);border-radius:3px;padding:0 3px;margin-left:auto}
+.bw-update{margin-top:auto;padding:10px 4px;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;font-size:11px;line-height:1.5;color:var(--bw-muted)}.bw-update[hidden]{display:none}.bw-update span{flex:1 1 110px;min-width:0;overflow-wrap:anywhere}.bw-update button{padding:2px 0;font-size:11px;color:var(--bw-accent);white-space:nowrap}.bw-update button:hover{text-decoration:underline}.bw-update button:focus-visible{outline:2px solid var(--bw-accent);outline-offset:2px;border-radius:3px}.bw-update button[aria-disabled=true]{opacity:.7;cursor:progress}.bw-update:not([hidden])+.bw-account{margin-top:0}
+#bw-update-status{position:fixed;top:0;left:0}
+.bw-update-progress p{text-align:center}body:has(.bw-update-progress) .bw-preparation-notice:not(.bw-update-progress){visibility:hidden}
 .bw-account{margin-top:auto;border-top:1px solid var(--bw-border);padding:15px 4px 3px;display:flex;align-items:center;gap:7px;font-size:11px}
 /* The connection badge (connection-badge.js): a refusal reads in --bw-delete (6.69:1 light, 7.61:1 dark on --bw-side); Try again wraps under it at 390 px. */
 .bw-account{flex-wrap:wrap}.bw-connection{min-width:0;overflow-wrap:anywhere;text-align:right}.bw-connection:focus-visible{outline:2px solid var(--bw-accent);outline-offset:2px;border-radius:3px}.bw-connection[data-state=stale],.bw-connection[data-state=unavailable]{color:var(--bw-delete)}.bw-connection-retry{margin-left:auto;padding:2px 6px;font-size:11px;color:var(--bw-accent)}.bw-connection-retry[hidden]{display:none}.bw-connection-retry[aria-disabled=true]{opacity:.7;cursor:progress}.bw-connection-status{position:absolute;width:1px;height:1px;margin:0;padding:0;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
@@ -337,7 +340,7 @@ h1,h2,h3,p{margin:0}
   border-inline-start-width:3px;
   outline-offset:2px;
 }
-.bw-inline{display:flex;gap:8px;align-items:center}.bw-inline input{flex:1}
+.bw-inline{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.bw-inline input{flex:1}
 .bw-model{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bw-model input{min-width:200px}
 .bw-set-switch{cursor:pointer}
 

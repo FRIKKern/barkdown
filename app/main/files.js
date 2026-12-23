@@ -1,6 +1,7 @@
 // Agent working-folder access. Every path is confined to the folder the chat's agent was given.
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const IGNORE = new Set(['node_modules', '.git', 'dist', 'release', 'build', '.next', 'coverage', '__pycache__', '.DS_Store', 'test-results']);
 const MAX_FILE = 2 * 1024 * 1024;
@@ -72,6 +73,17 @@ function read(root, relative) {
   return { path: relative, size: stat.size, mtime: stat.mtimeMs, binary, text: binary ? null : buffer.toString('utf8') };
 }
 
+// Why a file could not be written, naming the file as the person knows it and never the full path.
+function writeFailure(error, relative) {
+  const text = error.code === 'ENOSPC' || error.code === 'EDQUOT' ? `The disk is full, so ${relative} was not saved. The file is as it was.`
+    : ['EACCES', 'EPERM', 'EROFS'].includes(error.code) ? `Barkdown is not allowed to write ${relative} or its folder. The file is as it was.`
+    : `${relative} was not saved (${error.code || 'unknown'}). The file is as it was.`;
+  return Object.assign(new Error(text), { code: error.code, cause: error });
+}
+const sleeper = new Int32Array(new SharedArrayBuffer(4));
+
+// The whole text goes to a new file beside the old one, which takes its place at the end: a full disk or a crash on the
+// way leaves the old file as it was. A link keeps pointing at the same file, and that file gets the text.
 function write(root, relative, text, expectedMtime) {
   if (!fs.statSync(path.resolve(root)).isDirectory()) throw new Error('Working folder is not a directory: ' + root);
   const target = resolveInside(root, relative);
@@ -79,15 +91,41 @@ function write(root, relative, text, expectedMtime) {
   let existing = null;
   try { existing = fs.statSync(target); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   if (existing?.isDirectory()) throw new Error(`${relative} is a folder, not a file`);
-  if (expectedMtime != null) {
+  if (existing && !existing.isFile()) throw new Error(`${relative} is not an ordinary file`);
+  const conflict = () => {
+    if (expectedMtime == null) return null;
     try {
       const stat = fs.statSync(target);
-      if (Math.abs(stat.mtimeMs - expectedMtime) > 1) return { conflict: true, mtime: stat.mtimeMs, text: fs.readFileSync(target, 'utf8') };
+      return Math.abs(stat.mtimeMs - expectedMtime) > 1 ? { conflict: true, mtime: stat.mtimeMs, text: fs.readFileSync(target, 'utf8') } : null;
     } catch (error) { if (error.code !== 'ENOENT') throw error; return { conflict: true, missing: true, mtime: null, text: null }; }
-  }
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, text, 'utf8');
-  return { ok: true, mtime: fs.statSync(target).mtimeMs };
+  };
+  const before = conflict(); if (before) return before;
+  let temporary = null;
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const real = existing ? fs.realpathSync(target) : target;
+    if (existing) fs.accessSync(real, fs.constants.W_OK); // a file that may not be written is not replaced either
+    const beside = path.join(path.dirname(real), `.barkdown-${crypto.randomUUID()}.tmp`);
+    // A copy of the old file first: on a Mac it brings the rights, the owner and the tags along.
+    if (existing) { temporary = beside; fs.copyFileSync(real, beside, fs.constants.COPYFILE_EXCL); }
+    const file = fs.openSync(beside, existing ? 'r+' : 'wx'); temporary = beside;
+    try {
+      fs.ftruncateSync(file); fs.writeFileSync(file, text, 'utf8');
+      if (existing && process.platform !== 'win32') fs.fchmodSync(file, existing.mode & 0o7777);
+      fs.fsyncSync(file);
+    } finally { fs.closeSync(file); }
+    for (let attempt = 0; ; attempt++) {
+      const late = conflict(); if (late) return late; // someone else wrote it meanwhile
+      try { fs.renameSync(beside, real); temporary = null; break; }
+      catch (error) {
+        // Windows refuses for a moment while a scanner or an editor holds the file.
+        if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || attempt >= 4) throw error;
+        Atomics.wait(sleeper, 0, 0, 20 * (attempt + 1));
+      }
+    }
+    return { ok: true, mtime: fs.statSync(real).mtimeMs };
+  } catch (error) { throw writeFailure(error, relative); }
+  finally { if (temporary) try { fs.rmSync(temporary, { force: true }); } catch {} }
 }
 
 function exists(root, relative) {

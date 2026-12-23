@@ -8,7 +8,7 @@ import { css } from '@codemirror/lang-css';
 import { html } from '@codemirror/lang-html';
 import { json } from '@codemirror/lang-json';
 import { markdown } from '@codemirror/lang-markdown';
-import { el, esc, iconHtml, toast, basename } from '../ui.js';
+import { el, esc, iconHtml, toast, basename, errorMessage } from '../ui.js';
 import { askConfirm } from '../dialogs.js';
 
 const api = window.barkdown;
@@ -309,11 +309,13 @@ export function mountProject(tab, host, ctx) {
     try {
       const result = await api.files.write(target.root, target.file, text, b.mtime);
       if (result.conflict) {
+        b.asking = true; // a quit says so instead of waiting (unsaved-files.js)
         if (!await askConfirm(result.missing ? `${target.root}/${target.file} was removed from disk. Recreate it with this draft?` : `${target.root}/${target.file} changed on disk since you opened it. Overwrite the disk version with yours?`, { title: result.missing ? 'File removed from disk' : 'File changed on disk', confirm: result.missing ? 'Recreate' : 'Overwrite', danger: true })) {
           b.disk = { missing: Boolean(result.missing), mtime: result.missing ? null : result.mtime, dismissed: false };
           if (stillHere()) { status('Not saved · file changed on disk'); renderNotice(); }
           return;
         }
+        b.asking = false;
         const forced = await api.files.write(target.root, target.file, text);
         b.mtime = forced.mtime;
       } else b.mtime = result.mtime;
@@ -321,8 +323,8 @@ export function mountProject(tab, host, ctx) {
       ctx.dirtyChanged();
       ctx.fileSaved(target.file);
       if (stillHere()) { status(b.draft === text ? `${target.file} · saved` : 'Edited · not saved'); renderNotice(); loadTree(); }
-    } catch (error) { if (stillHere()) toast('Could not save: ' + error.message, 'error'); }
-    finally { b.saving = false; ctx.dirtyChanged(); if (!destroyed) controls(); }
+    } catch (error) { if (stillHere()) toast('Could not save: ' + errorMessage(error), 'error'); }
+    finally { b.saving = b.asking = false; ctx.dirtyChanged(); if (!destroyed) controls(); }
   }
 
   function revert() {

@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-23T08-15-44-185Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-23T08-15-44-185Z/comparison.json",
+  "manifestHash": "3a1348328b9ae2e30e90215d4ce09a8312ab581ed5b1d9eb8dd521d5c6179394",
+  "reportHash": "f70d7de42cc828b39a79c5ef25bb9c24dec293f44b05058817ff4f6f5d08d59d",
+  "reviewer": "Claude Opus 5.6 (agent)",
+  "note": "Restart now for updates, with the copies kept: no frame differs from the approved baseline (47 of 47 within tolerance, geometry unchanged). All 47 frames were looked through as contact sheets. The update line and its button are not in this tour. Behavior: 145 local tests in the affected files.",
+  "reviewedAt": "2026-12-23T08:25:18.211Z"
+}

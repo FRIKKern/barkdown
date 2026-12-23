@@ -48,6 +48,12 @@ export function installProfilePreparation({ api, root, state, controllers, seria
   api.preparation.onRequest(async request => {
     if (request.profileId !== state.profileId || request.generation !== state.generation) throw new Error('Preparation request belongs to another profile.');
     if (request.method === 'capture') return capture(request);
+    // Asked before an update installs: nothing is held or changed, and unsaved work is a refusal, not a retained draft.
+    if (request.method === 'check') {
+      preflight();
+      if ([...controllers.values()].some(c => c.isDirty?.())) throw new Error('A note is not saved yet.');
+      return true;
+    }
     const held = captures.get(request.payload?.sessionId);
     if (!held) throw new Error('The foreground preparation freeze is no longer available.');
     if (request.method === 'assert') return Boolean(held.assertCurrent());
