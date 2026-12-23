@@ -296,3 +296,70 @@ test('a heading that ends in " #" keeps its "#" when read back as Markdown', () 
   const md = toMarkdown([{ type: 'heading', level: 2, text: 'Ranked #' }]);
   assert.ok(md.includes('## Ranked \\#'), md);
 });
+
+// Blocks Markdown and HTML have no form for. Every word is written, and what became plain text is counted.
+const p = value => ({ type: 'paragraph', content: [t(value)] });
+const WHOLE = {
+  expandable: [{ type: 'expandable', summary: 'Summary', blocks: [p('Folded')] }, ['**Summary**\n\nFolded']],
+  columns: [{ type: 'columns', columns: [[p('Left')], { blocks: [p('Right')] }] }, ['Left\n\nRight']],
+  section: [{ type: 'section', title: 'Part', blocks: [p('Inside')] }, ['**Part**\n\nInside']],
+  steps: [{ type: 'steps', steps: [{ title: 'Pack', blocks: [p('The tent')] }, { title: 'Go' }] }, ['1. **Pack**\n\n   The tent\n2. **Go**']],
+  tabs: [{ type: 'tabs', tabs: [{ label: 'Mac', blocks: [p('brew')] }, { label: 'Linux', blocks: [p('curl')] }] }, ['**Mac**\n\nbrew\n\n**Linux**\n\ncurl']],
+  figure: [{ type: 'figure', caption: 'The caption', child: p('Child') }, ['Child\n\n*The caption*']],
+  image: [{ type: 'image', src: 'https://example.org/x.png', alt: 'a', caption: 'Below it' }, ['![a](https://example.org/x.png)\n\n*Below it*']],
+  callout: [{ type: 'callout', title: 'Remember', content: [t('Seen')], slots: { body: [p('Under'), { type: 'list', items: [[t('One')]] }] } }, ['> **Remember**\n> Seen\n>\n> Under\n>\n> - One']],
+  note: [{ type: 'note', label: 'Note', lead: 'Lead', text: 'Row' }, ['> **Note — Lead**\n> Row']],
+  list: [{ type: 'list', items: [{ content: [t('Outer')], children: [p('Under it')] }, [t('Next')]] }, ['- Outer\n\n  Under it\n- Next']],
+  quote: [{ type: 'blockquote', content: [t('Words')], attribution: 'Kari' }, ['> Words\n>\n> — Kari']],
+  equation: [{ type: 'equation', tex: 'E=mc^2' }, ['```math\nE=mc^2\n```']],
+  diagram: [{ type: 'diagram', source: 'graph TD; A-->B', caption: 'Flow' }, ['```mermaid\ngraph TD; A-->B\n```\n\n*Flow*']],
+  video: [{ type: 'video', src: '/media/files/film.mp4' }, ['[Video](http://127.0.0.1:4540/media/files/film.mp4)']],
+  action: [{ type: 'action', href: 'https://example.com/buy', label: 'Press' }, ['[Press](https://example.com/buy)']],
+  card: [{ type: 'card', slots: { title: [{ type: 'heading', level: 3, text: 'Card' }], body: [p('Card words')] } }, ['### Card\n\nCard words']],
+  cards: [{ type: 'cards', items: [{ title: 'One', text: 'first' }] }, ['- **One** — first']],
+  footnote: [{ type: 'footnote', notes: [{ id: '1', text: 'The note' }] }, ['1. The note']],
+  table: [{ type: 'table', columns: [{ key: 'day', label: 'Day' }], rows: [{ day: 'Monday' }] }, ['| Day |\n| --- |\n| Monday |']],
+  inline: [{ type: 'paragraph', content: [t('So '), { type: 'math', tex: 'a+b', children: [] }, t(' and '), { type: 'chip', text: 'Draft', note: 'May' }] }, ['So a+b and Draft — May']],
+};
+for (const [name, [block, [want]]] of Object.entries(WHOLE)) test('export writes every word of a block of another kind: ' + name, async () => {
+  let copied, printed;
+  const dir = scratch(), paper = { title: 'T', blocks: [p('Before'), block, p('After')] };
+  const report = await exportNote({ paper, format: 'copy', ...deps(dir, 'x', { writeClipboard: text => { copied = text; } }) });
+  assert.equal(copied, `# T\n\nBefore\n\n${want}\n\nAfter\n`);
+  assert.deepEqual(report.reduced, []);
+  // The same words are in the HTML file and in the PDF.
+  const html = await exportNote({ paper, format: 'html', ...deps(dir, 'x.html') });
+  await exportNote({ paper, format: 'pdf', ...deps(dir, 'x.pdf', { printPdf: async page => { printed = page; return Buffer.from('%PDF'); } }) });
+  const plain = page => page.replace(/^[\s\S]*<article>/, '').replace(/<[^>]*>/g, ' ').replace(/&gt;/g, '>');
+  const words = blocks => [...JSON.stringify(blocks).matchAll(/"(?:value|title|text|caption|summary|label|lead|tex|source|attribution|day)":"([^"]+)"/g)].map(m => m[1]);
+  for (const page of [fs.readFileSync(html.filePath, 'utf8'), printed]) for (const word of words(paper.blocks)) assert.ok(plain(page).includes(word), word + ' in ' + plain(page));
+});
+
+test('a block with no rule becomes its words, or its name, and the report counts it', async () => {
+  let copied;
+  const blocks = [{ type: 'stat', value: '71', unit: 'huts', label: 'Open' }, { type: 'columns', columns: [[{ type: 'stat', value: 2, label: 'Shut' }], [{ type: 'status-legend' }]] },
+    { type: 'list', items: [{ content: [t('x')], children: [{ type: 'localizedText', value: { nb: 'Hytte', en: 'Hut' } }] }] }];
+  const result = await exportNote({ paper: { title: 'T', blocks }, format: 'copy', ...deps(scratch(), 'x', { writeClipboard: text => { copied = text; } }) });
+  for (const word of ['71 huts Open', '2 Shut', '*[status-legend]*', 'Hytte Hut']) assert.ok(copied.includes(word), word + ' in\n' + copied);
+  assert.deepEqual(result.reduced, [{ type: 'stat', count: 2 }, { type: 'status-legend', count: 1 }, { type: 'localizedText', count: 1 }]);
+  globalThis.window ??= {};
+  const { exportReport } = await import('../renderer/src/note-export-menu.js');
+  assert.equal(exportReport(result), 'Copied as Markdown · 4 blocks became plain text: 2 stat, 1 status-legend, 1 localizedText');
+  assert.equal(exportReport({ filePath: '/a/T.md', format: 'markdown', reduced: [{ type: 'sheet', count: 1 }] }), 'Exported to T.md · 1 block became plain text: 1 sheet');
+  assert.equal(exportReport({ copied: true, reduced: [] }), 'Copied as Markdown');
+});
+
+test('pictures inside columns, cards and list items are exported with the note', async () => {
+  const picture = name => ({ type: 'image', src: `${server}/media/files/${name}.png`, alt: name });
+  const blocks = [{ type: 'columns', columns: [[picture('a')], []] }, { type: 'card', slots: { media: [{ src: picture('b').src, alt: 'b' }] } }, { type: 'list', items: [{ content: [t('x')], children: [picture('c')] }] }];
+  const dir = scratch(), result = await exportNote({ paper: { title: 'T', blocks }, format: 'markdown', ...deps(dir, 'T.md') });
+  assert.deepEqual([result.images, result.missing], [3, 0]);
+  const md = fs.readFileSync(result.filePath, 'utf8');
+  for (const [i, name] of ['a', 'b', 'c'].entries()) assert.ok(md.includes(`![${name}](T_files/image-${i + 1}.png)`), md);
+});
+
+test('an unsafe address in a button or video is written as text, never as a link', () => {
+  const blocks = [{ type: 'action', href: 'javascript:alert(1)', label: 'Press' }, { type: 'video', src: 'javascript:alert(2)' }];
+  assert.ok(!toMarkdown(blocks).includes(']('), toMarkdown(blocks));
+  assert.ok(!toHtml(blocks).includes('href'), toHtml(blocks));
+});
