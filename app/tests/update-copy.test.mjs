@@ -19,7 +19,8 @@ function library(t, over = {}) {
   const kept = () => { try { return fs.readdirSync(path.join(userData, 'update-snapshots')); } catch { return []; } };
   return { userData, profiles, database, copy, kept, trashed, logs };
 }
-const files = over => ({ promises: { copyFile: fs.promises.copyFile }, statfsSync: fs.statfsSync, platform: process.platform, ...over });
+// Not a Mac unless a test says so: then every file goes through copyFile, where the tests break things.
+const files = over => ({ copyFile: fs.promises.copyFile, statfsSync: fs.statfsSync, platform: 'other', ...over });
 const go = (f, options) => f.copy.take({ from: '1.0.0', to: '1.0.1' }, options);
 
 test('every profile is copied as it is, checked, and one copy is kept', async t => {
@@ -36,24 +37,28 @@ test('the copy waits for a database to stop; one that does not stop in time mean
   const stuck = library(t, { running: () => true, stopMs: 0 }); fs.writeFileSync(path.join(stuck.database('one'), 'postmaster.pid'), '4242\n'); await assert.rejects(go(stuck), /did not stop in time/); assert.deepEqual(stuck.kept(), []);
 });
 test('a copy that is not complete, or a source that changed, does not count', async t => {
-  let n = 0; const short = library(t, { files: files({ promises: { copyFile: async (from, to, mode) => { if (++n === 2) return fs.writeFileSync(to, ''); return fs.promises.copyFile(from, to, mode); } } }) }); await assert.rejects(go(short), /not complete/); assert.deepEqual(short.kept(), []); assert.equal(short.copy.current(), null);
-  const moving = library(t, { files: files({ promises: { copyFile: async (from, to, mode) => { await fs.promises.copyFile(from, to, mode); fs.writeFileSync(path.join(moving.profiles, 'new'), 'x'); } } }) }); await assert.rejects(go(moving), /changed while they were copied/); assert.deepEqual(moving.kept(), []);
+  let n = 0; const short = library(t, { files: files({ copyFile: async (from, to, mode) => { if (++n === 2) return fs.writeFileSync(to, ''); return fs.promises.copyFile(from, to, mode); } }) }); await assert.rejects(go(short), /not complete/); assert.deepEqual(short.kept(), []); assert.equal(short.copy.current(), null);
+  const moving = library(t, { files: files({ copyFile: async (from, to, mode) => { await fs.promises.copyFile(from, to, mode); fs.writeFileSync(path.join(moving.profiles, 'new'), 'x'); } }) }); await assert.rejects(go(moving), /changed while they were copied/); assert.deepEqual(moving.kept(), []);
 });
 test('a disk that clones needs little room; another needs room for a whole copy, and otherwise there is no copy', async t => {
-  const disk = (gib, type) => p => ({ bavail: gib * 1024, bsize: 1024 * 1024, type: p === '/' ? 26 : type });
-  const at = over => library(t, { files: files({ platform: 'darwin', ...over }) }), big = f => fs.truncateSync(path.join(f.profiles, 'profiles', 'one', 'workspace.json'), 1024 ** 3);
-  const apfs = at({ statfsSync: disk(1.5, 26), promises: { copyFile: async (from, to, mode) => { assert.ok(mode & fs.constants.COPYFILE_FICLONE, 'asks for a clone'); if (path.basename(from) === 'workspace.json') fs.truncateSync(await fs.promises.writeFile(to, '').then(() => to), fs.statSync(from).size); else await fs.promises.copyFile(from, to, mode); } } });
-  big(apfs); await go(apfs); assert.match(apfs.logs.join(), /cloning/);
-  const usb = at({ statfsSync: disk(1.5, 7) }); big(usb); await assert.rejects(go(usb), /not enough free space/); assert.match(usb.logs.join(), /copying/); assert.deepEqual(usb.kept(), []);
-  const roomy = at({ statfsSync: disk(50, 7) }); await go(roomy); assert.equal(roomy.kept().length, 1);
-  const low = at({ statfsSync: disk(0.5, 26) }); await assert.rejects(go(low), /not enough free space/); assert.deepEqual(low.kept(), []);
+  const disk = (gib, type) => p => ({ bavail: gib * 1024, bsize: 1024 * 1024, type: p === '/' ? 26 : type }), used = [];
+  const at = over => library(t, { files: files({ platform: 'darwin', cloneTree: async (from, to) => { used.push('clone'); fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true }); }, copyFile: async (...args) => { used.push('copy'); return fs.promises.copyFile(...args); }, ...over }) });
+  const big = f => fs.truncateSync(path.join(f.profiles, 'profiles', 'one', 'workspace.json'), 1024 ** 3), ways = () => [...new Set(used.splice(0))];
+  const apfs = at({ statfsSync: disk(1.5, 26), cloneTree: async (from, to) => { used.push('clone'); fs.mkdirSync(to); throw new Error('stop here'); } }); big(apfs); await assert.rejects(go(apfs), /could not be made/); assert.deepEqual(ways(), ['clone'], '1.5 GB free is enough to clone 1 GB'); assert.deepEqual(apfs.kept(), []);
+  const usb = at({ statfsSync: disk(1.5, 7) }); big(usb); await assert.rejects(go(usb), /not enough free space/); assert.deepEqual(ways(), []); assert.deepEqual(usb.kept(), []);
+  const roomy = at({ statfsSync: disk(50, 7) }); await go(roomy); assert.deepEqual(ways(), ['copy']); const small = at({ statfsSync: disk(1.5, 26) }); await go(small); assert.deepEqual(ways(), ['clone']);
+  const low = at({ statfsSync: disk(0.5, 26) }); await assert.rejects(go(low), /not enough free space/); assert.deepEqual(ways(), []);
+});
+test('on a Mac the copy takes no room', { skip: process.platform !== 'darwin' }, async t => {
+  const f = library(t), room = () => { const s = fs.statfsSync(f.userData); return s.bavail * s.bsize / 1048576; }, one = path.join(f.profiles, 'filler');
+  fs.writeFileSync(one, Buffer.alloc(200 * 1048576, 7)); const before = room(), marker = await go(f); assert.ok(before - room() < 100, `${Math.round(before - room())} MB used for a copy of 200 MB`); assert.ok(fs.readFileSync(path.join(marker.folder, 'filler')).equals(fs.readFileSync(one))); assert.equal(fs.readlinkSync(path.join(marker.folder, 'profiles', 'link')), 'one');
 });
 test('a disk that fills up, a quit and the time limit leave no half copy, and the earlier copy stays', async t => {
-  let broken = null; const f = library(t, { limitMs: 60000, files: files({ promises: { copyFile: async (from, to, mode) => { if (broken) await broken(); return fs.promises.copyFile(from, to, mode); } } }) });
+  let broken = null; const f = library(t, { limitMs: 60000, files: files({ copyFile: async (from, to, mode) => { if (broken) await broken(); return fs.promises.copyFile(from, to, mode); } }) });
   const first = await go(f); const stop = new AbortController();
   for (const [how, words, options] of [[async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); }, /not enough free space/, {}], [async () => { stop.abort(); }, /closed before it was done/, { signal: stop.signal }]]) {
     broken = how; await assert.rejects(f.copy.take({ from: '1.0.1', to: '1.0.2' }, options), words); assert.deepEqual(f.kept(), [path.basename(first.folder)]); assert.deepEqual(f.copy.current(), first); }
-  const slow = library(t, { limitMs: 30, files: files({ promises: { copyFile: async (from, to, mode) => { await new Promise(r => setTimeout(r, 40)); return fs.promises.copyFile(from, to, mode); } } }) }); await assert.rejects(go(slow), /took too long/); assert.deepEqual(slow.kept(), []);
+  const slow = library(t, { limitMs: 30, files: files({ copyFile: async (from, to, mode) => { await new Promise(r => setTimeout(r, 40)); return fs.promises.copyFile(from, to, mode); } }) }); await assert.rejects(go(slow), /took too long/); assert.deepEqual(slow.kept(), []);
 });
 test('a half copy left by a power cut is removed at the next start, and nothing else is', async t => {
   const f = library(t), first = await go(f), folder = path.join(f.userData, 'update-snapshots'), half = path.join(folder, 'Before Barkdown 1.0.2 - 2026-12-23 040000.partial'), other = path.join(folder, 'Before Barkdown 1.0.3 - x.partial');
