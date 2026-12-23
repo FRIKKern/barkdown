@@ -2,14 +2,15 @@
 
 Goal component with explicitly injected fixture snapshots and providers blocked. Saved worker chats use the ordinary composer; this is not live scheduler/provider proof.
 
-![Current view](../runs/2026-12-23T08-15-44-185Z/goals-8.png)
+![Current view](../runs/2026-12-23T09-40-54-144Z/goals-8.png)
 
-![Recorded interaction](../runs/2026-12-23T08-15-44-185Z/goals.gif)
+![Recorded interaction](../runs/2026-12-23T09-40-54-144Z/goals.gif)
 
-[Full comparison](../runs/2026-12-23T08-15-44-185Z/README.md) · [Capture manifest](../runs/2026-12-23T08-15-44-185Z/manifest.json)
+[Full comparison](../runs/2026-12-23T09-40-54-144Z/README.md) · [Capture manifest](../runs/2026-12-23T09-40-54-144Z/manifest.json)
 
 ## Changelog
 
+- 2026-12-23T09:48:13.399Z: Asking about unsaved project files at quit, window close and Reload. All 47 frames were looked through as contact sheets. One needed review: goals/worker-chat, where the sidebar says 1 min ago instead of just now, compared before and after enlarged. Three profiles frames differ by about ten pixels. The questions are the system's own dialogs and are not in this tour. Behavior: 191 local tests in the affected files. Source 508ffcbc9; [review](../reviews/approval-59765cc018fa0c6f2340c39fb508f8193b647e5e1eb840493893872273065ed8.json) - [comparison](../runs/2026-12-23T09-40-54-144Z/comparison.json).
 - 2026-12-23T08:25:18.211Z: Restart now for updates, with the copies kept: no frame differs from the approved baseline (47 of 47 within tolerance, geometry unchanged). All 47 frames were looked through as contact sheets. The update line and its button are not in this tour. Behavior: 145 local tests in the affected files. Source 1bbb2ad5d; [review](../reviews/approval-6174cbe6d221838e6f089213fc8bde4c42be116e50bad64332394ae30bb8b4b5.json) - [comparison](../runs/2026-12-23T08-15-44-185Z/comparison.json).
 - 2026-12-23T01:46:42.311Z: Run 51218048815 at 250395bc: 43 of 47 frames have no pixel over the tolerance. The builder looked at the four that differ. The only visible difference is the age of a chat, "just now" instead of "1 min ago", in goals worker-chat and, blurred behind Settings, in profiles settings, new-name and restore. The update line does not show here because the fixture has no update waiting; its states were pictured separately and tests/update-notice.test.mjs covers them. The "No assistant is set up yet" notice over Save is known and unchanged. Source 250395bc1; [review](../reviews/approval-3bee8b00b11fcf73f4f5c192f849534e402509b90708c73342bbfc154f163419.json) - [comparison](../runs/2026-12-23T01-26-47-462Z/comparison.json).
 - 2026-12-23T00:26:37.764Z: Run 51207268666 at 5cad079c against the baseline approved earlier tonight: 40 of 47 captures are byte-identical. The builder looked at the seven that differ. The only visible difference is the age of a chat, "1 min ago" instead of "just now", in goals worker-chat and, blurred behind Settings, in profiles settings, new-name and restore; settings approvals-narrow, goals new-goal-narrow and new-goal-restore have no pixel over the tolerance. No capture shows a list start, a clip or a mention of a nested list; tests cover those. The "No assistant is set up yet" notice over Save is known and unchanged. Source 5cad079cc; [review](../reviews/approval-6e993e999c504798abf7032d9c0d2a4918af378fc97f629e8f59717f4916ed26.json) - [comparison](../runs/2026-12-23T00-23-41-226Z/comparison.json).

@@ -1,46 +1,46 @@
 # Visual health
 
-Approved fixture captures of the real Electron UI. No live provider, Paper-server save, migration or sync proof is implied. See [rules](RULES.md), [coverage](coverage.json) and the [review report](runs/2026-12-23T08-15-44-185Z/README.md).
+Approved fixture captures of the real Electron UI. No live provider, Paper-server save, migration or sync proof is implied. See [rules](RULES.md), [coverage](coverage.json) and the [review report](runs/2026-12-23T09-40-54-144Z/README.md).
 
-Reviewed by Claude Opus 5.6 (agent). Restart now for updates, with the copies kept: no frame differs from the approved baseline (47 of 47 within tolerance, geometry unchanged). All 47 frames were looked through as contact sheets. The update line and its button are not in this tour. Behavior: 145 local tests in the affected files.
+Reviewed by Claude Opus 5.6 (agent). Asking about unsaved project files at quit, window close and Reload. All 47 frames were looked through as contact sheets. One needed review: goals/worker-chat, where the sidebar says 1 min ago instead of just now, compared before and after enlarged. Three profiles frames differ by about ten pixels. The questions are the system's own dialogs and are not in this tour. Behavior: 191 local tests in the affected files.
 
-Source commit: 1bbb2ad5d458a44f97b3b5afe4fbbf3f8dd34961; platform: win32; Electron: 44.5.1. Source fingerprints, including dirty capture inputs, are recorded in the manifest.
+Source commit: 508ffcbc930a1be721dce763b9f0a81debfbcfbc; platform: win32; Electron: 44.5.1. Source fingerprints, including dirty capture inputs, are recorded in the manifest.
 
 ## [workspace](workspace/README.md)
 
-![Real desktop navigation with disposable local notes; no cloud or provider.](runs/2026-12-23T08-15-44-185Z/workspace.gif)
+![Real desktop navigation with disposable local notes; no cloud or provider.](runs/2026-12-23T09-40-54-144Z/workspace.gif)
 
 ## [chat](chat/README.md)
 
-![Shared main composer: draft, provider chooser and model chooser. No message is sent.](runs/2026-12-23T08-15-44-185Z/chat.gif)
+![Shared main composer: draft, provider chooser and model chooser. No message is sent.](runs/2026-12-23T09-40-54-144Z/chat.gif)
 
 ## [side-chat](side-chat/README.md)
 
-![A real saved side conversation and its independent composer, using disposable fixture state.](runs/2026-12-23T08-15-44-185Z/side-chat.gif)
+![A real saved side conversation and its independent composer, using disposable fixture state.](runs/2026-12-23T09-40-54-144Z/side-chat.gif)
 
 ## [documents](documents/README.md)
 
-![Read-only legacy document viewer. The light frame is a theme-contrast comparison; no Paper server or editing is used.](runs/2026-12-23T08-15-44-185Z/documents.gif)
+![Read-only legacy document viewer. The light frame is a theme-contrast comparison; no Paper server or editing is used.](runs/2026-12-23T09-40-54-144Z/documents.gif)
 
 ## [retained](retained/README.md)
 
-![After the library switch the legacy notes are retained read-only. Dark by default; the light frame compares theme contrast. Fixture journal; no Paper server.](runs/2026-12-23T08-15-44-185Z/retained.gif)
+![After the library switch the legacy notes are retained read-only. Dark by default; the light frame compares theme contrast. Fixture journal; no Paper server.](runs/2026-12-23T09-40-54-144Z/retained.gif)
 
 ## [settings](settings/README.md)
 
-![Real Settings navigation and the approval choice at a narrow width. No server connection or credential is configured.](runs/2026-12-23T08-15-44-185Z/settings.gif)
+![Real Settings navigation and the approval choice at a narrow width. No server connection or credential is configured.](runs/2026-12-23T09-40-54-144Z/settings.gif)
 
 ## [goals](goals/README.md)
 
-![Goal component with explicitly injected fixture snapshots and providers blocked. Saved worker chats use the ordinary composer; this is not live scheduler/provider proof.](runs/2026-12-23T08-15-44-185Z/goals.gif)
+![Goal component with explicitly injected fixture snapshots and providers blocked. Saved worker chats use the ordinary composer; this is not live scheduler/provider proof.](runs/2026-12-23T09-40-54-144Z/goals.gif)
 
 ## [profiles](profiles/README.md)
 
-![Profile Settings controls with injected stable registry names. This tour makes no profile switch; real switching and Paper save protection have separate integration evidence.](runs/2026-12-23T08-15-44-185Z/profiles.gif)
+![Profile Settings controls with injected stable registry names. This tour makes no profile switch; real switching and Paper save protection have separate integration evidence.](runs/2026-12-23T09-40-54-144Z/profiles.gif)
 
 ## [adoption](adoption/README.md)
 
-![Real recovery window with explicit fixture states; no migration is performed in this visual tour. Actual transaction/restart proof is separate.](runs/2026-12-23T08-15-44-185Z/adoption.gif)
+![Real recovery window with explicit fixture states; no migration is performed in this visual tour. Actual transaction/restart proof is separate.](runs/2026-12-23T09-40-54-144Z/adoption.gif)
 
 ## Dedicated journeys and remaining limits
 
