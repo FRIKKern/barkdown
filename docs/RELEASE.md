@@ -61,19 +61,25 @@ The last complete copy is kept in `~/Library/Application Support/Barkdown/update
 
 #### The way back to the version before
 
-The copy is the profiles exactly as the older version left them, so that version opens it. Notes written after the update are not in it; step 2 keeps them. The trial of this change took this way back on Apple silicon and Intel.
+The copy is the profiles exactly as the older version left them. A library belongs to the folder it was made in, and Barkdown refuses one that is put in as a new folder, so the way back replaces the content inside the folder that is there. [profiles-way-back.sh](../scripts/profiles-way-back.sh) does that. It stops if Barkdown is open, first copies everything that is there aside and checks that copy, and changes nothing if the copy is not complete. The trial of this change took this way back with real builds.
 
-1. Quit Barkdown and wait until it has closed.
-2. Put the profiles of the newer version aside, and the copy in their place. Settings › About › Open the copy from before the update shows its name.
+1. Note how many notes Barkdown shows beside "Barkpark" at the foot of the sidebar. Quit it and wait until it has closed.
+2. Find the copy: `cat ~/Library/Application\ Support/Barkdown/update-snapshot.json` names its folder.
+3. Put its content back:
 
    ```sh
-   cd ~/Library/Application\ Support/Barkdown
-   mv profile-data "profile-data newer"
-   ditto "update-snapshots/Before Barkdown <version> - <date>" profile-data
+   bash scripts/profiles-way-back.sh back ~/Library/Application\ Support/Barkdown "<the folder>"
    ```
 
-3. Download the older version from its [release](https://github.com/FRIKKern/barkdown/releases), and replace Barkdown in Applications with it.
-4. Open Barkdown. It will offer the newer version again; leave Restart now alone until a version after it is out.
+   It names the folder where everything from before this step now is, with the notes written after the update.
+4. Download the older version from its [release](https://github.com/FRIKKern/barkdown/releases), and replace Barkdown in Applications with it.
+5. Open Barkdown and count the notes. It will offer the newer version again; leave Restart now alone until a version after it is out.
+
+If Barkdown will not open the library, quit it and put back what was there, then keep the newer version:
+
+```sh
+bash scripts/profiles-way-back.sh undo ~/Library/Application\ Support/Barkdown "<the folder from step 3>"
+```
 
 While the application is signed ad hoc the install is refused with the reason (Squirrel.Mac validates the new bundle's signature against the running one), so the step is exercised only after phase 2. `BARKDOWN_UPDATE_URL` points the updater at any static feed for a rehearsal (`npm run test:updates`). The owner made the repository public on 11 October 2026, so repository visibility no longer requires a read token for the release feed. This does not establish signed updater installation or recovery. Where Barkdown does not update itself, the pre-install snapshot is implemented in `app/main/main.js` and `updates.js`: when a local runtime is enabled and portability is available, export the selected profile and save a marker; a failed export refuses installation. Without that local runtime the snapshot returns no copy. This is neither an all-profile backup nor automatic restoration after a failed upgrade. A real signed install is proven since 30 October: after-a-release run 40994566858 updated v0.6.0-nightly.20261029.4 to 20261030.1 on both architectures through Settings › About, kept the note and showed the snapshot. Getting there fixed four things the rehearsal found: a background check undid a download (#114), the foreground gate refused the install while the profile was prepared (#115), the bundled runtime had read-only files Squirrel.Mac could not clear of quarantine (#121), and stapling gave up before Apple served the ticket (#124). Restoring from the snapshot after a failed upgrade is still a manual import. The signed install is rehearsed by `.github/workflows/update-rehearsal.yml` after each Release that publishes a nightly: on a hosted Mac per architecture, the previous nightly is installed from its image, writes a note, and its own updater fetches the newest nightly from the GitHub feed, takes the snapshot and installs it; the updated copy must open the note and show the snapshot (`app/tests/updates-signed.live.mjs`). A previous nightly that keeps itself up to date gets no help: it must find and download the newer one alone, then install it by Restart now. It runs only on a disposable Mac, because Squirrel.Mac relaunches the application on the default profile. The same workflow starts the newest nightly for the first time on a hosted Mac with Xcode and the Command Line Tools moved aside, an empty home and a system-only PATH: the toast must offer "Set up an assistant", Settings must show each missing tool's Install link and sign-in command, and no "Install Command Line Developer Tools" window may appear (`app/tests/first-run-clean.live.mjs`).
 

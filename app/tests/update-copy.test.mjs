@@ -19,7 +19,7 @@ function library(t, over = {}) {
   const kept = () => { try { return fs.readdirSync(path.join(userData, 'update-snapshots')); } catch { return []; } };
   return { userData, profiles, database, copy, kept, trashed, logs };
 }
-const files = over => ({ promises: { copyFile: fs.promises.copyFile }, statfsSync: fs.statfsSync, ...over });
+const files = over => ({ promises: { copyFile: fs.promises.copyFile }, statfsSync: fs.statfsSync, platform: process.platform, ...over });
 const go = (f, options) => f.copy.take({ from: '1.0.0', to: '1.0.1' }, options);
 
 test('every profile is copied as it is, checked, and one copy is kept', async t => {
@@ -39,12 +39,14 @@ test('a copy that is not complete, or a source that changed, does not count', as
   let n = 0; const short = library(t, { files: files({ promises: { copyFile: async (from, to, mode) => { if (++n === 2) return fs.writeFileSync(to, ''); return fs.promises.copyFile(from, to, mode); } } }) }); await assert.rejects(go(short), /not complete/); assert.deepEqual(short.kept(), []); assert.equal(short.copy.current(), null);
   const moving = library(t, { files: files({ promises: { copyFile: async (from, to, mode) => { await fs.promises.copyFile(from, to, mode); fs.writeFileSync(path.join(moving.profiles, 'new'), 'x'); } } }) }); await assert.rejects(go(moving), /changed while they were copied/); assert.deepEqual(moving.kept(), []);
 });
-test('without cloning it is an ordinary copy when there is room, and otherwise no copy', async t => {
-  const noClone = async (from, to, mode) => { if (mode & fs.constants.COPYFILE_FICLONE_FORCE) throw Object.assign(new Error('no clone'), { code: 'ENOTSUP' }); return fs.promises.copyFile(from, to, mode); };
-  const f = library(t, { files: files({ promises: { copyFile: noClone } }) }); await go(f); assert.match(f.logs.join(), /no clone/); assert.equal(f.kept().length, 1);
-  const space = gib => () => ({ bavail: gib * 1024, bsize: 1024 * 1024 });
-  const low = library(t, { files: files({ statfsSync: space(0.5) }) }); await assert.rejects(go(low), /not enough free space/); assert.deepEqual(low.kept(), []);
-  let asked = 0; const tight = library(t, { files: files({ promises: { copyFile: noClone }, statfsSync: () => (++asked === 1 ? space(2)() : space(1)()) }) }); await assert.rejects(go(tight), /not enough free space/); assert.deepEqual(tight.kept(), []);
+test('a disk that clones needs little room; another needs room for a whole copy, and otherwise there is no copy', async t => {
+  const disk = (gib, type) => p => ({ bavail: gib * 1024, bsize: 1024 * 1024, type: p === '/' ? 26 : type });
+  const at = over => library(t, { files: files({ platform: 'darwin', ...over }) }), big = f => fs.truncateSync(path.join(f.profiles, 'profiles', 'one', 'workspace.json'), 1024 ** 3);
+  const apfs = at({ statfsSync: disk(1.5, 26), promises: { copyFile: async (from, to, mode) => { assert.ok(mode & fs.constants.COPYFILE_FICLONE, 'asks for a clone'); if (path.basename(from) === 'workspace.json') fs.truncateSync(await fs.promises.writeFile(to, '').then(() => to), fs.statSync(from).size); else await fs.promises.copyFile(from, to, mode); } } });
+  big(apfs); await go(apfs); assert.match(apfs.logs.join(), /cloning/);
+  const usb = at({ statfsSync: disk(1.5, 7) }); big(usb); await assert.rejects(go(usb), /not enough free space/); assert.match(usb.logs.join(), /copying/); assert.deepEqual(usb.kept(), []);
+  const roomy = at({ statfsSync: disk(50, 7) }); await go(roomy); assert.equal(roomy.kept().length, 1);
+  const low = at({ statfsSync: disk(0.5, 26) }); await assert.rejects(go(low), /not enough free space/); assert.deepEqual(low.kept(), []);
 });
 test('a disk that fills up, a quit and the time limit leave no half copy, and the earlier copy stays', async t => {
   let broken = null; const f = library(t, { limitMs: 60000, files: files({ promises: { copyFile: async (from, to, mode) => { if (broken) await broken(); return fs.promises.copyFile(from, to, mode); } } }) });

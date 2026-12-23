@@ -1,7 +1,7 @@
 // The copy of the profiles before an update installs (docs/RELEASE.md, phase 3). It is taken after Barkdown has shut
 // down, when nothing writes and the databases have stopped: every profile's folder as it is, notes, databases and
-// all. On APFS it is a clone, so it takes a moment and next to no space. A version of Barkdown opens it by finding it
-// in the place of the original. One copy is kept; the one before it goes when the new one is complete and checked.
+// all. On APFS it is a clone, so it takes a moment and next to no space. A library belongs to the folder it was made
+// in, so the way back puts this content into that folder (scripts/profiles-way-back.sh). One copy is kept; the one before it goes when the new one is complete and checked.
 //
 // `update-attempt.json` is the record of the last try: written before anything is copied, with the reason when it
 // did not install. A half copy it names is removed at the next start; nobody is asked about it.
@@ -13,7 +13,7 @@ const problem = (message, detail) => Object.assign(new Error(message), { detail 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
 
-function createUpdateCopy({ userData, profiles, trash = async () => {}, now = () => new Date().toISOString(), log = () => {}, files = fs, running = alive, limitMs = LIMIT_MS, stopMs = STOP_MS }) {
+function createUpdateCopy({ userData, profiles, trash = async () => {}, now = () => new Date().toISOString(), log = () => {}, files = { promises: fs.promises, statfsSync: fs.statfsSync, platform: process.platform }, running = alive, limitMs = LIMIT_MS, stopMs = STOP_MS }) {
   const inData = name => path.join(userData(), name), parent = () => inData('update-snapshots');
   const read = name => { try { const value = JSON.parse(fs.readFileSync(inData(name), 'utf8')); return value?.version === 1 ? value : null; } catch { return null; } };
   const write = (name, value) => atomicWrite(inData(name), JSON.stringify(value, null, 2) + '\n', { assertOwned: () => {} });
@@ -45,14 +45,20 @@ function createUpdateCopy({ userData, profiles, trash = async () => {}, now = ()
       signal.throwIfAborted(); await wait(250);
     }
   }
-  async function copyAll(from, to, all, mode, signal) {
+  const free = () => { const s = files.statfsSync(parent()); return s.bavail * s.bsize; };
+  const full = detail => problem('There is not enough free space for a copy of your notes.', detail);
+  // A Mac starts from an APFS disk. A disk of the same kind clones within itself.
+  const clones = source => files.platform === 'darwin' && files.statfsSync(parent()).type === files.statfsSync('/').type && fs.statSync(source).dev === fs.statSync(parent()).dev;
+  async function copyAll(from, to, all, signal) {
+    let done = 0;
     fs.mkdirSync(to, { recursive: true, mode: 0o700 });
     for (const item of all) {
       signal.throwIfAborted();
       const source = path.join(from, item.name), target = path.join(to, item.name);
       if (item.kind === 'folder') { fs.mkdirSync(target); fs.chmodSync(target, fs.statSync(source).mode & 0o7777); }
       else if (item.kind === 'link') fs.symlinkSync(fs.readlinkSync(source), target);
-      else await files.promises.copyFile(source, target, fs.constants.COPYFILE_EXCL | mode);
+      else await files.promises.copyFile(source, target, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE); // a clone where the disk can, else a copy
+      if (++done % 200 === 0 && free() < SPARE / 2) throw full('the disk was filling up');
     }
   }
   function verify(from, to, all) {
@@ -70,19 +76,12 @@ function createUpdateCopy({ userData, profiles, trash = async () => {}, now = ()
       await databasesStopped(source, either);
       const all = list(source), bytes = all.reduce((sum, item) => sum + (item.kind === 'file' ? item.size : 0), 0);
       fs.mkdirSync(parent(), { recursive: true });
-      const free = () => { const s = files.statfsSync(parent()); return s.bavail * s.bsize; };
-      if (free() < SPARE) throw problem('There is not enough free space for a copy of your notes.', `${free()} bytes free`);
+      const clone = clones(source), needed = SPARE + (clone ? 0 : bytes * 1.2);
+      log(`[updates] ${clone ? 'cloning' : 'copying'} ${all.length} items, ${bytes} bytes`);
+      if (free() < needed) throw full(`${needed} bytes needed, ${free()} free`);
       if (fs.existsSync(folder) || fs.existsSync(partial)) throw problem('The copy of your notes could not be made.', 'the name is taken');
       started = true;
-      try { await copyAll(source, partial, all, fs.constants.COPYFILE_FICLONE_FORCE, either); }
-      catch (error) {
-        either.throwIfAborted();
-        // Not a disk that clones, or a clone that failed: an ordinary copy, when there is plenty of room for it.
-        log(`[updates] no clone (${error.code || error.message}); copying ${bytes} bytes`);
-        await remove(partial);
-        if (free() < bytes * 1.2 + SPARE) throw problem('There is not enough free space for a copy of your notes.', `${bytes} bytes needed, ${free()} free`);
-        await copyAll(source, partial, all, 0, either);
-      }
+      await copyAll(source, partial, all, either);
       verify(source, partial, all);
       either.throwIfAborted();
       fs.renameSync(partial, folder); // the finished name means a finished copy
@@ -95,7 +94,7 @@ function createUpdateCopy({ userData, profiles, trash = async () => {}, now = ()
       if (started) await remove(partial).catch(cleanup => log(`[updates] half copy kept until the next start: ${cleanup.message}`));
       if (signal.aborted) throw problem('Barkdown was closed before it was done.');
       if (limit.aborted) throw problem('The copy of your notes took too long.');
-      throw error.detail ? error : problem(error.code === 'ENOSPC' ? 'There is not enough free space for a copy of your notes.' : 'The copy of your notes could not be made.', `${error.code || ''} ${error.message}`);
+      throw error.detail ? error : problem(error.code === 'ENOSPC' ? full().message : 'The copy of your notes could not be made.', `${error.code || ''} ${error.message}`);
     }
   }
   function failed(reason) { try { const last = attempt(); if (last) write('update-attempt.json', { ...last, reason }); } catch (error) { log(`[updates] reason not kept: ${error.message}`); } }
