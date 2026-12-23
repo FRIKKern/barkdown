@@ -1,7 +1,9 @@
 // The copy of the profiles before an update installs (docs/RELEASE.md, phase 3). It is taken after Barkdown has shut
 // down, when nothing writes and the databases have stopped: every profile's folder as it is, notes, databases and
 // all. On APFS it is a clone, so it takes a moment and next to no space. A library belongs to the folder it was made
-// in, so the way back puts this content into that folder (scripts/profiles-way-back.sh). One copy is kept; the one before it goes when the new one is complete and checked.
+// in, so the way back puts this content into that folder (scripts/profiles-way-back.sh).
+// Barkdown never removes or moves a finished copy: it cannot know which one a person will need. `update-snapshot.json`
+// names the last one, and those before it, newest first, under `earlier`.
 //
 // `update-attempt.json` is the record of the last try: written before anything is copied, with the reason when it
 // did not install. A half copy it names is removed at the next start; nobody is asked about it.
@@ -16,15 +18,36 @@ const cloneTree = (from, to, signal) => new Promise((resolve, reject) => execFil
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
 
-function createUpdateCopy({ userData, profiles, trash = async () => {}, now = () => new Date().toISOString(), log = () => {}, files = { copyFile: fs.promises.copyFile, cloneTree, statfsSync: fs.statfsSync, platform: process.platform }, running = alive, limitMs = LIMIT_MS, stopMs = STOP_MS }) {
+function createUpdateCopy({ userData, profiles, now = () => new Date().toISOString(), log = () => {}, files = { copyFile: fs.promises.copyFile, cloneTree, statfsSync: fs.statfsSync, platform: process.platform }, running = alive, limitMs = LIMIT_MS, stopMs = STOP_MS }) {
   const inData = name => path.join(userData(), name), parent = () => inData('update-snapshots');
   const read = name => { try { const value = JSON.parse(fs.readFileSync(inData(name), 'utf8')); return value?.version === 1 ? value : null; } catch { return null; } };
   const write = (name, value) => atomicWrite(inData(name), JSON.stringify(value, null, 2) + '\n', { assertOwned: () => {} });
-  // Only a folder this module names is ever removed: directly in its own folder, never through a link.
-  const own = folder => typeof folder === 'string' && path.dirname(folder) === parent() && /^Before Barkdown .+/.test(path.basename(folder));
+  // Only a half copy is ever removed: one with the unfinished name, directly in this module's own folder.
+  const own = folder => typeof folder === 'string' && path.dirname(folder) === parent() && /^Before Barkdown .+\.partial$/.test(path.basename(folder));
   const remove = async folder => { if (own(folder)) await fs.promises.rm(folder, { recursive: true, force: true }); };
   const attempt = () => read('update-attempt.json');
-  function current() { const m = read('update-snapshot.json'); return m && fs.existsSync(m.kind === 'profiles' ? m.folder : path.join(m.folder, 'manifest.json')) ? m : null; }
+  // Finished copies in the folder itself, so none is lost with a record that is damaged or was written by an older
+  // version: a copy of the profiles, or an export from a copy that does not update itself.
+  function found() {
+    let entries = []; try { entries = fs.readdirSync(parent(), { withFileTypes: true }); } catch {}
+    return entries.filter(entry => entry.isDirectory() && !entry.name.endsWith('.partial')).flatMap(({ name }) => {
+      const folder = path.join(parent(), name), has = file => fs.existsSync(path.join(folder, file)), profiles = has('profiles');
+      if (!profiles && !has('manifest.json')) return [];
+      const [, to = null, day, h, m, s = '00'] = /^Before Barkdown (.+) - (\d{4}-\d\d-\d\d) (\d\d)(\d\d)(\d\d)?$/.exec(name) || [];
+      return [{ version: 1, ...(profiles ? { kind: 'profiles' } : {}), from: null, to, folder, at: day ? `${day}T${h}:${m}:${s}.000Z` : fs.statSync(folder).birthtime.toISOString() }];
+    });
+  }
+  // Every copy that is there: the last one, then the others, newest first.
+  function named() {
+    const { earlier, ...last } = read('update-snapshot.json') || {}, there = copy => typeof copy?.folder === 'string' && fs.existsSync(copy.folder);
+    const known = [last, ...(Array.isArray(earlier) ? earlier : [])].filter(there), all = [...known, ...found().filter(copy => !known.some(other => other.folder === copy.folder))];
+    const first = there(last) ? all.shift() : null, time = copy => Date.parse(copy.at) || 0;
+    return [...(first ? [first] : []), ...all.sort((a, b) => time(b) - time(a))];
+  }
+  // The record of a new copy, with every other one named under `earlier`.
+  function record(marker) { const value = { version: 1, ...marker, earlier: named().filter(copy => copy.folder !== marker.folder) }; write('update-snapshot.json', value); return value; }
+  // The last one. A power cut can leave it named but not finished; then it is the one before.
+  const current = () => { const [first] = named(), last = read('update-snapshot.json'); return first && first.folder === last?.folder ? last : first || null; };
 
   // Every folder, file and link under root. Sockets are not content.
   function list(root) {
@@ -87,11 +110,8 @@ function createUpdateCopy({ userData, profiles, trash = async () => {}, now = ()
       await (clone ? files.cloneTree(source, partial, either) : copyAll(source, partial, all, either));
       verify(source, partial, all);
       either.throwIfAborted();
+      const marker = record({ kind: 'profiles', from, to, folder, at, files: all.filter(item => item.kind === 'file').length, bytes }); // first, so no finished copy is ever without a name
       fs.renameSync(partial, folder); // the finished name means a finished copy
-      const earlier = current(), marker = { version: 1, kind: 'profiles', from, to, folder, at, files: all.filter(item => item.kind === 'file').length, bytes };
-      try { write('update-snapshot.json', marker); } catch (error) { await remove(folder); throw error; }
-      // An older version of Barkdown kept an export here, which a person can import: that one goes to the trash.
-      if (earlier && earlier.folder !== folder) try { await (earlier.kind === 'profiles' ? remove(earlier.folder) : trash(earlier.folder)); } catch (error) { log(`[updates] earlier copy kept: ${error.message}`); }
       return marker;
     } catch (error) {
       if (started) await remove(partial).catch(cleanup => log(`[updates] half copy kept until the next start: ${cleanup.message}`));
@@ -102,7 +122,7 @@ function createUpdateCopy({ userData, profiles, trash = async () => {}, now = ()
   }
   function failed(reason) { try { const last = attempt(); if (last) write('update-attempt.json', { ...last, reason }); } catch (error) { log(`[updates] reason not kept: ${error.message}`); } }
   // At start: a half copy left by a power cut or a forced quit.
-  async function tidy() { const partial = attempt()?.partial; if (partial?.endsWith('.partial') && own(partial) && fs.existsSync(partial)) { await remove(partial); log('[updates] a half copy from the last try was removed'); } }
-  return Object.freeze({ current, attempt, take, failed, tidy });
+  async function tidy() { const partial = attempt()?.partial; if (own(partial) && fs.existsSync(partial)) { await remove(partial); log('[updates] a half copy from the last try was removed'); } }
+  return Object.freeze({ named, record, current, attempt, take, failed, tidy });
 }
 module.exports = { createUpdateCopy };

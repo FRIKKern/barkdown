@@ -2,25 +2,30 @@
 // the person presses it; an ordinary quit, a restart or a shutdown never touches one. The order: everything is saved,
 // the application shuts down completely, the profiles are copied, macOS gets the update, and Barkdown opens again.
 // Whatever stops it after the shutdown, the same version opens again and says why at its next start. Quitting while
-// this runs gives it up: Barkdown then closes and stays closed.
-function createUpdateRestart({ app, updates, ready, copy, hold = () => () => {}, relaunch, log = message => console.error(message), pause = () => new Promise(resolve => setTimeout(resolve, 250)) }) {
-  // asking · closing · copying · handing (macOS is taking it) · over
+// this runs means Barkdown closes and stays closed. Until macOS has the update that also gives it up; after that the
+// new version may still be installed.
+function createUpdateRestart({ app, updates, ready, cancel = () => {}, copy, hold = () => () => {}, relaunch, log = message => console.error(message), pause = () => new Promise(resolve => setTimeout(resolve, 250)) }) {
+  // asking · given up (the Mac shuts down while it asks) · closing · copying · handing (macOS is taking it) · over
   let plan = null, reopen = true, stop = null, release = () => {};
   async function restart() {
     if (plan) return updates().status();
     plan = 'asking'; reopen = true;
+    // Someone else ends it: a quit, or a shutdown of the Mac that may still be cancelled.
+    const left = () => { if (plan === 'given up') { plan = null; updates().refuse(null); } return updates().status(); };
     updates().begin();
     await pause(); // the window says what happens before it stops taking input
+    if (plan !== 'asking') return left();
     try { await ready(); }
-    catch (error) { if (plan === 'asking') { plan = null; updates().refuse(`${error.message} Nothing was installed.`); } return updates().status(); }
-    if (plan !== 'asking') return updates().status(); // the person quit meanwhile
+    catch (error) { if (plan === 'asking') { plan = null; updates().refuse(`${error.message} Nothing was installed.`); } return left(); }
+    if (plan !== 'asking') return left();
     plan = 'closing'; release = hold();
     app.quit();
     return updates().status();
   }
   // Called first in before-quit; true when the quit has to wait for this.
   function beforeQuit(event, { drained = false, draining = false } = {}) {
-    if (plan === 'asking') { plan = 'over'; return false; }
+    // The window may be saving for this very question; the quit asks it again itself.
+    if (plan === 'asking' || plan === 'given up') { plan = 'over'; cancel(); return false; }
     if (plan === 'closing' && draining) reopen = false;
     if (!drained || !['copying', 'handing'].includes(plan) || (plan === 'handing' && updates().handed())) return false;
     event.preventDefault(); reopen = false;
@@ -53,7 +58,7 @@ function createUpdateRestart({ app, updates, ready, copy, hold = () => () => {},
   // window may open in the application that is closing.
   function wake() { if (!plan || plan === 'asking') return false; reopen = true; if (plan === 'handing') updates().reopenAfter(true); return plan !== 'over'; }
   // The Mac is shutting down or logging out: what runs is given up, and the quit goes on.
-  function powerOff() { if (!plan) return; reopen = false; if (plan === 'asking') plan = 'over'; if (plan === 'copying') stop?.abort(); if (plan === 'handing') updates().giveUp('The Mac was shutting down.'); }
+  function powerOff() { if (!plan) return; reopen = false; if (plan === 'asking') plan = 'given up'; if (plan === 'copying') stop?.abort(); if (plan === 'handing') updates().giveUp('The Mac was shutting down.'); }
   return Object.freeze({ restart, beforeQuit, drained, refused, wake, powerOff, busy: () => plan !== null });
 }
 module.exports = { createUpdateRestart };

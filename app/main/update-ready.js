@@ -6,7 +6,7 @@ function createUpdateReady({ profileId, paused, working, settlement, check }) {
     const id = profileId();
     if (paused(id)) throw new Error('This library is paused.');
     const work = working(); if (work) throw new Error(work);
-    let notes; try { notes = await settlement.settle(); } finally { settlement.release(); }
+    const notes = await settlement.settle(); settlement.release(); // a refusal has let go already, and a quit may hold it by now
     if (notes.some(note => note.saved !== true)) throw new Error('A note is not saved yet.');
     await check(id);
     const late = working(); if (late) throw new Error(late);
