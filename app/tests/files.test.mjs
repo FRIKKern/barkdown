@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createRequire } from 'node:module';
+import childProcess from 'node:child_process';
 import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
 const files = require('../main/files');
@@ -76,4 +77,18 @@ test('rights are kept, a link still points at its file, and a file that may not 
   files.write(dir, 'link', 'new'); assert.equal(fs.readFileSync(file, 'utf8'), 'new'); assert.equal(fs.readlinkSync(path.join(dir, 'link')), 'a.sh'); assert.equal(fs.statSync(file).mode & 0o7777, 0o640);
   if (process.getuid() !== 0) { fs.chmodSync(file, 0o440); assert.throws(() => files.write(dir, 'a.sh', 'no'), /not allowed to write a\.sh/); assert.equal(fs.readFileSync(file, 'utf8'), 'new'); }
   only(dir, ['a.sh', 'link']);
+});
+test('Finder tags, other extended attributes and the access list stay with a file that is saved', { skip: process.platform !== 'darwin' }, () => {
+  const dir = folder(), file = path.join(dir, 'a.js'), run = (...args) => childProcess.execFileSync(args[0], args.slice(1), { encoding: 'utf8' }); fs.writeFileSync(file, 'old');
+  const tag = Buffer.from('<plist><array><string>Red</string></array></plist>').toString('hex'); run('/usr/bin/xattr', '-wx', 'com.apple.metadata:_kMDItemUserTags', tag, file); run('/usr/bin/xattr', '-w', 'no.barkdown.test', 'kept', file); run('/bin/chmod', '+a', 'everyone allow read', file);
+  const about = () => [run('/usr/bin/xattr', '-px', 'com.apple.metadata:_kMDItemUserTags', file), run('/usr/bin/xattr', '-p', 'no.barkdown.test', file), run('/bin/ls', '-le', file).split('\n').slice(1).join('\n')], before = about(); assert.match(before[2], /everyone allow read/);
+  let mtime = fs.statSync(file).mtimeMs; for (const text of ['new', 'newer']) mtime = files.write(dir, 'a.js', text, mtime).mtime; assert.equal(fs.readFileSync(file, 'utf8'), 'newer'); assert.deepEqual(about(), before); only(dir, ['a.js']);
+});
+test('a copy that cannot be made leaves the file as it was', { skip: process.platform !== 'darwin' }, () => {
+  const dir = folder(), file = path.join(dir, 'a.js'); fs.writeFileSync(file, 'old'); fs.chmodSync(dir, 0o500);
+  try { if (process.getuid() !== 0) { assert.throws(() => files.write(dir, 'a.js', 'new'), error => /not allowed to write a\.js or its folder/.test(error.message) && !error.message.includes(dir)); assert.equal(fs.readFileSync(file, 'utf8'), 'old'); only(dir, ['a.js']); } } finally { fs.chmodSync(dir, 0o700); }
+});
+test('a file left beside another by a crash stays on disk and out of the project list and the search', () => {
+  const dir = folder(), left = '.barkdown-0f8fad5b-d9cb-469f-a165-70867728950e.tmp'; fs.writeFileSync(path.join(dir, left), 'needle'); fs.writeFileSync(path.join(dir, 'a.js'), 'needle'); fs.writeFileSync(path.join(dir, '.barkdown-notes.tmp'), 'mine');
+  files.write(dir, 'a.js', 'needle two'); assert.deepEqual(files.tree(dir).children.map(entry => entry.name).sort(), ['.barkdown-notes.tmp', 'a.js']); assert.deepEqual(files.search(dir, 'needle').map(hit => hit.path), ['a.js']); assert.ok(fs.existsSync(path.join(dir, left)));
 });
