@@ -10,7 +10,7 @@ const { pmDocToBlocks } = require('../shared/portabledoc');
 
 const LIMITS = Object.freeze({ fileBytes: 4 * 1024 * 1024, imageBytes: 20 * 1024 * 1024, notes: 2000, entries: 50000, depth: 12, tableRows: 1000 });
 const MARKDOWN = /\.(md|markdown)$/i;
-// A Notion database exports as "Name <id>.csv" and, in newer exports, its twin "Name <id>_all.csv" with the same rows.
+// A Notion database exports as "Name <id>.csv" and, in newer exports, its twin "Name <id>_all.csv" (see twinOf).
 const CSV = /\.csv$/i, ALL_TWIN = /_all\.csv$/i;
 const IMAGE_TYPES = Object.freeze({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' });
 const SKIPPED_FOLDERS = new Set(['node_modules', '__MACOSX']);
@@ -23,7 +23,9 @@ const stem = name => name.replace(/\.[^.]+$/, '');
 const plainName = name => stem(name).replace(NOTION_ID, '').trim() || stem(name).trim();
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 const within = (root, file) => { const rel = path.relative(root, file); return rel === '' || (!!rel && !rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel)); };
-const plainTitle = text => String(text).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, t, a) => a || t).replace(/\*\*|__|`|~~/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 300);
+const plainTitle = text => String(text).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, t, a) => a || t).replace(/\*\*|`|~~/g, '')
+  // Two underscores mark bold only around whole words: `# __init__.py` and `# my__name` keep theirs.
+  .replace(/(?<![\p{L}\p{N}_])__(?=\S)(.*?\S)__(?!\.?[\p{L}\p{N}_])/gu, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 300);
 
 // Text, not bytes: UTF-8 when it is valid, otherwise Windows-1252 (every byte maps), never a binary file.
 function decode(bytes) {
@@ -56,10 +58,16 @@ function frontAliases(yaml) {
 
 // YAML front matter is metadata: only a plain `title:` and Obsidian aliases are read, and none of it reaches the body.
 // An empty block (--- right above ---, as Jekyll and Obsidian write it) is front matter too; the lazy `??` tries
-// that first, so a divider further down never closes it.
+// that first, so a divider further down never closes it. Words between two dividers are the person's own text: it is
+// metadata only when its first line reads `key: value` and every other line is one YAML could hold.
+const YAML_KEY = /^(?:"[^"]*"|'[^']*'|[^\s:#>"'*`|[\]{}-][^:]*):(?:[ \t]|$)/;
+function isMetadata(yaml) {
+  const lines = yaml.split(/\r?\n/);
+  return !yaml.trim() || (YAML_KEY.test(lines[0]) && lines.every(line => !line.trim() || YAML_KEY.test(line) || /^(?:[ \t#\]}]|-(?:[ \t]|$))/.test(line)));
+}
 function splitFrontMatter(text) {
   const match = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
-  if (!match) return { title: null, aliases: [], body: text };
+  if (!match || !isMetadata(match[1] ?? '')) return { title: null, aliases: [], body: text };
   const yaml = match[1] ?? '', line = /^title:[ \t]*(.+?)[ \t]*$/m.exec(yaml);
   const title = line ? unquote(line[1]) : null;
   return { title: title ? plainTitle(title) || null : null, aliases: frontAliases(yaml), body: text.slice(match[0].length) };
@@ -83,6 +91,8 @@ function titleAndBody(text, fileName) {
   let title = front.title, drop = -1;
   if (title) { if (h1 && h1.toLowerCase() === title.toLowerCase()) drop = lead; }
   else if (h1) { title = h1; drop = lead; }
+  // A title longer than a title may be is cut (plainTitle), so its whole line stays in the note.
+  if (drop >= 0 && h1.length >= 300) drop = -1;
   if (drop >= 0) lines.splice(drop, 1);
   return { title: title || plainName(fileName) || 'Untitled', aliases: front.aliases, body: lines.join('\n').replace(/^\n+/, '') };
 }
@@ -138,6 +148,16 @@ function planImport(selection, limits = LIMITS) {
     const note = { key: 'file:' + file, kind, file, root, parentKey, title: front.title, aliases: front.aliases, relPath: display };
     notes.push(note); return note;
   };
+  // Notion's twin of a database, `<name>_all.csv`, holds all rows; the other may hold only what one view showed. The
+  // same table twice becomes one note, from the file with most in it. Two other files with such names are two notes.
+  const twinOf = (dir, name, files) => {
+    const all = name.replace(CSV, '_all.csv');
+    if (!CSV.test(name) || ALL_TWIN.test(name) || !files.has(all)) return null;
+    try {
+      const [own, whole] = [name, all].map(file => fs.readFileSync(path.join(dir, file)));
+      return own.equals(whole) ? { use: name } : NOTION_ID.test(stem(name)) ? { use: whole.length > own.length ? all : name } : null;
+    } catch { return null; }
+  };
   const walk = (dir, root, parentKey, display, depth) => {
     let list;
     try { list = fs.readdirSync(dir, { withFileTypes: true }).sort(byName); } catch (error) { skip(display, 'unreadable folder'); return; }
@@ -150,9 +170,11 @@ function planImport(selection, limits = LIMITS) {
       if (entry.name.startsWith('.')) { ignored++; continue; }
       if (entry.isSymbolicLink()) { skip(shown, 'a link, not followed'); continue; }
       if (entry.isFile()) {
-        if (ALL_TWIN.test(entry.name) && files.has(entry.name.replace(ALL_TWIN, '.csv'))) { ignored++; continue; }
+        if (ALL_TWIN.test(entry.name) && twinOf(dir, entry.name.replace(ALL_TWIN, '.csv'), files)) { ignored++; continue; }
         if (!MARKDOWN.test(entry.name) && !CSV.test(entry.name)) { if (IMAGE_TYPES[path.extname(entry.name).toLowerCase()]) images.push(full); else ignored++; continue; }
-        const note = addFile(full, root, parentKey, shown);
+        const use = twinOf(dir, entry.name, files)?.use ?? entry.name;
+        // The larger twin may be past a limit; then the other one is still imported, and the report names the first.
+        const note = (use !== entry.name && addFile(path.join(dir, use), root, parentKey, display + '/' + use)) || addFile(full, root, parentKey, shown);
         const pair = folders.get(stem(entry.name));
         if (note && pair && !SKIPPED_FOLDERS.has(pair.name)) { paired.add(pair.name); folder(path.join(dir, pair.name), root, note.key, display + '/' + pair.name, depth + 1, false); }
       }
@@ -310,6 +332,12 @@ function calloutBlock(node) {
     ...(match[2] ? { collapsible: true } : {}), ...(match[2] === '-' ? { collapsed: true } : {}), content: paragraph?.content || [] };
 }
 
+// A quote of several paragraphs is one Paper quote with a blank line between them, so its links and marks stay.
+const oneQuote = node => node.type === 'blockquote' && node.content?.length > 1 && node.content.every(part => part.type === 'paragraph')
+  ? { ...node, content: [{ type: 'paragraph', content: node.content.flatMap((part, i) => [...(i ? [{ type: 'hardBreak' }, { type: 'hardBreak' }] : []), ...(part.content || [])]) }] } : node;
+// "[report](report.pdf)": a file Barkdown does not import. The reader refuses the address, so it is written as text.
+const LOCAL_FILE = /(?<!!)\[([^\]\n]+)\]\((?![a-z][a-z0-9+.-]*:|[./#?])([^()\s]+\.[a-z0-9]+)\)/gi;
+
 // Paper blocks for one Markdown chunk. Each top-level node converts on its own; one the Paper
 // converter cannot hold (a nested quote, say) keeps its text as a plain paragraph instead of failing.
 // Link syntax is rewritten only in prose: fenced lines and `code spans` are stored exactly as written.
@@ -320,7 +348,7 @@ function chunkBlocks(markdown, note, index, docId) {
     const link = wikiTarget(raw, index);
     links.push(link);
     return `[${link.label.replace(/[[\]]/g, '') || 'link'}](${PLACEHOLDER}${links.length - 1})`;
-  }).replace(RELATIVE_MD, '$1./$2');
+  }).replace(RELATIVE_MD, '$1./$2').replace(LOCAL_FILE, (_, label, file) => label === file ? label : `${label} (${file})`);
   // The converter's own reading (shared/markdown.js#codeLines): a line it keeps as code is never rewritten, and a
   // line it reads as prose is.
   const code = codeLines(markdown);
@@ -332,7 +360,7 @@ function chunkBlocks(markdown, note, index, docId) {
     if (node.type === 'paragraph' && !node.content?.length) continue;
     const callout = calloutBlock(node);
     if (callout) { blocks.push(callout); continue; }
-    try { blocks.push(...pmDocToBlocks({ type: 'doc', content: [node] })); }
+    try { blocks.push(...pmDocToBlocks({ type: 'doc', content: [oneQuote(node)] })); }
     catch {
       const text = docToText({ type: 'doc', content: [node] }).replace(PLACEHOLDER_LINK, '$1');
       if (text) blocks.push({ type: node.type === 'blockquote' ? 'blockquote' : 'paragraph', content: [textInline(text)] });

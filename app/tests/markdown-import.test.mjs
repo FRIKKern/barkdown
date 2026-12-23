@@ -12,6 +12,7 @@ const { importOne, readJournal, writeJournal, assignRequests } = require('../mai
 const { createStore } = require('../main/store.js');
 const { toMarkdown } = require('../main/note-export.js');
 const { markdownToDoc } = require('../shared/markdown.js');
+const { blocksToText } = require('../shared/portabledoc.js');
 
 for (const markdown of ['-   \n  x\n', '- \n  x\n']) {
   test(`a list item keeps its first indented text in ${JSON.stringify(markdown)}`, () => {
@@ -678,4 +679,44 @@ test('an imported note keeps its mid-note H1 as a heading block', () => {
   assert.ok(JSON.stringify(headings[0]).includes('Section'), JSON.stringify(headings[0]));
   const lead = plan.notes.find(n => n.title === 'Lead title'), leadBlocks = noteBlocks(readNote(lead, plan), lead, plan, { docId: n => 'doc-' + n.title }).blocks;
   assert.equal(leadBlocks.filter(b => b.type === 'heading').length, 1, 'a leading H1 is only the title: ' + JSON.stringify(leadBlocks));
+});
+
+test('words between two dividers at the top of a file are text; only YAML is metadata', () => {
+  for (const text of ['---\n\nForeword words here\n\n---\n\nBody', '---\nForeword words here\n---\nBody', '---\nDear diary: today was good\nSecond line\n---\nBody', '---\n\nNote: my own words\n\n---\n\nBody', '---\n- one\n- two\n---\nBody'])
+    assert.deepEqual(titleAndBody(text, 'a.md'), { title: 'a', aliases: [], body: text }, text);
+  for (const yaml of ['title: Plan', 'tags:\n- a\n- b\ntitle: Plan', 'date created: 2026-01-01\n# a comment\ntitle: Plan', 'summary: >\n  Two\n\n  lines\ntitle: Plan', '"title x": 1\nlist: [\n  a\n]\ntitle: Plan', 'publisert:\ntittel: x\ntitle: Plan'])
+    assert.deepEqual(titleAndBody(`---\n${yaml}\n---\nBody`, 'a.md'), { title: 'Plan', aliases: [], body: 'Body' }, yaml);
+});
+
+const imported = (text, files = {}) => {
+  const root = tempFolder('bd-md-words-');
+  for (const [name, body] of Object.entries({ 'a.md': text, ...files })) fs.writeFileSync(path.join(root, name), body);
+  const plan = planImport([path.join(root, 'a.md')]), [note] = plan.notes;
+  return noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title }).blocks;
+};
+test('a quote of several paragraphs keeps its links and bold words', () => {
+  const v = value => ({ type: 'text', value });
+  assert.deepEqual(imported('# T\n\n> See [docs](https://example.com/path)\n>\n> second **bold**')[1], { id: 'import-0', type: 'blockquote',
+    content: [v('See '), { type: 'link', href: 'https://example.com/path', children: [v('docs')] }, v('\n'), v('\n'), v('second '), { type: 'strong', children: [v('bold')] }] });
+});
+test('a link to a file that is not imported keeps the name of the file as text', () => {
+  assert.equal(blocksToText(imported('# T\n\nSee [the report](files/report.pdf), `[a](b.pdf)` and [c.zip](c.zip)').slice(1)), 'See the report (files/report.pdf), [a](b.pdf) and c.zip');
+});
+test('a title that is too long stays whole in the note, and underscores in a name stay in the title', () => {
+  const long = 'word '.repeat(90) + 'END', blocks = imported('# ' + long + '\n\nBody');
+  assert.equal(blocks[0].text.length <= 300, true);
+  assert.equal(blocksToText([blocks[1]]), long);
+  assert.equal(titleAndBody('# __init__.py\n\nBody', 'a.md').title, '__init__.py');
+  assert.equal(titleAndBody('# A __bold__ word and my__name__x', 'a.md').title, 'A bold word and my__name__x');
+});
+test('the Notion twin with all rows is the one imported; two other files are two notes', () => {
+  const root = tempFolder('bd-md-twins-'), write = (name, body) => fs.writeFileSync(path.join(root, name), body);
+  write(`Tasks ${HEX}.csv`, 'Name\nA\n'); write(`Tasks ${HEX}_all.csv`, 'Name,Note\nA,x\nB,only in all\n');
+  write('mine.csv', 'n\n1\n'); write('mine_all.csv', 'n\nother words\n');
+  write(`Big ${HEX}.csv`, 'n\nshown\n'); write(`Big ${HEX}_all.csv`, 'n\n' + '1\n'.repeat(1001));
+  const plan = planImport([root]), notes = plan.notes.filter(n => n.kind === 'csv');
+  assert.deepEqual(notes.map(n => n.title).sort(), ['Big', 'Tasks', 'mine', 'mine'].sort());
+  const tables = JSON.stringify(notes.map(n => readNote(n, plan).table));
+  for (const words of ['only in all', 'other words', '"1"', 'shown']) assert.ok(tables.includes(words), words + ' in ' + tables);
+  assert.deepEqual(plan.skipped.map(s => s.reason), ['more than 1000 rows']);
 });
