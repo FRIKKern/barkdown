@@ -5,7 +5,7 @@
 // writes into an existing folder. Note text is escaped; links keep only http, https and mailto.
 // Electron (dialog, clipboard, the PDF window) is injected by main.js; see main/note-pdf.js.
 const path = require('path');
-const { headingLevel } = require('../shared/markdown');
+const { headingLevel, listStart, listNumbers } = require('../shared/markdown');
 const { blocksToText } = require('../shared/portabledoc');
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -55,7 +55,7 @@ const mdText = s => String(s).replace(/[\\`*_[\]<>~|]/g, '\\$&').replace(/&(?=#?
 // CommonMark reads a final run of '#' after white space as a heading's closing sequence and drops it, so it is
 // escaped: 'Ranked #' stays 'Ranked #' when read back.
 const mdHeadingEnd = text => text.replace(/(^|[ \t])(#+)([ \t]*)$/, '$1\\$2$3');
-const mdLineStarts = text => text.split('\n').map(line => line.replace(/^(\s*)([#+=-])/, '$1\\$2').replace(/^(\s*\d+)([.)])/, '$1\\$2')).join('\n');
+const mdLineStarts = text => text.split('\n').map(line => line.replace(/^(\s*)([#+=-])/, '$1\\$2').replace(/^(\s*\d{1,9})([.)])/, '$1\\$2')).join('\n');
 // A link target with ( ) < > or white space percent-encoded: it cannot close early or open a second link,
 // under CommonMark or Barkdown's own reader (which knows no <…> form), and the address means the same.
 const mdUrl = url => String(url).replace(/[()<>\s]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
@@ -93,17 +93,19 @@ function inlineMd(nodes, ctx = {}) {
   }).join('');
 }
 const indent = (text, pad) => text.split('\n').map((line, i) => i && line ? pad + line : line).join('\n');
-// An ordered list's first number, zero included. Markdown reads at most nine digits as a list marker.
-const LAST_NUMBER = 999_999_999;
-const listStart = block => Number.isInteger(block.start) && block.start >= 0 && block.start <= LAST_NUMBER ? block.start : 1;
+// A list whose numbers are too long for Markdown is written as paragraphs (shared/markdown.js#listNumbers), so it stands
+// apart from what is before and after it by a blank line.
+const orderedStart = block => block.ordered ? listStart(block.start) : 1;
+const isPlain = block => Boolean(block?.ordered) && listNumbers(orderedStart(block)).plain;
 function listMd(block) {
-  const start = listStart(block);
+  const numbers = listNumbers(orderedStart(block));
   return (block.items || []).map((item, n) => {
     const { content, checked, children = [] } = itemParts(item);
-    const marker = block.ordered ? `${start + n > LAST_NUMBER ? start : start + n}. ` : '- ', pad = ' '.repeat(marker.length);
+    const marker = block.ordered ? `${numbers.at(n)}. ` : '- ', pad = numbers.plain ? '' : ' '.repeat(marker.length);
     const body = (block.task ? (checked ? '[x] ' : '[ ] ') : '') + mdLineStarts(inlineMd(content));
-    return marker + indent([body, ...children.filter(c => c && typeof c === 'object').map(listMd)].join('\n'), pad);
-  }).join('\n');
+    const lists = children.filter(c => c && typeof c === 'object');
+    return marker + indent(body + lists.map((list, i) => (numbers.plain || isPlain(list) || isPlain(lists[i - 1]) ? '\n\n' : '\n') + listMd(list)).join(''), pad);
+  }).join(numbers.between);
 }
 function tableMd(block) {
   const rows = (block.rows || []).map(r => Array.isArray(r) ? r : r?.cells || []);
@@ -185,7 +187,7 @@ function inlineHtml(nodes) {
   }).join('');
 }
 function listHtml(block) {
-  const tag = block.ordered ? 'ol' : 'ul', start = block.ordered && listStart(block) !== 1 ? ` start="${listStart(block)}"` : '';
+  const tag = block.ordered ? 'ol' : 'ul', start = orderedStart(block) !== 1 ? ` start="${orderedStart(block)}"` : '';
   return `<${tag}${start}${block.task ? ' class="tasks"' : ''}>` + (block.items || []).map(item => {
     const { content, checked, children = [] } = itemParts(item);
     return '<li>' + (block.task ? `<input type="checkbox" disabled${checked ? ' checked' : ''}> ` : '') + inlineHtml(content) + children.filter(c => c && typeof c === 'object').map(listHtml).join('') + '</li>';

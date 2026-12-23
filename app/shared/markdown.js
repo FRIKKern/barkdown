@@ -10,6 +10,16 @@ function headingLevel(value, fallback = 2) {
   return Number.isFinite(level) ? Math.min(6, Math.max(1, Math.round(level))) : fallback;
 }
 
+// The numbers of an ordered list in Markdown, where a list marker has at most nine digits. A list that runs past that
+// repeats its first number, which a reader counts on from. One that starts past it, such as a typed order number,
+// cannot be a list: its items become paragraphs that keep their numbers (`plain`).
+const LAST_NUMBER = 999_999_999;
+const listStart = value => Number.isInteger(value) && value >= 0 ? value : 1;
+function listNumbers(start) {
+  const plain = start > LAST_NUMBER;
+  return { plain, between: plain ? '\n\n' : '\n', at: n => plain ? BigInt(start) + BigInt(n) : start + n > LAST_NUMBER ? start : start + n };
+}
+
 // A code fence, as markdownToDoc reads one: ``` at the start of the line. `~~~` and an indented ``` are prose here.
 // Anything that must agree with the converter on what is code (the Markdown importer) uses this test.
 const isFenceLine = line => /^```/.test(line);
@@ -199,9 +209,8 @@ function blockToMarkdown(node, depth = 0) {
     case 'horizontalRule': return '---';
     case 'bulletList': return (node.content || []).map(item => `${indent}- ${listItemToMarkdown(item, depth)}`).join('\n');
     case 'orderedList': {
-      const start = Number.isFinite(node.attrs?.start) ? node.attrs.start : 1;
-      // Only the first marker sets the number. Reuse it if the next would exceed nine digits.
-      return (node.content || []).map((item, n) => `${indent}${start + n > 999_999_999 ? start : start + n}. ${listItemToMarkdown(item, depth)}`).join('\n');
+      const start = node.attrs?.start, numbers = listNumbers(Number.isInteger(start) ? start : 1);
+      return (node.content || []).map((item, n) => `${indent}${numbers.at(n)}. ${listItemToMarkdown(item, depth)}`).join(numbers.between);
     }
     case 'taskList': return (node.content || []).map(item => `${indent}- [${item.attrs?.checked ? 'x' : ' '}] ${listItemToMarkdown(item, depth)}`).join('\n');
     case 'image': return `![${node.attrs?.alt || ''}](${node.attrs?.src || ''})`;
@@ -240,4 +249,4 @@ function docToText(doc) {
   return out.join('').replace(/\n{2,}/g, '\n').trim();
 }
 
-module.exports = { markdownToDoc, docToMarkdown, docToText, parseInline, isFenceLine, codeLines, headingLevel };
+module.exports = { markdownToDoc, docToMarkdown, docToText, parseInline, isFenceLine, codeLines, headingLevel, listStart, listNumbers };

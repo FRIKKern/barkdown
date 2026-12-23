@@ -1,7 +1,7 @@
 // PortableDoc (Barkpark paper blocks) <-> markdown, via the ProseMirror JSON the markdown module already produces.
 // Wire shapes follow api/assets/paper-editor/src/convert.js: inline text is {type:"text", value}, marks nest as
 // {type:"strong"|"em"|"strikethrough"|"underline", children} and {type:"link", href, children}; code is a leaf {type:"code", value}.
-const { markdownToDoc, headingLevel } = require('./markdown');
+const { markdownToDoc, headingLevel, listStart, listNumbers } = require('./markdown');
 
 function pmInlineToPd(nodes) {
   const out = [];
@@ -68,7 +68,8 @@ function paragraphContent(nodes, context) {
   return (nodes || []).flatMap((node, index) => [...(index ? [{ type: 'text', value: '\n' }] : []), ...pmInlineToPd(node.content)]);
 }
 
-function listStart(start) {
+// What is written to a Paper must be exact, so an odd start is refused here. Reading one never fails (listStart).
+function exactListStart(start) {
   if (start == null) return 1;
   if (!Number.isSafeInteger(start) || start < 0) throw new Error('Cannot convert invalid ordered list start');
   return start;
@@ -77,7 +78,7 @@ function listStart(start) {
 function pmListToPd(node) {
   const task = node.type === 'taskList';
   const ordered = node.type === 'orderedList';
-  const start = ordered ? listStart(node.attrs?.start) : 1;
+  const start = ordered ? exactListStart(node.attrs?.start) : 1;
   return { type: 'list', ordered, ...(start !== 1 ? { start } : {}), ...(task ? { task: true } : {}),
     items: (node.content || []).map(item => {
       const [body, ...children] = item.content || [];
@@ -178,13 +179,11 @@ function blocksToMarkdown(blocks) {
         // The Markdown importer deliberately rejects nested syntax. Keep the
         // structured fallback instead of exporting only each parent's body.
         if ((block.items || []).some(item => item?.children != null)) throw new Error('Markdown export cannot preserve nested lists; use structured export.');
-        const start = block.ordered ? listStart(block.start) : 1;
+        const numbers = listNumbers(block.ordered && !block.task ? listStart(block.start) : 1);
         return (block.items || []).map((item, n) => {
-          // As in docToMarkdown, keep continuation markers within GFM's nine digits.
-          const number = start + n > 999_999_999 ? start : start + n;
-          const marker = block.task ? (item?.checked === true ? '- [x] ' : '- [ ] ') : block.ordered ? `${number}. ` : '- ';
+          const marker = block.task ? (item?.checked === true ? '- [x] ' : '- [ ] ') : block.ordered ? `${numbers.at(n)}. ` : '- ';
           return marker + pdInlineToMarkdown(Array.isArray(item) ? item : typeof item === 'string' ? [{ type: 'text', value: item }] : inlineOf(item || {}));
-        }).join('\n');
+        }).join(numbers.between);
       }
       case 'blockquote': return pdInlineToMarkdown(inlineOf(block)).split('\n').map(line => '> ' + line).join('\n');
       case 'callout': case 'note': return '> ' + (block.title ? '**' + block.title + '** ' : '') + pdInlineToMarkdown(inlineOf(block));
