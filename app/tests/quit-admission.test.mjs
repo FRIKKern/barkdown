@@ -9,6 +9,8 @@ import vm from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { tempFolder } from './lib/temp-folder.mjs';
+// main.js asks this first in before-quit. No update waits here, so an ordinary quit runs.
+const noUpdate=createRequire(import.meta.url)('../main/update-restart').createUpdateRestart({app:null,updates:()=>null});
 const require=createRequire(new URL('../main/main.js',import.meta.url));
 const {createProfileRegistry}=require('./profile-registry');
 const {createProfileService}=require('./profile-service');
@@ -54,7 +56,7 @@ for(const mode of ['environment-remote','environment-local','device-login']) awa
  const source=fs.readFileSync(new URL('../main/main.js',import.meta.url),'utf8');
  const begin=source.indexOf('let localQuitDone = false'),end=source.indexOf("app.on('will-quit'",begin);assert(begin>=0&&end>begin);
  const win={isDestroyed:()=>false,webContents:{isDestroyed:()=>false,send(name,id){if(name==='app:settle')queueMicrotask(()=>vm.runInContext(`quitSettlement.reply(${JSON.stringify(id)}, [])`,context));}}};
- context=vm.createContext({require,app:{on(name,fn){if(name==='before-quit')handler=fn;},quit(){quit++;},relaunch(){throw Error('Unexpected relaunch');}},win,bootBusy:false,browserSessions:new Map(),session:{},providerLogin:login,terminal,goalService:{close:async()=>{}},profileService:profiles,profilePool:pool,localRuntime:null,agent,dialog:{showMessageBox:async(_w,options)=>{dialogs.push(options.detail);return {response:0};}},console,setTimeout,clearTimeout});
+ context=vm.createContext({require,app:{on(name,fn){if(name==='before-quit')handler=fn;},quit(){quit++;},relaunch(){throw Error('Unexpected relaunch');}},win,bootBusy:false,updateRestart:noUpdate,browserSessions:new Map(),session:{},providerLogin:login,terminal,goalService:{close:async()=>{}},profileService:profiles,profilePool:pool,localRuntime:null,agent,dialog:{showMessageBox:async(_w,options)=>{dialogs.push(options.detail);return {response:0};}},console,setTimeout,clearTimeout});
  vm.runInContext(source.slice(begin,end),context);vm.runInContext('cookiesFlushed=true',context);
  try {
   handler({preventDefault(){}});await until(()=>shutdownEntered);assert.equal(quit,0);
@@ -108,7 +110,7 @@ await test('legacy start waiting on authentication cannot dispatch after quit ac
  const gate=deferred();let callback,quitHandler,context,dispatched=0,authEntered=false;
  const source=fs.readFileSync(new URL('../main/main.js',import.meta.url),'utf8');
  const win={isDestroyed:()=>false,webContents:{isDestroyed:()=>false,send(name,id){if(name==='app:settle')queueMicrotask(()=>vm.runInContext(`quitSettlement.reply(${JSON.stringify(id)}, [])`,context));}}};
- context=vm.createContext({require,app:{on(name,fn){if(name==='before-quit')quitHandler=fn;},quit(){},relaunch(){}},win,bootBusy:false,browserSessions:new Map(),session:{},profileService:null,providerLogin:null,profilePool:null,localRuntime:null,terminal:{shutdown:async()=>{}},goalService:null,agent:{...runs,start(){dispatched++;}},dialog:{showMessageBox:async()=>({})},console,setTimeout,clearTimeout,handle(_name,fn){callback=fn;},readSettings:()=>({barkpark:{}}),defaultProvider:()=> 'api',assertProviderFolder(){},decrypt:()=>'',store:{dir:()=>os.tmpdir()},captureScope:()=>({context:{}}),barkparkConfig:()=>({}),assertProviderAuthentication:async()=>{authEntered=true;await gate.promise;}});
+ context=vm.createContext({require,app:{on(name,fn){if(name==='before-quit')quitHandler=fn;},quit(){},relaunch(){}},win,bootBusy:false,updateRestart:noUpdate,browserSessions:new Map(),session:{},profileService:null,providerLogin:null,profilePool:null,localRuntime:null,terminal:{shutdown:async()=>{}},goalService:null,agent:{...runs,start(){dispatched++;}},dialog:{showMessageBox:async()=>({})},console,setTimeout,clearTimeout,handle(_name,fn){callback=fn;},readSettings:()=>({barkpark:{}}),defaultProvider:()=> 'api',assertProviderFolder(){},decrypt:()=>'',store:{dir:()=>os.tmpdir()},captureScope:()=>({context:{}}),barkparkConfig:()=>({}),assertProviderAuthentication:async()=>{authEntered=true;await gate.promise;}});
  const q=source.indexOf('let localQuitDone = false');vm.runInContext(source.slice(q,source.indexOf("app.on('will-quit'",q)),context);vm.runInContext('cookiesFlushed=true',context);
  const h=source.indexOf("  handle('agent:start'");vm.runInContext(source.slice(h,source.indexOf("  handle('agent:cancel'",h)),context);
  const start=callback({chatId:'main',provider:'api',context:{}});await until(()=>authEntered);

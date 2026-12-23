@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-23T01-42-31-855Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-23T01-42-31-855Z/comparison.json",
-  "manifestHash": "56375f28d8045cedd67b4b33a3a93be7d8024c8670728f813d6aeb1f5629cd8b",
-  "reportHash": "8ffa89a45558cb692dcacb71b98454049d92902c6acba41e07b3b4506828db46",
-  "reviewer": "O3 builder for Barkdown (agent)",
-  "note": "Looked at all 47 captures from run 51220629388 at 980ca4bf. All 47 match the approved baseline exactly. The changed sync line in Settings is not shown in these captures; its unit tests cover it. Known and accepted from before: the No assistant is set up yet notice overlaps the lower edge of Save in Settings.",
-  "reviewedAt": "2026-12-23T01:55:57.683Z",
-  "reviewPath": "docs/visual/reviews/approval-258ec9292e357962a71c5d32946b2cde3c7a6925b2145d17b79a7908bf9797a4.json",
-  "reviewHash": "258ec9292e357962a71c5d32946b2cde3c7a6925b2145d17b79a7908bf9797a4"
+  "manifest": "docs/visual/runs/2026-12-23T09-40-54-144Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-23T09-40-54-144Z/comparison.json",
+  "manifestHash": "986e81f70fe744748f3a97589218835d385074553557c4b1d94b339737f4ebee",
+  "reportHash": "c3ca259882fdaf3175e67a97804546ae6326d45d4dec94dd60b851637b034661",
+  "reviewer": "Claude Opus 5.6 (agent)",
+  "note": "Asking about unsaved project files at quit, window close and Reload. All 47 frames were looked through as contact sheets. One needed review: goals/worker-chat, where the sidebar says 1 min ago instead of just now, compared before and after enlarged. Three profiles frames differ by about ten pixels. The questions are the system's own dialogs and are not in this tour. Behavior: 191 local tests in the affected files.",
+  "reviewedAt": "2026-12-23T09:48:13.399Z",
+  "reviewPath": "docs/visual/reviews/approval-59765cc018fa0c6f2340c39fb508f8193b647e5e1eb840493893872273065ed8.json",
+  "reviewHash": "59765cc018fa0c6f2340c39fb508f8193b647e5e1eb840493893872273065ed8"
 }

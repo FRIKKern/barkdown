@@ -3,6 +3,8 @@
 // installed, writes a note (the packaged rehearsal), checks for an update, downloads the newer nightly's zip,
 // takes the profile snapshot and installs it: Squirrel.Mac replaces the bundle and relaunches it. The installed
 // copy must then be the newer version, open the same library with the note, and show the snapshot taken before.
+// A previous nightly that fetches new versions itself is not asked for anything until it says one is ready; Restart
+// now then installs it, after a copy of all profiles.
 //
 // Squirrel relaunches the application without the test's arguments, so that launch opens the default profile of
 // the Mac it runs on: this runs only on a disposable runner (CI=true) or with BARKDOWN_TEST_DISPOSABLE_MAC=1.
@@ -71,24 +73,35 @@ try {
   // someone opening Settings a little later would, so the rehearsal tests installing rather than that race.
   await sleep(Math.max(0, 75000 - (Date.now() - launchedAt)));
   const idle = await page.evaluate(() => window.barkdown.updates.status());
+  const auto = idle.auto === true, way = auto ? 'restart' : 'settings'; report.way = way;
   assert.equal(idle.version, from); assert.equal(idle.channel, 'nightly'); assert.equal(idle.signed, true, 'the running copy knows it is signed: ' + JSON.stringify(idle));
-  const found = await page.evaluate(() => window.barkdown.updates.check());
-  assert.equal(found.phase, 'available', 'the GitHub feed offers a newer nightly: ' + JSON.stringify(found));
+  let found = idle;
+  if (auto) for (let i = 0; i < 600 && found.phase !== 'downloaded'; i++) { await sleep(1000); found = await page.evaluate(() => window.barkdown.updates.status()); }
+  else found = await page.evaluate(() => window.barkdown.updates.check());
+  assert.equal(found.phase, auto ? 'downloaded' : 'available', 'the GitHub feed offers a newer nightly: ' + JSON.stringify(found));
   const to = found.latest; report.to = to;
   if (process.env.BARKDOWN_UPDATE_TO) assert.equal('v' + to, process.env.BARKDOWN_UPDATE_TO, 'the feed offers the newest nightly');
   report.checks.push({ name: `The updater reads the nightly feed on GitHub and offers ${to}` }); persist();
-  const got = await page.evaluate(() => window.barkdown.updates.download());
+  const got = auto ? found : await page.evaluate(() => window.barkdown.updates.download());
   assert.equal(got.phase, 'downloaded', JSON.stringify(got));
   report.checks.push({ name: `The ${process.arch} zip of ${to} is downloaded and its digest verified against the feed` }); persist();
   // Installing quits the application: Squirrel.Mac checks the new bundle's signature against this one, replaces it and relaunches.
   const closed = new Promise(resolve => app.once('close', resolve));
   // Installed the way a person does it, from Settings › About: that button prepares the profile (saves paused) before
   // the snapshot's export. Calling updates.install() directly skips the preparation, and the export refuses.
-  await page.click('#bw-settings');
-  await page.click('.bw-settings-nav button[data-pane="about"]');
-  const install = page.locator('[data-act="update-install"]');
-  await install.waitFor({ state: 'visible' });
-  await install.click();
+  // One that fetches new versions itself says so in the sidebar, and does the rest from there.
+  if (auto) {
+    const line = page.locator('#bw-update'); await line.waitFor({ state: 'visible' });
+    assert.match(await line.innerText(), /A new version is ready\./);
+    await page.screenshot({ path: path.join(out, '00-ready.png') });
+    await line.locator('button').click();
+  } else {
+    await page.click('#bw-settings');
+    await page.click('.bw-settings-nav button[data-pane="about"]');
+    const install = page.locator('[data-act="update-install"]');
+    await install.waitFor({ state: 'visible' });
+    await install.click();
+  }
   const settings = () => page.locator('#about-updates').innerText({ timeout: 2000 }).catch(() => '');
   await Promise.race([closed, sleep(120000).then(async () => {
     const status = await page.evaluate(() => window.barkdown.updates.status()).catch(error => ({ unreadable: String(error.message) }));
@@ -115,9 +128,10 @@ try {
   const read = await page.evaluate(({ id, paperOwner }) => window.barkdown.barkpark.get(id, undefined, paperOwner), note);
   assert.equal(read.title, 'From the application'); assert.match(read.markdown, /Rhubarb notes written in the built application\./);
   report.checks.push({ name: `${to} opens the same library and the note written by ${from} reads the same` }); persist();
+  if (auto) assert.equal(await page.locator('.bw-preparation-notice').count(), 0, 'nothing is in the way after the update');
   assert.ok(now.snapshot, 'the snapshot taken before the update is shown: ' + JSON.stringify(now));
   assert.equal(now.snapshot.from, from); assert.equal(now.snapshot.to, to);
-  assert.ok(fs.existsSync(path.join(now.snapshot.folder, 'manifest.json')), 'the snapshot folder holds its manifest');
+  assert.ok(fs.existsSync(auto ? path.join(now.snapshot.folder, 'registry.json') : path.join(now.snapshot.folder, 'manifest.json')), auto ? 'the copy holds the profiles' : 'the snapshot folder holds its manifest');
   report.snapshot = { from: now.snapshot.from, to: now.snapshot.to, folder: path.basename(now.snapshot.folder) };
   report.checks.push({ name: 'The profile snapshot taken before the install is recorded and shown after the restart' }); persist();
   await page.screenshot({ path: path.join(out, '01-updated.png') });

@@ -84,13 +84,14 @@ function createSyncRunner({
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = timer => clearTimeout(timer),
   onStatus = () => {},
 } = {}) {
-  let chain = Promise.resolve(), running = null, queued = null, timer = null, started = false;
+  let chain = Promise.resolve(), running = null, queued = null, timer = null, started = false, waiting = 0;
   const status = { state: 'idle', lastRunAt: null, lastSyncedAt: null, offlineSince: null, attempts: 0, nextAttemptAt: null, last: null, error: null };
   const publish = () => { try { onStatus({ ...status }); } catch {} };
 
   // Serialize anything that reads or writes the sync state.
   function exclusive(fn) {
-    const next = chain.then(() => fn());
+    waiting++;
+    const next = chain.then(() => fn()).finally(() => { waiting--; });
     chain = next.catch(() => {});
     return next;
   }
@@ -150,6 +151,8 @@ function createSyncRunner({
 
   return {
     run, exclusive,
+    // A run, a conflict choice or a connection is writing the sync state, or is about to.
+    busy: () => waiting > 0 || Boolean(running || queued),
     // Repeat on a timer; `online()` is the hint from the system that the network is back.
     start() { if (started) return; started = true; schedule(0); },
     stop() { started = false; schedule(null); },

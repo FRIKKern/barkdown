@@ -30,6 +30,8 @@ function createPreparationBridge({ profiles, foreground, webContents, draftsFor,
   }
   function retain({ id, token, draft }) { const ticket = owned(id, true); return draftsFor(ticket.owner.profileId).retain(token, draft); }
   function saveView({ id, snapshot }) { const ticket = owned(id, true); return profiles.save(ticket.owner, snapshot); }
+  // Asks the window, before an update closes it, whether all its work is saved.
+  const check = profileId => request(profileId, 'check');
   async function freeze(profileId, context) {
     foreground.close(profileId);
     try {
@@ -51,6 +53,6 @@ function createPreparationBridge({ profiles, foreground, webContents, draftsFor,
       throw error;
     }
   }
-  return Object.freeze({ reply, retain, saveView, freeze });
+  return Object.freeze({ reply, retain, saveView, check, freeze });
 }
 module.exports = { createPreparationBridge };

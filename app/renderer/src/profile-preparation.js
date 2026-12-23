@@ -1,7 +1,8 @@
 import { openRetainedDrafts } from './retained-drafts.js';
 import { errorText } from '../../shared/error-code.js';
+import { stranded } from './profile-switch.js';
 // The window owns human buffers; main owns durable preparation and processes.
-export function installProfilePreparation({ api, root, state, controllers, serialise, savePositions, dirtyCount, pauseSaves = () => false }) {
+export function installProfilePreparation({ api, root, state, controllers, serialise, savePositions, dirtyCount, pauseSaves = () => false, beforeSwitch = async () => dirtyCount() ? 'Save your project files before switching profiles.' : true, unsaved = () => dirtyCount() > 0, reload = () => window.location.reload() }) {
   const composing = new Set(), captures = new Map();
   root.addEventListener('compositionstart', e => composing.add(e.target), true);
   root.addEventListener('compositionend', e => composing.delete(e.target), true);
@@ -48,6 +49,12 @@ export function installProfilePreparation({ api, root, state, controllers, seria
   api.preparation.onRequest(async request => {
     if (request.profileId !== state.profileId || request.generation !== state.generation) throw new Error('Preparation request belongs to another profile.');
     if (request.method === 'capture') return capture(request);
+    // Asked before an update installs: nothing is held or changed, and unsaved work is a refusal, not a retained draft.
+    if (request.method === 'check') {
+      preflight();
+      if ([...controllers.values()].some(c => c.isDirty?.())) throw new Error('A note is not saved yet.');
+      return true;
+    }
     const held = captures.get(request.payload?.sessionId);
     if (!held) throw new Error('The foreground preparation freeze is no longer available.');
     if (request.method === 'assert') return Boolean(held.assertCurrent());
@@ -98,9 +105,22 @@ export function installProfilePreparation({ api, root, state, controllers, seria
       notice = document.createElement('aside'); notice.className = 'bw-preparation-notice'; notice.setAttribute('role', 'status');
       notice.innerHTML = '<p></p><div class="bw-preparation-actions"><button class="bw-btn" data-drafts>Review retained drafts</button><button class="bw-btn" data-abort hidden>Cancel preparation</button><button class="bw-btn" data-discard-export hidden>Discard the interrupted export</button><button class="bw-btn" data-dismiss hidden>Dismiss</button><button class="bw-btn" data-restart hidden>Restart Barkdown</button></div><label>Switch profile <select aria-label="Preparation profile"></select></label><button class="bw-btn" data-switch>Switch</button>';
       document.body.append(notice);
-      notice.querySelector('[data-switch]').onclick = async () => {
-        try { const id = notice.querySelector('select').value; if (id && id !== state.profileId) { await api.profiles.select(id); window.location.reload(); } }
-        catch (error) { notice.querySelector('p').textContent = error.message; }
+      notice.querySelector('[data-switch]').onclick = async event => {
+        const button = event.currentTarget, select = notice.querySelector('select'), id = select.value, say = text => { if (notice) notice.querySelector('p').textContent = text; };
+        if (!id || id === state.profileId) return;
+        // The window is loaded anew after the switch, and what is not saved lives only here: the same question as in
+        // Settings first (profile-switch.js), and nothing can be typed from the switch until the new page.
+        const paused = root.inert; button.disabled = true;
+        try {
+          const ready = await beforeSwitch(paused);
+          if (ready !== true) { if (ready) say(`Not switched. ${ready}`); return; }
+          root.inert = true;
+          await api.profiles.select(id);
+          let held; try { held = unsaved(paused); } catch { held = true; }
+          if (!held) return reload();
+          root.inert = paused; say(stranded(select.selectedOptions[0]?.textContent || 'The other profile'));
+        } catch (error) { root.inert = paused; say(error.message); }
+        finally { button.disabled = false; }
       };
       notice.querySelector('[data-drafts]').onclick = () => openRetainedDrafts({ api, owner: { profileId: state.profileId, generation: state.generation },
         isCurrent: owner => owner.profileId === state.profileId && owner.generation === state.generation });

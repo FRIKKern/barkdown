@@ -18,6 +18,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { codesignStandIn } from './codesign-retry.mjs';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))), appDir = path.join(root, 'app');
 if (process.platform !== 'darwin') { console.error('This script builds the macOS application.'); process.exit(2); }
 const pin = fs.readFileSync(path.join(appDir, 'BARKPARK_REF'), 'utf8').trim();
@@ -37,7 +38,7 @@ if (leaks.length) { console.error('The runtime links outside itself and macOS; r
 const manifest = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8'));
 if (versionArg && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(versionArg)) { console.error('Not a version: ' + versionArg); process.exit(2); }
 const version = versionArg || manifest.version;
-const remote = (() => { try { return /github\.com[:/]([^/]+)\/([^/.]+)/.exec(execFileSync('git', ['config', '--get', 'remote.origin.url'], { cwd: root, encoding: 'utf8' })); } catch { return null; } })();
+const remote = (() => { try { return /github\.com[:/]([^/]+)\/([^/.]+)/.exec(execFileSync('git', ['config', '--get', 'remote.origin.url'], { cwd: root, encoding: 'utf8' }).trim()); } catch { return null; } })();
 const config = { ...manifest.build, extraResources: [...(manifest.build.extraResources || []), { from: runtime, to: 'runtime' }],
   mac: { ...(manifest.build.mac || {}), target: wantDmg ? ['dir', 'dmg', ...(channelArg ? ['zip'] : [])] : 'dir',
     ...(signing ? { identity: process.env.CSC_NAME, hardenedRuntime: true, gatekeeperAssess: false, notarize: false } : { identity: '-', hardenedRuntime: true }) },
@@ -53,7 +54,7 @@ fs.writeFileSync(configFile, JSON.stringify(config, null, 2));
 // An empty CSC_LINK, CSC_KEY_PASSWORD or APPLE_* variable (a CI secret that does not exist yet) is read by electron-builder as a
 // certificate path or password; what is empty is not passed at all.
 const builderEnv = Object.fromEntries(Object.entries(process.env).filter(([name, value]) => !((name.startsWith('CSC_') || name.startsWith('APPLE_')) && value === '')));
-const run = (command, args) => execFileSync(command, args, { cwd: appDir, stdio: ['ignore', 'inherit', 'inherit'], env: { ...builderEnv, CSC_IDENTITY_AUTO_DISCOVERY: signing ? 'true' : 'false' } });
+const run = (command, args, env = {}) => execFileSync(command, args, { cwd: appDir, stdio: ['ignore', 'inherit', 'inherit'], env: { ...builderEnv, CSC_IDENTITY_AUTO_DISCOVERY: signing ? 'true' : 'false', ...env } });
 // node-pty's prebuilt tarball ships spawn-helper without its execute bit; the running app repairs that
 // in place (main/terminal-worker.js), which an installed copy it cannot write to never gets. Ship it executable.
 const ptyHelpers = ['arm64', 'x64'].map(arch => path.join(appDir, 'node_modules', 'node-pty', 'prebuilds', `darwin-${arch}`, 'spawn-helper')).filter(file => fs.existsSync(file));
@@ -64,7 +65,12 @@ for (const helper of ptyHelpers) fs.chmodSync(helper, 0o755);
 const readOnly = dir => { const found = []; for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const file = path.join(dir, entry.name); if (entry.isSymbolicLink()) continue; if (!(fs.statSync(file).mode & 0o200)) found.push(file); if (entry.isDirectory()) found.push(...readOnly(file)); } return found; };
 for (const file of readOnly(runtime)) fs.chmodSync(file, fs.statSync(file).mode | 0o200);
 run('npm', ['run', 'build']);
-run(path.join(appDir, 'node_modules', '.bin', 'electron-builder'), ['--mac', ...(wantDmg ? [] : ['--dir']), `--${process.arch}`, '--publish', 'never', '--config', configFile]);
+// The builder signs the application and the image with the `codesign` it finds here: Apple's own, asked again when only the
+// timestamp is missing (codesign-retry.mjs). What was tried again is said whether or not the build then succeeds.
+const standInDir = path.join(path.dirname(configFile), 'bin'); fs.mkdirSync(standInDir);
+const codesign = codesignStandIn(standInDir);
+try { run(path.join(appDir, 'node_modules', '.bin', 'electron-builder'), ['--mac', ...(wantDmg ? [] : ['--dir']), `--${process.arch}`, '--publish', 'never', '--config', configFile], { PATH: standInDir + path.delimiter + process.env.PATH }); }
+finally { if (codesign.notes()) console.log(codesign.notes()); }
 const built = path.join(appDir, 'release', process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Barkdown.app');
 if (!fs.existsSync(path.join(built, 'Contents', 'Resources', 'runtime', 'bin', 'barkpark'))) { console.error('The built application does not carry the runtime.'); process.exit(1); }
 const shippedHelper = path.join(built, 'Contents', 'Resources', 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', `darwin-${process.arch}`, 'spawn-helper');
