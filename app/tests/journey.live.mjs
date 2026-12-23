@@ -183,6 +183,32 @@ try {
   await quit(); await launch(first); await runtimeReady(); await dismissAll();
   assert.equal(await page.evaluate(() => window.__barkdown.state.profileId), desk, 'the profile is still selected');
   check('a clean quit and reopen keeps everything', await verify('after a clean restart'));
+  // PROOF BRANCH, never merged. A redraw right after End, before the editor has heard of the new caret.
+  {
+    const redrawAfterEnd = times => page.evaluate(times => {
+      const v = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')._editor.view;
+      window.__redraws = times;
+      if (v.__proof) return; v.__proof = true;
+      let n = 0;
+      document.addEventListener('keydown', e => { if (!['End', 'ArrowRight'].includes(e.key) || window.__redraws < 1) return; window.__redraws--; setTimeout(() => v.setProps({ attributes: { ...(typeof v.props.attributes === 'object' ? v.props.attributes : {}), 'data-proof': String(++n) } }), 0); }, true);
+    }, times);
+    const run = async (name, rounds, redraws, press) => {
+      const seen = [];
+      for (let i = 0; i < rounds; i++) {
+        await redrawAfterEnd(redraws); await pane().locator('p').last().click(); await caretHeard();
+        const presses = await press(); const now = await caret(); await page.waitForTimeout(redraws ? 500 : 0); const later = await caret();
+        seen.push({ presses, now: caretAtEnd(now), later: caretAtEnd(later), offset: now.offset, agree: true });
+      }
+      const n = test => seen.filter(test).length;
+      console.log(`CARET ${name}: ${n(s => s.now)} of ${rounds} at the end, ${n(s => !s.later)} still not after a wait, presses ${JSON.stringify(seen.reduce((m, s) => ({ ...m, [s.presses]: (m[s.presses] || 0) + 1 }), {}))}, places ${JSON.stringify([...new Set(seen.filter(s => !s.now).map(s => s.offset))])}`);
+      return seen;
+    };
+    const once = async () => { await page.keyboard.press(LINE_END); await caretHeard(); return 1; };
+    const old = await run('old step, redraw after End', 20, 1, once);
+    const fixed = await run('new step, redraw after the first End', 20, 1, pressLineEnd);
+    const plain = await run('new step, as in the journey', 200, 0, pressLineEnd);
+    console.log(old.every(s => !s.now) && [...fixed, ...plain].every(s => s.now) ? 'CARET PROOF HOLDS' : 'CARET PROOF FAILS');
+  }
   ledger.lines.push('Typed just before the power went.');
   await typeAtEnd(ledger.lines.at(-1));
   await kill(); await launch(first); await runtimeReady(); await dismissAll();
