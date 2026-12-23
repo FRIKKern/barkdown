@@ -1,4 +1,4 @@
-// The copy before an update (main/update-snapshots.js) and the conditions for taking it (main/update-ready.js).
+// The copy of the profiles before an update (main/update-copy.js), and when Restart now may start (main/update-ready.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,104 +6,72 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fixtureFolder } from './lib/fixture-folder.mjs';
 const require = createRequire(import.meta.url);
-const { createUpdateSnapshots } = require('../main/update-snapshots');
+const { createUpdateCopy } = require('../main/update-copy');
 const { createUpdateReady, createWorking } = require('../main/update-ready');
-const nodeFs = require('node:fs');
 
-function library({ local = false } = {}) {
-  const root = fixtureFolder('bd-update-copy-'), userData = path.join(root, 'app'), storeDir = path.join(userData, 'profile-data', 'p1'), trashed = [], exports = [];
-  fs.mkdirSync(path.join(storeDir, 'documents'), { recursive: true });
-  fs.writeFileSync(path.join(storeDir, 'workspace.json'), '{"chats":1}'); fs.writeFileSync(path.join(storeDir, 'documents', 'note.md'), 'Rhubarb');
-  let clock = 0;
-  const portable = { exportTo: async (id, parent, { name }) => { const folder = path.join(parent, name); fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(path.join(folder, 'manifest.json'), '{}'); exports.push(id); return { folder }; } };
-  const snapshots = createUpdateSnapshots({ userData: () => userData, localEnabled: () => local, portable: () => portable, profileId: () => 'p1', storeDir: () => storeDir,
-    trash: async folder => { trashed.push(folder); fs.rmSync(folder, { recursive: true }); }, now: () => new Date(Date.UTC(2026, 11, 22, 10, 0, clock++)).toISOString() });
-  return { root, storeDir, snapshots, trashed, exports };
+function library(t, over = {}) {
+  const root = fixtureFolder('bd-update-copy-'), userData = path.join(root, 'app'), profiles = path.join(userData, 'profile-data'), trashed = [], logs = []; let clock = 0;
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const database = id => path.join(profiles, 'profiles', id, 'local-barkpark', 'runtime', 'pgdata');
+  for (const id of ['one', 'two']) { fs.mkdirSync(path.join(database(id), 'global'), { recursive: true, mode: 0o700 }); fs.chmodSync(database(id), 0o700); fs.writeFileSync(path.join(database(id), 'PG_VERSION'), '18\n'); fs.writeFileSync(path.join(profiles, 'profiles', id, 'workspace.json'), id); }
+  fs.symlinkSync('one', path.join(profiles, 'profiles', 'link'));
+  const copy = createUpdateCopy({ userData: () => userData, profiles: () => profiles, trash: async folder => { trashed.push(folder); fs.rmSync(folder, { recursive: true }); }, now: () => new Date(Date.UTC(2026, 11, 23, 3, 0, clock++)).toISOString(), log: line => logs.push(line), ...over });
+  const kept = () => { try { return fs.readdirSync(path.join(userData, 'update-snapshots')); } catch { return []; } };
+  return { userData, profiles, database, copy, kept, trashed, logs };
 }
-test('without a local library the whole profile folder is copied, and one copy is kept', async () => {
-  const f = library();
-  try {
-    assert.equal(f.snapshots.current(), null);
-    const first = await f.snapshots.take({ from: '1.0.0', to: '1.0.1' });
-    assert.equal(first.kind, 'files'); assert.deepEqual(f.snapshots.current(), first);
-    assert.equal(fs.readFileSync(path.join(first.folder, 'documents', 'note.md'), 'utf8'), 'Rhubarb');
-    fs.writeFileSync(path.join(f.storeDir, 'workspace.json'), 'changed later');
-    assert.equal(fs.readFileSync(path.join(first.folder, 'workspace.json'), 'utf8'), '{"chats":1}');
-    const second = await f.snapshots.take({ from: '1.0.1', to: '1.0.2' });
-    assert.deepEqual(f.trashed, [first.folder]); assert.deepEqual(f.snapshots.current(), second);
-  } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
+const files = over => ({ promises: { copyFile: fs.promises.copyFile }, statfsSync: fs.statfsSync, ...over });
+const go = (f, options) => f.copy.take({ from: '1.0.0', to: '1.0.1' }, options);
+
+test('every profile is copied as it is, checked, and one copy is kept', async t => {
+  const f = library(t), first = await go(f); assert.equal(first.kind, 'profiles'); assert.deepEqual(f.copy.current(), first); assert.equal(first.files, 4);
+  for (const id of ['one', 'two']) { assert.equal(fs.readFileSync(path.join(first.folder, 'profiles', id, 'workspace.json'), 'utf8'), id); assert.ok(fs.existsSync(path.join(first.folder, 'profiles', id, 'local-barkpark', 'runtime', 'pgdata', 'PG_VERSION'))); }
+  assert.equal(fs.statSync(path.join(first.folder, 'profiles', 'one', 'local-barkpark', 'runtime', 'pgdata')).mode & 0o777, process.platform === 'win32' ? fs.statSync(f.database('one')).mode & 0o777 : 0o700, 'Postgres refuses a folder others can read');
+  assert.equal(fs.readlinkSync(path.join(first.folder, 'profiles', 'link')), 'one');
+  fs.writeFileSync(path.join(f.profiles, 'profiles', 'one', 'workspace.json'), 'later'); assert.equal(fs.readFileSync(path.join(first.folder, 'profiles', 'one', 'workspace.json'), 'utf8'), 'one');
+  const second = await f.copy.take({ from: '1.0.1', to: '1.0.2' }); assert.deepEqual(f.kept(), [path.basename(second.folder)]); assert.deepEqual(f.trashed, []);
 });
-test('a copy that fails leaves the earlier one and its marker', async () => {
-  const f = library();
-  try {
-    const first = await f.snapshots.take({ from: '1.0.0', to: '1.0.1' });
-    fs.renameSync(f.storeDir, f.storeDir + '-away');
-    await assert.rejects(f.snapshots.take({ from: '1.0.1', to: '1.0.2' }));
-    assert.deepEqual(f.snapshots.current(), first); assert.deepEqual(f.trashed, []);
-  } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
+test('the copy waits for a database to stop; one that does not stop in time means no copy', async t => {
+  let up = true; const f = library(t, { running: () => up, stopMs: 5000 }); fs.writeFileSync(path.join(f.database('two'), 'postmaster.pid'), '4242\n');
+  setTimeout(() => { up = false; }, 300); await go(f); assert.equal(up, false);
+  const stuck = library(t, { running: () => true, stopMs: 0 }); fs.writeFileSync(path.join(stuck.database('one'), 'postmaster.pid'), '4242\n'); await assert.rejects(go(stuck), /did not stop in time/); assert.deepEqual(stuck.kept(), []);
 });
-test('a local library is exported', async () => {
-  const f = library({ local: true });
-  try { const m = await f.snapshots.take({ from: '1.0.0', to: '1.0.1' }); assert.equal(m.kind, 'export'); assert.deepEqual(f.exports, ['p1']); assert.deepEqual(f.snapshots.current(), m); }
-  finally { fs.rmSync(f.root, { recursive: true, force: true }); }
+test('a copy that is not complete, or a source that changed, does not count', async t => {
+  let n = 0; const short = library(t, { files: files({ promises: { copyFile: async (from, to, mode) => { if (++n === 2) return fs.writeFileSync(to, ''); return fs.promises.copyFile(from, to, mode); } } }) }); await assert.rejects(go(short), /not complete/); assert.deepEqual(short.kept(), []); assert.equal(short.copy.current(), null);
+  const moving = library(t, { files: files({ promises: { copyFile: async (from, to, mode) => { await fs.promises.copyFile(from, to, mode); fs.writeFileSync(path.join(moving.profiles, 'new'), 'x'); } } }) }); await assert.rejects(go(moving), /changed while they were copied/); assert.deepEqual(moving.kept(), []);
+});
+test('without cloning it is an ordinary copy when there is room, and otherwise no copy', async t => {
+  const noClone = async (from, to, mode) => { if (mode & fs.constants.COPYFILE_FICLONE_FORCE) throw Object.assign(new Error('no clone'), { code: 'ENOTSUP' }); return fs.promises.copyFile(from, to, mode); };
+  const f = library(t, { files: files({ promises: { copyFile: noClone } }) }); await go(f); assert.match(f.logs.join(), /no clone/); assert.equal(f.kept().length, 1);
+  const space = gib => () => ({ bavail: gib * 1024, bsize: 1024 * 1024 });
+  const low = library(t, { files: files({ statfsSync: space(0.5) }) }); await assert.rejects(go(low), /not enough free space/); assert.deepEqual(low.kept(), []);
+  let asked = 0; const tight = library(t, { files: files({ promises: { copyFile: noClone }, statfsSync: () => (++asked === 1 ? space(2)() : space(1)()) }) }); await assert.rejects(go(tight), /not enough free space/); assert.deepEqual(tight.kept(), []);
+});
+test('a disk that fills up, a quit and the time limit leave no half copy, and the earlier copy stays', async t => {
+  let broken = null; const f = library(t, { limitMs: 60000, files: files({ promises: { copyFile: async (from, to, mode) => { if (broken) await broken(); return fs.promises.copyFile(from, to, mode); } } }) });
+  const first = await go(f); const stop = new AbortController();
+  for (const [how, words, options] of [[async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); }, /not enough free space/, {}], [async () => { stop.abort(); }, /closed before it was done/, { signal: stop.signal }]]) {
+    broken = how; await assert.rejects(f.copy.take({ from: '1.0.1', to: '1.0.2' }, options), words); assert.deepEqual(f.kept(), [path.basename(first.folder)]); assert.deepEqual(f.copy.current(), first); }
+  const slow = library(t, { limitMs: 30, files: files({ promises: { copyFile: async (from, to, mode) => { await new Promise(r => setTimeout(r, 40)); return fs.promises.copyFile(from, to, mode); } } }) }); await assert.rejects(go(slow), /took too long/); assert.deepEqual(slow.kept(), []);
+});
+test('a half copy left by a power cut is removed at the next start, and nothing else is', async t => {
+  const f = library(t), first = await go(f), folder = path.join(f.userData, 'update-snapshots'), half = path.join(folder, 'Before Barkdown 1.0.2 - 2026-12-23 040000.partial'), other = path.join(folder, 'Before Barkdown 1.0.3 - x.partial');
+  fs.mkdirSync(half); fs.mkdirSync(other); fs.writeFileSync(path.join(f.userData, 'update-attempt.json'), JSON.stringify({ version: 1, from: '1.0.1', to: '1.0.2', partial: half, reason: null }));
+  await f.copy.tidy(); assert.deepEqual(f.kept().sort(), [path.basename(first.folder), path.basename(other)].sort());
+  for (const outside of [f.profiles, path.join(folder, '..', 'profile-data'), path.join(f.profiles, 'Before Barkdown x.partial')]) { fs.mkdirSync(outside, { recursive: true }); fs.writeFileSync(path.join(f.userData, 'update-attempt.json'), JSON.stringify({ version: 1, partial: outside })); await f.copy.tidy(); assert.ok(fs.existsSync(outside), outside); }
+});
+test('the reason a try failed is kept for the next start; an export from an older version goes to the trash', async t => {
+  const f = library(t), old = path.join(f.userData, 'update-snapshots', 'Before Barkdown 0.9.0 - 2026-12-01 1000'); fs.mkdirSync(old, { recursive: true }); fs.writeFileSync(path.join(old, 'manifest.json'), '{}'); fs.writeFileSync(path.join(f.userData, 'update-snapshot.json'), JSON.stringify({ version: 1, from: '0', to: '0.9.0', folder: old }));
+  assert.equal(f.copy.current().folder, old); await go(f); assert.deepEqual(f.trashed, [old]); assert.equal(f.copy.attempt().reason, null); f.copy.failed('macOS did not accept the update.'); assert.deepEqual([f.copy.attempt().to, f.copy.attempt().reason], ['1.0.1', 'macOS did not accept the update.']);
 });
 
-function readiness(over = {}) {
-  const calls = [], open = { id: 'p1' }, preparation = { prepare: async () => { calls.push('prepare'); }, inspect: () => ({ phase: 'prepared' }), abort: async () => { calls.push('abort'); } };
-  const update = createUpdateReady({ profileId: () => open.id, localEnabled: () => true, paused: () => false, working: () => null, check: async () => { calls.push('check'); },
-    settlement: { settle: async () => { calls.push('settle'); return over.notes || []; }, release: () => calls.push('release') }, preparation: () => preparation, take: async (_versions, id) => { calls.push('take ' + id); return 'marker'; }, holdSync: () => { calls.push('hold'); return () => calls.push('sync again'); }, said: () => calls.push('said'), ...over });
-  return { calls, update, open };
-}
-test('ready settles the notes, lets the window go and asks it once more', async () => {
-  const f = readiness({ notes: [{ saved: true }] }); await f.update.ready(); assert.deepEqual(f.calls, ['settle', 'release', 'check']);
-  assert.equal(await f.update.take({}), 'marker'); assert.deepEqual(f.calls.slice(3), ['hold', 'prepare', 'take p1', 'said']);
+const readiness = over => { const calls = []; return { calls, ready: createUpdateReady({ profileId: () => 'p1', paused: () => false, working: () => null, check: async () => { calls.push('check'); }, settlement: { settle: async () => { calls.push('settle'); return over.notes || [{ saved: true }]; }, release: () => calls.push('release') }, ...over }) }; };
+test('Restart now waits for work, a paused library and anything not saved, and holds nothing', async () => {
+  const f = readiness({}); await f.ready(); assert.deepEqual(f.calls, ['settle', 'release', 'check']);
+  for (const [over, reason] of [[{ working: () => 'A goal is running.' }, /goal/], [{ paused: () => true }, /paused/], [{ notes: [{ saved: false, kept: true }] }, /not saved yet/], [{ check: async () => { throw new Error('Save your project file buffers first.'); } }, /project file/]]) await assert.rejects(readiness(over).ready(), reason);
+  let n = 0; await assert.rejects(readiness({ working: () => n++ ? 'Cloud sync is running.' : null }).ready(), /Cloud sync/, 'work that started meanwhile');
 });
-test('an update waits for an assistant, a paused library and anything not saved', async () => {
-  for (const [over, reason, calls] of [
-    [{ working: () => 'An assistant is still working.' }, /still working/, []], [{ paused: () => true }, /paused/, []],
-    [{ notes: [{ saved: true }, { saved: false, kept: true }] }, /not saved yet/, ['settle', 'release']],
-    [{ check: async () => { throw new Error('Save your project file buffers first.'); } }, /project file/, ['settle', 'release']],
-  ]) { const f = readiness(over); await assert.rejects(f.update.ready(), reason); assert.deepEqual(f.calls, calls); }
-});
-test('a copy that does not start releases the prepared profile; without a local library nothing is prepared', async () => {
-  const f = readiness({ take: async () => { throw new Error('disk full'); } }); await f.update.ready(); f.calls.length = 0;
-  await assert.rejects(f.update.take({}), /disk full/); assert.deepEqual(f.calls, ['hold', 'prepare', 'sync again', 'abort']);
-  const cloud = readiness({ localEnabled: () => false }); await cloud.update.ready(); cloud.calls.length = 0; await cloud.update.take({}); assert.deepEqual(cloud.calls, ['hold', 'take p1']);
-});
-test('the profile that is copied is the one that was checked', async () => {
-  const f = readiness(); await f.update.ready(); f.open.id = 'p2'; f.calls.length = 0;
-  await assert.rejects(f.update.take({}), /Another profile was opened/); assert.deepEqual(f.calls, ['hold', 'sync again']);
-  await assert.rejects(readiness().update.take({}), /Another profile/, 'nothing is copied that was not checked');
-  const during = readiness({ check: async () => { during.open.id = 'p2'; } }); await assert.rejects(during.update.ready(), /Another profile/);
-});
-test('work that starts between the check and the copy stops the copy', async () => {
-  let work = null; const f = readiness({ working: () => work }); await f.update.ready(); work = 'Cloud sync is running.'; f.calls.length = 0;
-  await assert.rejects(f.update.take({}), /Cloud sync/); assert.deepEqual(f.calls, ['hold', 'sync again']);
-});
-test('anything running in any profile is named in one sentence', () => {
-  const idle = { runs: new Map(), profiles: { working: () => false, view: () => ({ profileId: 'B' }), workspaces: { load: () => ({}) } }, goals: { working: () => false }, syncs: () => [{ busy: () => false }], importing: () => false };
+test('anything running in any profile is named in one sentence; old answers in an imported profile are not work', () => {
+  const idle = { runs: new Map(), profiles: { working: () => false, workspaces: { load: () => ({ ownership: { attempts: { old: { driverFinished: false } } } }) }, view: () => ({ profileId: 'imported' }) }, goals: { working: () => false }, syncs: () => [{ busy: () => false }], importing: () => false, moving: () => false };
   assert.equal(createWorking(idle)(), null);
-  for (const [over, words] of [[{ runs: new Map([['r', {}]]) }, 'An assistant is still working.'], [{ profiles: { ...idle.profiles, working: () => true } }, 'An assistant is still working.'], [{ goals: { working: () => true } }, 'A goal is running.'],
-    [{ syncs: () => [{ busy: () => false }, { busy: () => true }] }, 'Cloud sync is running.'], [{ importing: () => true }, 'A Markdown import is running.'],
-    [{ profiles: { ...idle.profiles, workspaces: { load: () => ({ ownership: { attempts: { a: { driverFinished: false } } } }) } } }, 'An interrupted answer needs review first.']]) assert.equal(createWorking({ ...idle, ...over })(), words);
-});
-test('a full disk leaves nothing half copied', async () => {
-  const f = library(), copy = nodeFs.cpSync;
-  try {
-    const first = await f.snapshots.take({ from: '1.0.0', to: '1.0.1' });
-    const other = path.join(f.root, 'app', 'update-snapshots', 'someone else.partial'); fs.mkdirSync(other);
-    nodeFs.cpSync = (_from, to) => { fs.mkdirSync(to); fs.writeFileSync(path.join(to, 'half'), ''); throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); };
-    await assert.rejects(f.snapshots.take({ from: '1.0.1', to: '1.0.2' }), /ENOSPC/);
-    assert.deepEqual(fs.readdirSync(path.dirname(other)).sort(), [path.basename(first.folder), 'someone else.partial']); assert.deepEqual(f.snapshots.current(), first);
-  } finally { nodeFs.cpSync = copy; fs.rmSync(f.root, { recursive: true, force: true }); }
-});
-test('a marker that cannot be written keeps the earlier copy and its marker', async () => {
-  const f = library(), write = nodeFs.writeFileSync;
-  try {
-    const first = await f.snapshots.take({ from: '1.0.0', to: '1.0.1' });
-    nodeFs.writeFileSync = () => { throw new Error('ENOSPC'); };
-    await assert.rejects(f.snapshots.take({ from: '1.0.1', to: '1.0.2' }), /ENOSPC/); nodeFs.writeFileSync = write;
-    assert.deepEqual(f.snapshots.current(), first); assert.deepEqual(f.trashed, []); assert.deepEqual(fs.readdirSync(path.dirname(first.folder)), [path.basename(first.folder)]);
-    assert.equal(f.snapshots.tried().tried, true); assert.equal(f.snapshots.current().tried, true);
-  } finally { nodeFs.writeFileSync = write; fs.rmSync(f.root, { recursive: true, force: true }); }
+  for (const [over, words] of [[{ runs: new Map([['r', {}]]) }, 'An assistant is still working.'], [{ profiles: { ...idle.profiles, working: () => true } }, 'An assistant is still working.'], [{ goals: { working: () => true } }, 'A goal is running.'], [{ syncs: () => [{ busy: () => false }, { busy: () => true }] }, 'Cloud sync is running.'], [{ importing: () => true }, 'A Markdown import is running.'], [{ moving: () => true }, 'A profile is being imported or exported.']]) assert.equal(createWorking({ ...idle, ...over })(), words);
 });

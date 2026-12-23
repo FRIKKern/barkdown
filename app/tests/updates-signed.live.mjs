@@ -3,9 +3,8 @@
 // installed, writes a note (the packaged rehearsal), checks for an update, downloads the newer nightly's zip,
 // takes the profile snapshot and installs it: Squirrel.Mac replaces the bundle and relaunches it. The installed
 // copy must then be the newer version, open the same library with the note, and show the snapshot taken before.
-// A previous nightly that keeps itself up to date is not asked for anything: it must find and download the newer one
-// on its own, and it installs either when the application is quit (Apple silicon; it must stay closed) or by Restart
-// now (Intel). BARKDOWN_UPDATE_WAY=quit|restart chooses.
+// A previous nightly that fetches new versions itself is not asked for anything until it says one is ready; Restart
+// now then installs it, after a copy of all profiles.
 //
 // Squirrel relaunches the application without the test's arguments, so that launch opens the default profile of
 // the Mac it runs on: this runs only on a disposable runner (CI=true) or with BARKDOWN_TEST_DISPOSABLE_MAC=1.
@@ -76,7 +75,7 @@ try {
   // someone opening Settings a little later would, so the rehearsal tests installing rather than that race.
   await sleep(Math.max(0, 75000 - (Date.now() - launchedAt)));
   const idle = await page.evaluate(() => window.barkdown.updates.status());
-  const auto = idle.auto === true, way = auto ? process.env.BARKDOWN_UPDATE_WAY || (process.arch === 'arm64' ? 'quit' : 'restart') : 'settings'; report.way = way;
+  const auto = idle.auto === true, way = auto ? 'restart' : 'settings'; report.way = way;
   assert.equal(idle.version, from); assert.equal(idle.channel, 'nightly'); assert.equal(idle.signed, true, 'the running copy knows it is signed: ' + JSON.stringify(idle));
   let found = idle;
   if (auto) for (let i = 0; i < 600 && found.phase !== 'downloaded'; i++) { await sleep(1000); found = await page.evaluate(() => window.barkdown.updates.status()); }
@@ -92,12 +91,12 @@ try {
   const closed = new Promise(resolve => app.once('close', resolve));
   // Installed the way a person does it, from Settings › About: that button prepares the profile (saves paused) before
   // the snapshot's export. Calling updates.install() directly skips the preparation, and the export refuses.
-  // One that keeps itself up to date says so in the sidebar and prepares the profile itself.
+  // One that fetches new versions itself says so in the sidebar, and does the rest from there.
   if (auto) {
     const line = page.locator('#bw-update'); await line.waitFor({ state: 'visible' });
-    assert.match(await line.innerText(), /A new version is ready\. It installs when you quit\./);
+    assert.match(await line.innerText(), /A new version is ready\./);
     await page.screenshot({ path: path.join(out, '00-ready.png') });
-    if (way === 'quit') await app.evaluate(({ app: running }) => { setImmediate(() => running.quit()); }); else await line.locator('button').click();
+    await line.locator('button').click();
   } else {
     await page.click('#bw-settings');
     await page.click('.bw-settings-nav button[data-pane="about"]');
@@ -121,7 +120,6 @@ try {
   // The relaunch Squirrel started (without the test's arguments) is stopped; it is this run's own copy, found by its path.
   for (let i = 0; i < 30 && !running().length; i++) await sleep(1000);
   report.relaunched = running().length > 0;
-  if (way === 'quit') { assert.equal(report.relaunched, false, 'an application the person quit stays closed'); report.checks.push({ name: 'Quitting installed the update; the application stayed closed' }); persist(); }
   for (const pid of running()) try { process.kill(pid, 'SIGTERM'); } catch {}
   for (let i = 0; i < 60 && running().length; i++) await sleep(1000);
   for (const pid of running()) try { process.kill(pid, 'SIGKILL'); } catch {}
@@ -135,7 +133,7 @@ try {
   if (auto) assert.equal(await page.locator('.bw-preparation-notice').count(), 0, 'nothing is in the way after the update');
   assert.ok(now.snapshot, 'the snapshot taken before the update is shown: ' + JSON.stringify(now));
   assert.equal(now.snapshot.from, from); assert.equal(now.snapshot.to, to);
-  assert.ok(fs.existsSync(path.join(now.snapshot.folder, 'manifest.json')), 'the snapshot folder holds its manifest');
+  assert.ok(fs.existsSync(auto ? path.join(now.snapshot.folder, 'registry.json') : path.join(now.snapshot.folder, 'manifest.json')), auto ? 'the copy holds the profiles' : 'the snapshot folder holds its manifest');
   report.snapshot = { from: now.snapshot.from, to: now.snapshot.to, folder: path.basename(now.snapshot.folder) };
   report.checks.push({ name: 'The profile snapshot taken before the install is recorded and shown after the restart' }); persist();
   await page.screenshot({ path: path.join(out, '01-updated.png') });

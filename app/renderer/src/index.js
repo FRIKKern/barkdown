@@ -1018,7 +1018,7 @@ function wire() {
   await load();
   await profilePreparation.status().catch(error => console.warn('Preparation status:', error.message));
   installSwitchNotice({ api, state, prepareProfile: profilePreparation.prepare });
-  if (api.updates) installUpdateNotice({ api, root, prepareProfile: profilePreparation.prepare, preparationStatus: profilePreparation.status });
+  if (api.updates) installUpdateNotice({ api, root, prepareProfile: profilePreparation.prepare });
   // The browser (C089): a link that wants a new tab opens beside the tab that asked, in that tab's chat.
   api.browser.onOpenBeside(({ url, openerId }) => {
     const owner = [...controllers.entries()].find(([, c]) => c.type === 'web' && c.webContentsId?.() === openerId);

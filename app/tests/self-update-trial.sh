@@ -9,7 +9,7 @@ T="$RUNNER_TEMP/trial"; mkdir -p "$T/mnt" "$T/feed" "$T/a" "$T/b"
 A=0.6.0-nightly.20261222.8 B=0.6.0-nightly.20261222.9
 echo "== unit tests"
 node tests/updates.test.mjs
-for t in update-quit sync-run sync-service sync-conflicts markdown-import profile-service update-copy update-notice preparation-bridge preparation-renderer quit-settlement profile-portable profile-preparation goal-service connection-badge dialog-focus toast-speaks; do
+for t in update-restart quit-admission quit-backend cli-fence-optin profile-registry sync-run sync-service sync-conflicts markdown-import profile-service update-copy update-notice preparation-bridge preparation-renderer quit-settlement profile-portable profile-preparation goal-service connection-badge dialog-focus toast-speaks; do
   node --test tests/$t.test.mjs > "$T/out" 2>&1 && echo "ok $t" || { echo "FAILED $t"; tail -60 "$T/out"; echo $t >> "$T/failed"; }
 done
 echo "== runtime of the previous image"
@@ -49,9 +49,8 @@ python3 -m http.server 18081 --bind 127.0.0.1 --directory "$T/wrong" > "$T/wrong
 trap 'kill $s1 $s2' EXIT
 hashes=$(for v in a b; do codesign -dvvv "$T/$v/Barkdown.app" 2>&1 | sed -n 's/^CDHash=/cdhash:/p'; done | paste -sd, -)
 echo "== update"
-export SELF_UPDATE_TRIAL=1 BARKDOWN_UPDATE_WAY=quit; bad=0
+export SELF_UPDATE_TRIAL=1; bad=0
 TRIAL_PARTITIONS="$hashes,apple:,apple-tool:" BARKDOWN_UPDATE_URL=http://127.0.0.1:18080 BARKDOWN_TEST_DMG="$T/older.dmg" BARKDOWN_UPDATE_TO="v$B" node tests/updates-signed.live.mjs || bad=1
-if [ "$ARCH" = x64 ]; then export BARKDOWN_UPDATE_WAY=restart; TRIAL_PARTITIONS="$hashes,apple:,apple-tool:" BARKDOWN_UPDATE_URL=http://127.0.0.1:18080 BARKDOWN_TEST_DMG="$T/older.dmg" BARKDOWN_UPDATE_TO="v$B" node tests/updates-signed.live.mjs || bad=1; fi
 echo "== cases"
 TRIAL_A="$T/a/Barkdown.app" TRIAL_FROM=$A TRIAL_TO=$B TRIAL_PARTITIONS="$hashes,apple:,apple-tool:" node tests/self-update-cases.live.mjs || bad=1
 [ ! -s "$T/failed" ] || { echo "unit tests failed: $(cat "$T/failed")"; exit 1; }

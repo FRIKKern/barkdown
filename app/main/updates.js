@@ -1,10 +1,11 @@
 // Updates (docs/RELEASE.md, phase 3): a background check against the channel feed a release carries. The feed is
 // the GitHub release of the running channel, or BARKDOWN_UPDATE_URL for a rehearsal against a local one.
 // A copy signed with a Developer ID keeps itself up to date (`auto`): a newer version is downloaded in the
-// background and installed when the person quits, or at once when they press Restart now. The application never
-// quits or restarts by itself. Any other copy downloads only when asked; signed ad hoc it cannot replace itself,
-// so the install is refused with the reason. Before every install `snapshots.take` copies the profile, and the
-// marker it returns is shown after the restart; without that copy nothing is installed.
+// background and installed when the person presses Restart now (update-restart.js), after a copy of the profiles
+// (update-copy.js). The application never quits, restarts or installs by itself, and an ordinary quit has nothing to
+// do with an update. Any other copy downloads only when asked; signed ad hoc it cannot replace itself, so the install
+// is refused with the reason. There `snapshots.take` copies the profile before the install, and the marker it returns
+// is shown after the restart; without that copy nothing is installed.
 const CHECK_DELAY_MS = 60 * 1000, CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 // macOS unpacks and verifies the update it is given. After this long without an answer it counts as refused.
 const HANDOVER_MS = 90 * 1000;
@@ -16,14 +17,17 @@ function createUpdates({ app, autoUpdater, version, platform = process.platform,
   const enabled = Boolean(feedUrl) || (app.isPackaged && Boolean(repository));
   let state = { phase: enabled ? 'idle' : 'off', channel, version, latest: null, percent: 0, message: enabled ? null : 'Updates run in the installed application.', checkedAt: null, signed, auto, failures: 0, trouble: null, snapshots: Boolean(snapshots), snapshot: snapshots?.current?.() || null };
   // quiet: the work at hand was started by the clock, not by a person. handover: the update is being given to macOS.
-  let timer = null, pending = null, quiet = false, copying = false, handover = null, taken = false;
+  let timer = null, pending = null, quiet = false, handover = null, taken = false;
   const set = patch => { state = { ...state, ...patch }; onChange(status()); };
-  // atQuit: the version that waits installs at the next quit. missed: the last try left this version running.
-  function status() { return { ...state, atQuit: auto && !tried(), missed: auto && missedLast() }; }
+  // missed: the last try left this version running. again: and it is the version that waits now. why: in one sentence.
+  function status() {
+    const last = auto ? snapshots?.attempt?.() : null, missed = Boolean(last && last.from === version && last.to !== version);
+    return { ...state, missed, again: missed && last.to === state.latest, why: missed ? last.reason || 'It was interrupted.' : null };
+  }
   if (enabled) {
     // macOS has the update; the updater's own listener, added later, then quits the application.
     native?.on('update-downloaded', () => { if (handover) { taken = true; handover.answered(); } });
-    autoUpdater.autoDownload = false; autoUpdater.autoInstallOnAppQuit = false; // the copy of the profile comes first; installAtQuit below does it
+    autoUpdater.autoDownload = false; autoUpdater.autoInstallOnAppQuit = false; // only Restart now installs (update-restart.js)
     autoUpdater.allowPrerelease = channel === 'nightly'; autoUpdater.channel = channel;
     autoUpdater.allowDowngrade = false; // after the channel: setting that turns downgrades on
     if (!app.isPackaged) {
@@ -77,64 +81,44 @@ function createUpdates({ app, autoUpdater, version, platform = process.platform,
     try { set({ phase: 'downloading', percent: 0, message: null }); await autoUpdater.downloadUpdate(); } catch (error) { set({ phase: 'error', message: reasonOf(error) }); }
     return status();
   }
-  // The copy of the profile, always before an install. `ready` answers whether everything is saved; it throws the
-  // reason when it is not. True when the copy is taken (or there was nothing to copy).
-  async function copied({ ready, take = snapshots?.take }) {
-    copying = true;
-    try { await ready?.(); }
-    catch (error) { copying = false; set({ message: `${reasonOf(error, 160)} Nothing was installed.` }); return false; }
-    if (!snapshots) { copying = false; return true; }
-    set({ phase: 'snapshotting', message: null });
-    try { const marker = await take({ from: version, to: state.latest }); set({ phase: 'downloaded', snapshot: marker || state.snapshot }); return true; }
-    catch (error) { set({ phase: 'downloaded', message: `The copy of the profile before the update could not be taken: ${reasonOf(error, 160)}. Nothing was installed.` }); return false; }
-    finally { copying = false; }
-  }
   // Asked for by the person in a copy that does not update itself: install now and open again.
-  async function install(options = {}) {
-    if (auto || state.phase !== 'downloaded' || copying) return status(); // a copy that updates itself: update-quit.js
+  async function install() {
+    if (auto || state.phase !== 'downloaded') return status();
     // Squirrel.Mac validates the new bundle's signature against the running one; ad hoc fails that.
     if (platform === 'darwin' && !signed) { set({ message: 'This copy is signed ad hoc and cannot replace itself. Install the new disk image from the release page; your notes and profiles are kept.' }); return status(); }
-    if (!await copied(options)) return status();
-    autoUpdater.autoRunAppAfterInstall = true;
+    if (snapshots) {
+      set({ phase: 'snapshotting', message: null });
+      try { const marker = await snapshots.take({ from: version, to: state.latest }); set({ phase: 'downloaded', snapshot: marker || state.snapshot }); }
+      catch (error) { set({ phase: 'downloaded', message: `The copy of the profile before the update could not be taken: ${reasonOf(error, 160)}. Nothing was installed.` }); return status(); }
+    }
     autoUpdater.quitAndInstall(false, true); return status();
   }
-  // An install that was tried and left the old version running is not tried again by itself; Restart now and the
-  // next version still are.
-  function missedLast() { const s = state.snapshot; return Boolean(s?.tried && s.from === version && s.to !== version); }
-  function tried() { return missedLast() && state.snapshot.to === state.latest; }
-  function readyAtQuit() { return auto && state.phase === 'downloaded' && !copying && !tried(); }
-  // The three steps update-quit.js takes in order. First the copy; true when the update may go on.
-  async function prepareInstall(options = {}) {
-    if (!auto || state.phase !== 'downloaded' || copying || !await copied(options)) return false;
-    set({ phase: 'installing' }); return true;
-  }
-  // The application did not close after all.
-  function keep() { if (state.phase === 'installing') set({ phase: 'downloaded' }); }
-  // Then, with everything shut down, macOS gets the update and closes the application when it has it. `stopped` runs
-  // once if it refuses or does not answer; what the updater would still do then is taken back.
+  // The steps update-restart.js takes, for a copy that updates itself.
+  function begin() { set({ phase: 'installing', message: null }); }
+  function refuse(message) { if (state.phase === 'installing') set({ phase: 'downloaded', message }); }
+  // Everything is shut down: macOS gets the update and closes the application when it has it. `stopped` runs once if it
+  // refuses or does not answer; what the updater would still do then is taken back.
   function handOver({ reopen, stopped }) {
     const before = native?.listeners('update-downloaded') || [];
     let limit = null;
     taken = false;
     handover = {
       answered: () => timers.clearTimeout(limit),
-      stop: error => {
+      stop: (error, reason = 'macOS did not accept the update.') => {
         handover = null; timers.clearTimeout(limit);
         for (const listener of native?.listeners('update-downloaded') || []) if (!before.includes(listener)) native.removeListener('update-downloaded', listener);
-        log(`[updates] not installed: ${reasonOf(error)}`); stopped({ handed: taken });
+        log(`[updates] macOS: ${reasonOf(error)}`); stopped({ reason, handed: taken });
       },
     };
-    // Written before the try, so an install that takes the whole application down with it is not repeated either.
-    try { const marker = snapshots?.tried?.(); if (marker) state = { ...state, snapshot: marker }; } catch (error) { return handover.stop(error); }
-    limit = timers.setTimeout(() => handover?.stop(new Error('macOS did not take the update in time')), HANDOVER_MS);
+    limit = timers.setTimeout(() => handover?.stop('no answer', 'macOS did not answer in time.'), HANDOVER_MS);
     autoUpdater.autoRunAppAfterInstall = reopen;
     try { autoUpdater.quitAndInstall(!reopen, reopen); } catch (error) { handover?.stop(error); }
   }
   const handed = () => taken;
   function reopenAfter(on) { if (!taken) autoUpdater.autoRunAppAfterInstall = on; }
-  function giveUp(error) { if (!taken) handover?.stop(error); }
+  function giveUp(reason) { if (!taken) handover?.stop('given up', reason); }
   function start() { if (!enabled) return; timer = timers.setTimeout(() => { check({ background: true }).catch(() => {}); timer = timers.setTimeout(function again() { check({ background: true }).catch(() => {}); timer = timers.setTimeout(again, CHECK_EVERY_MS); }, CHECK_EVERY_MS); }, CHECK_DELAY_MS); timer.unref?.(); }
   function stop() { if (timer) timers.clearTimeout(timer); timer = null; }
-  return Object.freeze({ status, check, download, install, readyAtQuit, prepareInstall, keep, handOver, handed, reopenAfter, giveUp, start, stop, channel, enabled });
+  return Object.freeze({ status, check, download, install, begin, refuse, handOver, handed, reopenAfter, giveUp, start, stop, channel, enabled });
 }
 module.exports = { createUpdates, channelOf, CHECK_DELAY_MS, CHECK_EVERY_MS, HANDOVER_MS };

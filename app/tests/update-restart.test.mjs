@@ -1,0 +1,67 @@
+// Restart now (main/update-restart.js): saved, shut down, copied, given to macOS, opened again. No other quit touches it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const { createUpdateRestart } = createRequire(import.meta.url)('../main/update-restart');
+const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+// An application that quits as main.js does: before-quit, a shutdown that takes a while and may be refused, the end.
+function fixture({ ready = async () => {}, take = async () => {}, shutdown = async () => {} } = {}) {
+  const log = [], state = { drained: false, draining: false, closed: false, handed: false, stop: null, reopen: null };
+  const updates = { status: () => ({ version: '1', latest: '2' }), begin: () => log.push('says so'), refuse: why => log.push('refuse ' + why), handed: () => state.handed, reopenAfter: on => { state.reopen = on; },
+    handOver: ({ reopen, stopped }) => { log.push('macOS'); state.reopen = reopen; state.stop = stopped; }, giveUp: reason => state.stop({ reason, handed: false }) };
+  const app = { quit() {
+    if (state.closed) return;
+    if (restart.beforeQuit({ preventDefault() {} }, { drained: state.drained, draining: state.draining })) { log.push('wait'); return; }
+    if (state.drained) { state.closed = true; log.push('closed'); return; }
+    if (state.draining) return;
+    state.draining = true;
+    shutdown().then(() => { log.push('shut down'); state.drained = true; if (!restart.drained()) app.quit(); }, () => { log.push('stays open'); state.draining = false; restart.refused(); });
+  } };
+  const copy = { take: async (versions, options) => { log.push('copy'); await take(versions, options); }, failed: why => log.push('why: ' + why) };
+  const restart = createUpdateRestart({ app, updates: () => updates, ready, copy, hold: () => { log.push('sync held'); return () => log.push('sync again'); }, relaunch: () => log.push('opens again'), log() {}, pause: async () => {} });
+  return { log, state, app, restart, mac: () => { state.handed = true; log.push(state.reopen ? 'new version opens' : 'installed'); app.quit(); } };
+}
+const cancellable = () => { let started; const running = new Promise(resolve => { started = resolve; }); return { running, take: (_v, { signal }) => new Promise((_resolve, reject) => { started(); signal.addEventListener('abort', () => reject(new Error('Barkdown was closed before it was done.'))); }) }; };
+
+test('an ordinary quit has nothing to do with an update', async () => {
+  const f = fixture(); f.app.quit(); await settle(); assert.deepEqual(f.log, ['shut down', 'closed']);
+});
+test('Restart now: everything is shut down before the copy, and the copy is done before macOS gets anything', async () => {
+  const f = fixture(); await f.restart.restart(); await settle(); assert.deepEqual(f.log, ['says so', 'sync held', 'shut down', 'copy', 'macOS']); f.mac(); assert.deepEqual(f.log.slice(5), ['new version opens', 'closed']);
+});
+test('something unsaved or running: the application stays open and says why', async () => {
+  const f = fixture({ ready: async () => { throw new Error('Cloud sync is running.'); } }); await f.restart.restart(); await settle();
+  assert.deepEqual(f.log, ['says so', 'refuse Cloud sync is running. Nothing was installed.']); assert.equal(f.restart.busy(), false);
+});
+test('a shutdown that is refused copies nothing, gives macOS nothing and can be tried again', async () => {
+  let fail = true; const f = fixture({ shutdown: async () => { if (fail) throw new Error('still running'); } }); await f.restart.restart(); await settle();
+  assert.deepEqual(f.log.slice(1), ['sync held', 'stays open', 'refuse Barkdown could not close completely. Nothing was installed.', 'sync again']);
+  fail = false; await f.restart.restart(); await settle(); assert.equal(f.log.at(-1), 'macOS');
+});
+test('a copy that fails, a refusal and silence: this version opens again, once, with the reason kept', async () => {
+  const f = fixture({ take: async () => { throw new Error('There is not enough free space.'); } }); await f.restart.restart(); await settle(); assert.deepEqual(f.log.slice(3), ['copy', 'why: There is not enough free space.', 'opens again', 'closed']);
+  const m = fixture(); await m.restart.restart(); await settle(); m.state.stop({ reason: 'macOS did not answer in time.', handed: false }); m.state.stop({ reason: 'again', handed: false });
+  assert.deepEqual(m.log.slice(4), ['macOS', 'why: macOS did not answer in time.', 'opens again', 'closed']);
+  const late = fixture(); await late.restart.restart(); await settle(); late.state.stop({ reason: 'x', handed: true }); assert.ok(!late.log.includes('opens again'), 'macOS has it: this version is not started beside the new one');
+});
+test('a quit gives it up and Barkdown stays closed, at every step', async () => {
+  let answer; const asking = fixture({ ready: () => new Promise(resolve => { answer = resolve; }) }); const pressed = asking.restart.restart(); await settle(); asking.app.quit(); answer(); await pressed; await settle(); assert.deepEqual(asking.log, ['says so', 'shut down', 'closed']);
+  let done; const closing = fixture({ shutdown: () => new Promise(resolve => { done = resolve; }) }); await closing.restart.restart(); closing.app.quit(); done(); await settle(); assert.deepEqual(closing.log.slice(2), ['shut down', 'closed']);
+  const c = cancellable(), copying = fixture({ take: c.take }); await copying.restart.restart(); await c.running; copying.app.quit(); await settle(); assert.deepEqual(copying.log.slice(3), ['copy', 'wait', 'why: Barkdown was closed before it was done.', 'closed']);
+  const handing = fixture(); await handing.restart.restart(); await settle(); handing.app.quit(); assert.equal(handing.log.at(-1), 'wait'); handing.mac(); assert.deepEqual(handing.log.slice(-2), ['installed', 'closed']);
+});
+test('a quit while it asks, whose shutdown is refused, leaves the application as it was', async () => {
+  let answer; const f = fixture({ ready: () => new Promise(resolve => { answer = resolve; }), shutdown: async () => { throw new Error('not saved'); } }); const pressed = f.restart.restart(); await settle(); f.app.quit(); answer(); await pressed; await settle();
+  assert.equal(f.log.at(-1), 'refuse null'); assert.equal(f.restart.busy(), false);
+});
+test('a Mac that shuts down waits for nothing', async () => {
+  const c = cancellable(), copying = fixture({ take: c.take }); await copying.restart.restart(); await c.running; copying.restart.powerOff(); await settle(); assert.equal(copying.log.at(-1), 'closed'); assert.ok(!copying.log.includes('macOS') && !copying.log.includes('opens again'));
+  const handing = fixture(); await handing.restart.restart(); await settle(); handing.restart.powerOff(); assert.deepEqual(handing.log.slice(-2), ['why: The Mac was shutting down.', 'closed']);
+  const none = fixture(); none.restart.powerOff(); await none.restart.restart(); await settle(); assert.equal(none.log.at(-1), 'macOS', 'a shutdown that was cancelled is forgotten');
+});
+test('opened again on the way: it comes back, also after a quit gave it up', async () => {
+  const idle = fixture(); assert.equal(idle.restart.wake(), false, 'an ordinary click opens a window as always');
+  const c = cancellable(), f = fixture({ take: c.take }); await f.restart.restart(); await c.running; assert.equal(f.restart.wake(), true); f.app.quit(); assert.equal(f.restart.wake(), true); await settle(); assert.deepEqual(f.log.slice(-2), ['opens again', 'closed']);
+  const handing = fixture(); await handing.restart.restart(); await settle(); handing.app.quit(); handing.restart.wake(); handing.mac(); assert.equal(handing.log.at(-2), 'new version opens');
+});

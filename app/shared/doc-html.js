@@ -3,6 +3,7 @@
 // originals and read-only copies no longer need the editor to be shown. Everything is escaped;
 // links are kept only when the reader allows them (shared/safe-url.js, with a legacy note's barkdown://doc links);
 // nothing here writes. A picture keeps http(s) or an embedded data:image, which legacy notes store inline.
+const { headingLevel } = require('./markdown');
 const { allowedUrl } = require('./safe-url');
 const SAFE_SRC = /^(?:https?:\/\/|data:image\/(?:png|jpeg|gif|webp);base64,)[^\s"'<>]+$/;
 function escape(text) { return String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -26,7 +27,7 @@ function block(node) {
   if (!node || typeof node !== 'object') return '';
   switch (node.type) {
     case 'paragraph': return `<p>${inline(node.content)}</p>`;
-    case 'heading': { const level = Math.min(6, Math.max(1, Number(node.attrs?.level) || 1)); return `<h${level}>${inline(node.content)}</h${level}>`; }
+    case 'heading': { const level = headingLevel(node.attrs?.level, 1); return `<h${level}>${inline(node.content)}</h${level}>`; }
     case 'codeBlock': { const language = String(node.attrs?.language || '').replace(/[^\w+#.-]/g, ''); return `<pre><code${language ? ` class="language-${escape(language)}"` : ''}>${escape((node.content || []).map(n => n.text || '').join(''))}</code></pre>`; }
     case 'blockquote': return `<blockquote>${blocks(node.content)}</blockquote>`;
     case 'horizontalRule': return '<hr>';

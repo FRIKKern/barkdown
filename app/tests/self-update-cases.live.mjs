@@ -37,32 +37,43 @@ async function run(name, feed, fn) {
   entry.log = w?.said.slice(-25); await w?.end(); persist(); console.log(JSON.stringify(entry, null, 1));
 }
 const good = 'http://127.0.0.1:18080', wrong = 'http://127.0.0.1:18081';
-await run('macOS refuses the update after Restart now: the same version opens once, says so and can be written in', wrong, async (w, e) => {
-  await w.waiting(); const old = w.main(); await w.page.locator('#bw-update button').click(); const at = Date.now(); await w.closed; e.closedAfterMs = Date.now() - at;
+const press = w => w.page.locator('#bw-update button').click(), userData = w => path.join(path.dirname(w.bundle), 'user-data'), has = f => fs.existsSync(f), read = f => JSON.parse(fs.readFileSync(f, 'utf8'));
+const stays = async (w, seconds = 12) => { await sleep(seconds * 1000); assert.deepEqual(w.main(), [], 'Barkdown stays closed'); };
+const copies = w => { try { return fs.readdirSync(path.join(userData(w), 'update-snapshots')); } catch { return []; } };
+// The moment a file is there, without giving the application time to go on.
+const caught = async (test, ms = 120000) => { const until = Date.now() + ms; while (Date.now() < until) { for (let i = 0; i < 400; i++) if (test()) return true; await sleep(1); } return false; };
+await run('macOS refuses the update: the same version opens once, says why and can be written in', wrong, async (w, e) => {
+  await w.waiting(); const old = w.main(); await press(w); const at = Date.now(); await w.closed; e.closedAfterMs = Date.now() - at;
   await w.attach(); e.reopenedAfterMs = Date.now() - at; assert.equal(w.version(), A); const now = w.main(); assert.equal(now.length, 1, 'one application'); assert.notDeepEqual(now, old);
-  await w.page.locator('#bw-update').filter({ hasText: 'The update did not install.' }).waitFor(); await w.shot('refused-reopened.png'); assert.equal(await w.page.locator('.bw-preparation-notice').count(), 0);
+  await w.page.locator('#bw-update').filter({ hasText: 'The update did not install. macOS did not accept the update.' }).waitFor(); await w.shot('refused-reopened.png'); assert.equal(await w.page.locator('.bw-preparation-notice').count(), 0);
   await w.reads('Rhubarb before the update.'); await w.write('Written after the refusal.'); await w.reads('Written after the refusal.');
-  const s = await w.waiting(); assert.equal(s.atQuit, false); await w.shot('refused-ready-again.png'); await sleep(20000); assert.deepEqual(w.main(), now, 'nothing restarts by itself');
-  await w.browser.close(); process.kill(now[0], 'SIGTERM'); const quitAt = Date.now(); for (let i = 0; i < 90 && w.main().length; i++) await sleep(500); e.ordinaryQuitMs = Date.now() - quitAt; await sleep(8000); assert.deepEqual(w.main(), [], 'a later quit closes'); assert.equal(w.version(), A, 'and does not try again');
+  await w.waiting(); await w.shot('refused-ready-again.png'); await sleep(15000); assert.deepEqual(w.main(), now, 'nothing restarts by itself'); assert.equal(copies(w).length, 1);
 });
-await run('macOS refuses the update at quit: the application closes and stays closed', wrong, async (w, e) => {
-  await w.waiting(); const at = Date.now(); await w.askQuit(); await w.closed; e.closedAfterMs = Date.now() - at; await sleep(10000); assert.deepEqual(w.main(), []); assert.equal(w.version(), A);
+await run('an ordinary quit with an update waiting: closes as always and installs nothing', good, async (w, e) => {
+  await w.waiting(); const at = Date.now(); await w.askQuit(); await w.closed; e.closedAfterMs = Date.now() - at; await stays(w); assert.equal(w.version(), A); assert.ok(!has(path.join(userData(w), 'update-attempt.json'))); assert.deepEqual(copies(w), []);
   await w.launch(); await w.reads('Rhubarb before the update.');
 });
-await run('opened again the moment it has closed to update: one window comes, on one version', good, async (w, e) => {
-  await w.waiting(); await w.askQuit(); await w.closed; w.open(); await w.attach(); const s = await w.page.evaluate(() => window.barkdown.updates.status()); e.openedOn = s.version; e.bundleAtOpen = w.version(); assert.equal(w.main().length, 1, 'one application'); await w.shot('opened-at-once.png');
-  await w.reads('Rhubarb before the update.'); await w.write('Written right after.'); await w.browser.close(); await sleep(15000); assert.equal(w.main().length, 1); e.bundleLater = w.version();
-  process.kill(w.main()[0], 'SIGTERM'); for (let i = 0; i < 90 && w.main().length; i++) await sleep(500); for (let i = 0; i < 40 && w.version() !== B; i++) await sleep(1000); e.bundleAfterQuit = w.version();
-  await w.launch(); await w.reads('Written right after.');
+await run('the power goes while the profiles are copied: the next start is an ordinary one', good, async (w, e) => {
+  await w.waiting(); const pid = w.main()[0]; await press(w); e.caught = await caught(() => copies(w).some(name => name.endsWith('.partial'))); process.kill(pid, 'SIGKILL'); await w.closed; e.left = copies(w); await stays(w, 5); assert.equal(w.version(), A);
+  await w.launch(); await w.page.locator('#bw-update').filter({ hasText: 'The update did not install. It was interrupted.' }).waitFor(); assert.equal(await w.page.locator('.bw-preparation-notice').count(), 0, 'nothing to answer'); e.after = copies(w); assert.ok(!e.after.some(name => name.endsWith('.partial')));
+  await w.reads('Rhubarb before the update.'); await w.write('Written after the power came back.'); await w.waiting(); await press(w); await w.closed; for (let i = 0; i < 60 && w.version() !== B; i++) await sleep(1000); assert.equal(w.version(), B, 'and Restart now works'); await sleep(8000);
 });
-await run('opened again while macOS takes the update: the new version comes back by itself', good, async (w, e) => {
-  await w.waiting(); await w.app.evaluate(({ app, BrowserWindow }) => { setImmediate(() => app.quit()); const t = setInterval(() => { for (const x of BrowserWindow.getAllWindows()) x.webContents.executeJavaScript("document.querySelector('.bw-update-progress')?.textContent || ''").then(text => { if (/Installing/.test(text)) { clearInterval(t); app.emit('activate', {}, true); } }).catch(() => {}); }, 100); });
-  await w.closed; for (let i = 0; i < 60 && w.version() !== B; i++) await sleep(1000); assert.equal(w.version(), B); for (let i = 0; i < 60 && !w.main().length; i++) await sleep(1000); assert.equal(w.main().length, 1, 'it opened again'); await w.end(); // Squirrel opens it on the Mac's own library
+await run('a quit after the copy, while macOS takes the update: Barkdown stays closed', good, async (w, e) => {
+  await w.waiting(); const app = w.app; await press(w); e.caught = await caught(() => has(path.join(userData(w), 'update-snapshot.json'))); await app.evaluate(({ app: running }) => { setImmediate(() => running.quit()); }).catch(error => { e.late = String(error.message).slice(0, 80); }); await w.closed; await stays(w, 20); e.version = w.version(); assert.equal(copies(w).length, 1);
   await w.launch(); await w.reads('Rhubarb before the update.');
 });
-await run('the Mac shuts down: the quit is not held up and nothing is installed', good, async (w, e) => {
-  await w.waiting(); const at = Date.now(); await w.app.evaluate(({ app, powerMonitor }) => { setImmediate(() => { powerMonitor.emit('shutdown', { preventDefault() {} }); app.quit(); }); }); await w.closed; e.closedAfterMs = Date.now() - at; await sleep(10000); assert.equal(w.version(), A); assert.deepEqual(w.main(), []);
+await run('the Mac shuts down while it installs: Barkdown closes and stays closed', good, async (w, e) => {
+  await w.waiting(); const app = w.app; await press(w); e.caught = await caught(() => has(path.join(userData(w), 'update-attempt.json'))); const at = Date.now(); await app.evaluate(({ app: running, powerMonitor }) => { setImmediate(() => { powerMonitor.emit('shutdown', { preventDefault() {} }); running.quit(); }); }).catch(error => { e.late = String(error.message).slice(0, 80); }); await w.closed; e.closedAfterMs = Date.now() - at; await stays(w, 20); e.version = w.version();
   await w.launch(); await w.reads('Rhubarb before the update.');
+});
+await run('the way back in RELEASE.md: the older version opens the copy, and the newer notes are kept aside', good, async (w, e) => {
+  await w.waiting(); await press(w); await w.closed; for (let i = 0; i < 90 && w.version() !== B; i++) await sleep(1000); assert.equal(w.version(), B); for (let i = 0; i < 30 && !w.main().length; i++) await sleep(1000); assert.equal(w.main().length, 1, 'the new version opened'); await sleep(5000); await w.end(); // Squirrel opens it on the Mac's own library
+  await w.launch(); assert.equal((await w.page.evaluate(() => window.barkdown.updates.status())).version, B); await w.reads('Rhubarb before the update.'); await w.write('Written in the new version.'); await w.askQuit(); await w.closed;
+  const user = userData(w), copy = read(path.join(user, 'update-snapshot.json')); e.copy = { files: copy.files, bytes: copy.bytes };
+  execFileSync('/bin/sh', ['-c', 'mv profile-data "profile-data newer" && ditto "$1" profile-data', 'sh', path.relative(user, copy.folder)], { cwd: user });
+  fs.renameSync(w.bundle, w.bundle + '.newer'); execFileSync('ditto', [TRIAL_A, w.bundle]); assert.equal(w.version(), A);
+  await w.launch(); assert.equal((await w.page.evaluate(() => window.barkdown.updates.status())).version, A); await w.reads('Rhubarb before the update.'); await assert.rejects(w.reads('Written in the new version.')); await w.write('Written after the way back.'); await w.reads('Written after the way back.'); await w.shot('way-back.png'); await w.askQuit(); await w.closed;
+  assert.ok(has(path.join(user, 'profile-data newer', 'registry.json')));
 });
 persist();
 process.exit(process.exitCode || 0);

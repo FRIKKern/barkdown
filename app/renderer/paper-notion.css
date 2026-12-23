@@ -217,10 +217,10 @@
 /* Title row. When the document opens with a heading it is the title (Barkpark derives the paper title
  * from it), drawn at Notion's 40px title scale; otherwise the plain title input stands in. */
 .bw-paper-document .bw-doc-title[hidden] { display: none; }
-.bp-paper-host--titled .ProseMirror > h1:first-child, .bp-paper-host--titled .ProseMirror > h2:first-child, .bp-paper-host--titled .ProseMirror > h3:first-child {
+.bp-paper-host--titled .ProseMirror > :is(h1,h2,h3,h4,h5,h6):first-child {
   font-size: 40px; line-height: 1.2; font-weight: 700; letter-spacing: -.5px; margin: 0 0 6px; padding-bottom: 6px;
 }
-.bp-paper-host--titled .ProseMirror > h1:first-child + *, .bp-paper-host--titled .ProseMirror > h2:first-child + *, .bp-paper-host--titled .ProseMirror > h3:first-child + * { margin-top: 0; }
+.bp-paper-host--titled .ProseMirror > :is(h1,h2,h3,h4,h5,h6):first-child + * { margin-top: 0; }
 .bw-paper-document .bw-kicker .bw-doc-meta { margin: 0; font-size: 11px; color: var(--bw-muted); }
 .bw-paper-document .bw-kicker { height: 24px; min-height: 24px; flex-wrap: nowrap; }
 .bw-paper-document .bw-kicker #kicker:empty { display: none; }
@@ -284,7 +284,7 @@
   margin: 28px 0 8px; padding: 0; border: 0; width: auto;
 }
 .bw-paper-document .bp-paper-host .ProseMirror > h3 { margin: 22px 0 6px; }
-.bw-paper-document .bp-paper-host--titled .ProseMirror > :is(h1,h2,h3):first-child {
+.bw-paper-document .bp-paper-host--titled .ProseMirror > :is(h1,h2,h3,h4,h5,h6):first-child {
   font-size: clamp(28px, 3.4cqw, 36px); line-height: 1.22;
   font-weight: 650; letter-spacing: -.035em; margin: 0 0 18px;
   border: 0; padding: 0; overflow-wrap: anywhere;
