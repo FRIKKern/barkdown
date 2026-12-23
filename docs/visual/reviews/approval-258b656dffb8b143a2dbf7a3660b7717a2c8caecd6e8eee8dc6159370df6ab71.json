@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-23T10-28-45-250Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-23T10-28-45-250Z/comparison.json",
+  "manifestHash": "58045612c9e5eb5ce311913a3f914e0f41c948acf3d52fe2e9569d332751e8ee",
+  "reportHash": "fe21cc422b0949d4ff9a98b626d65d39f8decebcb4f862c7f543373a84d2cc9a",
+  "reviewer": "Claude Opus 5.6 (Barkdown builder)",
+  "note": "Merged main into the sync branch. 43 of 47 frames match the approved baseline within tolerance; the other four, looked at before and after, differ only in a chat's age: just now instead of 1 min ago. Sync behaviour is covered by the 12 sync test files, 217 passed.",
+  "reviewedAt": "2026-12-23T11:01:17.526Z"
+}
