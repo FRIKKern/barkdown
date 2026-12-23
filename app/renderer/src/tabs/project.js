@@ -402,6 +402,8 @@ export function mountProject(tab, host, ctx) {
     savePosition() { saveSelection(); },
     focus() { view?.focus(); },
     isDirty,
+    // Saved on the way to a quit that did not go through (unsaved-files.js).
+    showSaved() { const b = buffer(); if (!b || !opened) return; status(b.draft === b.saved ? `${opened.file} · saved` : 'Edited · not saved'); renderNotice(); controls(); },
     destroy() { saveSelection(); destroyed = true; navigation++; window.removeEventListener?.('focus', onWindowFocus); view?.destroy(); pane.remove(); },
   };
 }

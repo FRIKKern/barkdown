@@ -1240,6 +1240,7 @@ function assertAgentLaunchOpen() {
 }
 const quitRuns = require('./quit-runs').createQuitRuns({ runs: require('./providers/runs').runs, agent });
 const quitSettlement = require('./quit-settlement').createQuitSettlement({ getWindow: () => win });
+const settleForQuit = require('./quit-settlement').createQuitQuestion({ settle: choice => quitSettlement.settle(choice), dialog, getWindow: () => win });
 let cookiesFlushed = false;
 app.on('before-quit', event => {
   if (bootBusy) { event.preventDefault(); return; }
@@ -1256,7 +1257,7 @@ app.on('before-quit', event => {
     localQuitting = true;
     // These services close permanently. A refused renderer save must leave them
     // usable in the window that stays open; begin irreversible drain only after it accepts.
-    quitSettlement.settle().then(async () => {
+    settleForQuit().then(async () => {
       agentLaunchClosed = true;
       await markdownImportIpc?.drain(); // the note being created finishes before its library stops
       const profiles = profileService?.close();
@@ -1265,7 +1266,7 @@ app.on('before-quit', event => {
     }).then(async () => { if (profilePool) await profilePool.shutdown(); else if (localRuntime) await localRuntime.stop(); }).then(() => {
       localQuitDone = true; if (relaunchRequested) app.relaunch({ args: relaunchArgs() }); app.quit();
     }).catch(error => {
-      localQuitting = false; relaunchRequested = false; quitSettlement.release(); console.error('Owned profile shutdown:', error.message);
+      localQuitting = false; relaunchRequested = false; quitSettlement.release(); if (error.code === 'QUIT_CANCELLED') return; console.error('Owned profile shutdown:', error.message);
       const guidance = error.code === 'QUIT_RUN_UNCONFIRMED' ? 'Quit will remain blocked in this session. Your saved work is retained.' : 'Wait for shutdown, then try quitting again.';
       if (win && !win.isDestroyed()) dialog.showMessageBox(win, { type: 'error', title: 'Shutdown not verified', message: 'Barkdown is still open because owned work has not been verified stopped.', detail: `${error.message}\n${guidance}`, buttons: ['Keep open'] }).catch(() => {});
     });

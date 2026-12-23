@@ -28,6 +28,7 @@ import { openRetainedDrafts } from './retained-drafts.js';
 import { mountWebsite } from './tabs/website.js';
 import { mountReview } from './tabs/review.js';
 import { mountProject, buffers, dirtyCount } from './tabs/project.js';
+import { createUnsavedFiles } from './unsaved-files.js';
 import { mountSideChat } from './tabs/sidechat.js';
 import { mountTerminal } from './tabs/terminal.js';
 import { tabStop, stopIndex, paintTabStrip, installTabStripKeys, newWorkButton } from './tab-strip.js';
@@ -986,7 +987,8 @@ function wire() {
       id: c.tab.path.at(-1), refresh: (id, options) => c.refresh?.(id, options), removed: id => c.removedBySync?.(id),
     })) });
   api.sync?.onChanged?.(status => { try { followSync(status); } catch (error) { console.warn('Sync follow:', error.message); } });
-  installQuitSettlement({ api, root, state, controllers, savePositions, save });
+  installQuitSettlement({ api, root, state, controllers, savePositions, save, unsavedFiles: createUnsavedFiles({ buffers, write: (folder, file, text, mtime) => api.files.write(folder, file, text, mtime),
+    saved: () => { for (const controller of controllers.values()) controller.showSaved?.(); renderTabs(); } }) });
   wireSplitter();
 }
 
