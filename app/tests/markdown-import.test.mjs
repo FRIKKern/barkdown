@@ -514,6 +514,52 @@ test('a wiki link to a front matter alias points at the aliased note; a title eq
   assert.ok(!json.includes('[['), 'no link stays plain text: ' + json);
 });
 
+test('a Markdown file keeps all six heading levels under its locked title, including marked headings', () => {
+  const root = tempFolder('bd-md-headings-');
+  const source = '# Title\n\n# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### **Five**\n\n###### Six\n';
+  fs.writeFileSync(path.join(root, 'a.md'), source);
+  const plan = planImport([root]), note = plan.notes.find(n => n.kind === 'file');
+  const { blocks } = noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title });
+  assert.equal(blocks[0].locked, true);
+  assert.deepEqual(blocks.map(b => b.level), [1, 1, 2, 3, 4, 5, 6]);
+  assert.equal(toMarkdown(blocks), source);
+});
+
+test('a Markdown file keeps the first number of each numbered list, zero included, and exports it again', () => {
+  const root = tempFolder('bd-md-numbers-');
+  const source = '# Title\n\n5. Five\n6. Six\n\nThen\n\n0. Zero\n1. One\n\nThen\n\n1. First\n2. Second\n\nThen\n\n999999999. Last\n';
+  fs.writeFileSync(path.join(root, 'a.md'), source);
+  const plan = planImport([root]), note = plan.notes.find(n => n.kind === 'file');
+  const { blocks } = noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title });
+  assert.deepEqual(blocks.filter(b => b.type === 'list').map(b => b.start), [5, 0, undefined, 999999999]);
+  assert.equal(toMarkdown(blocks), source);
+});
+
+for (const [name, list, blocks] of [
+  ['a checkbox under a checkbox', '- [ ] A\n  - [x] B\n    - [ ] C\n- [x] D',
+    ['task', [false, 'A', ['task', [true, 'B', ['task', [false, 'C']]]]], [true, 'D']]],
+  ['checkboxes under a bullet', '- A\n  - [ ] B\n  - [x] C\n- D', ['bullet', [null, 'A', ['task', [false, 'B'], [true, 'C']]], [null, 'D']]],
+  ['a checkbox under a number', '3. A\n   - [x] B\n4. C', ['ordered', [null, 'A', ['task', [true, 'B']]], [null, 'C']]],
+  ['a bullet and a number under a checkbox', '- [x] A\n  - B\n  1. C', ['task', [true, 'A', ['bullet', [null, 'B']], ['ordered', [null, 'C']]]]],
+]) test('a Markdown file keeps ' + name + ' and exports it again', () => {
+  const root = tempFolder('bd-md-nested-tasks-'), source = '# Title\n\n' + list + '\n';
+  fs.writeFileSync(path.join(root, 'a.md'), source);
+  const plan = planImport([root]), note = plan.notes.find(n => n.kind === 'file');
+  const imported = noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title }).blocks;
+  // [kind, ...items], an item as [checked or null, words, ...its lists].
+  const words = item => (Array.isArray(item) ? item : item.content).map(part => part.value).join('');
+  const shape = block => [block.task ? 'task' : block.ordered ? 'ordered' : 'bullet',
+    ...block.items.map(item => [item.checked ?? null, words(item), ...(item.children || []).map(shape)])];
+  assert.deepEqual(imported.slice(1).map(shape), [blocks]);
+  assert.equal(toMarkdown(imported), source);
+});
+
+test('a checkbox beside a plain item keeps its box, and a wrapped line stays with its checkbox', () => {
+  const items = markdownToDoc('- a\n- [x] b\n  more\n- [ ] c').content;
+  assert.deepEqual(items.map(list => [list.type, list.content.map(item => [item.attrs?.checked ?? null, item.content[0].content.map(n => n.text).join('')])]),
+    [['bulletList', [[null, 'a']]], ['taskList', [[true, 'b more'], [false, 'c']]]]);
+});
+
 test('a heading indented by up to three spaces is the note title', () => {
   const { title, body } = titleAndBody('  # Plan\n\ntext', 'x.md');
   assert.equal(title, 'Plan');

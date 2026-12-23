@@ -3,6 +3,23 @@
 // Used by the agent (main process) and the document tab (renderer).
 const { allowedUrl } = require('./safe-url');
 
+// D-headings: limit the displayed level without changing the stored node.
+// A supplied zero is below H1, distinct from a missing level.
+function headingLevel(value, fallback = 2) {
+  const level = typeof value === 'string' && value.trim() ? Number(value) : value;
+  return Number.isFinite(level) ? Math.min(6, Math.max(1, Math.round(level))) : fallback;
+}
+
+// The numbers of an ordered list in Markdown, where a list marker has at most nine digits. A list that runs past that
+// repeats its first number, which a reader counts on from. One that starts past it, such as a typed order number,
+// cannot be a list: its items become paragraphs that keep their numbers (`plain`).
+const LAST_NUMBER = 999_999_999;
+const listStart = value => Number.isInteger(value) && value >= 0 ? value : 1;
+function listNumbers(start) {
+  const plain = start > LAST_NUMBER;
+  return { plain, between: plain ? '\n\n' : '\n', at: n => plain ? BigInt(start) + BigInt(n) : start + n > LAST_NUMBER ? start : start + n };
+}
+
 // A code fence, as markdownToDoc reads one: ``` at the start of the line. `~~~` and an indented ``` are prose here.
 // Anything that must agree with the converter on what is code (the Markdown importer) uses this test.
 const isFenceLine = line => /^```/.test(line);
@@ -71,19 +88,23 @@ function paragraph(text, legacy = false) {
 }
 
 // Lists, with nesting by indentation. Returns the list node and the index after it.
-const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+// GFM limits ordered markers to nine digits. Longer numbers are ordinary text.
+const LIST_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+const CHECKBOX = /^\[( |x|X)\]\s+(.*)$/;
+const listType = item => /\d/.test(item[2]) ? 'orderedList' : CHECKBOX.test(item[3]) ? 'taskList' : 'bulletList';
 function parseList(lines, start, legacy = false) {
   const first = LIST_ITEM.exec(lines[start]);
-  const indent = first[1].length, ordered = /\d/.test(first[2]);
-  const node = ordered ? { type: 'orderedList', attrs: { start: parseInt(first[2], 10) || 1 }, content: [] } : { type: 'bulletList', content: [] };
+  const indent = first[1].length, type = listType(first);
+  const node = { type, ...(type === 'orderedList' ? { attrs: { start: parseInt(first[2], 10) } } : {}), content: [] };
   let i = start;
   while (i < lines.length) {
     const m = LIST_ITEM.exec(lines[i]);
     if (!m || m[1].length < indent) break;
     if (m[1].length > indent) { const child = parseList(lines, i, legacy); const last = node.content.at(-1); if (last) last.content.push(child.node); else node.content.push({ type: 'listItem', content: [child.node] }); i = child.next; continue; }
-    if (/\d/.test(m[2]) !== ordered) break; // the other kind at the same indent starts a new list
-    const body = paragraph(m[3], legacy);
-    node.content.push({ type: 'listItem', content: [body] });
+    if (listType(m) !== type) break; // another kind at the same indent starts a new list
+    const box = type === 'taskList' ? CHECKBOX.exec(m[3]) : null;
+    const body = paragraph(box ? box[2] : m[3], legacy);
+    node.content.push(box ? { type: 'taskItem', attrs: { checked: box[1] !== ' ' }, content: [body] } : { type: 'listItem', content: [body] });
     i++;
     // An empty marker line may be followed by the item's first text.
     while (i < lines.length && lines[i].trim() && !LIST_ITEM.test(lines[i]) && /^\s{2,}/.test(lines[i]) && lines[i].search(/\S/) > indent) {
@@ -104,7 +125,7 @@ function markdownToDoc(markdown, options = {}) {
     let fenced = false;
     for (const line of lines) {
       if (isFenceLine(line)) { fenced = !fenced; continue; }
-      if (!fenced && /^\s+(?:[-*+]|\d+[.)])\s/.test(line)) throw new Error('Cannot convert indented or nested Markdown lists; use structured Paper editing.');
+      if (!fenced && LIST_ITEM.exec(line)?.[1]) throw new Error('Cannot convert indented or nested Markdown lists; use structured Paper editing.');
     }
   }
   const content = [];
@@ -140,26 +161,17 @@ function markdownToDoc(markdown, options = {}) {
       content.push({ type: 'blockquote', content: markdownToDoc(quoted.join('\n'), options).content });
       continue;
     }
-    if (/^\s*[-*+]\s+\[( |x|X)\]\s+/.test(line)) {
-      const items = [];
-      while (i < lines.length && /^\s*[-*+]\s+\[( |x|X)\]\s+/.test(lines[i])) {
-        const m = /^\s*[-*+]\s+\[( |x|X)\]\s+(.*)$/.exec(lines[i]);
-        items.push({ type: 'taskItem', attrs: { checked: m[1] !== ' ' }, content: [paragraph(m[2], legacy)] });
-        i++;
-      }
-      content.push({ type: 'taskList', content: items });
-      continue;
-    }
-    if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) {
+    if (LIST_ITEM.test(line)) {
       // A list: items at one indent, deeper lines become a child list of the item above (indentation of
-      // two or more spaces relative to the parent), an ordered list keeps its first number as `start`.
+      // two or more spaces relative to the parent), an ordered list keeps its first number as `start`, and an
+      // item that opens with [ ] or [x] is a checkbox at any depth.
       const { node, next } = parseList(lines, i, legacy);
       content.push(node); i = next;
       continue;
     }
     const buffer = [line];
     i++;
-    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|>|\s*[-*+]\s|\s*\d+[.)]\s)/.test(lines[i]) && !(isTableRow(lines[i]) && isTableSeparator(lines[i + 1] || ''))) { buffer.push(lines[i]); i++; }
+    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|>)/.test(lines[i]) && !LIST_ITEM.test(lines[i]) && !(isTableRow(lines[i]) && isTableSeparator(lines[i + 1] || ''))) { buffer.push(lines[i]); i++; }
     const inline = [];
     for (let lineIndex = 0; lineIndex < buffer.length; lineIndex++) {
       if (lineIndex) inline.push(/(?: {2,}|\\)$/.test(buffer[lineIndex - 1]) ? { type: 'hardBreak' } : { type: 'text', text: ' ' });
@@ -190,13 +202,16 @@ function inlineToMarkdown(nodes) {
 function blockToMarkdown(node, depth = 0) {
   const indent = '  '.repeat(depth);
   switch (node.type) {
-    case 'heading': return `${'#'.repeat(node.attrs?.level || 1)} ${inlineToMarkdown(node.content)}`;
+    case 'heading': return `${'#'.repeat(headingLevel(node.attrs?.level, 1))} ${inlineToMarkdown(node.content)}`;
     case 'paragraph': return inlineToMarkdown(node.content);
     case 'codeBlock': return '```' + (node.attrs?.language || '') + '\n' + (node.content || []).map(n => n.text || '').join('') + '\n```';
     case 'blockquote': return (node.content || []).map(n => blockToMarkdown(n, depth)).join('\n\n').split('\n').map(l => `> ${l}`).join('\n');
     case 'horizontalRule': return '---';
     case 'bulletList': return (node.content || []).map(item => `${indent}- ${listItemToMarkdown(item, depth)}`).join('\n');
-    case 'orderedList': return (node.content || []).map((item, n) => `${indent}${(node.attrs?.start || 1) + n}. ${listItemToMarkdown(item, depth)}`).join('\n');
+    case 'orderedList': {
+      const start = node.attrs?.start, numbers = listNumbers(Number.isInteger(start) ? start : 1);
+      return (node.content || []).map((item, n) => `${indent}${numbers.at(n)}. ${listItemToMarkdown(item, depth)}`).join(numbers.between);
+    }
     case 'taskList': return (node.content || []).map(item => `${indent}- [${item.attrs?.checked ? 'x' : ' '}] ${listItemToMarkdown(item, depth)}`).join('\n');
     case 'image': return `![${node.attrs?.alt || ''}](${node.attrs?.src || ''})`;
     case 'table': {
@@ -234,4 +249,4 @@ function docToText(doc) {
   return out.join('').replace(/\n{2,}/g, '\n').trim();
 }
 
-module.exports = { markdownToDoc, docToMarkdown, docToText, parseInline, isFenceLine, codeLines };
+module.exports = { markdownToDoc, docToMarkdown, docToText, parseInline, isFenceLine, codeLines, headingLevel, listStart, listNumbers };

@@ -99,7 +99,7 @@ async function importOne({ plan, note, journal, save, connection, create, upload
     }
     throw stop || unreachable(error);
   }
-  const { raw, blocks: _blocks, html, markdown, importAlreadyLanded = false, ...summary } = paper;
+  const { raw, blocks: _blocks, html, markdown, readingMarkdown, importAlreadyLanded = false, ...summary } = paper;
   delete entry.refused;
   Object.assign(entry, { noteId: paper.id, paperOwner: paper.paperOwner, title: paper.title, missing });
   save();
