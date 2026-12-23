@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const dom = new JSDOM('<!doctype html><body><div id="bw-toasts"></div><div id="bw-dialog" hidden></div></body>', { url: 'http://localhost', pretendToBeVisual: true });
 for (const name of ['window','document','HTMLElement','customElements','CustomEvent','Node','NodeFilter']) globalThis[name] = dom.window[name];
 globalThis.requestAnimationFrame = fn => setTimeout(fn, 0);
@@ -799,6 +801,63 @@ await test('a save refused by a conflict at quit marks its words with the librar
     assert.equal(result.kept, true);
     assert.deepEqual(marks.map(({ rev, refusedRev }) => ({ rev, refusedRev })), [{ rev: 1, refusedRev: 4 }]);
   } finally { m.close(); }
+});
+// A conflict whose server copy cannot be read: the other writer saves again meanwhile, or the library is away.
+const refusedSave = failures => {
+  let gets = 0; const kept = [], marks = [], saves = [];
+  transport = { get: async id => { if (gets++ && gets - 2 < failures) throw new Error('This Paper changed while it was opening.'); return { ...paper(id, gets > 1 ? 4 : 1), recoveryToken: 'owned-A' }; },
+    applyOps: async (...input) => { saves.push(input); const error = new Error('conflict'); error.status = 412; throw error; },
+    retain: async (_token, draft) => { kept.push(draft); return { key: 'a'.repeat(64) }; }, markUnsaved: async input => { marks.push(input); return true; } };
+  return { kept, marks, saves };
+};
+await test('a conflict read that fails once is read again, and the choice is shown', async () => {
+  const seen = refusedSave(1), m = mount(); await tick(); await tick();
+  try {
+    m.canvas().emit(); await tick(); await tick();
+    assert.ok(m.host.querySelector('#conflict [data-act="mine"]')); assert.equal(seen.kept.length, 0);
+  } finally { m.close(); }
+});
+await test('a conflict whose server copy cannot be read keeps the words at once and offers Retry, which reaches the choice', async () => {
+  const seen = refusedSave(2), m = mount(); await tick(); await tick();
+  try {
+    const canvas = m.canvas(); canvas.resendPendingOps = () => { canvas.emit(2); return true; };
+    canvas.emit(); await tick(); await tick(); await tick();
+    assert.equal(m.host.querySelector('#save-state').textContent, 'Not saved');
+    assert.equal(seen.kept.length, 1);
+    assert.deepEqual(seen.marks.map(({ rev, refusedRev }) => ({ rev, refusedRev })), [{ rev: 1, refusedRev: 2 }]);
+    assert.equal(m.host.querySelector('#conflict [data-kept]').hidden, false);
+    m.host.querySelector('#conflict [data-act="retry"]').click(); await tick(); await tick();
+    assert.equal(seen.saves.length, 2);
+    assert.ok(m.host.querySelector('#conflict [data-act="mine"]'), 'the conflict can now be settled');
+  } finally { m.close(); }
+});
+await test('someone else saving between my save and its echo leads to the conflict choice, and my words land', async () => {
+  const require = createRequire(import.meta.url), barkpark = require('../main/barkpark'), { wireMessage } = require('../shared/error-code');
+  const server = await startFakeBarkpark(); server.blockProof = true;
+  const block = (id, text) => ({ id, type: 'paragraph', text });
+  server.put('paper', 'A', { title: 'A', blocks: [block('mine', 'A'), block('theirs', 'B')] });
+  const config = { enabled: true, writes: true, server: server.url, token: server.token, workspace: server.workspace, project: server.project };
+  const connection = require('../main/paper-connection').createPaperConnection({ config: () => config });
+  const blocks = () => server.get('paper', 'A').blocks;
+  const until = async ready => { for (let i = 0; i < 400 && !ready(); i++) await tick(); assert.ok(ready(), String(ready)); };
+  let race = false, echoed = false;
+  transport = {
+    get: async (id, binding) => {
+      if (race) { race = false; server.put('paper', 'A', { title: 'A', blocks: [blocks()[0], block('theirs', 'Their words')] }); }
+      const read = await connection.read(binding, c => barkpark.getPaper(c, id)); echoed = read.value.rev === 3; return { ...read.value, binding: read.binding, recoveryToken: 'owned-A' };
+    },
+    applyOps: async (slug, ops, ifRev, binding) => { try { return await connection.save({ slug, ifRev, binding }, (c, view) => barkpark.applyOps(c, slug, ops, ifRev, view)); } catch (error) { throw new Error(wireMessage(error)); } },
+    retain: async () => ({ key: 'a'.repeat(64) }), markUnsaved: async () => true,
+  };
+  const m = mount();
+  try {
+    await until(() => m.canvas()?.blocks); await tick();
+    const type = (seq, text) => { m.canvas().pending = true; m.canvas().dispatchEvent(new CustomEvent('bp-canvas-ops', { detail: { seq, ops: [{ op: 'patch-block', id: 'mine', patch: { text } }] } })); };
+    race = true; type(1, 'First'); await until(() => echoed); await tick();
+    type(2, 'Second'); await until(() => m.host.querySelector('#conflict button'));
+    m.host.querySelector('#conflict [data-act="mine"]').click(); await until(() => blocks()[0].text === 'Second');
+    assert.deepEqual(blocks().map(b => b.text), ['Second', 'Their words']);
+  } finally { m.close(); await server.close(); }
 });
 await test('a save that failed without a conflict marks its words without a refusal', async () => {
   const marks = [];

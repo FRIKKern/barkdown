@@ -86,6 +86,11 @@ const blockOps = new Set(['append-block', 'insert-after', 'move-block', 'patch-b
 function batch(id, ops, ifRev, view) {
   const bpmlView = match(view, id, ifRev);
   if (view?.mode === 'blocks') {
+    // The proof is good, but for a newer revision: someone else saved since this edit's blocks were read. That is a
+    // conflict to settle, as when the server says so. As an unverified view, every Retry would be refused again.
+    if (!bpmlView && view.id === id && fingerprint(view.bpmlView) && Number.isSafeInteger(ifRev) && Number(view.rev) > ifRev) {
+      throw Object.assign(new Error('The Paper revision changed.'), { status: 412, revisionMismatch: true });
+    }
     if (!bpmlView) throw Object.assign(new Error('Barkdown could not verify the current Paper blocks. Your edits were not saved. Keep your draft and reload the Paper before retrying.'), { code: 'bpml_unavailable', status: 409 });
     if (!Array.isArray(ops) || !ops.length || ops.some(op => !blockOps.has(op?.op))) {
       throw Object.assign(new Error('This Paper view supports only block edits. Your changes were not saved.'), { code: 'paper_blocks_only', status: 409 });
