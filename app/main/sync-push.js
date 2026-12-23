@@ -41,7 +41,7 @@
 //   content leaves out fields Barkpark keeps outside the content (the title).
 const crypto = require('node:crypto');
 const { cloudSource, internals } = require('./sync-pull');
-const { paperWriter, PAPER, TAG } = require('./sync-paper');
+const { paperWriter, PAPER, TAG, fieldChanges } = require('./sync-paper');
 const { mediaClient, cloudUploadRoute, localPictures, pictureName } = require('./sync-media');
 const { requestJson, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, REFUSED_RETRY_MS, awaitsReview, reviewDetails, authored, EXACT_API } = internals;
 
@@ -348,6 +348,12 @@ async function pushOne(item, ctx) {
     const result = rebase(base, target, now.content);
     if (result.overlaps) return conflict('overlap', { overlaps: result.overlaps, local: { rev: localDoc._rev, content: local }, cloud: { rev: now.rev, deleted: false, content: now.content }, baseRev: entry.rev });
     base = now.content; target = result.content; ifRev = now.rev; rebased = true;
+    // Both sides get the merged note, so its tags are registered here before it is sent: a merge that must wait
+    // here waits whole, and the next edit has the same base.
+    if (isPaper && fieldChanges(local, target).length) {
+      try { await localRuntime.registerTags(target.tags, tag => cloud.getDocument(TAG, tag)); }
+      catch (error) { throw Object.assign(refusedWrite(error), { side: 'local' }); }
+    }
   }
   return { kind: 'busy' };
 }
@@ -413,7 +419,8 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     try { outcome = await pushOne(item, { cloud, profileId, bases, local }); } catch (error) {
       if (!error?.refusedWrite) throw error;
       outcome = { kind: 'refused', ...refusal(error) };
-      // A paper's blocks may have landed before the refusal: the pull waits on the cloud version as it is now.
+      item.refusedBy = error.side ?? 'cloud';
+      // The pull waits on the cloud version as it is now.
       if (error.status === 428) item.cloudRev = (await cloud.getDocument(type, docId))?._rev ?? null;
     }
     outcomes.push({ item, outcome });
@@ -434,7 +441,7 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
       state.held[key] = { ...before, type, docId, reason: 'write_refused', ...refused, ...more, localRev: doc?._rev ?? null, refusedAt: now(), ...reviewDetails(refused.status, side, doc, now) };
       tally.refused.push({ type, docId, ...refused });
     };
-    if (outcome.kind === 'refused') { recordRefused(outcome, 'cloud', item.localDoc, outcome.status === 428 ? { cloudRev: item.cloudRev } : {}); continue; }
+    if (outcome.kind === 'refused') { recordRefused(outcome, item.refusedBy, item.localDoc, outcome.status === 428 ? { cloudRev: item.cloudRev } : {}); continue; }
     if (outcome.kind === 'withdrawn') {
       // The cloud has its own document by that id: the pull brings it here on the next run.
       if (item.held.cloudRev && awaitsReview(item.held)) state.held[key] = { ...item.held, side: 'local', localRev: null, refusedAt: 0 };

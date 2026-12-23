@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 const { localTarget, stateName } = require('../main/sync-pull');
 const { cloudTarget } = require('../main/sync-push');
 const { syncOnce } = require('../main/sync-run');
-const { syncStatus, plainError } = require('../main/sync-conflicts');
+const { syncStatus, plainError, findConflict, resolveConflict } = require('../main/sync-conflicts');
 const { createStore } = require('../main/store');
 const migration = require('../main/migration-switch');
 
@@ -50,6 +50,8 @@ async function setup(t, approval) {
     async run(ms = MINUTE) { clock += ms; const result = await syncOnce({ store, profileId: PROFILE, cloud, local, now: () => clock }); assert.equal(result.status, 'synced', JSON.stringify(result.error)); return result; },
     state: () => JSON.parse(fs.readFileSync(store.filePath(stateName(PROFILE, cloud.scope)), 'utf8')),
     status: () => syncStatus({ store, profileId: PROFILE, scope: cloud.scope }),
+    conflict: () => findConflict({ store, profileId: PROFILE, scope: cloud.scope }, 'paper', 'trip'),
+    resolve: (key, choice) => resolveConflict({ store, profileId: PROFILE, cloud, local, key, choice, now: () => clock }),
   };
 }
 
@@ -192,7 +194,7 @@ test('new rules: two tags, one refused: the other tag and every other note sync;
   assert.deepEqual([env.state().held, env.status().unpublished], [{}, []]);
 });
 
-test('new rules: an edited note with a refused tag: its words reach the cloud, its tags wait, and later runs are quiet', async t => {
+test('new rules: an edited note with a refused tag: the edit waits whole, later runs are quiet, and it goes up with its tag', async t => {
   const env = await setup(t, true);
   env.cloudServer.put('tag', 'planning', { title: 'Planning' });
   env.cloudServer.put('paper', 'trip', paper('Road trip', ['planning'], 'Pack'));
@@ -200,7 +202,8 @@ test('new rules: an edited note with a refused tag: its words reach the cloud, i
   env.cloudServer.put('tag', 'drafts.travel', { title: 'Unreviewed' });
   edit(env.localServer, 'paper', 'trip', f => ({ ...f, tags: [weighted('travel'), ...f.tags], blocks: [para('p1', 'Pack the tent')] }));
   await env.run();
-  assert.deepEqual(words(env.cloudServer.get('paper', 'trip')), ['Pack the tent']);
+  assert.deepEqual(words(env.cloudServer.get('paper', 'trip')), ['Pack']);
+  assert.deepEqual(words(env.localServer.get('paper', 'trip')), ['Pack the tent'], 'the words are kept here');
   assert.deepEqual(env.status().unpublished.map(d => [d.docId, d.tags]), [['trip', ['travel']]]);
   const mark = env.cloudServer.requests.length;
   for (let i = 0; i < 3; i++) await env.run();
@@ -210,6 +213,7 @@ test('new rules: an edited note with a refused tag: its words reach the cloud, i
   env.cloudServer.remove('tag', 'drafts.travel');
   env.cloudServer.put('tag', 'travel', { title: 'Travel' });
   await env.run();
+  assert.deepEqual(words(env.cloudServer.get('paper', 'trip')), ['Pack the tent']);
   assert.deepEqual(env.cloudServer.get('paper', 'trip').tags.map(x => x.tag), ['travel', 'planning']);
   assert.deepEqual(env.state().held, {});
 });
@@ -248,7 +252,7 @@ test('new rules: this computer refuses a tag added to a synced cloud note: sync 
   env.localServer.put('note', 'later', { title: 'Later', blocks: [para('l1', 'Still syncing')] });
   await env.run();
   assert.ok(env.cloudServer.get('note', 'later'));
-  assert.deepEqual(words(env.localServer.get('paper', 'trip')), ['Pack the tent']);
+  assert.deepEqual(words(env.localServer.get('paper', 'trip')), ['Pack'], 'the edit waits whole');
   assert.equal(env.cloudServer.get('paper', 'trip')._rev, rev, 'the cloud copy is untouched');
   assert.deepEqual(env.status().unpublished.map(d => [d.docId, d.tags]), [['trip', ['travel']]]);
   const mark = env.localServer.requests.length;
@@ -257,6 +261,7 @@ test('new rules: this computer refuses a tag added to a synced cloud note: sync 
   env.localServer.remove('tag', 'drafts.travel');
   env.localServer.put('tag', 'travel', { title: 'Travel' });
   await env.run(HOUR);
+  assert.deepEqual(words(env.localServer.get('paper', 'trip')), ['Pack the tent']);
   assert.deepEqual(env.localServer.get('paper', 'trip').tags.map(x => x.tag), ['travel', 'planning']);
   assert.deepEqual(env.status().unpublished, []);
 });
@@ -300,4 +305,121 @@ test('the conflict card says in words that a tag needs a review', () => {
   const said = plainError(Object.assign(new Error('Barkpark answered 428'), { code: 'sync_http', status: 428, serverCode: 'publish_approval_required', tags: ['travel'] }));
   assert.equal(said.code, 'unpublished');
   assert.match(said.message, /“travel”.*review/);
+});
+
+// One author who writes on while the note waits for its tag: `from` is where they write, `to` is where the tag waits.
+for (const [name, from, to] of [['here', 'localServer', 'cloudServer'], ['in the cloud', 'cloudServer', 'localServer']]) {
+  const waiting = async t => {
+    const env = await setup(t, true);
+    env.cloudServer.put('tag', 'planning', { title: 'Planning' });
+    env.cloudServer.put('paper', 'trip', paper('Road trip', ['planning'], 'Pack'));
+    await env.run();
+    env[to].put('tag', 'drafts.travel', { title: 'Unreviewed' });
+    edit(env[from], 'paper', 'trip', f => ({ ...f, tags: [weighted('travel'), ...f.tags], blocks: [para('p1', 'Pack the tent')] }));
+    await env.run();
+    assert.deepEqual(env.status().unpublished.map(d => d.docId), ['trip']);
+    const publish = () => { env[to].remove('tag', 'drafts.travel'); env[to].put('tag', 'travel', { title: 'Travel' }); };
+    const arrived = async lines => {
+      await env.run(HOUR);
+      for (const server of [env.cloudServer, env.localServer]) {
+        assert.deepEqual(words(server.get('paper', 'trip')), lines);
+        assert.deepEqual(server.get('paper', 'trip').tags.map(x => x.tag), ['travel', 'planning']);
+      }
+      assert.deepEqual([env.state().held, env.status().conflicts], [{}, []]);
+    };
+    return { env, publish, arrived };
+  };
+  for (const [what, lines] of [['the same paragraph', ['Pack the tent and the stove']], ['a new paragraph', ['Pack the tent', 'Bring the stove']]]) {
+    test(`written ${name}, then ${what} while it waits: no conflict, and everything arrives with the tag`, async t => {
+      const { env, publish, arrived } = await waiting(t);
+      edit(env[from], 'paper', 'trip', f => ({ ...f, blocks: lines.map((line, i) => para('p' + (i + 1), line)) }));
+      await env.run();
+      assert.deepEqual(env.status().conflicts, []);
+      assert.deepEqual(env.status().unpublished.map(d => d.docId), ['trip'], 'still waiting for the tag');
+      publish();
+      await arrived(lines);
+    });
+    test(`written ${name}, the tag is published, then ${what}: no conflict, and everything arrives`, async t => {
+      const { env, publish, arrived } = await waiting(t);
+      publish();
+      edit(env[from], 'paper', 'trip', f => ({ ...f, blocks: lines.map((line, i) => para('p' + (i + 1), line)) }));
+      await arrived(lines);
+    });
+  }
+  test(`written ${name} and deleted there while it waits: it is deleted on the other side too, without a conflict`, async t => {
+    const { env } = await waiting(t);
+    env[from].remove('paper', 'trip');
+    await env.run(HOUR);
+    assert.deepEqual([env.status().conflicts, env[to].get('paper', 'trip')], [[], null]);
+  });
+}
+
+// Every way one note can be written while a tag on it waits: who writes, who adds the tag, on which side the draft
+// is, in which paragraph, how many edits, and whether sync runs between them. Each edit adds one word of its own.
+const WAITING = [];
+for (const draft of ['cloud', 'here']) for (const pace of ['together', 'apart']) {
+  for (const tagger of ['here', 'cloud']) for (const place of ['same', 'other']) {
+    const other = tagger === 'here' ? 'cloud' : 'here', second = place === 'same' ? 'p1' : 'p2';
+    // An edit is [side, paragraph]; the first one also adds the tag.
+    const alone = [[tagger, 'p1'], [tagger, second]];
+    if (place === 'same') WAITING.push({ draft, pace, edits: [alone[0]] });
+    WAITING.push({ draft, pace, edits: alone });
+    for (const twice of ['nobody', 'the tagger', 'the other', 'both']) {
+      const edits = [[tagger, 'p1'], [other, second]];
+      if (twice === 'the tagger' || twice === 'both') edits.push([tagger, 'p1']);
+      if (twice === 'the other' || twice === 'both') edits.push([other, second]);
+      WAITING.push({ draft, pace, edits, shared: place === 'same' });
+    }
+  }
+}
+const rowName = ({ draft, pace, edits }) => `draft ${draft}, ${pace}: ${edits.map(([side, block], i) => `${side} ${block}${i ? '' : ' +tag'}`).join(', ')}`;
+
+// Writes one row, publishes the tag, and settles a conflict with `choice`. Answers what went wrong, or null.
+async function writeWhileWaiting(t, approval, { draft, pace, edits, shared }, choice) {
+  const env = await setup(t, approval), at = side => (side === 'here' ? env.localServer : env.cloudServer), written = [];
+  const everywhere = () => JSON.stringify([env.cloudServer.get('paper', 'trip'), env.localServer.get('paper', 'trip')]);
+  const key = JSON.stringify(['paper', 'trip']), shownThenGone = new Set();
+  const settle = async () => {
+    if (!env.status().conflicts.length) return;
+    const before = everywhere(), card = JSON.stringify(env.conflict());
+    try { await env.resolve(key, choice); } catch { /* refused while the tag waits, or the note moved: the card stays */ }
+    const after = everywhere();
+    for (const word of written) if (before.includes(word) && !after.includes(word)) { if (!card.includes(word)) throw new Error(`"${choice}" removed ${word}, which the card did not show`); shownThenGone.add(word); }
+  };
+  const check = when => {
+    const gone = written.filter(word => !shownThenGone.has(word) && !everywhere().includes(word));
+    if (gone.length) throw new Error(`${when}: ${gone} lost`);
+    if (!shared && env.status().conflicts.length) throw new Error(`${when}: a conflict, though nobody else wrote in that paragraph (${env.status().conflicts.map(c => `${c.type} ${c.docId} ${c.reason}`)})`);
+  };
+  try {
+    env.cloudServer.put('tag', 'planning', { title: 'Planning' });
+    env.cloudServer.put('paper', 'trip', paper('Road trip', ['planning'], 'Pack', 'Drive', 'Swim'));
+    await env.run();
+    at(draft).put('tag', 'drafts.travel', { title: 'travel' });
+    for (const [i, [side, block]] of edits.entries()) {
+      const word = `${side}${i}`; written.push(word);
+      edit(at(side), 'paper', 'trip', f => ({ ...f, tags: i ? f.tags : [weighted('travel'), ...f.tags], blocks: f.blocks.map(b => (b.id === block ? para(b.id, `${b.content[0].value} ${word}`) : b)) }));
+      if (pace === 'apart') { await env.run(); check(`after edit ${i + 1}`); }
+    }
+    await env.run(); await env.run();
+    check('waiting');
+    await settle(); check('a choice while it waits');
+    if (!at(draft).get('tag', 'travel')) { at(draft).remove('tag', 'drafts.travel'); at(draft).put('tag', 'travel', { title: 'travel' }); }
+    for (let i = 0; i < 4; i++) { await env.run(HOUR); check('published'); await settle(); }
+    const [cloud, here] = [env.cloudServer, env.localServer].map(server => server.get('paper', 'trip'));
+    if (String(words(here)) !== String(words(cloud))) throw new Error(`different words: here ${words(here)}, cloud ${words(cloud)}`);
+    if (env.status().conflicts.length || Object.keys(env.state().held).length) throw new Error('left: ' + JSON.stringify([env.status().conflicts.map(c => [c.type, c.docId, c.reason]), Object.values(env.state().held).map(h => [h.docId, h.reason, h.serverCode])]));
+    for (const word of written) if (!shownThenGone.has(word)) assert.ok(words(cloud).join(' ').includes(word), `${word} arrived`);
+    if (!shownThenGone.size) assert.ok(cloud.tags.some(x => x.tag === 'travel') && here.tags.some(x => x.tag === 'travel'), 'the tag arrived');
+    return null;
+  } catch (error) { return error.message.split('\n')[0]; }
+}
+
+for (const [rules, approval] of RULES) test(`${rules} rules: a note written while its tag waits: no conflict with one's own words, and no choice removes words the card does not show (${WAITING.length} ways)`, async t => {
+  const wrong = [];
+  for (const row of WAITING) for (const choice of row.shared ? ['mine', 'theirs'] : ['mine']) {
+    const said = await writeWhileWaiting(t, approval, row, choice);
+    if (said) wrong.push(`${rowName(row)}${row.shared ? ` (${choice})` : ''}: ${said}`);
+  }
+  assert.deepEqual(wrong, []);
 });

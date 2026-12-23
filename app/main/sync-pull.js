@@ -178,6 +178,7 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
       const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]);
     },
     async remove(type, id) { await mutate([{ delete: { id } }]); },
+    registerTags: (tags, tagSource) => papers().registerTags(tags, tagSource),
     // This library's pictures, read and added by sync-media.js through the flat v1 upload, so they keep
     // flat /media/files/ addresses as the editor's own do. Required here, not at the top: it requires this module.
     media: (({ mediaClient, localUploadRoute }) => mediaClient({ server: scope.server, token, uploadRoute: localUploadRoute(scope), ...(options.maxMediaBytes ? { maxBytes: options.maxMediaBytes } : {}) }, fetchImpl, owned))(require('./sync-media')),
@@ -378,7 +379,7 @@ async function applyChange(change, state, cloud, local, tally, bases, now) {
   try { await local.write(remote, { tagSource: id => cloud.getDocument(TAG, id), expectedRev: localDoc?._rev ?? null }); } catch (error) {
     if (error.paperViewConflict) return hold('paper_view_changed', { cloudRev: remote._rev });
     if (!isRefusedWrite(error)) throw error;
-    // Blocks may have landed before the refusal: the push compares with the copy as it is now.
+    // The push leaves this copy alone until it is edited.
     const localRev = error.status === 428 ? { localRev: (await local.getDocument(change.type, change.doc_id))?._rev ?? null } : {};
     return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error), ...localRev, ...reviewDetails(error.status, 'local', remote, now) });
   }

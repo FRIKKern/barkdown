@@ -165,6 +165,8 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       const headers = idempotencyKey ? { 'idempotency-key': idempotencyKey } : {};
       let row = current;
       try {
+        // Before the blocks: an edit whose tags must wait is kept whole, so the next one has the same base.
+        if (fields.length) await registerTags(to.tags, tagSource);
         if (ops.length) {
           if (view?.mode === 'blocks' && !paperView.match(view, id, current.rev)) viewConflict();
           const body = { ...paperView.batch(id, ops, current.rev, view), dataset: scope.dataset };
@@ -182,7 +184,6 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
               !equal(row.blocks, to.blocks) || fields.some(k => !equal(row[k], from[k]) && !equal(row[k], to[k]))) viewConflict();
         }
 
-        await registerTags(to.tags, tagSource);
         const set = {}, unset = [];
         for (const field of fields) (to[field] === undefined ? unset.push(field) : (set[field] = to[field]));
         const patch = { id, ifRevisionID: row._rev, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) };
