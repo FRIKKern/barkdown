@@ -135,7 +135,7 @@ function planImport(selection, limits = LIMITS) {
   if (!Array.isArray(selection) || !selection.length || selection.some(p => typeof p !== 'string' || !path.isAbsolute(p))) throw new TypeError('Choose Markdown files or a folder to import.');
   const notes = [], skipped = [], images = [];
   let entries = 0, ignored = 0;
-  const skip = (file, reason) => skipped.push({ path: file, reason });
+  const skip = (file, reason) => { skipped.push({ path: file, reason }); }; // no note, so nothing is returned
   const addFile = (file, root, parentKey, display) => {
     let stat, front;
     try { stat = fs.statSync(file); } catch { return skip(display, 'unreadable'); }
