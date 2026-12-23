@@ -1,11 +1,11 @@
 {
   "version": 1,
   "purpose": "Synthetic preparation only; no Paper writes, save/reload, migration, retry or rollback was executed.",
-  "sourceCommit": "4ccc1562583b2d5f8780ced42b06d6a7e41d6634",
+  "sourceCommit": "5a825d778f41051850f459b28c229dca34937870",
   "inputs": {
     "docs/migration/corpus.mjs": "835d4651e77028af0945f6907261bb3e1dbaa4d92a0461edbd60ad3b000a0ae8",
     "docs/migration/audit.mjs": "4fb0ac6fedb30be5ef3741b1a6cc95265e6cbe29932db776be61e28aec1586fb",
-    "app/shared/portabledoc.js": "231b7639fa67b363ed9797ebd287e98bc2c5e96f299959200c8918af84416ac6"
+    "app/shared/portabledoc.js": "5e1570572c0d606d55cae1af37e88ab1b77dff63f99d3bc8c905ccaae790ebda"
   },
   "summary": {
     "representation-preserved": 23,
