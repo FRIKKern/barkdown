@@ -218,6 +218,26 @@ function blocksToMarkdown(blocks) {
   }).filter(Boolean).join('\n\n');
 }
 
+// Can an assistant rewrite this block as Markdown without losing any of it? Only when Markdown has the block's type and
+// its Markdown shows every word in it. A picture, a callout or a toggle has no Markdown here; a formula inside a
+// paragraph, or who a quote is by, is missing from what blocksToMarkdown gives.
+const MARKDOWN_BLOCKS = new Set(['heading', 'paragraph', 'list', 'blockquote', 'code', 'divider', 'table']);
+const WORD_KEYS = ['text', 'value', 'code', 'content', 'children', 'items', 'head', 'rows', 'cells', 'name', 'label', 'title', 'caption', 'fallback', 'note', 'tex', 'attribution', 'cite'];
+function markdownHolds(block, types = MARKDOWN_BLOCKS) {
+  if (!block || !types.has(block.type)) return false;
+  const bare = text => text.replace(/[\s\\|*`~]/g, '');
+  let shown;
+  try { shown = bare(blocksToMarkdown([block]) + '\n' + pdInlineToText(inlineOf(block))); } catch { return false; }
+  const all = value => {
+    if (typeof value === 'string' || typeof value === 'number') return shown.includes(bare(String(value)));
+    if (Array.isArray(value)) return value.every(all);
+    // A link to a page is written as [[its target]], also when the note shows other words for it.
+    if (!value || typeof value !== 'object' || value.type === 'wikilink') return true;
+    return WORD_KEYS.every(key => value[key] == null || all(value[key]));
+  };
+  return all(block);
+}
+
 function blocksToText(blocks) {
   const values = [];
   const walk = value => {
@@ -269,4 +289,4 @@ function htmlToBlocks(html) {
   return markdownToBlocks(lines.join('\n\n'));
 }
 
-module.exports = { pmDocToBlocks, markdownToBlocks, blocksToMarkdown, blocksToText, pdInlineToText, pdInlineToMarkdown, appendOps, replaceBlockOps, replaceAllOps, htmlToBlocks };
+module.exports = { pmDocToBlocks, markdownToBlocks, blocksToMarkdown, markdownHolds, blocksToText, pdInlineToText, pdInlineToMarkdown, appendOps, replaceBlockOps, replaceAllOps, htmlToBlocks };

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const barkpark = require('./barkpark');
 const { markdownToDoc } = require('../shared/markdown');
-const { markdownToBlocks } = require('../shared/portabledoc');
+const { markdownToBlocks, markdownHolds } = require('../shared/portabledoc');
 const { replaceBlockOps } = require('./paper-block-ops');
 const { confirmed } = require('./paper-view');
 
@@ -60,6 +60,21 @@ function guard(actual, expected) {
   if (expected == null) throw refused('Read the document before editing it.');
   if (actual !== expected) throw refused('Document changed since it was read. Read it again before editing.');
 }
+// Paragraphs with a look of their own. One new paragraph in place of one of them keeps that look.
+const STYLED = new Set(['eyebrow', 'ingress', 'pullquote']);
+// The assistant reads a note as Markdown. A block Markdown cannot hold (a picture, a callout, a toggle) is not in what it
+// writes back, so an edit over that block would delete it and still be reported as saved. Refused before anything is sent.
+function keepUnwritten(input, blocks, added) {
+  const over = input.mode === 'replace' ? require('./paper-edit-ops').editableBody(blocks) : input.mode === 'replace_block' ? [blocks[input.blockIndex]] : [];
+  const restyled = input.mode === 'replace_block' && added.length === 1 && added[0].type === 'paragraph' && markdownHolds(over[0], STYLED);
+  if (restyled) return [{ ...added[0], type: over[0].type }];
+  const lost = over.filter(block => !markdownHolds(block)).map(block => `[${blocks.indexOf(block)}] ${block?.type || 'unknown'}`);
+  if (!lost.length) return added;
+  const named = lost.slice(0, 12).join(', ') + (lost.length > 12 ? ` and ${lost.length - 12} more` : '');
+  throw refused(`Nothing was changed. This edit would delete content that Markdown cannot hold: ${named}. `
+    + 'Leave those blocks in place: edit the text blocks around them one at a time with replace_block, or add text with append. '
+    + 'To change cells in a table, use edit_table. To change or remove those blocks themselves, ask the person to do it in the note.');
+}
 async function apply(input, config, persist) {
   const { id, baseRev } = input;
   config = config && structuredClone(config);
@@ -72,14 +87,13 @@ async function apply(input, config, persist) {
     const blocks = before.blocks;
     if (!Array.isArray(blocks)) throw refused('This paper has no editable blocks.');
     validate(input, blocks);
-    const added = unsent(() => markdownToBlocks(input.markdown)).map(block => ({ ...block, id: 'agent-' + crypto.randomUUID() }));
+    const written = unsent(() => markdownToBlocks(input.markdown)).map(block => ({ ...block, id: 'agent-' + crypto.randomUUID() }));
+    if (input.mode === 'replace_block' && blocks[input.blockIndex].locked) throw refused('This block is locked. Agent body edits preserve the title and locked slots.');
+    const added = keepUnwritten(input, blocks, written);
     let ops;
     if (input.mode === 'append') ops = added.map(block => ({ op: 'append-block', block }));
     else if (input.mode === 'replace') ops = require('./paper-edit-ops').replaceBody(blocks, added);
-    else {
-      if (blocks[input.blockIndex].locked) throw refused('This block is locked. Agent body edits preserve the title and locked slots.');
-      ops = replaceBlockOps(blocks[input.blockIndex].id, added);
-    }
+    else ops = replaceBlockOps(blocks[input.blockIndex].id, added);
     // The guard read above builds ops. It cannot replace the view that the
     // assistant saw when it chose the edit, even at an identical revision.
     const result = await api.apply(slug, ops, baseRev, input.view);
