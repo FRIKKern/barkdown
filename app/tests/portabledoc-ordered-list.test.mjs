@@ -44,8 +44,17 @@ test('invalid structured starts cannot silently change numbering', () => {
     const doc = markdownToDoc('1. a');
     doc.content[0].attrs.start = start;
     assert.throws(() => pmDocToBlocks(doc), /invalid ordered list start/);
-    assert.throws(() => blocksToMarkdown([{ type: 'list', ordered: true, start, items: ['a'] }]), /invalid ordered list start/);
   }
+});
+
+test('a note already holding an odd start is still readable as Markdown', () => {
+  // The editor stores these: pasted <ol start="-3">, or a typed number of ten digits or more.
+  for (const start of [-3, 0.5, '5', NaN]) assert.equal(blocksToMarkdown([{ type: 'list', ordered: true, start, items: ['a', 'b'] }]), '1. a\n2. b', String(start));
+  const orders = '2026000123. a\n\n2026000124. b';
+  assert.equal(blocksToMarkdown([{ type: 'list', ordered: true, start: 2026000123, items: ['a', 'b'] }]), orders);
+  assert.deepEqual(markdownToBlocks(orders).map(b => b.content[0].value), ['2026000123. a', '2026000124. b'], 'both numbers are read back');
+  const doc = markdownToDoc('1. a\n2. b'); doc.content[0].attrs.start = 2026000123;
+  assert.equal(docToMarkdown(doc), orders + '\n');
 });
 
 test('a pasted ordered list with a NaN start exports from one', () => {

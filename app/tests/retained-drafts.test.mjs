@@ -27,6 +27,18 @@ test('reader treats retained markup as text and copies only a verified owned key
   assert.deepEqual(f.copied, [{ key: 'one', format: 'record' }]);
   dialog.querySelector('[data-close]').click(); assert.equal(document.querySelector('dialog'), null);
 });
+test('unsaved words are shown and can be copied when a list in them starts at an odd number', async () => {
+  for (const start of [-3, '5', 2026000123]) {
+    const f = setup(async key => { const value = record(key); value.content.draft.snapshot = { mode: 'rich', blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Unsaved words' }] },
+      { type: 'list', ordered: true, start, items: [[{ type: 'text', value: 'in a list' }]] }] }; return value; });
+    await openRetainedDrafts(f);
+    const dialog = document.querySelector('dialog');
+    assert.match(dialog.querySelector('.bw-retained-text').value, /^Unsaved words\n\n\d+\. in a list$/, String(start));
+    assert.equal(dialog.querySelector('[data-copy]').disabled, false);
+    assert.equal(dialog.querySelector('[data-record]').disabled, false);
+    dialog.querySelector('[data-close]').click();
+  }
+});
 test('late first read cannot replace a newer selection or a closed reader', async () => {
   const first = deferred(), f = setup(key => key === 'one' ? first.promise : Promise.resolve(record(key)));
   const opened = openRetainedDrafts(f); await tick();

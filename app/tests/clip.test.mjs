@@ -102,6 +102,15 @@ test('a clipped list whose start Markdown cannot write stays a list, from 1', ()
   }
 });
 
+test('a clip leaves out the page title at any heading level, and keeps every item of a list at the last number', () => {
+  for (let level = 1; level <= 6; level++) {
+    const { markdown } = clipPage({ html: `<title>Badgers at dusk</title><main><h${level}>Badgers at dusk</h${level}><p>They leave the sett.</p></main>`, url: 'https://example.com/', now, parse });
+    assert.ok(!markdown.includes('# Badgers'), `h${level}: ${markdown}`);
+  }
+  const { markdown } = clipPage({ html: '<title>T</title><main><p>Intro</p><ol start="999999999"><li>first</li><li>second</li><li>third</li></ol></main>', url: 'https://example.com/', now, parse });
+  assert.deepEqual(markdownToBlocks(markdown).filter(b => b.type === 'list').map(b => [b.start, b.items.length]), [[999999999, 3]], markdown);
+});
+
 test('a page cannot assemble a javascript:, data: or file: link from separate pieces', () => {
   const cases = {
     span: '<p>[click me]<span>(javascript:alert(1))</span></p>',
