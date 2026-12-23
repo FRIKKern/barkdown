@@ -48,7 +48,8 @@ function codeLines(markdown) {
 // `legacy` keeps a legacy note's barkdown://doc/<id> links too (see markdownToDoc).
 function parseInline(text, legacy = false) {
   const nodes = [];
-  const pattern = /(\*\*([^*]+)\*\*|__([^_]+)__|`([^`]+)`|(!?)\[([^\]]+)\]\(((?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))+)\)|\*([^*\n]+)\*|_([^_\n]+)_|~~([^~]+)~~)/g;
+  // As in CommonMark, `*` before a space and `_` inside a word are ordinary characters: 2 * 3 * 4, MAX_FILE_SIZE.
+  const pattern = /(\*\*([^*]+)\*\*|(?<![\p{L}\p{N}_])__(?=\S)([^_]+)__(?!\.?[\p{L}\p{N}_])|`([^`]+)`|(!?)\[([^\]]+)\]\(((?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))+)\)|\*(?=\S)([^*\n]+)\*|(?<![\p{L}\p{N}_])_(?=\S)([^_\n]+)_(?![\p{L}\p{N}_])|~~([^~]+)~~)/gu;
   let last = 0;
   let match;
   while ((match = pattern.exec(text))) {
@@ -121,13 +122,6 @@ function parseList(lines, start, legacy = false) {
 function markdownToDoc(markdown, options = {}) {
   const legacy = !options.strictPortable && !options.paperLinks;
   const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
-  if (options.strictPortable) {
-    let fenced = false;
-    for (const line of lines) {
-      if (isFenceLine(line)) { fenced = !fenced; continue; }
-      if (!fenced && LIST_ITEM.exec(line)?.[1]) throw new Error('Cannot convert indented or nested Markdown lists; use structured Paper editing.');
-    }
-  }
   const content = [];
   let i = 0;
   while (i < lines.length) {
@@ -162,6 +156,8 @@ function markdownToDoc(markdown, options = {}) {
       continue;
     }
     if (LIST_ITEM.test(line)) {
+      // An indented item with no item above it, such as one after a blank line, would lose its level.
+      if (options.strictPortable && /^\s/.test(line)) throw new Error('Cannot convert an indented list item that is not right under its parent. Leave no blank line inside a nested list.');
       // A list: items at one indent, deeper lines become a child list of the item above (indentation of
       // two or more spaces relative to the parent), an ordered list keeps its first number as `start`, and an
       // item that opens with [ ] or [x] is a checkbox at any depth.
@@ -176,7 +172,8 @@ function markdownToDoc(markdown, options = {}) {
     for (let lineIndex = 0; lineIndex < buffer.length; lineIndex++) {
       if (lineIndex) inline.push(/(?: {2,}|\\)$/.test(buffer[lineIndex - 1]) ? { type: 'hardBreak' } : { type: 'text', text: ' ' });
       const value = lineIndex < buffer.length - 1 ? buffer[lineIndex].replace(/(?: {2,}|\\)$/, '') : buffer[lineIndex];
-      inline.push(...parseInline(value, legacy));
+      // An escaped point after a number that opens a line, as in 17\. mai, keeps the line from being a list.
+      inline.push(...parseInline(value.replace(/^(\s*\d{1,9})\\(?=[.)]\s)/, '$1'), legacy));
     }
     content.push(inline.length ? { type: 'paragraph', content: inline } : { type: 'paragraph' });
   }

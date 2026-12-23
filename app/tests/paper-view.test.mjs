@@ -291,6 +291,18 @@ test('a mismatched native revision stops locally without a server warning', asyn
   assert.deepEqual(f.notices, []);
 });
 
+test('a save with a proof that is newer than its revision is a conflict, not an unverified view', async t => {
+  const f = fixture(t);
+  Object.assign(f.state, { status: 422, native: [], rev: 3 });
+  const paper = await f.read();
+  await assert.rejects(f.save(paper.binding, 2), { code: 'precondition_failed', message: /revision changed.*not saved/i });
+  assert.deepEqual(f.posts, []);
+  // The next read is the one the person reviews, and it can be saved on.
+  const now = await f.read('note', paper.binding);
+  await f.save(paper.binding, now.rev);
+  assert.equal(f.posts.length, 1);
+});
+
 test('an agent guard read cannot silently replace the view behind its edit', async t => {
   const f = fixture(t);
   const first = await barkpark.getPaper(f.config, 'note');

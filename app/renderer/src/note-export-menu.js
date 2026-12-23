@@ -7,14 +7,20 @@ const api = window.barkdown;
 const ITEMS = [['markdown', 'file-text', 'Export as Markdown…'], ['html', 'file-code', 'Export as HTML…'], ['pdf', 'save', 'Export as PDF…'], null, ['copy', 'files', 'Copy as Markdown']];
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+// What the file or the copy holds only as plain text, and what it does not hold in full:
+// ' · 3 blocks became plain text: 2 stat, 1 sheet · 1 part could not be written in full: 1 valueref'.
+export function reducedReport(reduced = []) {
+  const say = (list, word, what) => list.length ? ` · ${plural(list.reduce((sum, { count }) => sum + count, 0), word)} ${what}: ${list.map(({ type, count }) => `${count} ${type}`).join(', ')}` : '';
+  return say(reduced.filter(item => !item.missing), 'block', 'became plain text') + say(reduced.filter(item => item.missing), 'part', 'could not be written in full');
+}
 export function exportReport(result) {
   if (!result) return null;
-  if (result.copied) return 'Copied as Markdown';
+  if (result.copied) return 'Copied as Markdown' + reducedReport(result.reduced);
   let text = 'Exported to ' + basename(result.filePath);
   if (result.folder) text += ` · ${plural(result.images, 'picture')} in ${result.folder}`;
   else if (result.images && result.format !== 'markdown') text += ` · ${plural(result.images, 'picture')} embedded`;
   if (result.missing) text += ` · ${plural(result.missing, 'picture')} could not be fetched${result.format === 'pdf' ? ' and show as a caption' : ' and stay links'}`;
-  return text;
+  return text + reducedReport(result.reduced);
 }
 
 // note(): { id, binding, paperOwner } or a string reason it cannot be exported now.

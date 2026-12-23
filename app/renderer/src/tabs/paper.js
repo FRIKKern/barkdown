@@ -360,15 +360,16 @@ export function mountPaper(tab, host, ctx) {
       if (current()) ctx.documentChanged({ id: 'bp:' + id, title: paper.title });
     } catch (error) {
       if (!current()) return;
-      const code = errorCode(error);
-      if (code === 'precondition_failed' || error.status === 412) {
-        let server = null;
-        try { server = await api.barkpark.get(id, paper?.binding, tab.paperOwner || null); } catch {}
-        if (!current()) return;
+      const code = errorCode(error), refused = code === 'precondition_failed' || error.status === 412;
+      let server = null;
+      // The other writer may save again while this is read, so it is read twice. Without a server copy: Retry, below.
+      for (let reads = 0; refused && !server && reads < 2 && current(); reads++) try { server = await api.barkpark.get(id, paper?.binding, tab.paperOwner || null); } catch {}
+      if (!current()) return;
+      if (server) {
         // The refusal proves these words are not on the note, which is already past rev (main/paper-unsaved.js).
         pendingRetry = { ops, seq, refusedRev: Math.max(Number(server?.rev) || 0, rev + 1) };
         setSaveState('Conflict', 'error');
-        if (server) showConflict(server); else toast('Conflict, and the server copy could not be fetched.', 'error');
+        showConflict(server);
       } else if (code === 'writes_disabled') {
         setSaveState('Read-only', 'error');
         toast(errorMessage(error), 'error');
@@ -377,10 +378,10 @@ export function mountPaper(tab, host, ctx) {
         setSaveState('Not saved', 'error');
         // No answer, or the server failed: the library is away. It restarts by itself and this save is sent again then.
         const away = !code && /^5\d\d\b|fetch failed|ECONNREFUSED|ECONNRESET|socket hang up|timed out|timeout|is not running|stopped answering/i.test(errorMessage(error));
-        pendingRetry = { ops, seq, connectionChanged: code === 'paper_connection_changed', away };
+        pendingRetry = { ops, seq, connectionChanged: code === 'paper_connection_changed', away, ...(refused ? { refusedRev: rev + 1 } : {}) };
         // The words are made durable now, not at quit: a retained draft outlives this window.
         const failedRev = rev;
-        retainRecovery().then(receipt => { if (!receipt?.key || !current()) return; unsavedMarked = true; markedHere = true; return api.paperDrafts.markUnsaved?.({ id, paperOwner: tab.paperOwner || null, key: receipt.key, rev: failedRev }); })
+        retainRecovery().then(receipt => { if (!receipt?.key || !current()) return; unsavedMarked = true; markedHere = true; return api.paperDrafts.markUnsaved?.({ id, paperOwner: tab.paperOwner || null, key: receipt.key, rev: failedRev, ...(refused ? { refusedRev: failedRev + 1 } : {}) }); })
           .then(() => { const kept = q('#conflict [data-kept]'); if (kept) kept.hidden = false; }).catch(() => {});
         // Tell the canvas the batch was refused, or every later edit stays queued behind it. It keeps the author's
         // state and, on the next edit, diffs against the last saved blocks, so the refused change rides along —

@@ -38,6 +38,22 @@ function pdInlineToText(nodes) {
   }).join('');
 }
 
+// A link to a note shows its alias, else its own words, else the note's name. Written [[name]], or [[name|words]] when
+// the words are others.
+const wikilinkWords = node => String(node.alias || pdInlineToText(node.children) || node.target || '');
+function wikilinkMarkdown(node) {
+  const words = wikilinkWords(node), target = String(node.target || '');
+  return '[[' + (target && words !== target ? target + '|' + words : words) + ']]';
+}
+// The text of a code block, in the order Barkpark's reader looks for it.
+function codeWords(block) {
+  const words = value => ['string', 'number'].includes(typeof value) ? String(value) : Array.isArray(value) ? value.map(words).join('') : value && typeof value === 'object' ? words(value.value ?? value.text ?? value.children) : '';
+  for (const key of ['value', 'code', 'content', 'text']) { const text = words(block[key]); if (text) return text; }
+  return '';
+}
+
+// Text that opens a line with a number and a point ("17. mai") would read as a list, so the point is escaped.
+const textLines = markdown => markdown.replace(/^([^\S\n]*\d{1,9})(?=[.)]\s)/gm, '$1\\');
 function pdInlineToMarkdown(nodes) {
   return (nodes || []).map(n => {
     if (!n || typeof n !== 'object') return String(n ?? '');
@@ -49,7 +65,7 @@ function pdInlineToMarkdown(nodes) {
       case 'strikethrough': return '~~' + pdInlineToMarkdown(n.children) + '~~';
       case 'underline': return pdInlineToMarkdown(n.children);
       case 'link': return '[' + pdInlineToMarkdown(n.children) + '](' + (n.href || '') + ')';
-      case 'wikilink': return '[[' + (n.alias || n.target || '') + ']]';
+      case 'wikilink': return wikilinkMarkdown(n);
       case 'tag': return '#' + (n.name || '');
       default: return n.children ? pdInlineToMarkdown(n.children) : (n.value || n.fallback || '');
     }
@@ -142,7 +158,11 @@ function pmDocToBlocks(doc) {
   return blocks;
 }
 
-function markdownToBlocks(markdown) { return pmDocToBlocks(markdownToDoc(markdown, { strictPortable: true })); }
+// A Markdown quote of several paragraphs is one Paper quote with a blank line between them, so its links and marks stay.
+// Only for Markdown: the library switch (pmDocToBlocks) refuses such a legacy quote.
+const oneQuote = node => node.type === 'blockquote' && node.content?.length > 1 && node.content.every(part => part.type === 'paragraph')
+  ? { ...node, content: [{ type: 'paragraph', content: node.content.flatMap((part, i) => [...(i ? [{ type: 'hardBreak' }, { type: 'hardBreak' }] : []), ...(part.content || [])]) }] } : node;
+function markdownToBlocks(markdown) { return pmDocToBlocks({ type: 'doc', content: markdownToDoc(markdown, { strictPortable: true }).content.map(oneQuote) }); }
 
 // Markdown export is offered only when parsing it back preserves each table cell.
 // Normalize carrier/string and adjacent text segmentation, not content or marks.
@@ -168,28 +188,50 @@ function tableCellSignature(cell) {
   return { align: cell?.align || 'left', runs };
 }
 
+const itemInline = item => Array.isArray(item) ? item : typeof item === 'string' ? [{ type: 'text', value: item }] : inlineOf(item || {});
+// A list with lists in it is written only when it reads back as the same list: every level, number, tick and word. A
+// paragraph under an item, two lists of one kind in a row, or words that read as markup are refused, and the reader of
+// the note then gets its blocks instead (main/barkpark.js markdownView).
+function nestedListToMarkdown(block) {
+  const refuse = () => { throw new Error('Markdown export cannot preserve this nested list; use structured export.'); };
+  const write = (list, pad) => {
+    if (list?.type !== 'list') refuse();
+    const numbers = listNumbers(list.ordered ? listStart(list.start) : 1);
+    return (list.items || []).map((item, n) => {
+      const marker = list.ordered ? `${numbers.at(n)}. ` : '- ', box = list.task ? (item?.checked === true ? '[x] ' : '[ ] ') : '';
+      return [pad + marker + box + pdInlineToMarkdown(itemInline(item)), ...(item?.children || []).map(child => write(child, pad + ' '.repeat(marker.length)))].join('\n');
+    }).join('\n');
+  };
+  // As much as a flat list keeps: the words, their Markdown, and a page link as [[its target]].
+  const words = nodes => nodes.map(n => n?.type === 'wikilink' ? pdInlineToMarkdown([n]) : n?.children ? words(n.children) : pdInlineToText([n])).join('');
+  const shape = list => [Boolean(list.ordered), list.ordered ? listStart(list.start) : 1, Boolean(list.task), (list.items || []).map(item =>
+    [words(itemInline(item)).trim(), pdInlineToMarkdown(itemInline(item)).trim(), Boolean(list.task) && item?.checked === true, (item?.children || []).map(shape)])];
+  const markdown = write(block, '');
+  let read; try { read = markdownToBlocks(markdown); } catch { refuse(); }
+  if (read.length !== 1 || read[0].type !== 'list' || JSON.stringify(shape(read[0])) !== JSON.stringify(shape(block))) refuse();
+  return markdown;
+}
+
 function blocksToMarkdown(blocks) {
   if (!Array.isArray(blocks)) return '';
   return blocks.map(block => {
     if (!block || typeof block !== 'object') return '';
     switch (block.type) {
       case 'heading': return '#'.repeat(headingLevel(block.level)) + ' ' + (typeof block.text === 'string' ? block.text : pdInlineToMarkdown(inlineOf(block)));
-      case 'paragraph': return pdInlineToMarkdown(inlineOf(block));
+      case 'paragraph': return textLines(pdInlineToMarkdown(inlineOf(block)));
       case 'list': {
-        // The Markdown importer deliberately rejects nested syntax. Keep the
-        // structured fallback instead of exporting only each parent's body.
-        if ((block.items || []).some(item => item?.children != null)) throw new Error('Markdown export cannot preserve nested lists; use structured export.');
+        if ((block.items || []).some(item => item?.children != null)) return nestedListToMarkdown(block);
         const numbers = listNumbers(block.ordered && !block.task ? listStart(block.start) : 1);
         return (block.items || []).map((item, n) => {
           const marker = block.task ? (item?.checked === true ? '- [x] ' : '- [ ] ') : block.ordered ? `${numbers.at(n)}. ` : '- ';
-          return marker + pdInlineToMarkdown(Array.isArray(item) ? item : typeof item === 'string' ? [{ type: 'text', value: item }] : inlineOf(item || {}));
+          return marker + pdInlineToMarkdown(itemInline(item));
         }).join(numbers.between);
       }
-      case 'blockquote': return pdInlineToMarkdown(inlineOf(block)).split('\n').map(line => '> ' + line).join('\n');
+      case 'blockquote': return textLines(pdInlineToMarkdown(inlineOf(block))).split('\n').map(line => '> ' + line).join('\n');
       case 'callout': case 'note': return '> ' + (block.title ? '**' + block.title + '** ' : '') + pdInlineToMarkdown(inlineOf(block));
-      case 'code': return '```' + (block.lang ?? block.language ?? '') + '\n' + (block.value || block.code || '') + '\n```';
+      case 'code': return '```' + (block.lang ?? block.language ?? '') + '\n' + codeWords(block) + '\n```';
       case 'divider': return '---';
-      case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': return pdInlineToMarkdown(inlineOf(block)) || (Array.isArray(block.items) ? block.items.join(' · ') : '');
+      case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': return textLines(pdInlineToMarkdown(inlineOf(block))) || (Array.isArray(block.items) ? block.items.join(' · ') : '');
       case 'table': {
         if (!block.head?.length) throw new Error('Markdown export cannot preserve a table without headers.');
         if (block.spans || block.headCol || block.cols?.some(col => col?.width != null)) throw new Error('Markdown export cannot preserve this table structure.');
@@ -269,4 +311,4 @@ function htmlToBlocks(html) {
   return markdownToBlocks(lines.join('\n\n'));
 }
 
-module.exports = { pmDocToBlocks, markdownToBlocks, blocksToMarkdown, blocksToText, pdInlineToText, pdInlineToMarkdown, appendOps, replaceBlockOps, replaceAllOps, htmlToBlocks };
+module.exports = { pmDocToBlocks, oneQuote, markdownToBlocks, blocksToMarkdown, wikilinkWords, wikilinkMarkdown, codeWords, blocksToText, pdInlineToText, pdInlineToMarkdown, appendOps, replaceBlockOps, replaceAllOps, htmlToBlocks };
