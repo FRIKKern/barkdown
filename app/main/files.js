@@ -2,13 +2,16 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 
 const IGNORE = new Set(['node_modules', '.git', 'dist', 'release', 'build', '.next', 'coverage', '__pycache__', '.DS_Store', 'test-results']);
 const MAX_FILE = 2 * 1024 * 1024;
 
+// What `write` makes beside a file. One that is still there was left by a crash: it stays, but nobody needs to see it.
+const TEMPORARY = /^\.barkdown-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/;
 // Tree and search share one rule: hidden folders (.venv, .cache, ...) stay out, except .github.
 function skipped(entry) {
-  return IGNORE.has(entry.name) || entry.name.startsWith('.') && entry.isDirectory() && entry.name !== '.github';
+  return IGNORE.has(entry.name) || TEMPORARY.test(entry.name) || entry.name.startsWith('.') && entry.isDirectory() && entry.name !== '.github';
 }
 
 function resolveInside(root, relative) {
@@ -80,6 +83,16 @@ function writeFailure(error, relative) {
     : `${relative} was not saved (${error.code || 'unknown'}). The file is as it was.`;
   return Object.assign(new Error(text), { code: error.code, cause: error });
 }
+// The new file starts as a copy of the old one. On a Mac only cp -p brings the Finder tags, the other extended
+// attributes and the access list along; Node's copyFile leaves them behind. Elsewhere copyFile brings the rights.
+function copyBeside(from, to) {
+  if (process.platform !== 'darwin') return fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
+  try { execFileSync('/bin/cp', ['-p', from, to], { timeout: 10000, stdio: ['ignore', 'ignore', 'pipe'], env: { LC_ALL: 'C' } }); }
+  catch (error) {
+    const said = String(error.stderr || ''), code = /No space left/.test(said) ? 'ENOSPC' : /Permission denied|not permitted/.test(said) ? 'EACCES' : error.code || 'ECOPY';
+    throw Object.assign(new Error('The file could not be copied.'), { code, cause: error });
+  }
+}
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
 
 // The whole text goes to a new file beside the old one, which takes its place at the end: a full disk or a crash on the
@@ -106,8 +119,7 @@ function write(root, relative, text, expectedMtime) {
     const real = existing ? fs.realpathSync(target) : target;
     if (existing) fs.accessSync(real, fs.constants.W_OK); // a file that may not be written is not replaced either
     const beside = path.join(path.dirname(real), `.barkdown-${crypto.randomUUID()}.tmp`);
-    // A copy of the old file first: on a Mac it brings the rights, the owner and the tags along.
-    if (existing) { temporary = beside; fs.copyFileSync(real, beside, fs.constants.COPYFILE_EXCL); }
+    if (existing) { temporary = beside; copyBeside(real, beside); }
     const file = fs.openSync(beside, existing ? 'r+' : 'wx'); temporary = beside;
     try {
       fs.ftruncateSync(file); fs.writeFileSync(file, text, 'utf8');
