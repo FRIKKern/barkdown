@@ -248,4 +248,4 @@ async function defaultCount(target) {
   }
   return { papers, drafts };
 }
-module.exports = { createProfileExport, verifyExport, countPapers: defaultCount, KIND };
+module.exports = { createProfileExport, verifyExport, KIND };

@@ -5,6 +5,7 @@
 # A library belongs to the folder it was made in: Barkdown refuses one that is put in as a new folder. So the content
 # is replaced inside the folder that is there. Before that, both ways, everything in it is copied aside and the copy is
 # checked. Nothing is removed but what is safe in that checked copy, so a wrong step can be undone too. macOS only.
+# Was `back` cut off and run again? Give `undo` the FIRST folder it named: the later one holds a mix of old and new.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 stop() { echo "Stopped: $*" >&2; exit 1; }
@@ -44,3 +45,4 @@ echo "Everything that was there is copied and checked: $aside"
 closed # again: copying takes a while, and it may have been opened
 if ! replace "$from"; then replace "$aside" || stop "the profiles are not complete. Everything is in: $aside"; stop "the copy could not be put in place. The profiles are as they were."; fi
 echo "The profiles are what that folder holds."
+[ "$what" = undo ] || echo "To undo this, use the folder above. If back was cut off and run again, use the FIRST folder it named: the later one holds a mix."

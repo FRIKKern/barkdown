@@ -33,6 +33,9 @@ test('an ordinary quit has nothing to do with an update', async () => {
 test('Restart now: everything is shut down before the copy, and the copy is done before macOS gets anything', async () => {
   const f = fixture(); await f.restart.restart(); await settle(); assert.deepEqual(f.log, ['says so', 'sync held', 'shut down', 'copy', 'macOS']); f.mac(); assert.deepEqual(f.log.slice(5), ['new version opens', 'closed']);
 });
+test('nothing is waited for between the last check of what runs and the shutdown', async () => {
+  const f = fixture({ ready: async () => { setImmediate(() => f.log.push('time for new work')); } }); await f.restart.restart(); await settle(); assert.ok(f.log.indexOf('sync held') < f.log.indexOf('time for new work'), String(f.log));
+});
 test('something unsaved or running: the application stays open and says why', async () => {
   const f = fixture({ ready: async () => { throw new Error('Cloud sync is running.'); } }); await f.restart.restart(); await settle();
   assert.deepEqual(f.log, ['says so', 'refuse Cloud sync is running. Nothing was installed.']); assert.equal(f.restart.busy(), false);
@@ -75,7 +78,7 @@ function real({ answers = 400, cookies = true } = {}) {
   let handler; const state = { closed: false };
   const app = { on(name, fn) { if (name === 'before-quit') handler = fn; }, relaunch() { log.push('opens again'); }, quit() { let held = false; handler({ preventDefault() { held = true; } }); if (!held) state.closed = true; } };
   const win = { isDestroyed: () => false, webContents: { isDestroyed: () => false, send(channel, id) { if (channel === 'app:settle') setTimeout(() => vm.runInContext(`quitSettlement.reply(${JSON.stringify(id)}, [{ saved: true }])`, context), answers); } } };
-  const context = vm.createContext({ require, app, win, bootBusy: false, updateReady: null, browserSessions: new Map(), session: {}, relaunchArgs: () => [], agent: {}, terminal: { shutdown: async () => {} }, providerLogin: null, goalService: null, profileService: null, profilePool: null, localRuntime: null, localStartupError: null, profileConnection: null, syncServices: new Map(), syncService: () => null, countNotes: async () => ({ papers: 1, drafts: 0 }), readSettings: () => ({ barkpark: {} }),
+  const context = vm.createContext({ require, app, win, bootBusy: false, updateReady: null, browserSessions: new Map(), session: {}, relaunchArgs: () => [], agent: {}, terminal: { shutdown: async () => {} }, providerLogin: null, goalService: null, profileService: null, profilePool: null, localRuntime: null, localStartupError: null, profileConnection: null, syncServices: new Map(), syncService: () => null, readSettings: () => ({ barkpark: {} }),
     updates: { status: () => ({ version: '1', latest: '2' }), begin() {}, refuse: why => log.push('refuse ' + why), handed: () => false, reopenAfter() {}, handOver: () => log.push('macOS') }, updateCopy: { take: async () => log.push('copy'), failed() {} }, dialog: { showMessageBox: async (_w, box) => log.push('DIALOG ' + box.title) }, console: { error() {} }, setTimeout, clearTimeout });
   vm.runInContext(part('function localStatus()', '\n') + '\n' + part('const updateRestart = ', '// Where Barkdown does not update itself') + part('let localQuitDone = false', "app.on('will-quit'") + `\ncookiesFlushed = ${cookies};
     updateReady = require('./update-ready').createUpdateReady({ profileId: () => 'p', paused: () => false, working: () => null, settlement: quitSettlement, check: async () => {} });`, context);

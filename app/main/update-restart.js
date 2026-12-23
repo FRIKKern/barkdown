@@ -4,13 +4,12 @@
 // Whatever stops it after the shutdown, the same version opens again and says why at its next start. Quitting while
 // this runs means Barkdown closes and stays closed. Until macOS has the update that also gives it up; after that the
 // new version may still be installed.
-function createUpdateRestart({ app, updates, ready, cancel = () => {}, library = async () => ({ works: false }), copy, hold = () => () => {}, relaunch, log = message => console.error(message), pause = () => new Promise(resolve => setTimeout(resolve, 250)) }) {
+function createUpdateRestart({ app, updates, ready, cancel = () => {}, copy, hold = () => () => {}, relaunch, log = message => console.error(message), pause = () => new Promise(resolve => setTimeout(resolve, 250)) }) {
   // asking · given up (the Mac shuts down while it asks) · closing · copying · handing (macOS is taking it) · over
-  let plan = null, reopen = true, stop = null, release = () => {}, state = null;
+  let plan = null, reopen = true, stop = null, release = () => {};
   async function restart() {
     if (plan) return updates().status();
     plan = 'asking'; reopen = true;
-    const asked = Promise.resolve().then(library).catch(() => ({ works: false }));
     // Someone else ends it: a quit, or a shutdown of the Mac that may still be cancelled.
     const left = () => { if (plan === 'given up') { plan = null; updates().refuse(null); } return updates().status(); };
     updates().begin();
@@ -18,7 +17,6 @@ function createUpdateRestart({ app, updates, ready, cancel = () => {}, library =
     if (plan !== 'asking') return left();
     try { await ready(); }
     catch (error) { if (plan === 'asking') { plan = null; updates().refuse(`${error.message} Nothing was installed.`); } return left(); }
-    state = await asked;
     if (plan !== 'asking') return left();
     plan = 'closing'; release = hold();
     app.quit();
@@ -48,7 +46,7 @@ function createUpdateRestart({ app, updates, ready, cancel = () => {}, library =
       if (reopen && !handed) relaunch();
       app.quit();
     };
-    try { await copy.take({ from: updates().status().version, to: updates().status().latest }, { signal: stop.signal, works: state.works, notes: state.notes }); }
+    try { await copy.take({ from: updates().status().version, to: updates().status().latest }, { signal: stop.signal }); }
     catch (error) { log(`[updates] copy: ${error.code || ''} ${error.detail || error.message}`); return end({ reason: error.message }); }
     if (stop.signal.aborted) return end({ reason: 'Barkdown was closed before it was done.' });
     plan = 'handing';

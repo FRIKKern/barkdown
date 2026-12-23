@@ -41,8 +41,7 @@ test('undo costs nothing either: what was written after back is kept, also when 
 });
 test('Barkdown opened while everything is copied aside: nothing is put in its place', mac, async t => {
   const f = library(t), one = await f.add('Personal', 'before'), marker = await f.copy.take({ from: '1', to: '2' }); fs.writeFileSync(path.join(one.dir, 'note'), 'after!');
-  // A stand-in for pgrep: closed at the start, open from the second question on.
-  const bin = path.join(f.data, 'bin'), asked = path.join(f.data, 'asked'); fs.mkdirSync(bin); fs.writeFileSync(path.join(bin, 'pgrep'), `#!/bin/sh\n[ -e "${asked}" ] && exit 0\ntouch "${asked}"; exit 1\n`, { mode: 0o755 });
-  const copy = path.join(f.data, 'way-back.sh'); fs.writeFileSync(copy, fs.readFileSync(script, 'utf8').replace('export PATH=', `export PATH="${bin}":`));
+  // A stand-in for pgrep, inside the script itself so no executable is made: closed at the start, open from the second question on.
+  const asked = path.join(f.data, 'asked'), copy = path.join(f.data, 'way-back.sh'); fs.writeFileSync(copy, fs.readFileSync(script, 'utf8').replace(/^export PATH=.*$/m, line => `${line}\npgrep() { [ -e "${asked}" ] && return 0; touch "${asked}"; return 1; }`));
   const r = spawnSync('/bin/bash', [copy, 'back', f.data, marker.folder], { encoding: 'utf8' }); assert.equal(r.status, 1, r.stdout); assert.match(r.stderr, /Barkdown is open/); assert.equal(f.opens(one), 'after!');
 });
