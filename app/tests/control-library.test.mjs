@@ -103,13 +103,13 @@ for (const boundary of ['status', 'prepare']) test(`explicit assistant profile s
   assert.equal(answers[0].code, 'profile_changed'); assert.equal(selected, false);
 });
 
-test('note.read answers with a note whose nested lists only the file export can write', async () => {
+test('note.read answers with a note that only the file export can write', async () => {
   const { createRequire } = await import('node:module');
   const { markdownView } = createRequire(import.meta.url)('../main/barkpark');
-  const blocks = [{ type: 'list', items: [{ content: [{ type: 'text', value: 'Pack' }], children: [{ type: 'list', items: [[{ type: 'text', value: 'Tent' }]] }] }] }];
+  const blocks = [{ type: 'list', items: [{ content: [{ type: 'text', value: 'Pack' }], children: [{ type: 'paragraph', text: 'Tent' }] }] }];
   const f = fixture(() => {}, { blocks, ...markdownView(blocks) }), read = f.read('trip');
   f.pending[0].resolve([{ id: 'trip', title: 'Trip' }]);
   const answer = await read;
   assert.equal(answer.ok, true, answer.error);
-  assert.equal(answer.result.text, '- Pack\n  - Tent\n');
+  assert.equal(answer.result.text, '- Pack\n\n  Tent\n');
 });

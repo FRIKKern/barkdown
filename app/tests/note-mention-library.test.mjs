@@ -309,5 +309,5 @@ test('a mentioned note with a checkbox under a checkbox is read, not called unav
   window.barkdown.barkpark = { get: async id => ({ id, title: 'Trip', blocks, ...markdownView(blocks) }) };
   const [note] = await readMentionedNotes([{ source: 'barkpark', id: 'trip', title: 'Trip' }]);
   assert.equal(note.missing, undefined);
-  assert.equal(note.text, '- [ ] Pack\n  - [x] Tent\n');
+  assert.equal(note.text, '- [ ] Pack\n  - [x] Tent');
 });

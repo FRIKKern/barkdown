@@ -168,6 +168,30 @@ function tableCellSignature(cell) {
   return { align: cell?.align || 'left', runs };
 }
 
+const itemInline = item => Array.isArray(item) ? item : typeof item === 'string' ? [{ type: 'text', value: item }] : inlineOf(item || {});
+// A list with lists in it is written only when it reads back as the same list: every level, number, tick and word. A
+// paragraph under an item, two lists of one kind in a row, or words that read as markup are refused, and the reader of
+// the note then gets its blocks instead (main/barkpark.js markdownView).
+function nestedListToMarkdown(block) {
+  const refuse = () => { throw new Error('Markdown export cannot preserve this nested list; use structured export.'); };
+  const write = (list, pad) => {
+    if (list?.type !== 'list') refuse();
+    const numbers = listNumbers(list.ordered ? listStart(list.start) : 1);
+    return (list.items || []).map((item, n) => {
+      const marker = list.ordered ? `${numbers.at(n)}. ` : '- ', box = list.task ? (item?.checked === true ? '[x] ' : '[ ] ') : '';
+      return [pad + marker + box + pdInlineToMarkdown(itemInline(item)), ...(item?.children || []).map(child => write(child, pad + ' '.repeat(marker.length)))].join('\n');
+    }).join('\n');
+  };
+  // As much as a flat list keeps: the words, their Markdown, and a page link as [[its target]].
+  const words = nodes => nodes.map(n => n?.type === 'wikilink' ? pdInlineToMarkdown([n]) : n?.children ? words(n.children) : pdInlineToText([n])).join('');
+  const shape = list => [Boolean(list.ordered), list.ordered ? listStart(list.start) : 1, Boolean(list.task), (list.items || []).map(item =>
+    [words(itemInline(item)).trim(), pdInlineToMarkdown(itemInline(item)).trim(), Boolean(list.task) && item?.checked === true, (item?.children || []).map(shape)])];
+  const markdown = write(block, '');
+  let read; try { read = markdownToBlocks(markdown); } catch { refuse(); }
+  if (read.length !== 1 || read[0].type !== 'list' || JSON.stringify(shape(read[0])) !== JSON.stringify(shape(block))) refuse();
+  return markdown;
+}
+
 function blocksToMarkdown(blocks) {
   if (!Array.isArray(blocks)) return '';
   return blocks.map(block => {
@@ -176,13 +200,11 @@ function blocksToMarkdown(blocks) {
       case 'heading': return '#'.repeat(headingLevel(block.level)) + ' ' + (typeof block.text === 'string' ? block.text : pdInlineToMarkdown(inlineOf(block)));
       case 'paragraph': return pdInlineToMarkdown(inlineOf(block));
       case 'list': {
-        // The Markdown importer deliberately rejects nested syntax. Keep the
-        // structured fallback instead of exporting only each parent's body.
-        if ((block.items || []).some(item => item?.children != null)) throw new Error('Markdown export cannot preserve nested lists; use structured export.');
+        if ((block.items || []).some(item => item?.children != null)) return nestedListToMarkdown(block);
         const numbers = listNumbers(block.ordered && !block.task ? listStart(block.start) : 1);
         return (block.items || []).map((item, n) => {
           const marker = block.task ? (item?.checked === true ? '- [x] ' : '- [ ] ') : block.ordered ? `${numbers.at(n)}. ` : '- ';
-          return marker + pdInlineToMarkdown(Array.isArray(item) ? item : typeof item === 'string' ? [{ type: 'text', value: item }] : inlineOf(item || {}));
+          return marker + pdInlineToMarkdown(itemInline(item));
         }).join(numbers.between);
       }
       case 'blockquote': return pdInlineToMarkdown(inlineOf(block)).split('\n').map(line => '> ' + line).join('\n');

@@ -265,7 +265,7 @@ test('Keep an empty Markdown replacement preserves the target as a blank paragra
 const lostRead = () => { throw new TypeError('fetch failed'); };
 for (const [name, markdown, view, prepare, error] of [
   ['a nested quote', '> > Nested quote', {}, () => {}, /nested blockquote/],
-  ['a nested list', '- one\n  - two', {}, () => {}, /nested/i],
+  ['a nested list with a blank line in it', '- one\n\n  - two', {}, () => {}, /nested/i],
   ['unverified blocks', 'A', { mode: 'blocks', bpmlView: null }, () => {}, { code: 'bpml_unavailable' }],
   ['a failed read of the Paper', 'A', {}, f => { f.barkpark.getPaper = lostRead; }, /fetch failed/],
   ['writes turned off', 'A', {}, f => { f.config.writes = false; }, /writes are off/],

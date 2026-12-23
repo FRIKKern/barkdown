@@ -25,7 +25,7 @@ const RICH = {
   figure: { type: 'figure', caption: 'The figure', child: picture },
   diagram: { type: 'diagram', source: 'graph TD; A-->B' },
   columns: { type: 'columns', columns: [[para('l', 'left')], [para('r', 'right')]] },
-  'a list with a list in it': { type: 'list', items: [{ content: [t('outer')], children: [{ type: 'list', items: [[t('inner')]] }] }] },
+  'a paragraph under a list item': { type: 'list', items: [{ content: [t('outer')], children: [para('u', 'under it')] }] },
   'a table without a header': { type: 'table', rows: [[[t('a')], [t('b')]]] },
   'a quote with its author': { type: 'blockquote', content: [t('Words')], attribution: 'Kari' },
   'a formula in a paragraph': { type: 'paragraph', content: [t('So '), { type: 'math', tex: 'a^2' }] },
@@ -80,6 +80,17 @@ test('a note Markdown can hold is still rewritten, and Undo brings every block b
   const f = await note(context, blocks);
   const saved = await f.edit({ mode: 'replace', markdown: 'y' });
   assert.deepEqual(f.row().map(b => b.type), ['heading', 'paragraph']);
+  await f.edits.undo('bp:note', saved.id, f.config);
+  assert.deepEqual(f.row(), blocks);
+});
+
+test('an assistant reads and rewrites a list with lists in it, and Undo brings it back', async context => {
+  const nested = { id: 'l', type: 'list', items: [{ content: [t('Pack')], children: [{ type: 'list', task: true, items: [{ content: [t('tent')], checked: true }, { content: [t('stove')], checked: false }] }] }, [t('Go')]] };
+  const blocks = [title, nested], f = await note(context, blocks), given = barkpark.readablePaper(await barkpark.getPaper(f.config, 'note'));
+  assert.ok(given.endsWith('- Pack\n  - [x] tent\n  - [ ] stove\n- Go'), given);
+  const saved = await f.edit({ mode: 'replace_block', blockIndex: 1, markdown: '- Pack\n  - [x] tent\n  - [x] stove\n- Go' });
+  assert.deepEqual(f.row()[1].items[0].children[0].items.map(item => item.checked), [true, true]);
+  await assert.rejects(f.edit({ mode: 'replace_block', blockIndex: 1, markdown: '- Pack\n\n  - tent' }), { status: 409, message: /blank line/ });
   await f.edits.undo('bp:note', saved.id, f.config);
   assert.deepEqual(f.row(), blocks);
 });

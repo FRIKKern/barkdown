@@ -80,3 +80,28 @@ test('a list starting at the largest GFM marker keeps its next item', () => {
   assert.equal(blocksToMarkdown(expected), source);
   assert.equal(docToMarkdown(markdownToDoc(source)), source + '\n');
 });
+
+// ---- lists in lists ----
+const w = value => [{ type: 'text', value }];
+const item = (value, ...children) => ({ content: w(value), ...(children.length ? { children } : {}) });
+const ul = (...items) => ({ type: 'list', ordered: false, items }), ol = (start, ...items) => ({ type: 'list', ordered: true, ...(start === 1 ? {} : { start }), items });
+const tasks = (...items) => ({ type: 'list', ordered: false, task: true, items });
+for (const [name, list, markdown] of [
+  ['bullets three deep', ul(item('a', ul(item('b', ul(w('c'))), w('d'))), w('e')), '- a\n  - b\n    - c\n  - d\n- e'],
+  ['numbers with a start of their own', ol(9, item('a', ol(0, w('b'), w('c'))), item('d', ul(w('e')))), '9. a\n   0. b\n   1. c\n10. d\n    - e'],
+  ['checkboxes at both levels', tasks({ ...item('a', tasks({ content: w('b'), checked: true })), checked: false }), '- [ ] a\n  - [x] b'],
+  ['two kinds under one item', ul(item('a', ul(w('b')), ol(1, w('c')))), '- a\n  - b\n  1. c'],
+]) test('a nested list is written and read back as it was: ' + name, () => {
+  assert.equal(blocksToMarkdown([list]), markdown);
+  assert.deepEqual(markdownToBlocks(markdown), [list]);
+});
+test('a nested list keeps marks, links and page links as a flat one does', () => {
+  const rich = ul({ content: [{ type: 'strong', children: w('a') }, ...w(' and '), { type: 'link', href: 'https://example.org', children: w('b') }], children: [ul([{ type: 'wikilink', target: 'Trip', children: w('the trip') }])] });
+  assert.equal(blocksToMarkdown([rich]), '- **a** and [b](https://example.org)\n  - [[Trip]]');
+});
+test('a nested list that would not read back the same is refused', () => {
+  for (const [name, list] of [['two lists of one kind', ul(item('a', ul(w('b')), ul(w('c'))))], ['a paragraph', ul(item('a', { type: 'paragraph', text: 'b' }))], ['a line break', ul(item('a', ul(w('b\nc'))))],
+    ['stars that read as emphasis', ul(item('a', ul(w('2 * 3 * 4'))))], ['words that read as a checkbox', ul(item('a', ul(w('[x] b'))))], ['a number too long', ul(item('a', ol(2026000123, w('b'))))]])
+    assert.throws(() => blocksToMarkdown([list]), /cannot preserve this nested list/, name);
+  for (const markdown of ['- a\n\n  - b', 'Words\n  - b', '1. a\n\n   - b', '  - a']) assert.throws(() => markdownToBlocks(markdown), /nested list/, markdown);
+});

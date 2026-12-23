@@ -77,7 +77,7 @@ try {
   await strict.rejects(()=>edits.apply({id:'bp:fixture',baseRev:1,mode,blockIndex:0,markdown:'Valid sibling\n\n> | Name | Value |\n> | --- | --- |\n> | Nested | table |',summary:'Unsupported nested table'},config),/Cannot convert/);
   strict.equal(calls.length,0,'unsupported mixed document cannot emit any API mutation');
  }
- for (const markdown of ['Valid sibling\n\n- Parent\n  - Child']) {
+ for (const markdown of ['Valid sibling\n\n- Parent\n\n  - Child']) {
   await strict.rejects(()=>edits.apply({id:'bp:fixture',baseRev:1,mode:'replace',markdown,summary:'Unsupported shape'},config),/Cannot convert/);
   strict.equal(calls.length,0,'unsupported source syntax cannot mutate the API');
  }
@@ -118,7 +118,9 @@ console.log('Native Paper code language, empty language, trailing newline and le
 const nested = pd.pmDocToBlocks({type:'doc',content:[{type:'bulletList',content:[{type:'listItem',content:[{type:'paragraph',content:[{type:'text',text:'Parent'}]},{type:'orderedList',content:[{type:'listItem',content:[{type:'paragraph',content:[{type:'text',text:'Child'}]}]}]}]}]}]});
 strict.equal(nested[0].items[0].children[0].ordered,true);
 strict.ok(pd.blocksToText(nested).includes('Child'));
-strict.throws(()=>pd.blocksToMarkdown(nested),/cannot preserve nested lists/);
-strict.equal(barkpark.markdownView(nested).markdown,null);
+strict.equal(barkpark.markdownView(nested).markdown,'- Parent\n  1. Child');strict.deepEqual(pd.markdownToBlocks('- Parent\n  1. Child')[0].items[0].children,nested[0].items[0].children);
+const underItem=[{type:'list',items:[{content:[{type:'text',value:'Parent'}],children:[{type:'paragraph',text:'Words'}]}]}];
+strict.throws(()=>pd.blocksToMarkdown(underItem),/cannot preserve this nested list/);
+strict.equal(barkpark.markdownView(underItem).markdown,null);
 strict.deepEqual(pd.markdownToBlocks(pd.blocksToMarkdown([{type:'blockquote',content:[{type:'strong',children:[{type:'text',value:'Keep quote'}]}]}])),[{type:'blockquote',content:[{type:'strong',children:[{type:'text',value:'Keep quote'}]}]}]);
 console.log('Native quote identity and nested structured fallback preserve child content.');
