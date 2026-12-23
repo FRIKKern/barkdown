@@ -45,6 +45,28 @@ function pictureWords(media) {
   return null;
 }
 
+// What Barkpark won't publish without a review (main/sync-paper.js): the tags by name, and the notes that wait
+// for them. A person has to act, so it is an error line; like a picture line, automatic runs leave it in place.
+const list = names => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+function reviewWords(unpublished) {
+  if (!unpublished?.length) return null;
+  const tags = [...new Set(unpublished.flatMap(d => d.tags || []))].map(tag => `“${tag}”`);
+  const notes = unpublished.filter(d => d.type !== 'tag').map(d => (d.title ? `“${d.title}”` : 'a note without a title'));
+  const many = tags.length > 1, waiting = notes.length > 3 ? [...notes.slice(0, 3), `${notes.length - 3} more`] : notes;
+  const those = `${notes.length === 1 ? 'The note' : 'The notes'} ${list(waiting)} ${notes.length === 1 ? 'waits' : 'wait'}`;
+  if (!tags.length) return { text: `Up to date with the cloud library, except what Barkpark won’t publish without a review. ${those}; nothing was lost. Review and publish in Barkpark, and sync tries again within an hour.`, kind: 'error', picture: true };
+  return {
+    text: `Up to date with the cloud library, except the ${many ? 'tags' : 'tag'} ${list(tags)}, which Barkpark won’t publish without a review.${notes.length ? ` ${those} for ${many ? 'them' : 'it'}; nothing was lost.` : ''} Review and publish the ${many ? 'tags' : 'tag'} in Barkpark, and sync tries again within an hour.`,
+    kind: 'error', picture: true,
+  };
+}
+// Both can be true at once: neither hides the other.
+function exceptions(status) {
+  const review = reviewWords(status.unpublished), pictures = pictureWords(status.runner?.last?.media);
+  if (!review || !pictures) return review || pictures;
+  return { ...review, text: `${review.text} ${pictures.text.replace('Up to date with the cloud library, except', 'Also not synced:')}` };
+}
+
 // What sync is doing, in one or two plain sentences, and whether it needs the person (kind 'error').
 export function describeSync(status, { time = at } = {}) {
   if (!(status?.connected ?? status?.configured)) return { text: 'Not connected. Your notes stay in the library on this computer.', kind: '' };
@@ -54,7 +76,7 @@ export function describeSync(status, { time = at } = {}) {
   if (status.available === false || runner.state === 'off') return { text: 'Paused until the library on this computer has started. Nothing is lost meanwhile.', kind: '' };
   switch (runner.state) {
     case 'running': return { text: 'Syncing…', kind: '' };
-    case 'synced': return pictureWords(runner.last?.media) || { text: 'Up to date with the cloud library.', kind: 'ok' };
+    case 'synced': return exceptions(status) || { text: 'Up to date with the cloud library.', kind: 'ok' };
     case 'offline': return { text: `Offline: the cloud library can’t be reached. Your edits are kept on this computer and sent when it can be reached${runner.nextAttemptAt ? ` (next try at ${time(runner.nextAttemptAt)})` : ''}.`, kind: '' };
     case 'refused': return { text: 'The cloud library no longer accepts the token. Nothing was lost. Disconnect, then connect again with a new token.', kind: 'error' };
     case 'failed': return runner.error?.side === 'local'
@@ -77,7 +99,7 @@ export async function renderSyncSettings(box, sync) {
   box.hidden = false;
 
   // One message per event: the same words again are not written again, so the live region does not repeat them.
-  // `picture`: the line names a picture a run could not move (pictureWords).
+  // `picture`: the line names a picture a run could not move (pictureWords) or a tag that waits for a review (reviewWords).
   let pictureLine = false;
   const say = (text, kind = '', picture = false) => {
     const line = box.querySelector('.bw-sync-state'); if (!line) return;

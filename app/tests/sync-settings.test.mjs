@@ -375,6 +375,15 @@ test('the words for each state', () => {
   assert.equal(words(media([up('beach.png', 'refused', false)], [down('boats.png', 'missing', true)])), 'Up to date with the cloud library, except the note “Trip”, which waits on this computer. Its picture “beach.png” couldn’t be sent: the cloud library didn’t accept it. Sync tries again each time.');
   assert.equal(words({ state: 'synced' }, { unlocked: false }), 'This computer can’t unlock the saved token. Enter the token again to keep syncing; nothing is sent until then.');
   // A status from #212's handlers (configured, no `connected`) reads as connected.
+  // A tag Barkpark won't publish without a review is named, with the notes that wait for it.
+  const review = (unpublished, runner = { state: 'synced' }) => describeSync(connected(runner, { unpublished }), { time });
+  const trip = { type: 'paper', docId: 'trip', title: 'Road trip', tags: ['travel'] }, travel = { type: 'tag', docId: 'travel', title: 'Travel', tags: ['travel'] };
+  assert.equal(review([trip, travel]).text, 'Up to date with the cloud library, except the tag “travel”, which Barkpark won’t publish without a review. The note “Road trip” waits for it; nothing was lost. Review and publish the tag in Barkpark, and sync tries again within an hour.');
+  assert.equal(review([trip]).kind, 'error');
+  assert.equal(review([travel]).text, 'Up to date with the cloud library, except the tag “travel”, which Barkpark won’t publish without a review. Review and publish the tag in Barkpark, and sync tries again within an hour.');
+  assert.match(review([trip, { ...trip, docId: 'beds', title: null, tags: ['garden'] }]).text, /the tags “travel” and “garden”, .* The notes “Road trip” and a note without a title wait for them;/);
+  assert.match(review([trip], media([up('beach.png', 'missing', true)])).text, /the tag “travel”.* Also not synced: the note “Trip”, which waits on this computer\. Its picture “beach\.png”/);
+  assert.equal(review([]).text, 'Up to date with the cloud library.');
   assert.equal(describeSync({ configured: true }).text, 'Connected. The first sync starts in a moment.');
 });
 

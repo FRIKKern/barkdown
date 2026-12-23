@@ -43,7 +43,6 @@ const LEGACY_CURSOR = /^(0|[1-9][0-9]{0,18})$/;
 const EXACT_API = 'v2021-06-07';
 // Types the exact-id route refuses to write (slice 5): written by sync-paper.js.
 const PAPER = 'paper', TAG = 'tag';
-const tagMutations = (...args) => require('./sync-paper').tagMutations(...args);
 
 const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
 const fail = (code, message, extra = {}) => { throw Object.assign(new Error(message), { code: 'sync_' + code, ...extra }); };
@@ -137,6 +136,19 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
   const mutate = async mutations => { await owned(); return requestJson(fetchImpl, scope, token, 'POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=false`, { mutations }); };
   let writer = null;
   const papers = () => (writer ??= require('./sync-paper').paperWriter({ fetchImpl, scope, token, before: owned, getDocument: (type, id) => target.getDocument(type, id) }));
+  // A new tag is registered; one already here takes the changed fields as a fenced
+  // exact-id patch, as the push sends a tag edit, so nothing is published again.
+  const taken = () => fail('http', 'The local tag changed during sync.', { status: 409, serverCode: 'conflict' });
+  const writeTag = async doc => {
+    const current = await target.getDocument(TAG, doc._id);
+    if (!current) { if (!await papers().registerTag(doc)) taken(); return; }
+    const from = authored(contentOf(current), TAG), to = authored(contentOf(doc), TAG);
+    const set = Object.fromEntries(Object.entries(to).filter(([k, v]) => JSON.stringify(canonical(from[k])) !== JSON.stringify(canonical(v))));
+    const unset = Object.keys(from).filter(k => !(k in to));
+    if (!Object.keys(set).length && !unset.length) return;
+    try { await mutate([{ patch: { id: doc._id, ifRevisionID: current._rev, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) } }]); }
+    catch (error) { if (error.status === 412) taken(); throw error; }
+  };
   const target = {
     scope,
     // The runtime's own changes feed: how the push finds documents edited offline.
@@ -162,10 +174,11 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
         }
         return current ? void await papers().edit(current, doc, null, { tagSource, view }) : papers().create(doc._id, doc, { tagSource });
       }
-      if (doc._type === TAG) { await owned(); return void await requestJson(fetchImpl, scope, token, 'POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations: tagMutations(doc) }); }
+      if (doc._type === TAG && !String(doc._id).startsWith('drafts.')) return writeTag(doc);
       const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]);
     },
     async remove(type, id) { await mutate([{ delete: { id } }]); },
+    registerTags: (tags, tagSource) => papers().registerTags(tags, tagSource),
     // This library's pictures, read and added by sync-media.js through the flat v1 upload, so they keep
     // flat /media/files/ addresses as the editor's own do. Required here, not at the top: it requires this module.
     media: (({ mediaClient, localUploadRoute }) => mediaClient({ server: scope.server, token, uploadRoute: localUploadRoute(scope), ...(options.maxMediaBytes ? { maxBytes: options.maxMediaBytes } : {}) }, fetchImpl, owned))(require('./sync-media')),
@@ -291,13 +304,23 @@ function validatePage(page, since, scopeProjectId) {
 const keyOf = change => JSON.stringify([change.type, change.doc_id]);
 
 // A write refused for this one document, not for the caller: the server answered
-// 409 (a draft twin, an id taken) or 422 (validation, a publish wall).
-const REFUSED_WRITE = new Set([409, 422]);
+// 409 (a draft twin, an id taken), 422 (validation, a publish wall) or 428 (a
+// publish that waits for a person's review, sync-paper.js).
+const REFUSED_WRITE = new Set([409, 422, 428]);
 // A write sync itself cannot express for this document (`sync_unwritable`, sync-paper.js) is held the same way.
 const isRefusedWrite = error => error?.paperViewConflict || (error?.code === 'sync_http' && REFUSED_WRITE.has(error.status)) || error?.code === 'sync_unwritable';
-const refusal = error => ({ status: error.status, serverCode: error.serverCode ?? null });
+const refusal = error => ({ status: error.status, serverCode: error.serverCode ?? null, ...(error.status === 428 && error.tags ? { tags: error.tags } : {}) });
 
-async function applyChange(change, state, cloud, local, tally, bases) {
+// A write held by a 428. `side` is the side that refused it: `local` when the cloud's
+// version could not be written here, which the pull tries again, else `cloud`, the
+// push's. Either way the same version is tried at most once an hour, or as soon as
+// the cloud's feed brings the published tag.
+const REFUSED_RETRY_MS = 60 * 60_000;
+const awaitsReview = held => held?.reason === 'write_refused' && held.status === 428;
+const triedLately = (held, now) => now() - (held.refusedAt ?? 0) < REFUSED_RETRY_MS;
+const reviewDetails = (status, side, doc, now) => (status === 428 ? { side, title: typeof doc?.title === 'string' ? doc.title : null, refusedAt: now() } : {});
+
+async function applyChange(change, state, cloud, local, tally, bases, now) {
   const key = keyOf(change), entry = state.documents[key];
   const hold = (reason, extra = {}) => {
     state.held[key] = { type: change.type, docId: change.doc_id, reason, cursor: change.cursor, cloudDeleted: change.deleted, ...extra };
@@ -331,12 +354,14 @@ async function applyChange(change, state, cloud, local, tally, bases) {
     delete state.held[key];
     return tally.deleted++;
   }
+  if (change.type === TAG) for (const held of Object.values(state.held)) if (awaitsReview(held) && held.tags?.includes(change.doc_id)) held.refusedAt = 0;
   if (entry && !entry.deleted && change.rev != null && entry.rev === change.rev) return tally.skipped++;
   const remote = await cloud.getDocument(change.type, change.doc_id);
   // Gone since the page was read, or no longer readable: neither is a delete.
   // A real delete arrives as its own tombstone in a later change.
   if (!remote) return tally.skipped++;
   if (entry && !entry.deleted && entry.rev === remote._rev) return tally.skipped++;
+  if (awaitsReview(state.held[key]) && state.held[key].cloudRev === (remote._rev ?? null) && triedLately(state.held[key], now)) return tally.skipped++;
   // Pictures the cloud note names that this library lacks are fetched now, before the
   // check below, so the write after it is this text sync's own (sync-media.js).
   if (typeof local.prepare === 'function') await local.prepare(remote);
@@ -354,7 +379,9 @@ async function applyChange(change, state, cloud, local, tally, bases) {
   try { await local.write(remote, { tagSource: id => cloud.getDocument(TAG, id), expectedRev: localDoc?._rev ?? null }); } catch (error) {
     if (error.paperViewConflict) return hold('paper_view_changed', { cloudRev: remote._rev });
     if (!isRefusedWrite(error)) throw error;
-    return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error) });
+    // The push leaves this copy alone until it is edited.
+    const localRev = error.status === 428 ? { localRev: (await local.getDocument(change.type, change.doc_id))?._rev ?? null } : {};
+    return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error), ...localRev, ...reviewDetails(error.status, 'local', remote, now) });
   }
   tally.changed.push({ type: change.type, docId: change.doc_id });
   const saved = await local.getDocument(change.type, change.doc_id);
@@ -388,7 +415,7 @@ async function pullChanges({ store, profileId, cloud, local, now = Date.now, lim
     // drafts.x still exists. A page names each document once, so no document's
     // own changes are reordered.
     const ordered = [...page.changes.filter(c => c.deleted), ...page.changes.filter(c => !c.deleted)];
-    for (const change of ordered) await applyChange(change, state, cloud, local, tally, bases);
+    for (const change of ordered) await applyChange(change, state, cloud, local, tally, bases, now);
     state.cursor = page.cursor;
     state.syncedAt = receivedAt;
     store.writeJson(name, state);
@@ -397,9 +424,16 @@ async function pullChanges({ store, profileId, cloud, local, now = Date.now, lim
     if (!page.has_more) break;
   }
   tally.cursor = since;
+  // Cloud versions this library refused until a tag was reviewed. The feed does not name them again.
+  if (!tally.more) {
+    for (const held of Object.values(state.held)) {
+      if (awaitsReview(held) && held.side === 'local' && !triedLately(held, now)) await applyChange({ type: held.type, doc_id: held.docId, rev: null, deleted: false, cursor: held.cursor ?? since }, state, cloud, local, tally, bases, now);
+    }
+    store.writeJson(name, state);
+  }
   // Papers the feed did not report: a block op moved the cloud _rev past the ledger.
   if (!tally.more && typeof cloud.revs === 'function') {
-    for (const change of await unreportedPapers(state, await cloud.revs(PAPER), entry => entry.rev, since)) await applyChange(change, state, cloud, local, tally, bases);
+    for (const change of await unreportedPapers(state, await cloud.revs(PAPER), entry => entry.rev, since)) await applyChange(change, state, cloud, local, tally, bases, now);
     store.writeJson(name, state);
   }
   return tally;
@@ -419,5 +453,5 @@ function unreportedPapers(state, revs, side, cursor) {
 module.exports = {
   pullChanges, cloudSource, localTarget, stateName, baseName,
   // Shared with the push slice (sync-push.js).
-  internals: { unreportedPapers, PAPER, requestJson, scopeOf, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API },
+  internals: { unreportedPapers, PAPER, requestJson, scopeOf, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, REFUSED_RETRY_MS, awaitsReview, reviewDetails, authored, EXACT_API },
 };

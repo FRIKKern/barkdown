@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-23T09-40-54-144Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-23T09-40-54-144Z/comparison.json",
-  "manifestHash": "986e81f70fe744748f3a97589218835d385074553557c4b1d94b339737f4ebee",
-  "reportHash": "c3ca259882fdaf3175e67a97804546ae6326d45d4dec94dd60b851637b034661",
-  "reviewer": "Claude Opus 5.6 (agent)",
-  "note": "Asking about unsaved project files at quit, window close and Reload. All 47 frames were looked through as contact sheets. One needed review: goals/worker-chat, where the sidebar says 1 min ago instead of just now, compared before and after enlarged. Three profiles frames differ by about ten pixels. The questions are the system's own dialogs and are not in this tour. Behavior: 191 local tests in the affected files.",
-  "reviewedAt": "2026-12-23T09:48:13.399Z",
-  "reviewPath": "docs/visual/reviews/approval-59765cc018fa0c6f2340c39fb508f8193b647e5e1eb840493893872273065ed8.json",
-  "reviewHash": "59765cc018fa0c6f2340c39fb508f8193b647e5e1eb840493893872273065ed8"
+  "manifest": "docs/visual/runs/2026-12-23T10-28-45-250Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-23T10-28-45-250Z/comparison.json",
+  "manifestHash": "58045612c9e5eb5ce311913a3f914e0f41c948acf3d52fe2e9569d332751e8ee",
+  "reportHash": "fe21cc422b0949d4ff9a98b626d65d39f8decebcb4f862c7f543373a84d2cc9a",
+  "reviewer": "Claude Opus 5.6 (Barkdown builder)",
+  "note": "Merged main into the sync branch. 43 of 47 frames match the approved baseline within tolerance; the other four, looked at before and after, differ only in a chat's age: just now instead of 1 min ago. Sync behaviour is covered by the 12 sync test files, 217 passed.",
+  "reviewedAt": "2026-12-23T11:01:17.526Z",
+  "reviewPath": "docs/visual/reviews/approval-258b656dffb8b143a2dbf7a3660b7717a2c8caecd6e8eee8dc6159370df6ab71.json",
+  "reviewHash": "258b656dffb8b143a2dbf7a3660b7717a2c8caecd6e8eee8dc6159370df6ab71"
 }

@@ -24,8 +24,8 @@
 //   changed. Writes that did land in the cloud are reconciled by the next push.
 // - A document whose local copy changes while the push runs keeps its old base:
 //   the next push gets a 412 and rebases the new edit cleanly.
-// - A write the cloud refuses for one document (409 or 422 that the steps below
-//   do not settle: a schema, a publish wall) does not stop the push for the
+// - A write the cloud refuses for one document (409, 422 or 428 that the steps below
+//   do not settle: a schema, a publish wall, a tag waiting for a review) does not stop the push for the
 //   others. That document is held as `write_refused` with the server's code; its
 //   local copy stays as it is. It is tried again when its local copy changes,
 //   and otherwise at most once an hour, so a doomed write is not repeated on
@@ -41,12 +41,11 @@
 //   content leaves out fields Barkpark keeps outside the content (the title).
 const crypto = require('node:crypto');
 const { cloudSource, internals } = require('./sync-pull');
-const { paperWriter, PAPER, TAG } = require('./sync-paper');
+const { paperWriter, PAPER, TAG, fieldChanges } = require('./sync-paper');
 const { mediaClient, cloudUploadRoute, localPictures, pictureName } = require('./sync-media');
-const { requestJson, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, authored, EXACT_API } = internals;
+const { requestJson, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, REFUSED_RETRY_MS, awaitsReview, reviewDetails, authored, EXACT_API } = internals;
 
 const MAX_REBASE = 3;
-const REFUSED_RETRY_MS = 60 * 60_000;
 const BLOCKS = 'blocks';
 const enc = encodeURIComponent;
 const equal = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
@@ -227,11 +226,12 @@ async function pushOne(item, ctx) {
     return rev;
   };
   // A tag made by hand in the local runtime: the exact-id route refuses to create
-  // a tag (422), so it is registered as Barkpark registers one, a draft and a
-  // publish. A tag the cloud already has answers as a create's 409 does.
+  // a tag (422), so it is registered as the writer registers a paper's tags. A
+  // tag the cloud already has answers as a create's 409 does.
   const createTag = async doc => {
-    if (await cloud.getDocument(TAG, docId)) fail('http', 'Barkpark answered 409 (conflict)', { status: 409, serverCode: 'conflict' });
-    try { await cloud.papers.registerTag(doc); } catch (error) { throw refusedWrite(error); }
+    let made = false;
+    try { made = !await cloud.getDocument(TAG, docId) && await cloud.papers.registerTag(doc); } catch (error) { throw refusedWrite(error); }
+    if (!made) fail('http', 'Barkpark answered 409 (conflict)', { status: 409, serverCode: 'conflict' });
     const rev = (await cloud.getDocument(TAG, docId))?._rev ?? null;
     if (!rev) fail('write_unverified', 'The cloud did not return the tag it just registered');
     return rev;
@@ -278,6 +278,8 @@ async function pushOne(item, ctx) {
 
   // A local delete.
   if (!localDoc) {
+    // Refused by the cloud, then deleted here: nothing waits to be sent any more.
+    if (!synced && held?.reason === 'write_refused' && held.localRev && held.side !== 'local') return { kind: 'withdrawn' };
     if (!synced) return { kind: 'skip' };
     if (held?.cloudDeleted) return { kind: 'deleted', reconciled: true };
     try {
@@ -346,6 +348,12 @@ async function pushOne(item, ctx) {
     const result = rebase(base, target, now.content);
     if (result.overlaps) return conflict('overlap', { overlaps: result.overlaps, local: { rev: localDoc._rev, content: local }, cloud: { rev: now.rev, deleted: false, content: now.content }, baseRev: entry.rev });
     base = now.content; target = result.content; ifRev = now.rev; rebased = true;
+    // Both sides get the merged note, so its tags are registered here before it is sent: a merge that must wait
+    // here waits whole, and the next edit has the same base.
+    if (isPaper && fieldChanges(local, target).length) {
+      try { await localRuntime.registerTags(target.tags, tag => cloud.getDocument(TAG, tag)); }
+      catch (error) { throw Object.assign(refusedWrite(error), { side: 'local' }); }
+    }
   }
   return { kind: 'busy' };
 }
@@ -403,12 +411,17 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
     const { type, docId } = keys.get(key);
     const localDoc = await local.getDocument(type, docId);
     const item = { key, type, docId, localDoc, entry: state.documents[key], held: state.held[key] };
+    // The cloud's version waits here for a review (sync-pull.js) and nothing was edited since: there is nothing to send.
+    if (awaitsReview(item.held) && item.held.side === 'local' && (localDoc?._rev ?? null) === (item.held.localRev ?? null)) { tally.skipped++; continue; }
     // Refused before and unchanged since: wait for the hour to pass before trying the same write again.
     if (item.held?.reason === 'write_refused' && (localDoc?._rev ?? null) === (item.held.localRev ?? null) && now() - (item.held.refusedAt ?? 0) < REFUSED_RETRY_MS) { tally.skipped++; continue; }
     let outcome;
     try { outcome = await pushOne(item, { cloud, profileId, bases, local }); } catch (error) {
       if (!error?.refusedWrite) throw error;
       outcome = { kind: 'refused', ...refusal(error) };
+      item.refusedBy = error.side ?? 'cloud';
+      // The pull waits on the cloud version as it is now.
+      if (error.status === 428) item.cloudRev = (await cloud.getDocument(type, docId))?._rev ?? null;
     }
     outcomes.push({ item, outcome });
   }
@@ -423,9 +436,17 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
       tally.unsent.push({ type, docId, pictures: outcome.pictures });
       continue;
     }
-    if (outcome.kind === 'refused') {
-      state.held[key] = { ...(state.held[key] || {}), type, docId, reason: 'write_refused', status: outcome.status, serverCode: outcome.serverCode, localRev: item.localDoc?._rev ?? null, refusedAt: now() };
-      tally.refused.push({ type, docId, status: outcome.status, serverCode: outcome.serverCode });
+    const recordRefused = ({ kind, ...refused }, side, doc, more = {}) => {
+      const { tags, title, side: _side, ...before } = state.held[key] || {};
+      state.held[key] = { ...before, type, docId, reason: 'write_refused', ...refused, ...more, localRev: doc?._rev ?? null, refusedAt: now(), ...reviewDetails(refused.status, side, doc, now) };
+      tally.refused.push({ type, docId, ...refused });
+    };
+    if (outcome.kind === 'refused') { recordRefused(outcome, item.refusedBy, item.localDoc, outcome.status === 428 ? { cloudRev: item.cloudRev } : {}); continue; }
+    if (outcome.kind === 'withdrawn') {
+      // The cloud has its own document by that id: the pull brings it here on the next run.
+      if (item.held.cloudRev && awaitsReview(item.held)) state.held[key] = { ...item.held, side: 'local', localRev: null, refusedAt: 0 };
+      else if (!item.held.cloudRev) delete state.held[key];
+      tally.skipped++;
       continue;
     }
     const recordConflict = ({ kind, ...rest }) => {
@@ -456,8 +477,10 @@ async function pushChanges({ store, profileId, cloud, local, now = Date.now, lim
       try {
         await local.write({ ...outcome.content, _id: docId, _type: type }, { expectedRev: current._rev });
       } catch (error) {
-        if (!error.paperViewConflict) throw error;
+        if (!isRefusedWrite(error)) throw error;
         const here = await local.getDocument(type, docId);
+        // This library would not take the merged version. The old base stays, so a later run finishes it.
+        if (!error.paperViewConflict) { recordRefused(refusal(error), 'local', here, { cloudRev: outcome.rev }); continue; }
         recordConflict({ reason: 'paper_view_changed',
           local: here ? { rev: here._rev, content: authored(contentOf(here), type) } : { deleted: true, content: null },
           cloud: { rev: outcome.rev, content: outcome.content } });

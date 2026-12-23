@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-23T01-42-31-855Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-23T01-42-31-855Z/comparison.json",
+  "manifestHash": "56375f28d8045cedd67b4b33a3a93be7d8024c8670728f813d6aeb1f5629cd8b",
+  "reportHash": "8ffa89a45558cb692dcacb71b98454049d92902c6acba41e07b3b4506828db46",
+  "reviewer": "O3 builder for Barkdown (agent)",
+  "note": "Looked at all 47 captures from run 51220629388 at 980ca4bf. All 47 match the approved baseline exactly. The changed sync line in Settings is not shown in these captures; its unit tests cover it. Known and accepted from before: the No assistant is set up yet notice overlaps the lower edge of Save in Settings.",
+  "reviewedAt": "2026-12-23T01:55:57.683Z"
+}

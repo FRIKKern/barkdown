@@ -12,6 +12,8 @@ const { createMigrationComparison } = require('./migration-comparison');
 const { createMigrationSelection, selectionStatus } = require('./migration-selection');
 const { createStore } = require('./store');
 const { docToText } = require('../shared/markdown');
+const { internals: { requestJson } } = require('./sync-pull');
+const { publishTag } = require('./sync-paper');
 
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 
@@ -27,6 +29,27 @@ function generatedLabels(sourceDir) {
     labels[doc.id] = { description, tags: [{ tag: 'migrated', strength: 60, rationale: 'Migrated from the legacy Barkdown store; labels generated at the switch, not yet reviewed by a person' }] };
   }
   return labels;
+}
+
+// The publish wall needs every tag to exist as a published `tag` document. Ensuring
+// the one generated tag is a target-library write before the hold, never a legacy write.
+async function ensureMigratedTag(target, fetchImpl = globalThis.fetch) {
+  const request = (method, route, body) => requestJson(fetchImpl, target, target.token, method, route, body);
+  const dataset = encodeURIComponent(target.dataset);
+  const published = async () => {
+    try {
+      const data = await request('GET', `/v1/data/doc/${dataset}/tag/migrated?perspective=raw`);
+      // raw falls back to the draft twin, which is not the published tag.
+      return (data?.result ?? data)?._id === 'migrated';
+    } catch (error) { if (error.status === 404) return false; throw error; }
+  };
+  try {
+    if (await published()) return;
+    await publishTag({ published, mutate: mutations => request('POST', `/v1/data/mutate/${dataset}`, { mutations }) }, { _id: 'migrated', _type: 'tag', title: 'Migrated' });
+  } catch (error) {
+    if (error.status === 428) fail('switch_tag', 'The tag “migrated” waits as an unpublished draft in this library, and Barkpark won’t publish it without a review. Review and publish it in Barkpark, then start the switch again. No notes were moved.');
+    fail('switch_tag', 'The migrated tag could not be published on the runtime: ' + error.message);
+  }
 }
 
 function createMigrationSwitch({ registry, preparation, runtimePool, userData, admission, selectionFor = null, stage = stageMigration, checkpoint = () => {}, readPaper = (target, id) => require('./barkpark').getPaper({ server: target.server, token: target.token, workspace: target.workspace, project: target.project, dataset: target.dataset, viaCli: false, enabled: true }, id), applyPaperOps = (target, id, ops, ifRev, view) => require('./barkpark').applyOps({ server: target.server, token: target.token, workspace: target.workspace, project: target.project, dataset: target.dataset, viaCli: false, enabled: true }, id, ops, ifRev, view), now = () => new Date().toISOString() }) {
@@ -97,13 +120,6 @@ function createMigrationSwitch({ registry, preparation, runtimePool, userData, a
     const sourceDir = sourceDirOf(profileId), destinationDir = backupDirOf(profileId);
     return { profileId, sourceDir, destinationDir, quiesced: true, metadata: generatedLabels(sourceDir) };
   }
-  // The publish wall needs every tag to exist as a published `tag` document. Ensuring
-  // the one generated tag is a target-library write before the hold, never a legacy write.
-  async function ensureTag(target) {
-    const response = await fetch(target.server + '/v1/data/mutate/' + target.dataset, { method: 'POST', headers: { authorization: 'Bearer ' + target.token, 'content-type': 'application/json' },
-      body: JSON.stringify({ mutations: [{ createOrReplace: { _id: 'migrated', _type: 'tag', title: 'Migrated' } }, { publish: { id: 'migrated', type: 'tag' } }] }), signal: AbortSignal.timeout(20000) });
-    if (!response.ok) fail('switch_tag', 'The migrated tag could not be published on the runtime: ' + response.status + ' ' + (await response.text()).slice(0, 200));
-  }
   // Prepare → backup → baseline → stage → select. Every step is journaled by its owner
   // and idempotent, so a retry after an interruption continues where it stopped.
   async function switchToPaper(profileId) {
@@ -130,7 +146,7 @@ function createMigrationSwitch({ registry, preparation, runtimePool, userData, a
       if (!resuming) {
         const store = createStore(opts.destinationDir, { create: false });
         const staged = fs.existsSync(store.filePath('staging')) && fs.readdirSync(store.filePath('staging')).length > 0;
-        if (!staged) { await ensureTag(target); baseline = await comparison.captureBaseline(opts, target); checkpoint('after-baseline', { profileId }); }
+        if (!staged) { await ensureMigratedTag(target); baseline = await comparison.captureBaseline(opts, target); checkpoint('after-baseline', { profileId }); }
         const existing = store.readJson('comparison-baseline.json', null);
         opts.expectedBaselineHash = baseline?.baselineHash || (existing ? require('./migration-journal').hash(existing) : null);
         await stage(opts, target, { checkpoint: phase => checkpoint('staging:' + phase, { profileId }) });
@@ -161,4 +177,4 @@ function createMigrationSwitch({ registry, preparation, runtimePool, userData, a
   }
   return Object.freeze({ status, switchToPaper, rollback, changedPaper, reconcilePaper, generatedLabels: profileId => generatedLabels(sourceDirOf(profileId)) });
 }
-module.exports = { createMigrationSwitch, generatedLabels };
+module.exports = { createMigrationSwitch, ensureMigratedTag, generatedLabels };
