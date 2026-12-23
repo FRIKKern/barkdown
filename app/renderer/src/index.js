@@ -3,6 +3,7 @@ import { mountComposer } from './composer.js';
 import { installQuitSettlement } from './quit-settlement.js';
 import { installProfilePreparation } from './profile-preparation.js';
 import { installSwitchNotice } from './switch-notice.js';
+import { installUpdateNotice } from './update-notice.js';
 import { createLibraryRefresh, libraryScope } from './library-refresh.js';
 import { createConnectionBadge } from './connection-badge.js';
 import { createNoteAction } from './note-creation.js';
@@ -1017,6 +1018,7 @@ function wire() {
   await load();
   await profilePreparation.status().catch(error => console.warn('Preparation status:', error.message));
   installSwitchNotice({ api, state, prepareProfile: profilePreparation.prepare });
+  if (api.updates) installUpdateNotice({ api, root, prepareProfile: profilePreparation.prepare });
   // The browser (C089): a link that wants a new tab opens beside the tab that asked, in that tab's chat.
   api.browser.onOpenBeside(({ url, openerId }) => {
     const owner = [...controllers.entries()].find(([, c]) => c.type === 'web' && c.webContentsId?.() === openerId);

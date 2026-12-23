@@ -132,6 +132,7 @@ function unpackZips(store, filePaths, held) {
 
 function registerMarkdownImportIpc({ handle, dialog, window, platform = process.platform, profileStore, paperConnection, draftNotes, uploadMedia, closing = () => false }) {
   const sessions = new Map(), inflight = new Set();
+  let lastEnded = -Infinity;
   const heldDirs = () => new Set([...sessions.values()].flatMap(s => s.dirs));
   const release = dirs => { const held = heldDirs(); for (const dir of dirs) if (!held.has(dir)) fs.rmSync(dir, { recursive: true, force: true }); };
   handle('barkpark:importMarkdownChoose', async ({ kind } = {}) => {
@@ -188,9 +189,10 @@ function registerMarkdownImportIpc({ handle, dialog, window, platform = process.
       return result;
     }
     catch (error) { if (error.code === 'import_forbidden') session.forbidden = error; throw error; }
-    finally { inflight.delete(work); }
+    finally { inflight.delete(work); lastEnded = Date.now(); }
   });
-  return { drain: () => Promise.allSettled([...inflight]) };
+  // The window asks for one note at a time, so an import is still going just after one note has ended.
+  return { busy: () => inflight.size > 0 || Date.now() - lastEnded < 2000, drain: () => Promise.allSettled([...inflight]) };
 }
 
 module.exports = { registerMarkdownImportIpc, importOne, readJournal, writeJournal, assignRequests, journalName };

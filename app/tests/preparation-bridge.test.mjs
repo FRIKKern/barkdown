@@ -79,3 +79,8 @@ test('renderer refusal leaves open writers editable and preserves the original e
   await assert.rejects(pending, /Finish composing/);
   assert.equal(await f.foreground.run('a', 'state:save', () => 'allowed'), 'allowed');
 });
+test('an update asks the window whether everything is saved without holding anything', async () => {
+  const f = fixture(), asked = f.bridge.check('a'); await turn();
+  assert.equal(f.sent[0].method, 'check'); assert.equal(await f.foreground.run('a', 'files:write', () => 'open'), 'open');
+  f.bridge.reply({ id: f.sent[0].id, error: 'A note is not saved yet.' }); await assert.rejects(asked, /not saved yet/);
+});

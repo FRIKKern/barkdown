@@ -38,7 +38,7 @@ if (leaks.length) { console.error('The runtime links outside itself and macOS; r
 const manifest = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8'));
 if (versionArg && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(versionArg)) { console.error('Not a version: ' + versionArg); process.exit(2); }
 const version = versionArg || manifest.version;
-const remote = (() => { try { return /github\.com[:/]([^/]+)\/([^/.]+)/.exec(execFileSync('git', ['config', '--get', 'remote.origin.url'], { cwd: root, encoding: 'utf8' })); } catch { return null; } })();
+const remote = (() => { try { return /github\.com[:/]([^/]+)\/([^/.]+)/.exec(execFileSync('git', ['config', '--get', 'remote.origin.url'], { cwd: root, encoding: 'utf8' }).trim()); } catch { return null; } })();
 const config = { ...manifest.build, extraResources: [...(manifest.build.extraResources || []), { from: runtime, to: 'runtime' }],
   mac: { ...(manifest.build.mac || {}), target: wantDmg ? ['dir', 'dmg', ...(channelArg ? ['zip'] : [])] : 'dir',
     ...(signing ? { identity: process.env.CSC_NAME, hardenedRuntime: true, gatekeeperAssess: false, notarize: false } : { identity: '-', hardenedRuntime: true }) },
