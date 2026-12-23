@@ -26,8 +26,17 @@ function fixture(id = profileId) {
 }
 test('all audited losses, unsupported structures and internal references refuse', () => {
   for (const sample of cases) {
+    // Conversion alone does not prove that the native editor preserves numbering.
+    if (sample.id === 'ordered-offset') {
+      const before = structuredClone(sample.source);
+      assert.ok(inspectContent(sample.source).some(issue => /List start/.test(issue.reason)), sample.id);
+      assert.deepEqual(sample.source, before);
+      continue;
+    }
     const before = structuredClone(sample.source), issues = inspectContent(sample.source);
-    if (sample.expected.loss || sample.expected.error || sample.expected.unresolved || sample.id === 'internal-link') assert.ok(issues.length, sample.id);
+    // D-headings covers conversion. The native migration rehearsal still covers H1–H3.
+    if (sample.id === 'heading-deep') assert.ok(issues.some(issue => /Heading level/.test(issue.reason)), sample.id);
+    else if (sample.expected.loss || sample.expected.error || sample.expected.unresolved || sample.id === 'internal-link') assert.ok(issues.length, sample.id);
     else assert.deepEqual(issues, [], sample.id);
     assert.deepEqual(sample.source, before);
   }

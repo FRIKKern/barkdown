@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { createLibraryRefresh } from '../renderer/src/library-refresh.js';
 import { mountControl } from '../renderer/src/control.js';
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
-function fixture(afterRefresh = () => {}) {
+function fixture(afterRefresh = () => {}, paper = {}) {
   const state = { profileId: 'A', generation: 1, documents: [], barkparkDocs: [], pages: { roots: ['human-page'], children: {} }, settings: { barkpark: { enabled: true, server: 'https://one.invalid', dataset: 'production' } } };
   const pending = [], answers = new Map(); let invoke, id = 0;
-  const api = { docs: { list: async () => [] }, barkpark: { list: () => { const d = deferred(); pending.push(d); return d.promise; }, get: async id => ({ id, rev: 3, blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Kept.' }] }] }) }, control: { onInvoke(fn) { invoke = fn; }, result: async answer => { answers.set(answer.id, answer); } } };
+  const api = { docs: { list: async () => [] }, barkpark: { list: () => { const d = deferred(); pending.push(d); return d.promise; }, get: async id => ({ id, rev: 3, blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Kept.' }] }], ...paper }) }, control: { onInvoke(fn) { invoke = fn; }, result: async answer => { answers.set(answer.id, answer); } } };
   const refresh = createLibraryRefresh({ state, api, render() {}, report() {} });
   mountControl({ state, api, controllers: new Map(), DIRECT: 'direct', refreshLibrary: async () => { const result = await refresh(); afterRefresh(state, refresh); return result; } });
   const list = async context => { const key = ++id; await invoke({ id: key, command: 'note.list', context }); return answers.get(key); };
@@ -101,4 +101,15 @@ for (const boundary of ['status', 'prepare']) test(`explicit assistant profile s
   mountControl({ api, state, controllers: new Map(), DIRECT: 'direct', beforeProfileSwitch: async () => { state.generation = 2; return true; } });
   await invoke({ id: 1, command: 'profile.switch', args: { profile: 'B' }, context: { chatId: 'same', profileOwner: { profileId: 'A', generation: 1 } } });
   assert.equal(answers[0].code, 'profile_changed'); assert.equal(selected, false);
+});
+
+test('note.read answers with a note whose nested lists only the file export can write', async () => {
+  const { createRequire } = await import('node:module');
+  const { markdownView } = createRequire(import.meta.url)('../main/barkpark');
+  const blocks = [{ type: 'list', items: [{ content: [{ type: 'text', value: 'Pack' }], children: [{ type: 'list', items: [[{ type: 'text', value: 'Tent' }]] }] }] }];
+  const f = fixture(() => {}, { blocks, ...markdownView(blocks) }), read = f.read('trip');
+  f.pending[0].resolve([{ id: 'trip', title: 'Trip' }]);
+  const answer = await read;
+  assert.equal(answer.ok, true, answer.error);
+  assert.equal(answer.result.text, '- Pack\n  - Tent\n');
 });

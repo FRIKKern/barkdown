@@ -1,12 +1,12 @@
 {
-  "capturedAt": "2026-12-22T20:58:03.711Z",
-  "barkdownCommit": "5a76ae04cc87e06a096553bd2fc2d63b8f7a7edc",
+  "capturedAt": "2026-12-23T00:29:05.786Z",
+  "barkdownCommit": "5cad079cceea72827ac0f7973c8fdaa90f6de41a",
   "barkdownTreeDirty": false,
   "barkparkCommit": "1482fb675d14b7cce477100a6baf705ca14a9214",
   "barkparkTreeDirty": false,
   "isolatedRuntime": true,
   "server": {
-    "url": "http://127.0.0.1:49424",
+    "url": "http://127.0.0.1:49420",
     "version": "0.2.27.806"
   },
   "chat": {
@@ -37,24 +37,12 @@
       "caption": "Quick open (Ctrl+K) over tabs, papers, chats and actions."
     },
     {
-      "file": "settings-barkpark.80344f97.png",
+      "file": "settings-barkpark.cae4d594.png",
       "caption": "Settings › Barkpark: the connection Barkdown edits through — here the local server."
     },
     {
-      "file": "editing.59d27c98.gif",
+      "file": "editing.74fa067f.gif",
       "caption": "An editing loop in the canvas: slash menu → Quote, typing, Tab through the table, quick open."
-    }
-  ],
-  "uiExemptions": [
-    {
-      "commit": "70525a7bb8aea872abce12d8738d791e2477a15c",
-      "reason": "Rewords one sentence in the changelog in app/main/README.md. No code, renderer or shared file changed, and nothing in the window changes.",
-      "date": "2026-12-22"
-    },
-    {
-      "commit": "e50e06ec5ca63019f10ed4fd6f818e72322bf377",
-      "reason": "Reads and saves papers with the proof of their blocks when the server gives one. Main-process code and tests only; no renderer or shared file changes, and nothing on screen changes.",
-      "date": "2026-12-22"
     }
   ]
 }

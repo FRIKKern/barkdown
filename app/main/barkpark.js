@@ -102,7 +102,13 @@ function blocksToMarkdown(blocks) { return portabledoc.blocksToMarkdown(blocks);
 function markdownView(blocks) {
   if (!blocks) return { markdown: null };
   try { return { markdown: blocksToMarkdown(blocks) }; }
-  catch (error) { return { markdown: null, markdownError: error.message }; }
+  catch (error) {
+    // `markdown` is null when it could not be turned back into the same blocks. Someone who only reads the note gets
+    // the file export's Markdown, which can show nested lists. Failing at that must not keep the note from opening.
+    let readingMarkdown;
+    try { readingMarkdown = require('./note-export').toMarkdown(blocks); } catch {}
+    return { markdown: null, markdownError: error.message, ...(readingMarkdown === undefined ? {} : { readingMarkdown }) };
+  }
 }
 function readablePaper(paper, format) {
   if (format === 'structured') {
