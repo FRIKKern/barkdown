@@ -80,3 +80,8 @@ test('a list starting at the largest GFM marker keeps its next item', () => {
   assert.equal(blocksToMarkdown(expected), source);
   assert.equal(docToMarkdown(markdownToDoc(source)), source + '\n');
 });
+
+test('a legacy note whose list starts below zero is read as a list from 1', () => {
+  const doc = markdownToDoc('1. a\n2. b');
+  for (const start of [-3, 0.5, '5']) { doc.content[0].attrs.start = start; assert.equal(docToMarkdown(doc), '1. a\n2. b\n', String(start)); }
+});

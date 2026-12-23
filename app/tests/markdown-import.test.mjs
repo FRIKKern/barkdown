@@ -204,7 +204,7 @@ function harness(files, answer, uploadMedia = async () => assert.fail('no pictur
     store.writeJson(file, { ...record, status: 'refused' });
     return record.id;
   };
-  return { root, rows, posts, run, errors, seedLegacyRefusal };
+  return { root, rows, posts, run, errors, seedLegacyRefusal, choose: () => handlers['barkpark:importMarkdownChoose']({ kind: 'folder' }), send: handlers['barkpark:importMarkdownNote'], store };
 }
 
 test('re-importing exported newline-leading list text and aliases keeps the list and its children', async () => {
@@ -332,6 +332,109 @@ test('a file whose create was held and that was edited before the rerun imports 
   assert.equal(a.length, 1);
   assert.match(JSON.stringify(a[0].blocks), /second words/);
   assert.doesNotMatch(JSON.stringify(a[0].blocks), /first words/);
+});
+
+// The window's own summary (renderer/src/markdown-import.js) over the real import.
+async function summary(h) {
+  globalThis.window ??= { barkdown: { state: { save: async () => {} } } };
+  const { createMarkdownImport } = await import('../renderer/src/markdown-import.js');
+  const said = [];
+  const state = { profileId: 'p', generation: 1, documents: [], barkparkDocs: [], pages: { roots: [], children: {} }, settings: { barkpark: { enabled: true, server: 'http://x', dataset: 't', local: { enabled: true } } } };
+  const api = { barkpark: { importMarkdownChoose: h.choose, importMarkdownNote: h.send } };
+  await createMarkdownImport({ state, api, refresh: async () => {}, progress() {}, report: text => said.push(['report', text]), finish: (text, trouble) => said.push([trouble ? 'trouble' : 'done', text]) })('folder');
+  assert.equal(said.length, 1, JSON.stringify(said));
+  return said[0];
+}
+
+test('a file changed after its note was made is named: the import says the note was left as it was', async () => {
+  // A was sent and landed, but the window never heard; B was imported. Then the import was cut off before C.
+  let cut = true;
+  const h = harness({ 'a.md': '# A\n\nfirst words', 'b.md': '# B\n\nfirst words', 'c.md': '# C' }, doc => { if (cut && doc.title === 'C') throw Object.assign(Error('held'), { status: 503, code: 'storage_unavailable' }); });
+  await h.run();
+  const journalFile = fs.readdirSync(h.store.filePath('markdown-import')).find(name => name.endsWith('.json'));
+  const journal = h.store.readJson('markdown-import/' + journalFile);
+  for (const [key, entry] of Object.entries(journal.entries)) if (entry.title === 'A') journal.entries[key] = { requestId: entry.requestId };
+  h.store.writeJson('markdown-import/' + journalFile, journal);
+  const before = h.posts.length;
+  cut = false;
+  for (const name of ['a', 'b', 'c']) fs.appendFileSync(path.join(h.root, name + '.md'), '\n\nsecond words');
+  assert.deepEqual(await summary(h), ['trouble', 'Imported 1 note, 3 already imported. 2 notes no longer match their files and were left as they are: A, B.']);
+  assert.deepEqual(h.posts.slice(before), ['C'], 'nothing is sent for the notes that are there');
+  assert.match(JSON.stringify([...h.rows.values()].find(r => r.title === 'C').blocks), /second words/);
+  // Still true the next time the same files are chosen, and a file put back as it was is not named.
+  fs.writeFileSync(path.join(h.root, 'a.md'), '# A\n\nfirst words');
+  assert.deepEqual(await summary(h), ['trouble', 'Imported 0 notes, 4 already imported. 1 note no longer matches its file and was left as it is: B.']);
+  fs.writeFileSync(path.join(h.root, 'b.md'), '# B\n\nfirst words');
+  assert.deepEqual(await summary(h), ['done', 'Imported 0 notes, 4 already imported.']);
+});
+
+test('a cut-off import that a newer version reads differently is not called changed when the file is the same', async () => {
+  const h = harness({ 'a.md': '# A\n\n#### Four' }, () => {});
+  await h.run();
+  const forget = change => {
+    const journalFile = 'markdown-import/' + fs.readdirSync(h.store.filePath('markdown-import')).find(name => name.endsWith('.json'));
+    const journal = h.store.readJson(journalFile), key = Object.keys(journal.entries).find(k => k.endsWith('a.md'));
+    const { requestId } = journal.entries[key]; journal.entries[key] = { requestId };
+    h.store.writeJson(journalFile, journal);
+    const file = `paper-creation/${requestId}.json`;
+    h.store.writeJson(file, change(h.store.readJson(file)));
+  };
+  // The version that sent it made other blocks of the same file.
+  forget(record => ({ ...record, contentHash: '0'.repeat(64) }));
+  assert.deepEqual(await summary(h), ['done', 'Imported 0 notes, 2 already imported.']);
+  // A version that did not record the file cannot vouch for it, so the note is named.
+  forget(({ sourceHash, ...record }) => ({ ...record, contentHash: '0'.repeat(64) }));
+  assert.deepEqual(await summary(h), ['trouble', 'Imported 0 notes, 2 already imported. 1 note no longer matches its file and was left as it is: A.']);
+});
+
+test('a note taken out to a file and in again stays the same, however often', () => {
+  const t = value => ({ type: 'text', value });
+  const words = ['my_var and other_var', '*not bold* **nor this** ~~nor this~~', 'C:\\temp\\_new\\', 'a \\_b\\_ c', '[x](https://example.com) [[Other]] ![p](q.png)', '`tick` and ``two``',
+    '# no heading', 'Ranked #', '- no item', '+ no item', '1. no item', '12) no item', '> no quote', '--- ***', '| a | b |', '<b>x</b> &amp; &#58; & <br>', '```', '[!note] no callout', '[ ] no box', '=== ==='];
+  for (const value of words) {
+    const list = extra => ({ type: 'list', ordered: false, ...extra });
+    const blocks = [
+      { type: 'paragraph', content: [t(value)] }, { type: 'heading', level: 2, text: value }, { type: 'blockquote', content: [t(value)] },
+      list({ items: [{ content: [t(value)], children: [list({ items: [[t(value)]] })] }, [t('end')]] }),
+      list({ task: true, items: [{ content: [t(value)], checked: true }] }),
+      { type: 'table', head: [[t(value)], [t('h')]], rows: [[[t(value)], [{ type: 'code', value: 'a\\_b' }]]] },
+      { type: 'paragraph', content: [t('before '), { type: 'strong', children: [t('my_var *x*')] }, t(' '), { type: 'code', value: '\\_ kept \\*' }, t(' '), { type: 'link', href: 'https://example.com/my_page', children: [t('a_b]c')] }, t('\n'), t(value)] },
+      { type: 'code', lang: 'js', value: (value === '```' ? '' : value) + '\n\\_ kept' }, // a fence inside a code block is not read back yet
+    ];
+    let file = toMarkdown(blocks, { title: value });
+    for (let round = 1; round <= 3; round++) {
+      const plan = { notes: [] }, { title, body } = titleAndBody(file, 'x.md');
+      assert.equal(title, value.trim(), `title, round ${round}`);
+      const read = noteBlocks({ title, body, images: [] }, { kind: 'file', file: '/x.md' }, plan, { docId: () => 'x' }).blocks.slice(1).map(({ id, ...block }) => block);
+      assert.deepEqual(read.map(b => b.type), blocks.map(b => b.type), `${JSON.stringify(value)}, round ${round}\n${file}`);
+      assert.deepEqual(read, blocks, `${JSON.stringify(value)}, round ${round}`);
+      const next = toMarkdown(read, { title });
+      assert.equal(next, file, `the file is the same, round ${round}`);
+      file = next;
+    }
+  }
+});
+
+test('a backslash before punctuation is read as the character itself, except in code', () => {
+  const read = (body, images = []) => noteBlocks({ title: 'T', body, images }, { kind: 'file', file: '/x.md' }, { notes: [{ kind: 'file', file: '/b.md', title: 'my_note', key: 'b' }] }, { docId: () => 'b' }).blocks.slice(1).map(({ id, ...block }) => block);
+  assert.deepEqual(read('my\\_var \\*x\\* C:\\temp'), [{ type: 'paragraph', content: [{ type: 'text', value: 'my_var *x* C:\\temp' }] }]);
+  assert.deepEqual(read('`a\\_b` ``c`\\_d``')[0].content[0], { type: 'code', value: 'a\\_b' });
+  assert.deepEqual(read('```\na\\_b\n```'), [{ type: 'code', value: 'a\\_b' }]);
+  assert.deepEqual(read('ends \\\\\nnext')[0].content.map(n => n.value).join(''), 'ends \\ next', 'an escaped backslash is no line break');
+  assert.deepEqual(read('\\# no heading'), [{ type: 'paragraph', content: [{ type: 'text', value: '# no heading' }] }]);
+  // The check on a link sees the address as it will be stored.
+  assert.deepEqual(read('[x](javascript\\:alert\\(1\\)) [y](https://e.com/a\\_b)')[0].content.filter(n => n.type === 'link').map(n => n.href), ['https://e.com/a_b']);
+  assert.doesNotMatch(JSON.stringify(read('[x](javascript\\:x) [z](data\\:text/html,x)')), /"href"/);
+  assert.equal(read('| a |\n| --- |\n| [[my\\_note\\|Label]] |')[0].rows[0][0][0].type, 'wikilink');
+  assert.equal(titleAndBody('# my\\_\\_init\\_\\_ `a\\_b`', 'x.md').title, 'my__init__ a\\_b');
+});
+
+test('a picture whose name is written with a backslash is found', () => {
+  const base = tempFolder('bd-md-escape-'), root = path.join(base, 'Vault'); fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, 'my_pic.png'), 'png'); fs.writeFileSync(path.join(root, 'a.md'), '# A\n\n![my\\_pic](my\\_pic.png)');
+  const plan = planImport([root]), note = plan.notes.find(n => n.title === 'A'), parsed = readNote(note, plan), file = fs.realpathSync(path.join(root, 'my_pic.png'));
+  assert.equal(parsed.images[0].file, file);
+  assert.deepEqual(noteBlocks(parsed, note, plan, { media: { [file]: 'http://x/p.png' }, docId: () => 'a' }).blocks[1], { type: 'image', src: 'http://x/p.png', alt: 'my_pic', id: 'import-0' });
 });
 
 test('code in a fence and in a code span is stored byte for byte', async () => {

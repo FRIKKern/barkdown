@@ -217,6 +217,13 @@ test('a number too long for a Markdown list, such as an order number, is kept in
   assert.equal(toMarkdown([{ type: 'paragraph', content: [t('2026000123. Delivered')] }]), '2026000123. Delivered\n');
 });
 
+test('everything under a list item is written, also what is not a list', async () => {
+  const under = [{ type: 'paragraph', content: [t('More')] }, { type: 'code', lang: 'js', value: 'a()\nb()' }, { type: 'list', items: [[t('Deeper')]] }, [t('Bare words')], 'Plain words', { type: 'image', src: '/media/p.png', alt: 'Map' }];
+  const blocks = [{ type: 'list', items: [{ content: [t('Item')], children: under }, [t('Next')]] }];
+  assert.equal(toMarkdown(blocks, { image: b => b.src }), '- Item\n\n  More\n\n  ```js\n  a()\n  b()\n  ```\n\n  - Deeper\n\n  Bare words\n\n  Plain words\n\n  ![Map](/media/p.png)\n- Next\n');
+  assert.equal(toHtml(blocks, { image: b => b.src }), '<ul><li>Item<p>More</p><pre><code class="language-js">a()\nb()</code></pre><ul><li>Deeper</li></ul><p>Bare words</p><p>Plain words</p><p><img src="/media/p.png" alt="Map"></p></li><li>Next</li></ul>');
+});
+
 test('a heading with a line break exports as one Markdown heading line', () => {
   const md = toMarkdown([{ type: 'heading', level: 2, content: [t('a'), { type: 'hardBreak' }, t('b')] }, { type: 'paragraph', content: [t('c\nd')] }]);
   assert.equal(md.split('\n')[0], '## a b');
