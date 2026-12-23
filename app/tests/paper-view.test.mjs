@@ -240,10 +240,11 @@ for (const status of [400, 404, 405]) test('older native route ' + status + ' st
   assert.equal(f.notices.length, 1);
 });
 
+// In the last two the proof of the text is used, and fails.
 for (const failure of [{ nativeError: 502 }, { flatError: true }, { offline: true }, { status: 503 }]) {
   test('a null receipt followed by a failed read stops only the queued edit: ' + JSON.stringify(failure), async t => {
     const f = fixture(t);
-    Object.assign(f.state, { status: 422, native: [], receipt: null });
+    Object.assign(f.state, failure.offline || failure.status ? { receipt: null } : { status: 422, native: [], receipt: null });
     const paper = await f.read();
     Object.assign(f.state, failure);
     const saved = await f.save(paper.binding);
@@ -371,7 +372,7 @@ for (const [name, answer] of Object.entries({ 'no count': {}, 'too few': { op_co
   const { paperWriter } = require('../main/sync-paper');
   const writer = paperWriter({ scope: { server: 'https://sync.invalid', workspace: 'team', project: 'notes', dataset: 'test' }, token: 'fixture',
     getDocument: async (type, id) => ({ _id: id, _type: type, rev: 2, blocks: [{ id: 'word', type: 'paragraph' }] }),
-    fetchImpl: async (url, options) => options.method === 'GET'
+    fetchImpl: async (url, options) => url.endsWith('bpmlView=blocks') ? Response.json({ result: { _id: 'note', rev: 2, blocks: [] } }) : options.method === 'GET'
       ? new Response('BPML', { headers: { 'x-paper-rev': '2', 'x-bpml-view': b } })
       : Response.json({ ok: true, rev: 3, ...answer }) });
   const { current, view } = await writer.readForEdit('note');
@@ -424,7 +425,8 @@ function cliFixture(t) {
         assert.deepEqual([...args.slice(0, routing.length)], routing);
         const [verb, action, id, flag] = args.slice(routing.length);
         commands.push(verb + ' ' + action + (flag === '--blocks' ? ' --blocks' : ''));
-        const failure = flag === '--blocks' ? state.blockStderr : state.pullStderr;
+        // Without state.image the proof of the text is used.
+        const failure = flag !== '--blocks' ? state.pullStderr : state.blockStderr ?? (state.image ? null : 'bp: paper pull ' + id + ': no matching block read and fingerprint for ' + id);
         if (verb === 'paper' && failure) {
           child.stderr.emit('data', failure);
           child.emit('close', 1);
@@ -479,7 +481,7 @@ for (const message of [
   assert.deepEqual(f.writes, [{ ifRev: 2, ops }, { ifRev: 3, ops }]);
   assert.equal(f.notices.length, 1);
   assert.match(f.notices[0], /fingerprint.*may reject.*CLI.*server/i);
-  assert.ok(!f.commands.includes('paper pull --blocks'));
+  assert.ok(f.commands.includes('paper pull --blocks'));
 });
 
 for (const [reason, state] of [
@@ -620,7 +622,7 @@ test('CLI HTML conversion uses the captured pull and patch instead of publishing
   Object.assign(f.state, { html: '<p>My draft</p>', receipt: null });
   const first = await f.read();
   await f.convert({ slug: 'note', blocks: converted, binding: first.binding });
-  assert.deepEqual(f.commands, ['paper pull', 'doc get', 'bulldocs patch', 'paper pull']);
+  assert.deepEqual(f.commands, ['paper pull --blocks', 'paper pull', 'doc get', 'bulldocs patch', 'paper pull --blocks', 'paper pull']);
   assert.deepEqual(f.writes, [{ ifRev: 2, bpmlView: a, ops: append }]);
   assert.deepEqual(f.posts, []);
 });
@@ -631,7 +633,7 @@ test('installed CLI writes its own pull anchor, refreshes a missing receipt and 
   f.state.hash = b;
   const fresh = await f.read('note', old.binding);
   await f.save(fresh.binding, 2);
-  assert.deepEqual(f.commands, ['paper pull', 'doc get', 'paper pull', 'doc get', 'bulldocs patch', 'paper pull']);
+  assert.deepEqual(f.commands, ['paper pull --blocks', 'paper pull', 'doc get', 'paper pull --blocks', 'paper pull', 'doc get', 'bulldocs patch', 'paper pull --blocks', 'paper pull']);
   f.state.receipt = a;
   await f.save(fresh.binding, 3);
   await f.save(fresh.binding, 4);
@@ -645,7 +647,7 @@ test('CLI passes the exact draft and the captured workspace and project to its o
   const paper = await f.read('drafts.note');
   await f.save(paper.binding, 2, 'drafts.note');
   assert.deepEqual(f.writes, [{ ifRev: 2, bpmlView: a, ops }]);
-  assert.deepEqual(f.commands, ['paper pull', 'doc get', 'bulldocs patch', 'paper pull']);
+  assert.deepEqual(f.commands, ['paper pull --blocks', 'paper pull', 'doc get', 'bulldocs patch', 'paper pull --blocks', 'paper pull']);
 });
 
 test('CLI 412 requires the conflict read before re-applying on the draft binding', async t => {
@@ -727,6 +729,10 @@ test('sync gets its own scoped view before editing and refreshes a proof-free re
     async fetchImpl(url, options) {
       assert.equal(options.headers.authorization === 'Bearer fixture', true);
       if (options.method === 'GET') {
+        if (url === scope.server + '/w/team/p/notes/v1/data/doc/test/paper/note?perspective=raw&bpmlView=blocks') {
+          calls.push('blocks');
+          return Response.json({ result: { _id: 'note', rev: 2, blocks: [] } });
+        }
         calls.push('source');
         assert.equal(url, scope.server + '/w/team/p/notes/papers/note/source?format=bpml&perspective=raw&dataset=test');
         return new Response('BPML', { headers: { 'x-paper-rev': '2', 'x-bpml-view': b } });
@@ -737,7 +743,7 @@ test('sync gets its own scoped view before editing and refreshes a proof-free re
   });
   const { current, view } = await writer.readForEdit('note');
   await writer.edit(current, { blocks: [] }, null, { view });
-  assert.deepEqual(calls, ['source', 'doc', { ifRev: 2, bpmlView: b, ops, dataset: 'test' }, 'source']);
+  assert.deepEqual(calls, ['blocks', 'source', 'doc', { ifRev: 2, bpmlView: b, ops, dataset: 'test' }, 'blocks', 'source']);
 });
 
 for (const queued of [false, true]) test('scoped comparison timeout stops ' + (queued ? 'a queued edit' : 'the first edit'), async t => {
