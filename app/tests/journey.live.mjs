@@ -82,14 +82,24 @@ const caret = () => page.evaluate(() => { const sel = getSelection(), p = sel.an
 // The editor learns where a click or End put the caret from the browser's selectionchange, a few milliseconds
 // later. A person never types inside that gap; Playwright does, and Enter then lands at the editor's old caret.
 const caretHeard = () => page.waitForFunction(() => { const v = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')?._editor?.view, d = getSelection(); return Boolean(v && d.anchorNode && v.dom.contains(d.anchorNode)) && v.posAtDOM(d.anchorNode, d.anchorOffset) === v.state.selection.head; }, null, { timeout: 5000 });
+// If the editor redraws inside that gap it puts its old caret back, and End is lost: both then agree on the old place.
+// So press End until the caret stands at the end. Answers how many presses it took.
+const caretAtEnd = c => Boolean(c.atEnd && c.editor?.atEnd);
+const pressLineEnd = async () => {
+  for (let presses = 1; ; presses++) {
+    await page.keyboard.press(LINE_END); await caretHeard();
+    if (caretAtEnd(await caret()) || presses === 10) return presses;
+    await page.waitForTimeout(100);
+  }
+};
 const typeAtEnd = async text => {
   const entry = { text, editors: await editors() }; (report.typing ||= []).push(entry); persist();
-  await pane().locator('p').last().click(); await caretHeard(); await page.keyboard.press(LINE_END); await caretHeard();
+  await pane().locator('p').last().click(); await caretHeard(); entry.endPresses = await pressLineEnd();
   entry.caretBeforeEnter = await caret(); persist();
   await page.keyboard.press('Enter'); await page.keyboard.type(text);
   entry.caretAfterTyping = await caret(); entry.editorsAfter = await editors(); persist();
   const { editor } = entry.caretBeforeEnter;
-  assert.ok(entry.caretBeforeEnter.atEnd && entry.caretBeforeEnter.paragraph === entry.caretBeforeEnter.of - 1 && editor?.atEnd && editor.block === editor.of - 1, 'the caret is at the end of the last paragraph before the person types · ' + JSON.stringify(entry));
+  assert.ok(caretAtEnd(entry.caretBeforeEnter) && entry.caretBeforeEnter.paragraph === entry.caretBeforeEnter.of - 1 && editor.block === editor.of - 1, 'the caret is at the end of the last paragraph before the person types · ' + JSON.stringify(entry));
   await paperSaved();
 };
 
