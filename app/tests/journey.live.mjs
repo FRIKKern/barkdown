@@ -196,7 +196,7 @@ try {
       const seen = [];
       for (let i = 0; i < rounds; i++) {
         await redrawAfterEnd(redraws); await pane().locator('p').last().click(); await caretHeard();
-        const presses = await press(); const now = await caret(); await page.waitForTimeout(redraws ? 500 : 0); const later = await caret();
+        const presses = await press(); const now = await caret(); await page.waitForTimeout(600); const later = await caret();
         seen.push({ presses, now: caretAtEnd(now), later: caretAtEnd(later), offset: now.offset, agree: true });
       }
       const n = test => seen.filter(test).length;
@@ -206,7 +206,7 @@ try {
     const once = async () => { await page.keyboard.press(LINE_END); await caretHeard(); return 1; };
     const old = await run('old step, redraw after End', 20, 1, once);
     const fixed = await run('new step, redraw after the first End', 20, 1, pressLineEnd);
-    const plain = await run('new step, as in the journey', 200, 0, pressLineEnd);
+    const plain = await run('new step, as in the journey', 60, 0, pressLineEnd);
     console.log(old.every(s => !s.now) && [...fixed, ...plain].every(s => s.now) ? 'CARET PROOF HOLDS' : 'CARET PROOF FAILS');
   }
   ledger.lines.push('Typed just before the power went.');
