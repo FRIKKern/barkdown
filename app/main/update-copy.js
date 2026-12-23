@@ -7,13 +7,16 @@
 // did not install. A half copy it names is removed at the next start; nobody is asked about it.
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFile } = require('node:child_process');
 const { atomicWrite } = require('./atomic-write');
 const LIMIT_MS = 3 * 60 * 1000, STOP_MS = 20 * 1000, SPARE = 1024 ** 3;
 const problem = (message, detail) => Object.assign(new Error(message), { detail });
+// macOS clones with cp -c. Node's copyFile never does on a Mac: asked for a clone it makes a whole copy.
+const cloneTree = (from, to, signal) => new Promise((resolve, reject) => execFile('/bin/cp', ['-cRp', from, to], { signal }, error => error ? reject(error) : resolve()));
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
 
-function createUpdateCopy({ userData, profiles, trash = async () => {}, now = () => new Date().toISOString(), log = () => {}, files = { promises: fs.promises, statfsSync: fs.statfsSync, platform: process.platform }, running = alive, limitMs = LIMIT_MS, stopMs = STOP_MS }) {
+function createUpdateCopy({ userData, profiles, trash = async () => {}, now = () => new Date().toISOString(), log = () => {}, files = { copyFile: fs.promises.copyFile, cloneTree, statfsSync: fs.statfsSync, platform: process.platform }, running = alive, limitMs = LIMIT_MS, stopMs = STOP_MS }) {
   const inData = name => path.join(userData(), name), parent = () => inData('update-snapshots');
   const read = name => { try { const value = JSON.parse(fs.readFileSync(inData(name), 'utf8')); return value?.version === 1 ? value : null; } catch { return null; } };
   const write = (name, value) => atomicWrite(inData(name), JSON.stringify(value, null, 2) + '\n', { assertOwned: () => {} });
@@ -57,7 +60,7 @@ function createUpdateCopy({ userData, profiles, trash = async () => {}, now = ()
       const source = path.join(from, item.name), target = path.join(to, item.name);
       if (item.kind === 'folder') { fs.mkdirSync(target); fs.chmodSync(target, fs.statSync(source).mode & 0o7777); }
       else if (item.kind === 'link') fs.symlinkSync(fs.readlinkSync(source), target);
-      else await files.promises.copyFile(source, target, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE); // a clone where the disk can, else a copy
+      else await files.copyFile(source, target, fs.constants.COPYFILE_EXCL);
       if (++done % 200 === 0 && free() < SPARE / 2) throw full('the disk was filling up');
     }
   }
@@ -81,7 +84,7 @@ function createUpdateCopy({ userData, profiles, trash = async () => {}, now = ()
       if (free() < needed) throw full(`${needed} bytes needed, ${free()} free`);
       if (fs.existsSync(folder) || fs.existsSync(partial)) throw problem('The copy of your notes could not be made.', 'the name is taken');
       started = true;
-      await copyAll(source, partial, all, either);
+      await (clone ? files.cloneTree(source, partial, either) : copyAll(source, partial, all, either));
       verify(source, partial, all);
       either.throwIfAborted();
       fs.renameSync(partial, folder); // the finished name means a finished copy
@@ -94,7 +97,7 @@ function createUpdateCopy({ userData, profiles, trash = async () => {}, now = ()
       if (started) await remove(partial).catch(cleanup => log(`[updates] half copy kept until the next start: ${cleanup.message}`));
       if (signal.aborted) throw problem('Barkdown was closed before it was done.');
       if (limit.aborted) throw problem('The copy of your notes took too long.');
-      throw error.detail ? error : problem(error.code === 'ENOSPC' ? full().message : 'The copy of your notes could not be made.', `${error.code || ''} ${error.message}`);
+      throw error.detail ? error : problem(error.code === 'ENOSPC' || started && free() < SPARE / 2 ? full().message : 'The copy of your notes could not be made.', `${error.code || ''} ${error.message}`);
     }
   }
   function failed(reason) { try { const last = attempt(); if (last) write('update-attempt.json', { ...last, reason }); } catch (error) { log(`[updates] reason not kept: ${error.message}`); } }
