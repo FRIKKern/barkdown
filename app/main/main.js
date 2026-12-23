@@ -660,7 +660,7 @@ function registerIpc() {
   handle('paperDrafts:markUnsaved', input => unsavedWords().mark(input));
   handle('paperDrafts:clearUnsaved', input => unsavedWords().clear(input));
   handle('paperDrafts:unsaved', input => unsavedWords().find(input));
-  handle('paperDrafts:read', key => paperDrafts().read(key));
+  handle('paperDrafts:read', key => { const record = paperDrafts().read(key); return { ...record, text: require('./paper-draft-store').draftText(record.content.draft.snapshot) }; });
   // Cloud sync (P4 slices 3 and 6, #7): connect the profile to a cloud library, its runner's status, and the
   // conflict card, which reads and settles what the push kept in conflict (main/sync-service.js). A choice runs
   // inside the runner's `exclusive()`, so it never interleaves with a run.
@@ -674,8 +674,7 @@ function registerIpc() {
   handle('sync:online', () => { syncOnline(); return true; });
   handle('paperDrafts:copy', async ({ key, format }) => {
     if (!['text', 'record'].includes(format)) throw new Error('Unknown retained-draft copy format.');
-    const record = paperDrafts().read(key), snapshot = record.content.draft.snapshot;
-    const text = format === 'record' ? JSON.stringify(record, null, 2) : snapshot.mode === 'markdown' ? snapshot.raw_source : require('../shared/portabledoc').blocksToMarkdown(snapshot.blocks);
+    const record = paperDrafts().read(key), text = format === 'record' ? JSON.stringify(record, null, 2) : require('./paper-draft-store').draftText(record.content.draft.snapshot);
     await clipboard.writeText(text); return true; // asynchronous since Electron 44
   });
   if (profileService) {

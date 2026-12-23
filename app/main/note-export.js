@@ -97,14 +97,17 @@ const indent = (text, pad) => text.split('\n').map((line, i) => i && line ? pad 
 // apart from what is before and after it by a blank line.
 const orderedStart = block => block.ordered ? listStart(block.start) : 1;
 const isPlain = block => Boolean(block?.ordered) && listNumbers(orderedStart(block)).plain;
-function listMd(block) {
+// What stands under a list item: usually lists, but any block may, and words alone are a paragraph. All of it is written.
+const isList = block => block.type === 'list' || !block.type && Array.isArray(block.items);
+const under = children => children.filter(Boolean).map(child => typeof child === 'object' && !Array.isArray(child) ? child : { type: 'paragraph', content: Array.isArray(child) ? child : [{ type: 'text', value: String(child) }] });
+function listMd(block, image) {
   const numbers = listNumbers(orderedStart(block));
   return (block.items || []).map((item, n) => {
     const { content, checked, children = [] } = itemParts(item);
     const marker = block.ordered ? `${numbers.at(n)}. ` : '- ', pad = numbers.plain ? '' : ' '.repeat(marker.length);
     const body = (block.task ? (checked ? '[x] ' : '[ ] ') : '') + mdLineStarts(inlineMd(content));
-    const lists = children.filter(c => c && typeof c === 'object');
-    return marker + indent(body + lists.map((list, i) => (numbers.plain || isPlain(list) || isPlain(lists[i - 1]) ? '\n\n' : '\n') + listMd(list)).join(''), pad);
+    const parts = under(children), apart = part => Boolean(part) && (!isList(part) || isPlain(part));
+    return marker + indent(body + parts.map((part, i) => (numbers.plain || apart(part) || apart(parts[i - 1]) ? '\n\n' : '\n') + (isList(part) ? listMd(part, image) : blockMd(part, image))).join(''), pad);
   }).join(numbers.between);
 }
 function tableMd(block) {
@@ -124,7 +127,7 @@ function blockMd(block, image) {
       const body = inlineMd(inlineOf(block)) || (Array.isArray(block.items) ? mdText(block.items.filter(i => typeof i === 'string').join(' · ')) : '');
       return mdLineStarts(body);
     }
-    case 'list': return listMd(block);
+    case 'list': return listMd(block, image);
     case 'blockquote': return mdLineStarts(inlineMd(inlineOf(block))).split('\n').map(l => l ? '> ' + l : '>').join('\n');
     case 'callout': case 'note': {
       // The title is one bold line: line breaks become spaces and end spaces are dropped, since CommonMark reads
@@ -186,11 +189,11 @@ function inlineHtml(nodes) {
     }
   }).join('');
 }
-function listHtml(block) {
+function listHtml(block, image) {
   const tag = block.ordered ? 'ol' : 'ul', start = orderedStart(block) !== 1 ? ` start="${orderedStart(block)}"` : '';
   return `<${tag}${start}${block.task ? ' class="tasks"' : ''}>` + (block.items || []).map(item => {
     const { content, checked, children = [] } = itemParts(item);
-    return '<li>' + (block.task ? `<input type="checkbox" disabled${checked ? ' checked' : ''}> ` : '') + inlineHtml(content) + children.filter(c => c && typeof c === 'object').map(listHtml).join('') + '</li>';
+    return '<li>' + (block.task ? `<input type="checkbox" disabled${checked ? ' checked' : ''}> ` : '') + inlineHtml(content) + under(children).map(part => isList(part) ? listHtml(part, image) : blockHtml(part, image)).join('') + '</li>';
   }).join('') + `</${tag}>`;
 }
 function tableHtml(block) {
@@ -205,7 +208,7 @@ function blockHtml(block, image) {
     case 'heading': { const level = headingLevel(block.level); return `<h${level}>${inlineHtml(inlineOf(block))}</h${level}>`; }
     case 'paragraph': return `<p>${inlineHtml(inlineOf(block))}</p>`;
     case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': return `<p class="${block.type}">${inlineHtml(inlineOf(block)) || escapeHtml(Array.isArray(block.items) ? block.items.filter(i => typeof i === 'string').join(' · ') : '')}</p>`;
-    case 'list': return listHtml(block);
+    case 'list': return listHtml(block, image);
     case 'blockquote': return `<blockquote><p>${inlineHtml(inlineOf(block))}</p></blockquote>`;
     case 'callout': case 'note': return `<aside class="callout">${block.title ? `<p><strong>${escapeHtml(block.title)}</strong></p>` : ''}<p>${inlineHtml(inlineOf(block))}</p></aside>`;
     case 'code': { const lang = String(block.lang ?? block.language ?? '').replace(/[^\w+#.-]/g, ''); return `<pre><code${lang ? ` class="language-${escapeHtml(lang)}"` : ''}>${escapeHtml(block.value ?? block.code ?? '')}</code></pre>`; }
@@ -266,7 +269,9 @@ async function fetchImage(src, { server, token, fetch }) {
 }
 async function fetchImages(blocks, options) {
   const found = new Map();
-  for (const block of Array.isArray(blocks) ? blocks : []) if (block?.type === 'image' && block.src && !found.has(block.src)) found.set(block.src, await fetchImage(block.src, options));
+  // A picture may stand under a list item too.
+  const pictures = list => (Array.isArray(list) ? list : []).flatMap(block => block?.type === 'image' ? [block] : Array.isArray(block?.items) ? block.items.flatMap(item => pictures(item?.children)) : []);
+  for (const block of pictures(blocks)) if (block.src && !found.has(block.src)) found.set(block.src, await fetchImage(block.src, options));
   return found;
 }
 // A new folder beside the file; an existing folder is never reused or written into.

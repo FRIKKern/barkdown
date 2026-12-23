@@ -57,7 +57,7 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
     return { ...summary(d), raw: d, ...barkpark.markdownView(d.blocks), blocks: d.blocks,
       html: d.body_html || null, revision: d._rev, rev: d.rev ?? 0, description: d.description || '' };
   }
-  async function create(requestId, { title = '', markdown = '' } = {}, native = null, { retryLegacyImportRefusal = false } = {}) {
+  async function create(requestId, { title = '', markdown = '' } = {}, native = null, { retryLegacyImportRefusal = false, sourceHash = null } = {}) {
     assertOwned();
     if (!captured.writes) throw Object.assign(new Error('Enable local Paper writes before creating a note.'), { code: 'writes_disabled' });
     if (!uuid.test(requestId || '')) throw invalid('Creation request identity required.');
@@ -83,7 +83,7 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
       };
       if (!record) {
         record = { version: 1, requestId, profileId, paperOwner, id: `drafts.bd-note-${requestId}`,
-          nonce: crypto.randomUUID(), contentHash, status: 'prepared' };
+          nonce: crypto.randomUUID(), contentHash, ...(sourceHash ? { sourceHash } : {}), status: 'prepared' };
         persist();
       }
       if (record.version !== 1 || record.requestId !== requestId || record.profileId !== profileId ||
@@ -99,21 +99,28 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
         if (record.status !== 'complete') { record.status = 'complete'; persist(); }
         return paper;
       };
+      // What is about to be sent, and the file it was read from.
+      const takeContent = () => { record.contentHash = contentHash; if (sourceHash) record.sourceHash = sourceHash; else delete record.sourceHash; };
+      // An import finds the note it already made. The file may have changed since, and then its new words are not in the
+      // note, so the import says so. Other blocks from the same file are only another version's reading. A record without
+      // the file's hash cannot tell the two apart.
+      const landedImport = paper => ({ ...paper, importAlreadyLanded: true, importedFrom: record.sourceHash || null,
+        importDiffers: Boolean(record.contentHash) && record.contentHash !== contentHash && !(sourceHash && record.sourceHash === sourceHash) });
       const retryRefused = retryLegacyImportRefusal && record.status === 'refused' && !record.legacyImportRetried;
       const sent = record.status === 'sent' || record.status === 'complete';
       if (retryRefused || (retryLegacyImportRefusal && sent)) {
         // Old imports recorded 401/403 as final. Check the exact draft and its nonce before
         // reusing the request. Persist the one-time retry together with the sent intent.
         const landed = await reconcile(retryRefused);
-        if (landed) return { ...landed, importAlreadyLanded: true };
-        record.contentHash = contentHash;
+        if (landed) return landedImport(landed);
+        takeContent();
         record.legacyImportRetried = true;
       } else {
         // A prepared request wrote nothing and can take the current content.
-        if (record.status === 'prepared' && record.contentHash !== contentHash) { record.contentHash = contentHash; persist(); }
+        if (record.status === 'prepared' && record.contentHash !== contentHash) { takeContent(); persist(); }
         // Blocks from a file or a chat can come out differently in a newer version. What this request already sent
         // is its note all the same: find it by the nonce and never call it other content.
-        if (native && sent && record.contentHash && record.contentHash !== contentHash) return { ...await reconcile(), importAlreadyLanded: true };
+        if (native && sent && record.contentHash && record.contentHash !== contentHash) return landedImport(await reconcile());
         if (record.contentHash ? record.contentHash !== contentHash : title !== '' || markdown !== '') throw invalid('This creation request has different content. Read its original note instead of replaying it.');
         if (record.status === 'refused') throw invalid('The server refused this creation. Its existing note was not changed.');
         // A sent intent is read-only on every retry, including after process restart.

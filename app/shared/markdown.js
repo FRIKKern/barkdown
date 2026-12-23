@@ -43,6 +43,24 @@ function codeLines(markdown) {
   return code;
 }
 
+// A backslash before punctuation writes that character itself, never markup (CommonMark 2.4), except in code. The file
+// export (main/note-export.js) escapes so. For the importer hideEscapes puts each such character out of the converter's
+// sight, one Unicode noncharacter for each of the 32, and showEscapes puts them back in what came out. Other callers
+// read a backslash as a backslash.
+const ESCAPED = '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~', HIDDEN = 0xfdd0;
+function hideEscapes(markdown) {
+  const text = String(markdown || '').replace(/\r\n?/g, '\n');
+  if (!text.includes('\\') || /[\ufdd0-\ufdef]/.test(text)) return text;
+  const code = codeLines(text);
+  return text.split('\n').map((line, i) => code[i] ? line : line.replace(/\\([!-/:-@[-`{-~])|(?<!`)(`+)(?!`).*?(?<!`)\2(?!`)/g,
+    (all, char) => char ? String.fromCharCode(HIDDEN + ESCAPED.indexOf(char)) : all)).join('\n');
+}
+function showEscapes(value) {
+  if (typeof value === 'string') return value.replace(/[\ufdd0-\ufdef]/g, char => ESCAPED[char.charCodeAt(0) - HIDDEN]);
+  if (Array.isArray(value)) return value.map(showEscapes);
+  return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, showEscapes(item)])) : value;
+}
+
 // A link or picture link becomes one only when the reader allows its URL (shared/safe-url.js); any other keeps its
 // text only (a picture its alt text). A URL may hold balanced parentheses two deep, as in f(1) or a((b)).
 // `legacy` keeps a legacy note's barkdown://doc/<id> links too (see markdownToDoc).
@@ -56,7 +74,7 @@ function parseInline(text, legacy = false) {
     if (match[2] || match[3]) nodes.push({ type: 'text', text: match[2] || match[3], marks: [{ type: 'bold' }] });
     else if (match[4]) nodes.push({ type: 'text', text: match[4], marks: [{ type: 'code' }] });
     else if (match[6]) {
-      const href = allowedUrl(match[7], { legacyNoteLinks: legacy });
+      const href = allowedUrl(showEscapes(match[7]), { legacyNoteLinks: legacy }); // checked as it will be stored
       if (!href) nodes.push({ type: 'text', text: match[6] });
       else { if (match[5]) nodes.push({ type: 'text', text: '!' }); nodes.push({ type: 'text', text: match[6], marks: [{ type: 'link', attrs: { href, target: '_blank' } }] }); }
     }
@@ -209,7 +227,7 @@ function blockToMarkdown(node, depth = 0) {
     case 'horizontalRule': return '---';
     case 'bulletList': return (node.content || []).map(item => `${indent}- ${listItemToMarkdown(item, depth)}`).join('\n');
     case 'orderedList': {
-      const start = node.attrs?.start, numbers = listNumbers(Number.isInteger(start) ? start : 1);
+      const numbers = listNumbers(listStart(node.attrs?.start));
       return (node.content || []).map((item, n) => `${indent}${numbers.at(n)}. ${listItemToMarkdown(item, depth)}`).join(numbers.between);
     }
     case 'taskList': return (node.content || []).map(item => `${indent}- [${item.attrs?.checked ? 'x' : ' '}] ${listItemToMarkdown(item, depth)}`).join('\n');
@@ -249,4 +267,4 @@ function docToText(doc) {
   return out.join('').replace(/\n{2,}/g, '\n').trim();
 }
 
-module.exports = { markdownToDoc, docToMarkdown, docToText, parseInline, isFenceLine, codeLines, headingLevel, listStart, listNumbers };
+module.exports = { markdownToDoc, docToMarkdown, docToText, parseInline, isFenceLine, codeLines, headingLevel, listStart, listNumbers, hideEscapes, showEscapes };

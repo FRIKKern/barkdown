@@ -40,6 +40,7 @@ export function createMarkdownImport({ state, api, refresh, progress, report, fi
       if (!current()) return;
       const placed = new Map();
       let created = 0, earlier = 0, missing = 0, failed = 0, stopped = null, unconfirmed = 0;
+      const differs = [];
       for (const [index, note] of plan.notes.entries()) {
         progress(`Importing ${index + 1} of ${plan.notes.length}…`);
         let result;
@@ -60,6 +61,7 @@ export function createMarkdownImport({ state, api, refresh, progress, report, fi
         const known = state.barkparkDocs.some(d => d.id === result.id && d.paperOwner === result.paperOwner);
         if (result.done) {
           earlier++;
+          if (result.differs) differs.push(note.title);
           // A note an earlier run made keeps the place the person gave it; one deleted since stays gone.
           if (known) placed.set(note.key, key);
           if (known && !inTree(key)) addPage(key, placed.get(note.parentKey) ?? null);
@@ -79,7 +81,10 @@ export function createMarkdownImport({ state, api, refresh, progress, report, fi
       if (missing) parts.push(`${plural(missing, 'image')} missing`);
       if (failed) parts.push(`${failed} failed`);
       if (plan.skipped.length) parts.push(`${plural(plan.skipped.length, 'file')} skipped`);
-      finish(parts.join(', ') + (stopped ? '. Stopped: ' + errorText(stopped) : '.'), Boolean(stopped || failed));
+      // An imported note is not written again, so a file changed since has words the note does not. Say which.
+      const named = differs.slice(0, 3).join(', ') + (differs.length > 3 ? ` and ${differs.length - 3} more` : '');
+      const left = !differs.length ? '' : differs.length === 1 ? ` 1 note no longer matches its file and was left as it is: ${named}.` : ` ${differs.length} notes no longer match their files and were left as they are: ${named}.`;
+      finish(parts.join(', ') + (stopped ? '. Stopped: ' + errorText(stopped) : '.') + left, Boolean(stopped || failed || differs.length));
     } catch (error) {
       if (current()) report('Import did not start. ' + errorText(error));
     } finally { running = false; progress(null); }

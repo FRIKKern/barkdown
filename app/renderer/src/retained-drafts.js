@@ -1,5 +1,3 @@
-import { blocksToMarkdown } from '../../shared/portabledoc.js';
-
 // This reader is outside the paused workspace. Retained content is text only:
 // links/media never execute or fetch, and opening a copy never writes a Paper.
 export async function openRetainedDrafts({ api, owner, isCurrent }) {
@@ -33,14 +31,15 @@ export async function openRetainedDrafts({ api, owner, isCurrent }) {
     if (!key) { message('No retained drafts in this profile.'); return; }
     message('Reading retained copy…');
     try {
-      const value = await api.paperDrafts.read(key);
+      // `text` is what Copy text copies (main/paper-draft-store.js#draftText); the rest is the kept record.
+      const { text, ...value } = await api.paperDrafts.read(key);
       if (!current() || request !== sequence) return;
       if (value.key !== key || value.content.profileId !== owner.profileId) throw new Error('The retained copy belongs to another profile.');
       const draft = value.content.draft, source = draft.snapshot.mode === 'markdown';
       record = value;
       q('h3').textContent = draft.title || 'Untitled';
       q('.bw-retained-meta').textContent = `${value.content.documentId} · based on revision ${draft.baseRevision ?? 'unknown'} · ${source ? 'Exact Markdown source' : 'Text preview; the full record preserves formatting and other data'}`;
-      q('.bw-retained-text').value = source ? draft.snapshot.raw_source : blocksToMarkdown(draft.snapshot.blocks);
+      q('.bw-retained-text').value = text;
       q('details textarea').value = JSON.stringify(value, null, 2);
       q('[data-copy]').disabled = q('[data-record]').disabled = false; message('This copy is read-only.');
     } catch (error) { if (current() && request === sequence) message(error.message); }

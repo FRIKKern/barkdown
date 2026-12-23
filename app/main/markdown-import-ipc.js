@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { planImport, readNote, noteBlocks } = require('./markdown-import');
+const { planImport, readNote, noteBlocks, sourceHash } = require('./markdown-import');
 const { errorText } = require('../shared/error-code');
 const { extractZip } = require('./zip-read');
 
@@ -65,7 +65,10 @@ const legacyAuthRefusal = entry => !entry?.refusedForGood && isLegacyAuthReason(
 async function importOne({ plan, note, journal, save, connection, create, upload, closing = () => false }) {
   const entry = journal.entries[note.key];
   if (!entry) throw failure('This file has no import request; choose the selection again.', 'import_journal');
-  if (entry.noteId) return { done: true, id: entry.noteId, paperOwner: entry.paperOwner, title: entry.title, missing: entry.missing || 0 };
+  // An imported note is never written again. `differs`: its file is not the one it was made from any more, so what is new
+  // there is not in the note. An entry from before files were recorded says nothing about it.
+  if (entry.noteId) return { done: true, id: entry.noteId, paperOwner: entry.paperOwner, title: entry.title, missing: entry.missing || 0,
+    differs: Boolean(entry.source) && entry.source !== sourceHash(note) };
   const retryLegacyImportRefusal = legacyAuthRefusal(entry);
   if (entry.refused && !retryLegacyImportRefusal) throw refusedOnce(note, entry.refused);
   const parsed = readNote(note, plan);
@@ -86,7 +89,7 @@ async function importOne({ plan, note, journal, save, connection, create, upload
   }
   const { blocks, missing } = noteBlocks(parsed, note, plan, { media: journal.media, docId: docIdFor(journal) });
   let paper;
-  try { paper = await create(connection, entry.requestId, parsed.title, blocks, retryLegacyImportRefusal); }
+  try { paper = await create(connection, entry.requestId, parsed.title, blocks, retryLegacyImportRefusal, parsed.sourceHash); }
   catch (error) {
     // Persist final failures, including a rejected one-time recovery write. An
     // authorization failure still stops this run.
@@ -99,11 +102,13 @@ async function importOne({ plan, note, journal, save, connection, create, upload
     }
     throw stop || unreachable(error);
   }
-  const { raw, blocks: _blocks, html, markdown, readingMarkdown, importAlreadyLanded = false, ...summary } = paper;
+  const { raw, blocks: _blocks, html, markdown, readingMarkdown, importAlreadyLanded = false, importDiffers = false, importedFrom = null, ...summary } = paper;
   delete entry.refused;
   Object.assign(entry, { noteId: paper.id, paperOwner: paper.paperOwner, title: paper.title, missing });
+  const source = importAlreadyLanded ? importedFrom || (importDiffers ? 'unknown' : parsed.sourceHash) : parsed.sourceHash;
+  if (source) entry.source = source;
   save();
-  return { done: importAlreadyLanded, ...summary, missing };
+  return { done: importAlreadyLanded, ...summary, missing, differs: importDiffers };
 }
 
 // A chosen .zip is unpacked into a folder named by its content, so choosing the same archive again plans the
@@ -170,8 +175,8 @@ function registerMarkdownImportIpc({ handle, dialog, window, platform = process.
     // The library is checked here, before the note: a library refusal stops the import, it is not this note's answer.
     const work = paperConnection.write(session.binding, c => { const notes = draftNotes(c); return importOne({ plan: session.plan, note, journal, connection: c, closing,
       save: () => writeJournal(session.store, journal), upload: uploadMedia,
-      create: (_c, requestId, title, blocks, retryLegacyImportRefusal) =>
-        notes.create(requestId, { title }, { blocks }, { retryLegacyImportRefusal }) }); })
+      create: (_c, requestId, title, blocks, retryLegacyImportRefusal, sourceHash) =>
+        notes.create(requestId, { title }, { blocks }, { retryLegacyImportRefusal, sourceHash }) }); })
       .then(result => ({ ...result, binding: session.binding }));
     inflight.add(work);
     try {

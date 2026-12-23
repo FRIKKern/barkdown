@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { markdownToDoc, docToText, codeLines } = require('../shared/markdown');
+const { markdownToDoc, docToText, codeLines, hideEscapes, showEscapes } = require('../shared/markdown');
 const { pmDocToBlocks } = require('../shared/portabledoc');
 
 const LIMITS = Object.freeze({ fileBytes: 4 * 1024 * 1024, imageBytes: 20 * 1024 * 1024, notes: 2000, entries: 50000, depth: 12, tableRows: 1000 });
@@ -79,7 +79,7 @@ function titleAndBody(text, fileName) {
     if (/^ {0,3}#\s+\S/.test(lines[i])) lead = i;
     break;
   }
-  const h1 = lead >= 0 ? plainTitle(lines[lead].replace(/^ {0,3}#\s+/, '').replace(/\s+#+\s*$/, '')) : null;
+  const h1 = lead >= 0 ? showEscapes(plainTitle(hideEscapes(lines[lead]).replace(/^ {0,3}#\s+/, '').replace(/\s+#+\s*$/, ''))) : null;
   let title = front.title, drop = -1;
   if (title) { if (h1 && h1.toLowerCase() === title.toLowerCase()) drop = lead; }
   else if (h1) { title = h1; drop = lead; }
@@ -214,25 +214,29 @@ function resolveImage(reference, note, plan) {
 }
 
 // The body of one note with its images resolved. Folder notes have no body.
+const hashOf = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+// The file a note is made from, as it is now; null for a folder's note and for a file that cannot be read.
+function sourceHash(note) { try { return note.kind === 'folder' ? null : hashOf(fs.readFileSync(note.file)); } catch { return null; } }
+
 function readNote(note, plan) {
   if (note.kind === 'folder') return { title: note.title, body: '', images: [], encoding: null };
-  const decoded = decode(fs.readFileSync(note.file));
+  const bytes = fs.readFileSync(note.file), decoded = decode(bytes), sourceHash = hashOf(bytes);
   if (!decoded) throw new Error(note.relPath + ' is not a text file.');
   if (note.kind === 'csv') {
     const table = csvRows(decoded.text);
     if (table.length - 1 > LIMITS.tableRows) throw new Error(note.relPath + ' has more than ' + LIMITS.tableRows + ' rows.');
-    return { title: note.title, body: '', table, images: [], encoding: decoded.encoding };
+    return { title: note.title, body: '', table, images: [], encoding: decoded.encoding, sourceHash };
   }
   const { title, body } = titleAndBody(decoded.text, path.basename(note.file));
-  const images = [], code = codeLines(body);
-  body.split('\n').forEach((line, i) => {
+  const images = [], text = hideEscapes(body), code = codeLines(text);
+  text.split('\n').forEach((line, i) => {
     if (code[i]) return; // a picture written in code is code, as the converter reads it
     for (const m of line.matchAll(IMAGE_TOKEN)) {
-      const ref = m[3] ? m[3].split('|')[0] : m[2];
-      images.push({ token: m[0], alt: m[3] ? '' : m[1].trim(), ref, ...resolveImage(ref, note, plan) });
+      const written = m[3] ? showEscapes(m[3]).split('|')[0] : m[2], ref = showEscapes(written);
+      images.push({ token: m[0], alt: m[3] ? '' : showEscapes(m[1]).trim(), ref, ...resolveImage(ref, note, plan) });
     }
   });
-  return { title, body, images, encoding: decoded.encoding };
+  return { title, body, images, encoding: decoded.encoding, sourceHash };
 }
 
 // Wiki links and links to other imported .md files point at the imported note, matched by title,
@@ -248,7 +252,7 @@ function linkIndex(plan) {
   return index;
 }
 function wikiTarget(raw, index) {
-  const [target, alias] = raw.split('|');
+  const [target, alias] = showEscapes(raw).split('|'); // in a table the bar is written \|
   const name = target.split('#')[0].split('^')[0].split('/').pop().replace(MARKDOWN, '').trim();
   return { note: index.get(name.toLowerCase()) || null, label: (alias || target.split('#')[0] || target).trim() };
 }
@@ -338,7 +342,7 @@ function chunkBlocks(markdown, note, index, docId) {
       if (text) blocks.push({ type: node.type === 'blockquote' ? 'blockquote' : 'paragraph', content: [textInline(text)] });
     }
   }
-  return mapLinks(blocks, links, note, index, docId, PLACEHOLDER);
+  return showEscapes(mapLinks(blocks, links, note, index, docId, PLACEHOLDER));
 }
 
 // A database .csv is one table: its first row is the header, and a short row gets empty cells.
@@ -357,8 +361,9 @@ function noteBlocks(parsed, note, plan, { media = {}, docId }) {
   const flush = () => { const text = buffer.join('\n'); buffer = []; if (text.trim()) body.push(...chunkBlocks(text, note, index, docId)); };
   const imagesByToken = new Map(parsed.images.map(image => [image.token, image]));
   // Code, as the converter reads it, is never split: a picture written in a code block stays in it.
-  const code = codeLines(parsed.body);
-  for (const [i, line] of parsed.body.split('\n').entries()) {
+  // From here to chunkBlocks's answer a character written with a backslash stands hidden, so nothing reads it as markup.
+  const source = hideEscapes(parsed.body), code = codeLines(source);
+  for (const [i, line] of source.split('\n').entries()) {
     if (code[i] || !line.includes('![')) { buffer.push(line); continue; }
     // Only an uploaded picture splits the line into its own block; other references stay inline.
     let text = '', last = 0;
@@ -369,7 +374,7 @@ function noteBlocks(parsed, note, plan, { media = {}, docId }) {
       const image = imagesByToken.get(m[0]);
       const src = image?.file && typeof media[image.file] === 'string' ? media[image.file] : null;
       if (src) { keep(); flush(); body.push({ type: 'image', src, ...(image.alt ? { alt: image.alt } : {}) }); continue; }
-      if (image?.remote) { text += `[${image.alt || image.remote}](${image.remote})`; continue; }
+      if (image?.remote) { text += `[${m[1]?.trim() || image.remote}](${image.remote})`; continue; }
       // Obsidian's ![[Other note]] embeds a note, not a picture: it imports as the wiki link to that note.
       if (m[3] && image?.reason === 'not an image') { text += `[[${m[3]}]]`; continue; }
       missing++;
@@ -385,4 +390,4 @@ function noteBlocks(parsed, note, plan, { media = {}, docId }) {
   return { blocks, missing };
 }
 
-module.exports = { LIMITS, IMAGE_TYPES, planImport, readNote, noteBlocks, titleAndBody, decode, resolveImage };
+module.exports = { LIMITS, IMAGE_TYPES, planImport, sourceHash, readNote, noteBlocks, titleAndBody, decode, resolveImage };

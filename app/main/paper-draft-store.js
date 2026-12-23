@@ -41,6 +41,14 @@ function draft(value) {
   if (Buffer.byteLength(encoded) > 32 * 1024 * 1024) fail('This Paper draft exceeds the 32 MiB local recovery limit. Keep the editor open.');
   return JSON.parse(encoded);
 }
+// A kept draft as text a person can read and copy. Markdown that reads back as the same blocks comes first; a draft
+// it cannot hold, such as one with a list inside a list, is written as the file export writes it, and at worst as its words.
+function draftText(snapshot) {
+  if (snapshot.mode === 'markdown') return snapshot.raw_source;
+  const { blocksToMarkdown, blocksToText } = require('../shared/portabledoc');
+  for (const write of [blocksToMarkdown, blocks => require('./note-export').toMarkdown(blocks), blocksToText]) try { return write(snapshot.blocks); } catch {}
+  return '';
+}
 function createPaperDraftStore({ store: inputStore, profileId }) {
   if (typeof profileId !== 'string' || !profileId) fail('Paper draft recovery requires a profile.');
   const store = createStore(inputStore.dir(), { create: false }), writer = writerForStore(store);
@@ -99,4 +107,4 @@ function createPaperDraftStore({ store: inputStore, profileId }) {
   }
   return Object.freeze({ open, retain, read, list });
 }
-module.exports = { createPaperDraftStore };
+module.exports = { createPaperDraftStore, draftText };
