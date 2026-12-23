@@ -73,7 +73,7 @@ The [migration estimate](docs/PLAN.md#migration-effort-estimate) from 7 October 
 
 The [recording](docs/visual/agent-notes/README.md#readme-demo) uses scripted agent responses. The [still](docs/images/status/manifest.json) shows live Paper and a sample conversation in an isolated library.
 
-![A sample chat beside a live Paper note with a checklist and a table.](docs/images/status/paper-dark.85307213.png)
+![A sample chat beside a live Paper note with a checklist and a table.](docs/images/status/paper-dark.22175613.png)
 
 </details>
 

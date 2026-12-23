@@ -48,7 +48,7 @@ let updates, updateReady = null;
 const updateCopy = require('./update-copy').createUpdateCopy({ userData: () => app.getPath('userData'), profiles: () => profileRegistry.root, log: line => console.error(line) });
 const updateRestart = require('./update-restart').createUpdateRestart({ app, updates: () => updates, ready: async () => { await flushCookies(); await updateReady(); }, copy: updateCopy, relaunch: () => openAgain(), cancel: () => quitSettlement.release(),
   // The cookies were written before the last check, so the quit that follows it at once waits for nothing.
-  hold: () => { cookiesFlushed = true; for (const service of syncServices.values()) service.stop(); return () => { cookiesFlushed = false; syncService()?.resume(); }; } });
+  hold: () => { cookiesFlushed = true; for (const service of syncServices.values()) service.stop(); return () => syncService()?.resume(); } });
 // Where Barkdown does not update itself: the copy of the profile taken before an update installs (docs/RELEASE.md, phase 3): an export into the
 // application's own folder, no picker, never removed; a marker names it so Settings › About can point at it
 // after the restart, whether or not the new version opened the profile. Without a local runtime there is
@@ -340,7 +340,7 @@ function createWindow() {
     showShellFallbackNotice(win);
   });
   win.on('closed', () => { win = null; });
-  win.on('close', event => { const s = readSettings(); s.windowBounds = win.getBounds(); writeSettings(s); if (process.platform !== 'darwin' && !localQuitDone) { event.preventDefault(); app.quit(); } });
+  win.on('close', event => { const s = readSettings(); s.windowBounds = win.getBounds(); writeSettings(s); if (localQuitDone) return; if (process.platform === 'darwin') windowLeave.closing(event); else { event.preventDefault(); app.quit(); } });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   if (DEV) win.webContents.openDevTools({ mode: 'detach' });
   // Website tabs use <webview>, sandboxed, in the profile's own partition; browser-session.js gives that
@@ -522,7 +522,7 @@ function buildMenu() {
       isMac ? { role: 'close', accelerator: 'CmdOrCtrl+Shift+W' } : { role: 'quit' },
     ] },
     { role: 'editMenu' },
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+    { label: 'View', submenu: [{ label: 'Reload', accelerator: 'CmdOrCtrl+R', click: (_item, focused) => { if (focused && focused !== win) focused.webContents.reload(); else windowLeave.reload(); } }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(isMac ? [{ type: 'separator' }, { role: 'front' }] : [])] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -1247,6 +1247,8 @@ function assertAgentLaunchOpen() {
 }
 const quitRuns = require('./quit-runs').createQuitRuns({ runs: require('./providers/runs').runs, agent });
 const quitSettlement = require('./quit-settlement').createQuitSettlement({ getWindow: () => win });
+const settleForQuit = require('./quit-settlement').createQuitQuestion({ settle: choice => quitSettlement.settle(choice), dialog, getWindow: () => win });
+const windowLeave = require('./window-leave').createWindowLeave({ ask: settleForQuit, settlement: quitSettlement, dialog, getWindow: () => win, busy: () => localQuitting || updateRestart.busy() });
 let cookiesFlushed = false;
 // Sign-ins made in website tabs reach disk before the process ends: Chromium writes cookies lazily, and a
 // quick quit lost a session once in the chain (C089). Two seconds at most, then the quit goes on.
@@ -1254,6 +1256,7 @@ function flushCookies() { return Promise.race([Promise.all([...browserSessions.k
 function openAgain() { app.relaunch({ args: relaunchArgs() }); }
 app.on('before-quit', event => {
   if (bootBusy) { event.preventDefault(); return; }
+  if (windowLeave.leaving()) { event.preventDefault(); cookiesFlushed = false; return; } // the window is asking already; the next quit starts afresh
   if (!cookiesFlushed) {
     event.preventDefault(); cookiesFlushed = true;
     flushCookies().then(() => app.quit());
@@ -1267,7 +1270,7 @@ app.on('before-quit', event => {
     localQuitting = true;
     // These services close permanently. A refused renderer save must leave them
     // usable in the window that stays open; begin irreversible drain only after it accepts.
-    quitSettlement.settle().then(async () => {
+    settleForQuit('quit').then(async () => {
       agentLaunchClosed = true;
       await markdownImportIpc?.drain(); // the note being created finishes before its library stops
       const profiles = profileService?.close();
@@ -1276,7 +1279,10 @@ app.on('before-quit', event => {
     }).then(async () => { if (profilePool) await profilePool.shutdown(); else if (localRuntime) await localRuntime.stop(); }).then(() => {
       localQuitDone = true; if (updateRestart.drained()) return; if (relaunchRequested) openAgain(); app.quit();
     }).catch(error => {
-      localQuitting = false; relaunchRequested = false; updateRestart.refused(); quitSettlement.release(); console.error('Owned profile shutdown:', error.message);
+      // First everything Restart now and the window held is let go; only then may a cancelled quit end here.
+      localQuitting = false; relaunchRequested = false; cookiesFlushed = false; updateRestart.refused({ cancelled: error.code === 'QUIT_CANCELLED' }); quitSettlement.release();
+      if (error.code === 'QUIT_CANCELLED') return;
+      console.error('Owned profile shutdown:', error.message);
       const guidance = error.code === 'QUIT_RUN_UNCONFIRMED' ? 'Quit will remain blocked in this session. Your saved work is retained.' : 'Wait for shutdown, then try quitting again.';
       if (win && !win.isDestroyed()) dialog.showMessageBox(win, { type: 'error', title: 'Shutdown not verified', message: 'Barkdown is still open because owned work has not been verified stopped.', detail: `${error.message}\n${guidance}`, buttons: ['Keep open'] }).catch(() => {});
     });

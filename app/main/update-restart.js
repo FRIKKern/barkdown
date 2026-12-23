@@ -52,8 +52,8 @@ function createUpdateRestart({ app, updates, ready, cancel = () => {}, copy, hol
     plan = 'handing';
     updates().handOver({ reopen, stopped: end });
   }
-  // The shutdown was refused and the application stays open. Nothing was copied and macOS has been given nothing.
-  function refused() { if (!plan) return; updates().refuse(plan === 'over' ? null : 'Barkdown could not close completely. Nothing was installed.'); plan = null; release(); release = () => {}; }
+  // The shutdown was refused, or the person cancelled it, and the application stays open. Nothing was copied and macOS has been given nothing.
+  function refused({ cancelled = false } = {}) { if (!plan) return; updates().refuse(cancelled || plan === 'over' ? null : 'Barkdown could not close completely. Nothing was installed.'); plan = null; release(); release = () => {}; }
   // Opened again (Dock, Finder, a second launch) while it closes to update: it comes back when it is done. True when no
   // window may open in the application that is closing.
   function wake() { if (!plan || plan === 'asking') return false; reopen = true; if (plan === 'handing') updates().reopenAfter(true); return plan !== 'over'; }

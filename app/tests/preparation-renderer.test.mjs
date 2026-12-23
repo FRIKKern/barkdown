@@ -65,3 +65,21 @@ test('controller replacement invalidates a captured window even with identical n
   const receipt = await f.request('capture'); f.controllers.set('legacy', { isDirty: () => false });
   assert.equal(await f.request('assert', receipt), false);
 });
+
+async function noticed({ paused = false, dirty = 0, select = async () => {}, ...over } = {}) {
+  const dom = new JSDOM('<body><div id="app"></div></body>'); globalThis.document = dom.window.document; globalThis.window = dom.window; const root = document.getElementById('app'); root.inert = false;
+  const w = { dirty, calls: [], root }, api = { preparation: { onRequest() {}, status: async () => paused ? { readOnly: true, record: { phase: 'prepared' } } : { readOnly: false, record: { phase: 'aborted' } } }, profiles: { status: async () => ({ profiles: [{ id: 'a', name: 'One' }, { id: 'b', name: 'Two' }] }), select: async id => { w.calls.push('select ' + id); assert.equal(root.inert, true, 'nothing can be typed while it switches'); await select(w); } } };
+  const ui = installProfilePreparation({ api, root, state: { loaded: true, profileId: 'a', generation: 'one', chats: {} }, controllers: new Map(), serialise: () => ({ chats: {} }), savePositions() {}, dirtyCount: () => w.dirty, reload: () => w.calls.push('reload'), ...over });
+  await ui.status(); await new Promise(resolve => setTimeout(resolve, 5)); const notice = document.querySelector('.bw-preparation-notice'), box = notice.querySelector('select'); box.value = 'b'; assert.equal(box.value, 'b');
+  return { ...w, w, text: () => notice.querySelector('p').textContent, press: async () => { notice.querySelector('[data-switch]').click(); await new Promise(resolve => setTimeout(resolve, 10)); }, button: notice.querySelector('[data-switch]') };
+}
+test('Switch in the preparation notice does not leave project files that are not saved', async () => {
+  const f = await noticed({ dirty: 1 }); await f.press(); assert.deepEqual(f.w.calls, []); assert.match(f.text(), /Not switched\. Save your project files/); assert.equal(f.root.inert, false); assert.equal(f.button.disabled, false);
+  f.w.dirty = 0; await f.press(); assert.deepEqual(f.w.calls, ['select b', 'reload']);
+});
+test('Switch asks as Settings does, keeps a window that turned unsaved, and gives it back after a failure', async () => {
+  const asked = [], refused = await noticed({ beforeSwitch: async paused => { asked.push(paused); return false; } }); await refused.press(); assert.deepEqual([asked, refused.w.calls], [[false], []]);
+  const late = await noticed({ select: async w => { w.dirty = 1; } }); await late.press(); assert.deepEqual(late.w.calls, ['select b']); assert.match(late.text(), /“Two” is open, but this window still shows unsaved text/); assert.equal(late.root.inert, false);
+  const failed = await noticed({ select: async () => { throw new Error('No answer.'); } }); await failed.press(); assert.equal(failed.text(), 'No answer.'); assert.equal(failed.root.inert, false);
+  const held = await noticed({ paused: true, beforeSwitch: async paused => { asked.push(paused); return true; } }); await held.press(); assert.equal(asked.at(-1), true, 'a paused profile can still be left'); assert.deepEqual(held.w.calls, ['select b', 'reload']);
+});

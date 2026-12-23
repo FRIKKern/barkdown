@@ -68,6 +68,7 @@ for (const failCleanup of [true, false]) await test(`main quit ${failCleanup ? '
    assert.equal(dialogs.length,1);assert.match(dialogs[0].detail,/cleanup is unconfirmed/);
    assert.match(dialogs[0].detail,/Quit will remain blocked in this session/);
    assert.equal(runs.runs.has(run.id),false,'Completed failed run is no longer live');
+   assert.equal(vm.runInContext('cookiesFlushed',context),false,'the next quit writes the sign-ins again');vm.runInContext('cookiesFlushed=true',context);
    handler({preventDefault(){}});for(let i=0;i<10;i++)await tick();
    assert.equal(runtimeStops,0,'Retry must retain the failed receipt');assert.equal(quit,0);assert.equal(dialogs.length,2);
    assert.equal(f.profiles.load(f.owner).chats.main.draft,'Retained human draft');
