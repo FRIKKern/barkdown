@@ -30,21 +30,12 @@ function createPreparationBridge({ profiles, foreground, webContents, draftsFor,
   }
   function retain({ id, token, draft }) { const ticket = owned(id, true); return draftsFor(ticket.owner.profileId).retain(token, draft); }
   function saveView({ id, snapshot }) { const ticket = owned(id, true); return profiles.save(ticket.owner, snapshot); }
-  // Asks the window, before anything closes, whether all its work is saved. No window has nothing unsaved.
-  async function check(profileId) {
-    if (webContents()) await request(profileId, 'check');
-    return true;
-  }
-  // A Mac application can run without a window. Then there are no buffers to hold; one that opens breaks the freeze.
-  function windowless(profileId) {
-    return Object.freeze({ profileId, sessionId: crypto.randomUUID(), draftKeys: [], assertCurrent: async () => !webContents(),
-      release: async () => { if (writerState(profileId).phase !== 'open') throw new Error('Writer admission is closed; the foreground remains paused.'); foreground.release(profileId); } });
-  }
+  // Asks the window, before an update closes it, whether all its work is saved.
+  const check = profileId => request(profileId, 'check');
   async function freeze(profileId, context) {
     foreground.close(profileId);
     try {
       await foreground.drain(profileId);
-      if (!webContents()) return windowless(profileId);
       const value = await request(profileId, 'capture', context);
       if (value?.profileId !== profileId || typeof value.sessionId !== 'string' || !Array.isArray(value.draftKeys)) throw new Error('The window returned foreign preparation buffers.');
       return Object.freeze({ ...value,
