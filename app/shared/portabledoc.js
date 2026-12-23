@@ -38,6 +38,20 @@ function pdInlineToText(nodes) {
   }).join('');
 }
 
+// A link to a note shows its alias, else its own words, else the note's name. Written [[name]], or [[name|words]] when
+// the words are others.
+const wikilinkWords = node => String(node.alias || pdInlineToText(node.children) || node.target || '');
+function wikilinkMarkdown(node) {
+  const words = wikilinkWords(node), target = String(node.target || '');
+  return '[[' + (target && words !== target ? target + '|' + words : words) + ']]';
+}
+// The text of a code block, in the order Barkpark's reader looks for it.
+function codeWords(block) {
+  const words = value => ['string', 'number'].includes(typeof value) ? String(value) : Array.isArray(value) ? value.map(words).join('') : value && typeof value === 'object' ? words(value.value ?? value.text ?? value.children) : '';
+  for (const key of ['value', 'code', 'content', 'text']) { const text = words(block[key]); if (text) return text; }
+  return '';
+}
+
 function pdInlineToMarkdown(nodes) {
   return (nodes || []).map(n => {
     if (!n || typeof n !== 'object') return String(n ?? '');
@@ -49,7 +63,7 @@ function pdInlineToMarkdown(nodes) {
       case 'strikethrough': return '~~' + pdInlineToMarkdown(n.children) + '~~';
       case 'underline': return pdInlineToMarkdown(n.children);
       case 'link': return '[' + pdInlineToMarkdown(n.children) + '](' + (n.href || '') + ')';
-      case 'wikilink': return '[[' + (n.alias || n.target || '') + ']]';
+      case 'wikilink': return wikilinkMarkdown(n);
       case 'tag': return '#' + (n.name || '');
       default: return n.children ? pdInlineToMarkdown(n.children) : (n.value || n.fallback || '');
     }
@@ -142,7 +156,11 @@ function pmDocToBlocks(doc) {
   return blocks;
 }
 
-function markdownToBlocks(markdown) { return pmDocToBlocks(markdownToDoc(markdown, { strictPortable: true })); }
+// A Markdown quote of several paragraphs is one Paper quote with a blank line between them, so its links and marks stay.
+// Only for Markdown: the library switch (pmDocToBlocks) refuses such a legacy quote.
+const oneQuote = node => node.type === 'blockquote' && node.content?.length > 1 && node.content.every(part => part.type === 'paragraph')
+  ? { ...node, content: [{ type: 'paragraph', content: node.content.flatMap((part, i) => [...(i ? [{ type: 'hardBreak' }, { type: 'hardBreak' }] : []), ...(part.content || [])]) }] } : node;
+function markdownToBlocks(markdown) { return pmDocToBlocks({ type: 'doc', content: markdownToDoc(markdown, { strictPortable: true }).content.map(oneQuote) }); }
 
 // Markdown export is offered only when parsing it back preserves each table cell.
 // Normalize carrier/string and adjacent text segmentation, not content or marks.
@@ -209,7 +227,7 @@ function blocksToMarkdown(blocks) {
       }
       case 'blockquote': return pdInlineToMarkdown(inlineOf(block)).split('\n').map(line => '> ' + line).join('\n');
       case 'callout': case 'note': return '> ' + (block.title ? '**' + block.title + '** ' : '') + pdInlineToMarkdown(inlineOf(block));
-      case 'code': return '```' + (block.lang ?? block.language ?? '') + '\n' + (block.value || block.code || '') + '\n```';
+      case 'code': return '```' + (block.lang ?? block.language ?? '') + '\n' + codeWords(block) + '\n```';
       case 'divider': return '---';
       case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': return pdInlineToMarkdown(inlineOf(block)) || (Array.isArray(block.items) ? block.items.join(' · ') : '');
       case 'table': {
@@ -238,26 +256,6 @@ function blocksToMarkdown(blocks) {
       default: { const text = pdInlineToText(inlineOf(block)) || (block.title || ''); return `<!-- ${block.type} block -->` + (text ? '\n' + text : ''); }
     }
   }).filter(Boolean).join('\n\n');
-}
-
-// Can an assistant rewrite this block as Markdown without losing any of it? Only when Markdown has the block's type and
-// its Markdown shows every word in it. A picture, a callout or a toggle has no Markdown here; a formula inside a
-// paragraph, or who a quote is by, is missing from what blocksToMarkdown gives.
-const MARKDOWN_BLOCKS = new Set(['heading', 'paragraph', 'list', 'blockquote', 'code', 'divider', 'table']);
-const WORD_KEYS = ['text', 'value', 'code', 'content', 'children', 'items', 'head', 'rows', 'cells', 'name', 'label', 'title', 'caption', 'fallback', 'note', 'tex', 'attribution', 'cite'];
-function markdownHolds(block, types = MARKDOWN_BLOCKS) {
-  if (!block || !types.has(block.type)) return false;
-  const bare = text => text.replace(/[\s\\|*`~]/g, '');
-  let shown;
-  try { shown = bare(blocksToMarkdown([block]) + '\n' + pdInlineToText(inlineOf(block))); } catch { return false; }
-  const all = value => {
-    if (typeof value === 'string' || typeof value === 'number') return shown.includes(bare(String(value)));
-    if (Array.isArray(value)) return value.every(all);
-    // A link to a page is written as [[its target]], also when the note shows other words for it.
-    if (!value || typeof value !== 'object' || value.type === 'wikilink') return true;
-    return WORD_KEYS.every(key => value[key] == null || all(value[key]));
-  };
-  return all(block);
 }
 
 function blocksToText(blocks) {
@@ -311,4 +309,4 @@ function htmlToBlocks(html) {
   return markdownToBlocks(lines.join('\n\n'));
 }
 
-module.exports = { pmDocToBlocks, markdownToBlocks, blocksToMarkdown, markdownHolds, blocksToText, pdInlineToText, pdInlineToMarkdown, appendOps, replaceBlockOps, replaceAllOps, htmlToBlocks };
+module.exports = { pmDocToBlocks, oneQuote, markdownToBlocks, blocksToMarkdown, wikilinkWords, wikilinkMarkdown, codeWords, blocksToText, pdInlineToText, pdInlineToMarkdown, appendOps, replaceBlockOps, replaceAllOps, htmlToBlocks };

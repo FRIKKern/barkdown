@@ -48,7 +48,8 @@ function codeLines(markdown) {
 // `legacy` keeps a legacy note's barkdown://doc/<id> links too (see markdownToDoc).
 function parseInline(text, legacy = false) {
   const nodes = [];
-  const pattern = /(\*\*([^*]+)\*\*|__([^_]+)__|`([^`]+)`|(!?)\[([^\]]+)\]\(((?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))+)\)|\*([^*\n]+)\*|_([^_\n]+)_|~~([^~]+)~~)/g;
+  // As in CommonMark, `*` before a space and `_` inside a word are ordinary characters: 2 * 3 * 4, MAX_FILE_SIZE.
+  const pattern = /(\*\*([^*]+)\*\*|(?<![\p{L}\p{N}_])__(?=\S)([^_]+)__(?!\.?[\p{L}\p{N}_])|`([^`]+)`|(!?)\[([^\]]+)\]\(((?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))+)\)|\*(?=\S)([^*\n]+)\*|(?<![\p{L}\p{N}_])_(?=\S)([^_\n]+)_(?![\p{L}\p{N}_])|~~([^~]+)~~)/gu;
   let last = 0;
   let match;
   while ((match = pattern.exec(text))) {

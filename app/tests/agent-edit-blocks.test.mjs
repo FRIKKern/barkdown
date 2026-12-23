@@ -10,7 +10,9 @@ const barkpark = require('../main/barkpark');
 const { createStore } = require('../main/store');
 const { createDocuments } = require('../main/documents');
 const { createAgentEdits } = require('../main/agent-edits');
-const { markdownHolds } = require('../shared/portabledoc');
+const { markdownHolds, markdownLoss } = require('../shared/markdown-holds');
+const { createReadings } = require('../main/agent-readings');
+const { markdownToBlocks } = require('../shared/portabledoc');
 
 const t = value => ({ type: 'text', value });
 const para = (id, value) => ({ id, type: 'paragraph', content: [t(value)] });
@@ -40,8 +42,11 @@ async function note(context, blocks) {
   server.put('paper', 'note', { title: 'Trip', blocks });
   const store = createStore(tempFolder('bd-agent-blocks-')), edits = createAgentEdits({ store, documents: createDocuments(store, { seed: false }) });
   const row = () => server.get('paper', 'note').blocks;
-  const edit = async input => { const paper = await barkpark.getPaper(config, 'note'); return edits.apply({ id: 'bp:note', summary: 'x', baseRev: paper.rev, view: paper.view, ...input }, config); };
-  return { server, config, edits, edit, row, writes: () => server.requests.filter(r => r.method === 'POST').length };
+  const edit = async input => { const paper = await barkpark.getPaper(config, 'note'); return edits.apply({ id: 'bp:note', summary: 'x', baseRev: paper.rev, view: paper.view, seen: paper.blocks, ...input }, config); };
+  // As agent.js and mcp-server.js do it: one reading, then edits on the numbers in it.
+  const readings = createReadings(), read = async () => { const paper = await barkpark.getPaper(config, 'note'); readings.read('bp:note', paper); return barkpark.readablePaper(paper); };
+  const next = async (input, method = 'apply') => { const saved = await edits[method]({ id: 'bp:note', summary: 'x', ...input, ...readings.of('bp:note') }, config); readings.saved('bp:note', saved); return saved; };
+  return { server, config, edits, edit, read, next, row, writes: () => server.requests.filter(r => r.method === 'POST').length };
 }
 
 for (const [name, block] of Object.entries(RICH)) test('an assistant cannot delete ' + name + ' by rewriting the note or the block', async context => {
@@ -116,4 +121,121 @@ test('a block whose Markdown leaves words out is not held by Markdown', () => {
   assert.equal(markdownHolds({ type: 'paragraph', text: 'a b', content: [t('a '), { type: 'em', children: [t('b')] }] }), true, 'the same words twice');
   assert.equal(markdownHolds({ type: 'heading', level: 2, content: [t('A_b*c')] }), true);
   assert.equal(markdownHolds(null), false);
+});
+
+// ---------- one reading, several edits ----------
+const wordsOf = f => f.row().map(b => b.text ?? b.content?.map(n => n.value ?? n.children?.[0]?.value).join(''));
+test('a number means the block that was read under it, also after a block above was split, or an edit added one', async context => {
+  const f = await note(context, [title, para('a', 'Intro'), para('b', 'Call Kari'), para('c', 'Closing')]);
+  await f.read();
+  await f.next({ mode: 'replace_block', blockIndex: 1, markdown: 'Intro one\n\nIntro two' });
+  const last = await f.next({ mode: 'replace_block', blockIndex: 3, markdown: 'Better closing' });
+  assert.equal(last.blockIndex, 4, 'the receipt names where the block is now');
+  await f.next({ mode: 'append', markdown: 'PS' });
+  await f.next({ mode: 'replace_block', blockIndex: 2, markdown: 'Call Ola' });
+  assert.deepEqual(wordsOf(f), ['Trip', 'Intro one', 'Intro two', 'Call Ola', 'Better closing', 'PS']);
+  // Numbers it has not read, or a block it has since rewritten: read again first.
+  for (const blockIndex of [1, 4, 5, -1]) await assert.rejects(f.next({ mode: 'replace_block', blockIndex, markdown: 'x' }), { status: 409, message: /Read the document again/ });
+  await f.read();
+  await f.next({ mode: 'replace_block', blockIndex: 1, markdown: 'One' });
+  assert.equal(wordsOf(f)[1], 'One');
+});
+test('a block that was removed, changed or moved out since the reading is not replaced', async context => {
+  const seen = [title, para('a', 'A'), para('b', 'B'), para('c', 'C')];
+  for (const [now, blockIndex, want] of [[[title, seen[2], seen[3]], 2, ['Trip', 'new', 'C']], [[title, para('x', 'X'), ...seen.slice(1)], 1, ['Trip', 'X', 'new', 'B', 'C']],
+    [[title, seen[2], seen[3]], 1, null], [[title, para('a', 'A, by a person'), seen[2]], 1, null]]) {
+    const f = await note(context, now), input = { mode: 'replace_block', blockIndex, markdown: 'new', seen };
+    if (want) { await f.edit(input); assert.deepEqual(wordsOf(f), want); continue; }
+    await assert.rejects(f.edit(input), { status: 409, message: /is not in the document as you last read it/ });
+    assert.deepEqual(f.row(), now); assert.equal(f.writes(), 0);
+  }
+  const f = await note(context, seen);
+  await assert.rejects(f.edit({ mode: 'replace_block', blockIndex: 1, markdown: 'x', seen: undefined }), /Read the document before editing it/);
+});
+test('cells are not edited in a table the assistant has replaced since it read it', async context => {
+  const table = { id: 't', type: 'table', head: [[t('A')]], rows: [[[t('1')]], [[t('2')]]] }, f = await note(context, [title, table]);
+  await f.read();
+  const cell = { blockId: 't', cells: [{ row: 1, column: 0, text: 'two' }] };
+  await f.next(cell, 'applyTable'); await f.next(cell, 'applyTable');
+  await f.read();
+  await f.next({ mode: 'replace_block', blockIndex: 1, markdown: '| A |\n| --- |\n| 0 |\n| 1 |\n| 2 |' });
+  await assert.rejects(f.next(cell, 'applyTable'), { status: 409, message: /not the one you last read/ });
+});
+
+// ---------- what Markdown holds ----------
+const line = (...content) => ({ type: 'paragraph', content });
+const NOT_HELD = {
+  'a formula whose letter is in the text': [line(t('The next value of '), { type: 'math', tex: 'x' }, t(' is exact')), 'math'],
+  'a block reference': [line(t('See '), { type: 'blockref', target: 'plan', anchor: 'costs' }), 'blockref'],
+  'a live value without a fallback': [line(t('Price '), { type: 'valueref', target: 'product', field: 'price' }), 'valueref'],
+  'a picture in the text': [line(t('See '), { type: 'image', src: '/a.png', alt: 'map' }), 'image'],
+  'a link in flat marks': [line({ type: 'text', value: 'site', marks: [{ type: 'link', attrs: { href: 'https://e.org' } }] }), 'marks'],
+  'a chip whose word is in the text': [line(t('Draft plan '), { type: 'chip', text: 'Draft', tone: 'danger' }), 'chip'],
+  'raised text': [line(t('10'), { type: 'sup', children: [t('6')] }), 'sup'],
+  'underlined text': [line({ type: 'underline', children: [t('must')] }), 'underline'],
+  'who a quote is by, named in the quote': [{ type: 'blockquote', content: [t('Kari said so')], attribution: 'Kari' }, 'attribution'],
+  'code in text': [{ type: 'code', lang: 'sh', text: 'rm-guard' }, 'text'], 'code in content': [{ type: 'code', content: 'abc' }, 'content'],
+  'code with marked lines': [{ type: 'code', value: 'a', emphasis: [{ line: 1 }] }, 'emphasis'],
+  'a fence in code': [{ type: 'code', value: 'a\n```\nb' }, 'text that Markdown reads as something else'],
+  'an address the reader refuses': [line({ type: 'link', href: 'files/a.pdf', children: [t('a')] }), 'text that Markdown reads as something else'],
+  'words that read as a heading': [line(t('# 1 in the queue')), 'text that Markdown reads as something else'],
+  'blocks in a paragraph': [{ type: 'paragraph', content: [t('x')], blocks: [para('h', 'hidden')] }, 'blocks'],
+  'other words in text than in content': [{ type: 'paragraph', content: [t('x')], text: 'y' }, 'text'],
+  'a tick on an item of a plain list': [{ type: 'list', items: [{ content: [t('x')], checked: true }] }, 'checked'],
+  'a field nobody knows': [{ type: 'divider', label: 'Part two' }, 'label'],
+};
+for (const [name, [block, reason]] of Object.entries(NOT_HELD)) test('Markdown does not hold ' + name + ', nor in a list in a list', () => {
+  assert.equal(markdownLoss(block), reason);
+  if (block.type === 'paragraph' && !block.blocks && !block.text && !name.includes('heading')) assert.equal(markdownHolds({ type: 'list', items: [{ content: [t('a')], children: [{ type: 'list', items: [block.content] }] }] }), false);
+});
+test('a block with a formula is refused with the reason, and the rest of the note can be edited', async context => {
+  const f = await note(context, [title, { id: 'm', ...NOT_HELD['a formula whose letter is in the text'][0] }, para('a', 'x')]);
+  await assert.rejects(f.edit({ mode: 'replace_block', blockIndex: 1, markdown: 'The next value of x is exact' }), /\[1\] paragraph \(math\)/);
+  await f.edit({ mode: 'replace_block', blockIndex: 2, markdown: 'y' });
+  assert.equal(f.writes(), 1);
+});
+test('ordinary notes are held: what an assistant or a person writes in Markdown reads back the same', () => {
+  for (const markdown of ['We go at 10:30, bring 2 * 3 tents, a_b_c, MAX_FILE_SIZE and `code|x`.', '# T *a* **b**', '- a\n- b_c_d\n- [x](https://e.org/a_(b))', '1. a\n2. b', '- [ ] a\n- [x] b', '> quote **x**  \n> line',
+    '> one [l](https://e.org)\n>\n> two', '| a | b |\n| --- | :---: |\n| 1 \\| 2 | `x` |', '```js\na\n```', '---', 'x ~~y~~ [z](mailto:a@b.no) #tag', '- a\n  1. b\n     - [ ] c\n  2. d\n- e', 'One\\\ntwo', '<b>html</b> & "quote" \u00a0 🙂'])
+    for (const block of markdownToBlocks(markdown)) assert.equal(markdownLoss(block), null, markdown);
+  assert.equal(markdownHolds({ type: 'paragraph', align: null, content: [t('a\n\nb')] }), true, 'a blank line in a paragraph reads back as two with the same words');
+  assert.deepEqual(markdownToBlocks('2 * 3 * 4, my_file_name and __init__.py')[0].content, [t('2 * 3 * 4, my_file_name and __init__.py')]);
+});
+test('a centred paragraph stays centred when one paragraph takes its place; the whole note is not rewritten over it', async context => {
+  const f = await note(context, [title, { ...para('a', 'mid'), align: 'center' }]);
+  await f.edit({ mode: 'replace_block', blockIndex: 1, markdown: 'middle' });
+  assert.deepEqual(f.row()[1], { ...para('a', 'middle'), align: 'center' });
+  await assert.rejects(f.edit({ mode: 'replace', markdown: 'x' }), /\[1\] paragraph \(align\)/);
+});
+
+// ---------- links to notes ----------
+const link = { type: 'wikilink', target: 'Plan 2026', docId: 'paper-77', children: [t('the plan')] }, plan = '[[Plan 2026|the plan]]';
+test('a link to a note written as it was read is the same link, wherever it stands', async context => {
+  const alias = { type: 'wikilink', target: 'Budget', docId: 'paper-8', alias: 'numbers' }, bare = { type: 'wikilink', target: 'List', docId: 'paper-9' }, tag = { type: 'tag', name: 'trip', strength: 4 };
+  const blocks = [title, { id: 'a', ...line(t('We folow '), link, t(' and '), { type: 'strong', children: [bare] }, t(' '), tag) }, para('b', 'x'), { id: 'l', type: 'list', items: [{ content: [t('in')], children: [{ type: 'list', items: [[alias]] }] }] }];
+  const f = await note(context, blocks), given = await f.read();
+  assert.ok(given.includes(`We folow ${plan} and **[[List]]** #trip`) && given.includes('  - [[Budget|numbers]]'), given);
+  await f.next({ mode: 'replace_block', blockIndex: 1, markdown: `We follow ${plan} and **[[List]]** #trip` });
+  assert.deepEqual(f.row()[1].content, [t('We follow '), link, t(' and '), { type: 'strong', children: [bare] }, t(' '), tag]);
+  await f.next({ mode: 'replace_block', blockIndex: 2, markdown: `## About ${plan}\n\n\`${plan}\` in code` });
+  assert.deepEqual(f.row().slice(2, 4).map(b => b.content), [[t('About '), link], [{ type: 'code', value: plan }, t(' in code')]], 'a link of another block, and code as written');
+  await f.read();
+  await f.next({ mode: 'replace', markdown: `- ${plan}\n  - [[Budget|numbers]]` });
+  assert.deepEqual(f.row()[1].items, [{ content: [link], children: [{ type: 'list', ordered: false, items: [[alias]] }] }]);
+});
+test('a link that was rewritten, or left as bare words, is refused; one that is gone with its words is an ordinary edit', async context => {
+  const blocks = [title, { id: 'a', ...line(t('See '), link, t(' first')) }], f = await note(context, blocks);
+  for (const mode of ['replace', 'replace_block']) {
+    for (const markdown of ['See [[Plan 2027|the plan]] first', 'See [[Plan 2026]] first', 'See the plan first', 'See [the plan](https://e.org) first', `\`${plan}\``])
+      await assert.rejects(f.edit({ mode, blockIndex: 1, markdown }), error => error.status === 409 && error.message.includes(`Write it exactly as ${plan}`), markdown);
+  }
+  assert.deepEqual([f.row(), f.writes()], [blocks, 0]);
+  await f.edit({ mode: 'replace_block', blockIndex: 1, markdown: 'Pack first' });
+  assert.deepEqual(f.row()[1].content, [t('Pack first')]);
+});
+test('two links written alike that lead to different notes are not guessed at', async context => {
+  const f = await note(context, [title, { id: 'a', ...line(link, t(' ')) }, { id: 'b', ...line({ ...link, docId: 'paper-78' }) }]);
+  await assert.rejects(f.edit({ mode: 'replace', markdown: `${plan}\n\n${plan}` }), /lead to different notes/);
+  await f.edit({ mode: 'replace_block', blockIndex: 2, markdown: `${plan}!` });
+  assert.equal(f.row()[2].content[0].docId, 'paper-78');
 });

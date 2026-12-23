@@ -720,3 +720,19 @@ test('the Notion twin with all rows is the one imported; two other files are two
   for (const words of ['only in all', 'other words', '"1"', 'shown']) assert.ok(tables.includes(words), words + ' in ' + tables);
   assert.deepEqual(plan.skipped.map(s => s.reason), ['more than 1000 rows']);
 });
+
+test('a list between two dividers is text; YAML that opens with a comment or a blank line is metadata', () => {
+  for (const text of ['---\nShopping:\n- milk\n- eggs\n---\nBody', '---\nDear diary: today\n\n- nice\n\n# Evening\n    and dark\n---\nBody', '---\n# Evening\nNote: my own words\n---\nBody', '---\n# Only a heading\n---\nBody', '---\n    indented\ntitle: x\n---\nBody'])
+    assert.deepEqual(titleAndBody(text, 'a.md'), { title: 'a', aliases: [], body: text }, text);
+  for (const yaml of ['# made by Hugo\ntitle: Plan', '\ntitle: Plan', '\n# a\n\ntitle: Plan\ntags:\n- a', 'mine:\n  - a\n  - b\ntitle: Plan'])
+    assert.deepEqual(titleAndBody(`---\n${yaml}\n---\nBody`, 'a.md'), { title: 'Plan', aliases: [], body: 'Body' }, yaml);
+});
+test('a link to a file keeps its name also with parentheses, no extension or a #', () => {
+  for (const file of ['report(1).pdf', 'src/main', 'Makefile', 'a.pdf#page=2', 'www.example.org/side'])
+    assert.equal(blocksToText(imported(`# T\n\nSee [it](${file}).`).slice(1)), `See it (${file}).`, file);
+  assert.ok(JSON.stringify(imported('# T\n\n[web](https://example.org/a(1))')).includes('"href":"https://example.org/a(1)"'));
+  const root = tempFolder('bd-md-parens-');
+  fs.writeFileSync(path.join(root, 'a.md'), '# A\n\n[it](b(1).md)'); fs.writeFileSync(path.join(root, 'b(1).md'), '# B');
+  const plan = planImport([root]), note = plan.notes.find(n => n.title === 'A');
+  assert.deepEqual(noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title }).blocks[1].content, [{ type: 'wikilink', target: 'B', docId: 'doc-B', children: [{ type: 'text', value: 'it' }] }]);
+});

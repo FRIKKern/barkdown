@@ -6,7 +6,7 @@
 // Electron (dialog, clipboard, the PDF window) is injected by main.js; see main/note-pdf.js.
 const path = require('path');
 const { headingLevel, listStart, listNumbers } = require('../shared/markdown');
-const { blocksToText } = require('../shared/portabledoc');
+const { blocksToText, codeWords } = require('../shared/portabledoc');
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const FORMATS = { markdown: { ext: 'md', name: 'Markdown' }, html: { ext: 'html', name: 'HTML' }, pdf: { ext: 'pdf', name: 'PDF' } };
@@ -23,27 +23,30 @@ function resolveSrc(src, server) {
   try { const url = server ? new URL(value, server.replace(/\/+$/, '') + '/') : new URL(value); return ['http:', 'https:'].includes(url.protocol) ? url.href : null; } catch { return null; }
 }
 const escapeHtml = text => String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-const textOf = node => node.value ?? node.text ?? '';
+// The words of a text or code node: its value, or the text of the nodes in it.
+const plain = nodes => (Array.isArray(nodes) ? nodes : []).map(n => typeof n === 'string' ? n : n ? textOf(n) : '').join('');
+const textOf = node => [node.value, node.text].find(part => ['string', 'number'].includes(typeof part) && part !== '') ?? plain(node.children);
 function inlineOf(block) {
-  if (Array.isArray(block?.content)) return block.content;
-  if (typeof block?.text === 'string') return [{ type: 'text', value: block.text }];
-  if (typeof block?.content === 'string') return [{ type: 'text', value: block.content }];
-  return [];
+  if (Array.isArray(block?.content) && block.content.length) return block.content;
+  const words = [block?.text, block?.content].find(part => ['string', 'number'].includes(typeof part));
+  return words == null ? [] : [{ type: 'text', value: String(words) }];
 }
 function cellInline(cell) {
   if (Array.isArray(cell)) return cell;
-  if (typeof cell === 'string' || typeof cell === 'number') return [{ type: 'text', value: String(cell) }];
-  if (cell && typeof cell === 'object') return cell.value != null && !cell.content ? [{ type: 'text', value: String(cell.value) }] : inlineOf(cell);
+  if (['string', 'number', 'boolean'].includes(typeof cell)) return [{ type: 'text', value: String(cell) }];
+  if (cell && typeof cell === 'object') return cell.value != null && !cell.content?.length ? [{ type: 'text', value: String(cell.value) }] : inlineOf(cell);
   return [];
 }
 function itemParts(item) {
   if (Array.isArray(item)) return { content: item };
-  if (typeof item === 'string') return { content: [{ type: 'text', value: item }] };
+  if (['string', 'number'].includes(typeof item)) return { content: [{ type: 'text', value: String(item) }] };
   return { content: inlineOf(item || {}), checked: item?.checked === true, children: Array.isArray(item?.children) ? item.children : [] };
 }
 // The words of an inline node this file has no rule for, whatever field they are in (a chip has its text and a note).
-const leafWords = n => [(n.resolved || null) ?? n.value ?? n.text ?? n.fallback ?? n.label ?? n.title ?? n.name ?? n.tex ?? n.anchor ?? '', n.note].filter(part => ['string', 'number'].includes(typeof part) && part !== '').join(' — ');
+const leafWords = n => [(n.resolved || null) ?? n.value ?? n.text ?? n.fallback ?? n.label ?? n.title ?? n.name ?? n.tex ?? n.alt ?? n.anchor ?? '', n.note].filter(part => ['string', 'number'].includes(typeof part) && part !== '').join(' — ');
 const nested = n => [n.children, n.content].find(inner => Array.isArray(inner) && inner.length);
+// A link to a note shows its alias, else the words in it, else the note's name.
+const linkWords = (n, write, text) => n.alias ? text(n.alias) : plain(n.children).trim() ? write(n.children) : text(n.target || '');
 
 // ---------- blocks a file has no form for ----------
 // A toggle, columns, steps, a figure and so on are written as the plain blocks they are made of, for Markdown and HTML
@@ -66,17 +69,19 @@ function linked(label, src, image) {
   const href = safeHref(image({ src: address }) || address);
   return line(...(href ? [{ type: 'link', href, children: words1(label).length ? words1(label) : words1(address) }] : words1([label, address].filter(Boolean).join(': '))));
 }
-const toggle = b => [...bold(b.summary ?? b.title), ...line(...inlineOf(b)), ...inside(b)];
+const toggle = b => [...bold(b.summary || b.title), ...line(...inlineOf(b)), ...inside(b)];
+// One column or tab: its name, its own words, the blocks in it.
+const part = side => [...bold(side?.label ?? side?.title), ...line(...inlineOf(side)), ...inside(side || {})];
 const asList = ordered => b => [{ ...b, type: 'list', ordered: ordered || b.ordered }];
 const heading = level => b => [{ ...b, type: 'heading', level }];
 const PLAIN = {
   h1: heading(1), h2: heading(2), h3: heading(3), quote: b => [{ ...b, type: 'blockquote' }],
   bulletList: asList(false), bullet_list: asList(false), 'bulleted-list': asList(false), bulleted_list: asList(false), 'ordered-list': asList(true), numbered_list: asList(true),
   expandable: toggle, toggle, details: toggle, section: toggle,
-  columns: b => array(b.columns).flatMap(column => Array.isArray(column) ? column : inside(column || {})),
-  steps: b => list(array(b.steps).filter(Boolean).map(step => ({ content: parts(step.title), children: inside(step) })), true),
-  tabs: b => array(b.tabs).filter(Boolean).flatMap(tab => [...bold(tab.label ?? tab.title), ...inside(tab)]),
-  'code-tabs': b => array(b.tabs).filter(Boolean).flatMap(tab => [...bold(tab.label), ...code(tab.language ?? tab.lang, tab.value ?? tab.code)]),
+  columns: b => array(b.columns).flatMap(column => Array.isArray(column) ? column : column?.type ? [column] : part(column)),
+  steps: b => list(array(b.steps).filter(Boolean).map(step => typeof step === 'string' ? step : ({ content: parts(step.title), children: [...line(...inlineOf(step)), ...inside(step)] })), true),
+  tabs: b => array(b.tabs).filter(Boolean).flatMap(part),
+  'code-tabs': b => array(b.tabs).filter(Boolean).flatMap(tab => [...bold(tab.label), ...code(tab.language ?? tab.lang, codeWords(tab))]),
   figure: b => [...(b.child ? [b.child] : []), ...inside(b), ...caption(b.caption)],
   equation: b => code('math', b.tex ?? b.value),
   diagram: b => [...code('mermaid', b.source), ...caption(b.caption)],
@@ -101,18 +106,61 @@ const SETTINGS = new Set(['id', 'type', 'role', 'locked', 'tone', 'variant', 'st
 const looseWords = value => ['string', 'number'].includes(typeof value) ? String(value) : Array.isArray(value) ? value.map(looseWords).filter(Boolean).join(' ')
   : value && typeof value === 'object' ? Object.keys(value).filter(key => !SETTINGS.has(key)).map(key => looseWords(value[key])).filter(Boolean).join(' ') : '';
 const RULED = new Set(['heading', 'paragraph', 'eyebrow', 'byline', 'ingress', 'pullquote', 'list', 'blockquote', 'callout', 'note', 'code', 'divider', 'table', 'image']);
-// The blocks a file holds only as plain text, or only by name: [{ type, count }].
+// The parts of a byline.
+const itemWords = block => array(block.items).map(looseWords).filter(Boolean).join(' · ');
+// The blocks a file holds only as plain text, or only by name: [{ type, count }]. One whose words, address or picture are
+// missing from the file is counted too, with `missing: true`.
 function reduced(blocks) {
-  const found = new Map();
+  const found = new Set();
   const walk = list => { for (const block of array(list)) {
     if (!block || typeof block !== 'object' || Array.isArray(block)) continue;
     if (isList(block)) { for (const item of array(block.items)) walk(itemParts(item).children); continue; }
     if (RULED.has(block.type)) { if (['callout', 'note'].includes(block.type)) walk(inside(block)); continue; }
     const inner = simple(block);
-    if (inner) walk(inner); else if (block.type) found.set(String(block.type), (found.get(String(block.type)) || 0) + 1);
+    if (inner) walk(inner); else if (block.type) found.add(block);
   } };
   walk(blocks);
-  return [...found].map(([type, count]) => ({ type, count }));
+  const counted = (nodes, more) => { const types = new Map(); for (const node of nodes) types.set(String(node.type || 'block'), (types.get(String(node.type || 'block')) || 0) + 1); return [...types].map(([type, count]) => ({ type, count, ...more })); };
+  return [...counted(found), ...counted([...unwritten(blocks)].filter(node => !found.has(node)), { missing: true })];
+}
+// Nothing is left out in silence: the note is written once more with every word replaced by a sign of its own, and a sign
+// that does not come out in Markdown and in HTML is a word the file lacks. Returns the blocks such words stand in.
+const UNSEEN = new Set([...SETTINGS, 'key', 'level', 'start', 'src', 'href', 'docId', 'poster', 'icon', 'spans', 'cols', '_key', '_type']);
+const MARKS = new Set(['text', 'strong', 'em', 'strikethrough', 'underline', 'link']);
+function unwritten(blocks) {
+  const signs = [], lost = new Set(), pictures = [];
+  const said = value => ['string', 'number'].includes(typeof value) ? String(value).trim() !== '' : Array.isArray(value) && looseWords(value).trim() !== '';
+  const sign = (value, key, owner) => {
+    if (['string', 'number'].includes(typeof value)) {
+      if (!String(value).trim()) return value;
+      signs.push({ owner, key, text: String(value) });
+      return `zq${signs.length - 1}qz`;
+    }
+    // A table's columns by name are how its rows are read.
+    if (Array.isArray(value)) return value.map(item => key === 'columns' && typeof item === 'string' ? item : sign(item, key, owner));
+    if (!value || typeof value !== 'object') return value;
+    const own = value.type && !MARKS.has(value.type) ? value : owner ?? value;
+    if (value.type === 'link' && said(value.href) && !safeHref(value.href)) lost.add(value);
+    if (value.type === 'image' && value.src) pictures.push(value);
+    // An address kept as a flat mark on the text has no rule here.
+    if (value.type === 'text') array(value.marks).filter(mark => mark?.type === 'link').forEach(mark => lost.add(mark));
+    // Where a node points, and what it falls back on, is not read when it has words to show.
+    const shown = ['resolved', 'value', 'text', 'alias', 'label'].some(name => said(value[name])) || (value.type === 'wikilink' && said(value.children));
+    const skip = shown ? ['target', 'field', 'anchor', 'fallback'] : said(value.fallback) ? ['target', 'field', 'anchor'] : [];
+    skip.push('marks'); if (value.type === 'wikilink' && value.alias) skip.push('children');
+    return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, skip.includes(name) || UNSEEN.has(name) ? inner : sign(inner, name, own)]));
+  };
+  const copy = array(blocks).map(block => sign(block)), drawn = new Set(), image = block => { drawn.add(block.src); return null; };
+  const out = [blockMd, blockHtml].map(write => new Set([...copy.map(block => write(block, image)).join('\n').matchAll(/zq(\d+)qz/g)].map(match => Number(match[1]))));
+  const written = signs.map((_, n) => out.every(seen => seen.has(n))), bare = text => text.replace(/\s/g, '');
+  for (const picture of pictures) if (!drawn.has(picture.src)) lost.add(picture);
+  signs.forEach(({ owner, key, text }, n) => {
+    if (written[n] || lost.has(owner)) return;
+    // The same words in two of the fields a block keeps its text in are written once.
+    const beside = signs.filter((other, i) => written[i] && other.owner === owner).map(other => other.text);
+    if (!['value', 'code', 'content', 'text'].includes(key) || (!beside.includes(text) && bare(beside.join('')) !== bare(text))) lost.add(owner);
+  });
+  return lost;
 }
 // The one bold line of a callout or note. A note has a label and a lead instead of a title.
 const headline = block => [block.title, block.label ?? looseWords(block.slots?.label), block.lead ?? looseWords(block.slots?.lead)].map(part => String(part ?? '').replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean).join(' — ');
@@ -120,7 +168,7 @@ const quotedBy = block => [block.attribution, block.cite].filter(by => typeof by
 // A table's rows as cells. Its header may be in `header` or `columns`, and a row may name its cells by column.
 function tableParts(block) {
   const columns = array(block.columns), key = column => column && typeof column === 'object' ? column.key ?? column.id : column;
-  const head = [block.head, block.header].find(cells => Array.isArray(cells) && cells.length) || columns.map(c => c && typeof c === 'object' && !Array.isArray(c) && !c.content && !c.text ? String(c.label ?? c.title ?? key(c) ?? '') : c);
+  const head = [block.head, block.header].find(cells => Array.isArray(cells) && cells.length) || columns.map(c => c && typeof c === 'object' && !Array.isArray(c) && !c.content && !c.text ? Array.isArray(c.label) ? c.label : String(c.label ?? c.title ?? key(c) ?? '') : c);
   const rows = array(block.rows).map(r => Array.isArray(r) ? r : Array.isArray(r?.cells) ? r.cells : r && typeof r === 'object' ? (columns.length ? columns.map(c => r[key(c)]) : Object.keys(r).filter(k => k !== 'id').map(k => r[k])) : []);
   return { head: head.length ? head : null, rows };
 }
@@ -165,7 +213,7 @@ function inlineMd(nodes, ctx = {}) {
       case 'em': return wrap('*', inner());
       case 'strikethrough': return wrap('~~', inner());
       case 'link': { const href = safeHref(n.href), body = inner(); return href && body ? `[${body}](${mdUrl(href)})` : body; }
-      case 'wikilink': return mdText(n.alias || n.target || '');
+      case 'wikilink': return linkWords(n, nodes => inlineMd(nodes, ctx), mdText);
       // A link to another note in the same folder export (exportTree): href is the relative path made there.
       // A notelink that arrives in a paper's own blocks may carry any address, so only a relative .md path with
       // no scheme becomes a link; anything else (javascript:, http:, /abs) is written as its label text.
@@ -208,11 +256,11 @@ function blockMd(block, image) {
     // A Markdown heading is one line: a line break inside it becomes a space, so the rest stays in the heading.
     case 'heading': return '#'.repeat(headingLevel(block.level)) + ' ' + mdHeadingEnd(inlineMd(inlineOf(block)).replace(/[ \t]*\n[ \t]*/g, ' '));
     case 'paragraph': case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': {
-      const body = inlineMd(inlineOf(block)) || (Array.isArray(block.items) ? mdText(block.items.filter(i => typeof i === 'string').join(' · ')) : '');
-      return mdLineStarts(body);
+      const body = inlineMd(inlineOf(block)) || mdText(itemWords(block)), by = quotedBy(block);
+      return mdLineStarts(body) + (by ? '\n\n' + mdText(by) : '');
     }
     case 'list': return listMd(block, image);
-    case 'blockquote': return quoteMd([mdLineStarts(inlineMd(inlineOf(block))), mdText(quotedBy(block))]);
+    case 'blockquote': return quoteMd([mdLineStarts(inlineMd(inlineOf(block))), ...inside(block).map(b => blockMd(b, image)), mdText(quotedBy(block))]);
     case 'callout': case 'note': {
       // The title is one bold line: line breaks become spaces and end spaces are dropped, since CommonMark reads
       // no closing `**` right after a space.
@@ -222,7 +270,7 @@ function blockMd(block, image) {
       return all.some(Boolean) ? quoteMd(all) : '';
     }
     case 'code': {
-      const value = String(block.value ?? block.code ?? ''), lang = String(block.lang ?? block.language ?? '').replace(/[^\w+#.-]/g, '');
+      const value = codeWords(block), lang = String(block.lang ?? block.language ?? '').replace(/[^\w+#.-]/g, '');
       const fence = '`'.repeat(Math.max(3, ...(value.match(/`{3,}/g) || []).map(run => run.length + 1)));
       return fence + lang + '\n' + value + '\n' + fence;
     }
@@ -270,7 +318,7 @@ function inlineHtml(nodes) {
       case 'strikethrough': return `<s>${inner()}</s>`;
       case 'underline': return `<u>${inner()}</u>`;
       case 'link': { const href = safeHref(n.href); return href ? `<a href="${escapeHtml(href)}">${inner()}</a>` : inner(); }
-      case 'wikilink': return escapeHtml(n.alias || n.target || '');
+      case 'wikilink': return linkWords(n, inlineHtml, escapeHtml);
       case 'notelink': return escapeHtml(n.label ?? '');
       case 'tag': return escapeHtml('#' + (n.name || ''));
       default: return nested(n) ? inlineHtml(nested(n)) : escapeHtml(leafWords(n));
@@ -295,11 +343,11 @@ function blockHtml(block, image) {
   switch (block.type) {
     case 'heading': { const level = headingLevel(block.level); return `<h${level}>${inlineHtml(inlineOf(block))}</h${level}>`; }
     case 'paragraph': return `<p>${inlineHtml(inlineOf(block))}</p>`;
-    case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': return `<p class="${block.type}">${inlineHtml(inlineOf(block)) || escapeHtml(Array.isArray(block.items) ? block.items.filter(i => typeof i === 'string').join(' · ') : '')}</p>`;
+    case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': return `<p class="${block.type}">${inlineHtml(inlineOf(block)) || escapeHtml(itemWords(block))}</p>${quotedBy(block) ? `<p>${escapeHtml(quotedBy(block))}</p>` : ''}`;
     case 'list': return listHtml(block, image);
-    case 'blockquote': return `<blockquote><p>${inlineHtml(inlineOf(block))}</p>${quotedBy(block) ? `<p>${escapeHtml(quotedBy(block))}</p>` : ''}</blockquote>`;
+    case 'blockquote': return `<blockquote><p>${inlineHtml(inlineOf(block))}</p>${inside(block).map(b => blockHtml(b, image)).join('')}${quotedBy(block) ? `<p>${escapeHtml(quotedBy(block))}</p>` : ''}</blockquote>`;
     case 'callout': case 'note': return `<aside class="callout">${headline(block) ? `<p><strong>${escapeHtml(headline(block))}</strong></p>` : ''}<p>${inlineHtml(inlineOf(block))}</p>${inside(block).map(b => blockHtml(b, image)).join('')}</aside>`;
-    case 'code': { const lang = String(block.lang ?? block.language ?? '').replace(/[^\w+#.-]/g, ''); return `<pre><code${lang ? ` class="language-${escapeHtml(lang)}"` : ''}>${escapeHtml(block.value ?? block.code ?? '')}</code></pre>`; }
+    case 'code': { const lang = String(block.lang ?? block.language ?? '').replace(/[^\w+#.-]/g, ''); return `<pre><code${lang ? ` class="language-${escapeHtml(lang)}"` : ''}>${escapeHtml(codeWords(block))}</code></pre>`; }
     case 'divider': return '<hr>';
     case 'table': return tableHtml(block);
     case 'image': {
@@ -428,7 +476,6 @@ async function exportNote({ paper, format, server = '', token = '', fetch = glob
 }
 
 // ---------- a page with its sub-pages ----------
-const plain = nodes => (Array.isArray(nodes) ? nodes : []).map(n => typeof n === 'string' ? n : n?.value ?? n?.text ?? plain(n?.children)).join('');
 // tree: { id, title, paperOwner?, children: [tree] } from Pages. readNote(node) -> paper ({ title, blocks }) or throws.
 // chooseFolder() -> an existing folder or null. Each note becomes '<Title>.md'; a note with sub-pages also gets a
 // new folder '<Title>/' beside it holding theirs (Parent.md beside Parent/Child.md). Pictures go into a 'media'

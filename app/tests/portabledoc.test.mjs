@@ -70,18 +70,19 @@ const barkpark = require('../main/barkpark'), edits = require('../main/agent-edi
 const originalGet=barkpark.cliGetPaper,originalApply=barkpark.cliApplyOps;
 const calls=[];
 try {
- barkpark.cliGetPaper=async()=>({rev:1,blocks:[{id:'existing',type:'paragraph',content:[{type:'text',value:'Keep existing content'}]}]});
+ const existing=[{id:'existing',type:'paragraph',content:[{type:'text',value:'Keep existing content'}]}];
+ barkpark.cliGetPaper=async()=>({rev:1,blocks:existing});
  barkpark.cliApplyOps=async(...args)=>{calls.push(args);return{rev:2,opCount:args[1].length};};
  const config={enabled:true,writes:true,viaCli:true,server:'https://fixture.invalid',dataset:'production',cliRouting:['-s','https://fixture.invalid','-d','production','-w','fixture','-p','fixture']};
  for(const mode of ['replace','replace_block','append']) {
-  await strict.rejects(()=>edits.apply({id:'bp:fixture',baseRev:1,mode,blockIndex:0,markdown:'Valid sibling\n\n> | Name | Value |\n> | --- | --- |\n> | Nested | table |',summary:'Unsupported nested table'},config),/Cannot convert/);
+  await strict.rejects(()=>edits.apply({id:'bp:fixture',baseRev:1,seen:existing,mode,blockIndex:0,markdown:'Valid sibling\n\n> | Name | Value |\n> | --- | --- |\n> | Nested | table |',summary:'Unsupported nested table'},config),/Cannot convert/);
   strict.equal(calls.length,0,'unsupported mixed document cannot emit any API mutation');
  }
  for (const markdown of ['Valid sibling\n\n- Parent\n\n  - Child']) {
   await strict.rejects(()=>edits.apply({id:'bp:fixture',baseRev:1,mode:'replace',markdown,summary:'Unsupported shape'},config),/Cannot convert/);
   strict.equal(calls.length,0,'unsupported source syntax cannot mutate the API');
  }
- await edits.apply({id:'bp:fixture',baseRev:1,mode:'replace_block',blockIndex:0,markdown:tableMarkdown,summary:'Keep rich table'},config);
+ await edits.apply({id:'bp:fixture',baseRev:1,seen:existing,mode:'replace_block',blockIndex:0,markdown:tableMarkdown,summary:'Keep rich table'},config);
  strict.equal(calls.length,1);strict.equal(calls[0][1][0].op,'replace-block');strict.equal(calls[0][1][0].block.type,'table');strict.equal(calls[0][1][0].block.head.length,2);
  console.log('Production agent converter rejects unsupported mixed input before API writes; table uses replace-block.');
 } finally {barkpark.cliGetPaper=originalGet;barkpark.cliApplyOps=originalApply;}

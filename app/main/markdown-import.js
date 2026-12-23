@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { markdownToDoc, docToText, codeLines } = require('../shared/markdown');
-const { pmDocToBlocks } = require('../shared/portabledoc');
+const { pmDocToBlocks, oneQuote } = require('../shared/portabledoc');
 
 const LIMITS = Object.freeze({ fileBytes: 4 * 1024 * 1024, imageBytes: 20 * 1024 * 1024, notes: 2000, entries: 50000, depth: 12, tableRows: 1000 });
 const MARKDOWN = /\.(md|markdown)$/i;
@@ -59,11 +59,22 @@ function frontAliases(yaml) {
 // YAML front matter is metadata: only a plain `title:` and Obsidian aliases are read, and none of it reaches the body.
 // An empty block (--- right above ---, as Jekyll and Obsidian write it) is front matter too; the lazy `??` tries
 // that first, so a divider further down never closes it. Words between two dividers are the person's own text: it is
-// metadata only when its first line reads `key: value` and every other line is one YAML could hold.
+// metadata only when every line is `key: value`, a comment, indented under a key or a closing bracket. A list at the
+// margin is a person's list ("Shopping:" and its dashes) unless its key is one that notes keep lists in; and a block that
+// opens with a comment or a blank line must have a key that is known from front matter.
 const YAML_KEY = /^(?:"[^"]*"|'[^']*'|[^\s:#>"'*`|[\]{}-][^:]*):(?:[ \t]|$)/;
+const LIST_KEY = /^(?:tags?|alias(?:es)?|categor(?:y|ies)|keywords|css-?class(?:es)?|authors?)$/;
+const KNOWN_KEY = /^(?:title|tags?|alias(?:es)?|categor(?:y|ies)|keywords|css-?class(?:es)?|authors?|date|created|updated|modified|published?|draft|description|summary|slug|permalink|layout|type|lang|id|uid|status|weight)$/;
 function isMetadata(yaml) {
+  if (!yaml.trim()) return true;
   const lines = yaml.split(/\r?\n/);
-  return !yaml.trim() || (YAML_KEY.test(lines[0]) && lines.every(line => !line.trim() || YAML_KEY.test(line) || /^(?:[ \t#\]}]|-(?:[ \t]|$))/.test(line)));
+  let key = null, known = YAML_KEY.test(lines[0]);
+  for (const line of lines) {
+    if (!line.trim() || line.startsWith('#')) continue;
+    if (YAML_KEY.test(line)) { key = line.slice(0, line.indexOf(':')); known ||= KNOWN_KEY.test(key); }
+    else if (key == null || !(/^[ \t]/.test(line) || /^[\]}],?[ \t]*$/.test(line) || (LIST_KEY.test(key) && /^-(?:[ \t]|$)/.test(line)))) return false;
+  }
+  return known;
 }
 function splitFrontMatter(text) {
   const match = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)??(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
@@ -285,8 +296,10 @@ function placeholderFor(markdown) {
     if (!markdown.includes(prefix)) return prefix;
   }
 }
-// "](notes/b.md)" with no scheme and not already ./, ../, / or #: the link to another imported file.
-const RELATIVE_MD = /(\]\()(?![a-z][a-z0-9+.-]*:|[./#?])([^()\s]+?\.(?:md|markdown)(?:#[^()\s]*)?\))/gi;
+// An address with no scheme and not already ./, ../, / or #. It may hold balanced parentheses two deep, as in the converter.
+const BARE = String.raw`(?![a-z][a-z0-9+.-]*:|\.{0,2}\/|[#?])((?:[^()\s]|\((?:[^()\s]|\([^()\s]*\))*\))+`;
+// "](notes/b.md)": the link to another imported file.
+const RELATIVE_MD = new RegExp(String.raw`(\]\()${BARE}?\.(?:md|markdown)(?:#[^()\s]*)?\))`, 'gi');
 function mapLinks(value, links, note, index, docId, PLACEHOLDER) {
   if (Array.isArray(value)) return value.map(item => mapLinks(item, links, note, index, docId, PLACEHOLDER));
   if (!value || typeof value !== 'object') return value;
@@ -332,11 +345,8 @@ function calloutBlock(node) {
     ...(match[2] ? { collapsible: true } : {}), ...(match[2] === '-' ? { collapsed: true } : {}), content: paragraph?.content || [] };
 }
 
-// A quote of several paragraphs is one Paper quote with a blank line between them, so its links and marks stay.
-const oneQuote = node => node.type === 'blockquote' && node.content?.length > 1 && node.content.every(part => part.type === 'paragraph')
-  ? { ...node, content: [{ type: 'paragraph', content: node.content.flatMap((part, i) => [...(i ? [{ type: 'hardBreak' }, { type: 'hardBreak' }] : []), ...(part.content || [])]) }] } : node;
 // "[report](report.pdf)": a file Barkdown does not import. The reader refuses the address, so it is written as text.
-const LOCAL_FILE = /(?<!!)\[([^\]\n]+)\]\((?![a-z][a-z0-9+.-]*:|[./#?])([^()\s]+\.[a-z0-9]+)\)/gi;
+const LOCAL_FILE = new RegExp(String.raw`(?<!!)\[([^\]\n]+)\]\(${BARE})\)`, 'gi');
 
 // Paper blocks for one Markdown chunk. Each top-level node converts on its own; one the Paper
 // converter cannot hold (a nested quote, say) keeps its text as a plain paragraph instead of failing.

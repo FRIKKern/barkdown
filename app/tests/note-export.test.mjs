@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
-const { exportNote, exportTree, toMarkdown, toHtml, htmlDocument, pdfOptions, fileName } = require('../main/note-export');
+const { reduced, exportNote, exportTree, toMarkdown, toHtml, htmlDocument, pdfOptions, fileName } = require('../main/note-export');
 const { markdownToDoc } = require('../shared/markdown');
 const { planImport, readNote, noteBlocks } = require('../main/markdown-import');
 const { blocksToText } = require('../shared/portabledoc');
@@ -362,4 +362,33 @@ test('an unsafe address in a button or video is written as text, never as a link
   const blocks = [{ type: 'action', href: 'javascript:alert(1)', label: 'Press' }, { type: 'video', src: 'javascript:alert(2)' }];
   assert.ok(!toMarkdown(blocks).includes(']('), toMarkdown(blocks));
   assert.ok(!toHtml(blocks).includes('href'), toHtml(blocks));
+});
+
+// The words of a block may stand in more than one field; Barkpark's reader looks in all of them.
+const ELSEWHERE = {
+  'a link to a note, by its own words': [{ type: 'paragraph', content: [{ type: 'wikilink', target: 'Budget', docId: 'x', children: [t('the numbers')] }] }, 'the numbers'],
+  'a link to a note, by its alias': [{ type: 'paragraph', content: [{ type: 'wikilink', target: 'Budget', alias: 'numbers', children: [t('old')] }] }, 'numbers'],
+  'code in a line, in children': [{ type: 'paragraph', content: [{ type: 'code', children: [t('ls')] }] }, '`ls`'],
+  'code in text': [{ type: 'code', lang: 'sh', text: 'ls' }, '```sh\nls\n```'], 'code in content': [{ type: 'code', content: [t('ls')] }, '```\nls\n```'],
+  'code as a list of text': [{ type: 'code', value: [t('l'), t('s')] }, '```\nls\n```'], 'code beside an empty value': [{ type: 'code', value: '', code: 'ls' }, '```\nls\n```'],
+  'a number as a list item': [{ type: 'list', items: [47, 'x'] }, '- 47\n- x'], 'text beside empty content': [{ type: 'paragraph', content: [], text: 'Words' }, 'Words'],
+  'a column that is one block': [{ type: 'columns', columns: [p('L'), { title: 'R', content: [t('r')] }] }, 'L\n\n**R**\n\nr'],
+  'a header of marked text': [{ type: 'table', columns: [{ key: 'd', label: [t('Day')] }], rows: [{ d: 'Mon' }] }, '| Day |\n| --- |\n| Mon |'],
+};
+for (const [name, [block, want]] of Object.entries(ELSEWHERE)) test('export writes ' + name, () => {
+  assert.equal(toMarkdown([block]), want + '\n');
+  const html = toHtml([block]).replace(/<[^>]*>/g, ' ');
+  for (const word of want.match(/[A-Za-z0-9]+/g).filter(word => word !== 'sh')) assert.ok(html.includes(word), word + ' in ' + html);
+  assert.deepEqual(reduced([block]), []);
+});
+test('what a file lacks is counted by where it stands, and an ordinary note counts nothing', async () => {
+  for (const [block, type] of [[{ type: 'paragraph', content: [t('Price '), { type: 'valueref', target: 'product', field: 'price' }] }, 'valueref'], [{ type: 'paragraph', content: [t('See '), { type: 'image', src: 'https://e.org/a.png', alt: 'map' }] }, 'image'],
+    [{ type: 'paragraph', content: [{ type: 'link', href: 'files/a.pdf', children: [t('a')] }] }, 'link'], [{ type: 'paragraph', content: [{ type: 'text', value: 'a', marks: [{ type: 'link', attrs: { href: 'https://e.org' } }] }] }, 'link'],
+    [{ type: 'table', caption: 'x', head: ['x'], rows: [['y']] }, 'table'], [{ type: 'recipe', title: 'Soup', command: 'Boil', blocks: [p('x')] }, 'recipe'], [{ type: 'list', items: [{ content: [t('a')], blocks: [p('under')] }] }, 'paragraph']])
+    assert.deepEqual(reduced([p('x'), block]), [{ type, count: 1, missing: true }], JSON.stringify(block));
+  assert.deepEqual(reduced([{ id: 'tpl-title', type: 'heading', level: 1, role: 'title', locked: true, text: 'T' }, { type: 'heading', level: 2, content: [t('a'), { type: 'em', children: [t('b')] }], text: 'ab' },
+    { type: 'list', task: true, items: [{ content: [t('x')], checked: true }] }, { type: 'image', src: '/a.png', alt: 'a', width: 40 }, { type: 'table', columns: ['d'], rows: [{ id: 1, d: 0 }] },
+    { type: 'paragraph', content: [{ type: 'valueref', target: 'p', field: 'q', fallback: '12' }, { type: 'link', href: 'https://e.org', children: [t('l')] }, { type: 'tag', name: 'n' }] }]), []);
+  const { exportReport } = await import('../renderer/src/note-export-menu.js');
+  assert.equal(exportReport({ copied: true, reduced: [{ type: 'stat', count: 2 }, { type: 'valueref', count: 1, missing: true }] }), 'Copied as Markdown · 2 blocks became plain text: 2 stat · 1 part could not be written in full: 1 valueref');
 });

@@ -7,10 +7,11 @@ const api = window.barkdown;
 const ITEMS = [['markdown', 'file-text', 'Export as Markdown…'], ['html', 'file-code', 'Export as HTML…'], ['pdf', 'save', 'Export as PDF…'], null, ['copy', 'files', 'Copy as Markdown']];
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-// What the file or the copy holds only as plain text: ' · 3 blocks became plain text: 2 stat, 1 sheet'.
+// What the file or the copy holds only as plain text, and what it does not hold in full:
+// ' · 3 blocks became plain text: 2 stat, 1 sheet · 1 part could not be written in full: 1 valueref'.
 export function reducedReport(reduced = []) {
-  const total = reduced.reduce((sum, { count }) => sum + count, 0);
-  return total ? ` · ${plural(total, 'block')} became plain text: ${reduced.map(({ type, count }) => `${count} ${type}`).join(', ')}` : '';
+  const say = (list, word, what) => list.length ? ` · ${plural(list.reduce((sum, { count }) => sum + count, 0), word)} ${what}: ${list.map(({ type, count }) => `${count} ${type}`).join(', ')}` : '';
+  return say(reduced.filter(item => !item.missing), 'block', 'became plain text') + say(reduced.filter(item => item.missing), 'part', 'could not be written in full');
 }
 export function exportReport(result) {
   if (!result) return null;

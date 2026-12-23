@@ -97,11 +97,11 @@ for (const [name, list, markdown] of [
 });
 test('a nested list keeps marks, links and page links as a flat one does', () => {
   const rich = ul({ content: [{ type: 'strong', children: w('a') }, ...w(' and '), { type: 'link', href: 'https://example.org', children: w('b') }], children: [ul([{ type: 'wikilink', target: 'Trip', children: w('the trip') }])] });
-  assert.equal(blocksToMarkdown([rich]), '- **a** and [b](https://example.org)\n  - [[Trip]]');
+  assert.equal(blocksToMarkdown([rich]), '- **a** and [b](https://example.org)\n  - [[Trip|the trip]]');
 });
 test('a nested list that would not read back the same is refused', () => {
   for (const [name, list] of [['two lists of one kind', ul(item('a', ul(w('b')), ul(w('c'))))], ['a paragraph', ul(item('a', { type: 'paragraph', text: 'b' }))], ['a line break', ul(item('a', ul(w('b\nc'))))],
-    ['stars that read as emphasis', ul(item('a', ul(w('2 * 3 * 4'))))], ['words that read as a checkbox', ul(item('a', ul(w('[x] b'))))], ['a number too long', ul(item('a', ol(2026000123, w('b'))))]])
+    ['stars that read as emphasis', ul(item('a', ul(w('2 *3* 4'))))], ['words that read as a checkbox', ul(item('a', ul(w('[x] b'))))], ['a number too long', ul(item('a', ol(2026000123, w('b'))))]])
     assert.throws(() => blocksToMarkdown([list]), /cannot preserve this nested list/, name);
   for (const markdown of ['- a\n\n  - b', 'Words\n  - b', '1. a\n\n   - b', '  - a']) assert.throws(() => markdownToBlocks(markdown), /nested list/, markdown);
 });
