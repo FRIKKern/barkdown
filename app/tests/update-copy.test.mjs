@@ -73,12 +73,12 @@ test('the reason a try failed is kept for the next start; an export from an olde
 });
 
 // Real application parts from the press on: main.js's own wiring, the runtime pool, Restart now and the copy.
-function pressed(t, { over = {}, broken = false, trash } = {}) {
+function pressed(t, { over = {}, broken = false, trash, notes = 3 } = {}) {
   const f = library(t, trash ? { trash } : {}), main = fs.readFileSync(new URL('../main/main.js', import.meta.url), 'utf8'), log = [];
   let failed = broken; const pool = { status: () => [{ profileId: 'one', phase: failed === null ? 'stopped' : failed ? 'failed' : 'ready', error: null }], ...over };
   const line = start => { const at = main.indexOf(start); assert.ok(at >= 0, start); return at; }, from = line('const updateRestart = '), to = line('// Where Barkdown does not update itself');
   const context = { require: name => require(name.replace('./', '../main/')), app: { quit() { queueMicrotask(quit); } }, updates: { status: () => ({ version: '1.0.1', latest: '1.0.2' }), begin() {}, refuse: why => log.push(why), handed: () => false, reopenAfter() {}, handOver: ({ stopped }) => { log.push('macOS'); state.stopped = stopped; } },
-    updateReady: async () => {}, updateCopy: f.copy, openAgain: () => log.push('opens again'), syncServices: new Map(), syncService: () => null, profilePool: pool, profileService: { view: () => ({ profileId: 'one' }) }, localStartupError: null, localRuntime: null, readSettings: () => ({ barkpark: { local: { enabled: true } } }), console: { error() {} }, setTimeout };
+    updateReady: async () => {}, updateCopy: f.copy, openAgain: () => log.push('opens again'), syncServices: new Map(), syncService: () => null, profilePool: pool, profileConnection: { server: 'http://library', token: 't', dataset: 'production' }, countNotes: async () => { if (notes instanceof Error) throw notes; return { papers: notes, drafts: 0 }; }, quitSettlement: { release() {} }, profileService: { view: () => ({ profileId: 'one' }) }, localStartupError: null, localRuntime: null, readSettings: () => ({ barkpark: { local: { enabled: true } } }), console: { error() {} }, setTimeout };
   const restart = vm.runInNewContext(`${/^function localStatus\(\).*$/m.exec(main)[0]}\n${main.slice(from, to)}\nupdateRestart`, context), state = { drained: false, draining: false, closed: false };
   const quit = () => { if (state.closed || restart.beforeQuit({ preventDefault() {} }, state)) return; if (state.drained) { state.closed = true; return; } if (state.draining) return; state.draining = true; failed = null; /* the runtime stops: from here it only says stopped */ state.drained = true; if (!restart.drained()) quit(); };
   return { ...f, log, state, quit, press: async () => { await restart.restart(); for (let i = 0; i < 400 && !log.includes('macOS') && !state.closed; i++) await new Promise(r => setTimeout(r, 10)); } };
@@ -90,6 +90,21 @@ test('a library that did not work when Restart now was pressed never costs the g
   const healed = await p.copy.take({ from: '1.0.3', to: '1.0.4' }, { works: true }); assert.deepEqual(p.kept(), [path.basename(healed.folder)], 'an update from a library that works clears them'); assert.deepEqual(p.copy.current().earlier, []);
   const fine = pressed(t), old = await go(fine); await fine.press(); assert.ok(!fs.existsSync(old.folder)); assert.equal(fine.kept().length, 1);
   const unsaid = library(t), first = await go(unsaid); await unsaid.copy.take({ from: '1.0.1', to: '1.0.2' }); assert.ok(fs.existsSync(first.folder), 'not told means kept');
+});
+test('a library that answers, but has lost its notes or cannot list them, never costs the good copy', async t => {
+  for (const [notes, why] of [[0, 'every note is gone: an emptied file, or a new database in the place of a lost one'], [new Error('could not read block'), 'the notes cannot be read']]) {
+    const p = pressed(t, { notes }), good = await p.copy.take({ from: '1.0.0', to: '1.0.1' }, { works: true, notes: { profile: 'one', count: 3 } }); await p.press();
+    assert.deepEqual(p.log, ['macOS']); assert.ok(fs.existsSync(good.folder), why); assert.equal(p.copy.current().works, false, why);
+  }
+  const empty = pressed(t, { notes: 0 }), first = await empty.copy.take({ from: '1.0.0', to: '1.0.1' }, { works: true, notes: { profile: 'one', count: 0 } }); await empty.press(); assert.ok(!fs.existsSync(first.folder), 'a library that never had a note works');
+  const other = pressed(t, { notes: 0 }), elsewhere = await other.copy.take({ from: '1.0.0', to: '1.0.1' }, { works: true, notes: { profile: 'two', count: 3 } }); await other.press(); assert.ok(!fs.existsSync(elsewhere.folder), 'another profile was counted then');
+});
+test('a database without its control file, its version or its notes: the good copy stays', async t => {
+  for (const harm of ['global/pg_control', 'PG_VERSION', 'base/5/16384']) {
+    const p = pressed(t, { broken: harm !== 'base/5/16384', notes: 0 }), db = p.database('one'); fs.mkdirSync(path.join(db, 'base', '5'), { recursive: true }); fs.writeFileSync(path.join(db, 'global', 'pg_control'), 'x'.repeat(64)); fs.writeFileSync(path.join(db, 'base', '5', '16384'), 'the notes');
+    const good = await p.copy.take({ from: '1.0.0', to: '1.0.1' }, { works: true, notes: { profile: 'one', count: 3 } }); if (harm.startsWith('base')) fs.truncateSync(path.join(db, harm)); else fs.rmSync(path.join(db, harm));
+    await p.press(); assert.ok(fs.existsSync(path.join(good.folder, 'profiles', 'one', 'local-barkpark', 'runtime', 'pgdata', harm)), harm); assert.equal(p.kept().length, 2);
+  }
 });
 test('an old export that cannot be cleared away does not hold a quit, and stays named', { timeout: 20000 }, async t => {
   const p = pressed(t, { trash: () => new Promise(() => {}) }), old = path.join(p.userData, 'update-snapshots', 'old'); fs.mkdirSync(old, { recursive: true }); fs.writeFileSync(path.join(old, 'manifest.json'), '{}'); fs.writeFileSync(path.join(p.userData, 'update-snapshot.json'), JSON.stringify({ version: 1, from: '0', to: '1', folder: old }));

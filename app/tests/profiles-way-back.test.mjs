@@ -31,3 +31,18 @@ test('only a profile made later is let through; anything else that differs is a 
   fs.writeFileSync(path.join(one.dir, 'note'), 'after!'); fs.chmodSync(path.join(marker.folder, 'profiles', one.id, 'note'), 0); // the copy cannot be read whole
   const back = f.run('back', f.data, marker.folder); assert.equal(back.code, 1); assert.match(back.said, /The profiles are as they were/); assert.equal(f.opens(one), 'after!');
 });
+test('undo costs nothing either: what was written after back is kept, also when undo is given the wrong folder', mac, async t => {
+  const f = library(t), one = await f.add('Personal', 'before'), marker = await f.copy.take({ from: '1', to: '2' }); fs.writeFileSync(path.join(one.dir, 'note'), 'after!');
+  const holds = words => fs.readdirSync(f.data).filter(name => name.startsWith('profile-data')).some(name => { try { return fs.readFileSync(path.join(f.data, name, 'profiles', one.id, 'extra'), 'utf8') === words; } catch { return false; } });
+  const back = f.run('back', f.data, marker.folder); fs.writeFileSync(path.join(one.dir, 'extra'), 'written in the older version'); const made = await f.add('Made in the older version', 'older');
+  const undo = f.run('undo', f.data, back.aside); assert.equal(undo.code, 0, undo.said); assert.equal(f.opens(one), 'after!'); assert.ok(!fs.existsSync(path.join(one.dir, 'extra'))); assert.ok(holds('written in the older version')); assert.equal(f.opens(made), 'older');
+  await new Promise(r => setTimeout(r, 1100)); fs.writeFileSync(path.join(one.dir, 'extra'), 'only here'); const wrong = f.run('undo', f.data, marker.folder); assert.equal(wrong.code, 0, wrong.said); assert.ok(holds('only here'));
+  await new Promise(r => setTimeout(r, 1100)); assert.equal(f.run('undo', f.data, wrong.aside).code, 0); assert.equal(fs.readFileSync(path.join(one.dir, 'extra'), 'utf8'), 'only here'); assert.equal(f.opens(one), 'after!');
+});
+test('Barkdown opened while everything is copied aside: nothing is put in its place', mac, async t => {
+  const f = library(t), one = await f.add('Personal', 'before'), marker = await f.copy.take({ from: '1', to: '2' }); fs.writeFileSync(path.join(one.dir, 'note'), 'after!');
+  // A stand-in for pgrep: closed at the start, open from the second question on.
+  const bin = path.join(f.data, 'bin'), asked = path.join(f.data, 'asked'); fs.mkdirSync(bin); fs.writeFileSync(path.join(bin, 'pgrep'), `#!/bin/sh\n[ -e "${asked}" ] && exit 0\ntouch "${asked}"; exit 1\n`, { mode: 0o755 });
+  const copy = path.join(f.data, 'way-back.sh'); fs.writeFileSync(copy, fs.readFileSync(script, 'utf8').replace('export PATH=', `export PATH="${bin}":`));
+  const r = spawnSync('/bin/bash', [copy, 'back', f.data, marker.folder], { encoding: 'utf8' }); assert.equal(r.status, 1, r.stdout); assert.match(r.stderr, /Barkdown is open/); assert.equal(f.opens(one), 'after!');
+});

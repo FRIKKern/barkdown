@@ -3,7 +3,7 @@
 // all. On APFS it is a clone, so it takes a moment and next to no space. A library belongs to the folder it was made
 // in, so the way back puts this content into that folder (scripts/profiles-way-back.sh). 
 // One copy is kept, the last from a library that worked; the one before it goes when the new one is complete and
-// checked. A library that did not work when the person pressed Restart now is copied too, but costs no earlier copy:
+// checked. A library that did not work, or had lost its notes, when the person pressed Restart now is copied too, but costs no earlier copy:
 // `update-snapshot.json` names them (`earlier`) until an update from a library that works clears them away.
 //
 // `update-attempt.json` is the record of the last try: written before anything is copied, with the reason when it
@@ -88,8 +88,14 @@ function createUpdateCopy({ userData, profiles, trash = async () => {}, now = ()
     if (left.length < marker.earlier.length) try { write('update-snapshot.json', now); } catch (error) { log(`[updates] ${error.message}`); }
     return now;
   }
-  // works: the library worked when the person asked. Not told means no.
-  async function take({ from, to }, { signal = new AbortController().signal, works = false } = {}) {
+  // How many notes an earlier copy says the profile had; an export from an older version says it in its manifest.
+  function held(copy, profile) {
+    if (copy.notes) return copy.notes.profile === profile ? copy.notes.count : 0;
+    try { const m = JSON.parse(fs.readFileSync(path.join(copy.folder, 'manifest.json'), 'utf8')); return m.profile.id === profile ? m.counts.papers + (m.counts.drafts || 0) : 0; } catch { return 0; }
+  }
+  // works and notes: what the library said when the person asked (update-ready.js). Not told means it did not work, and
+  // neither does one that has no notes left where an earlier copy had some.
+  async function take({ from, to }, { signal = new AbortController().signal, works = false, notes = null } = {}) {
     const limit = AbortSignal.timeout(limitMs), either = AbortSignal.any([signal, limit]);
     const at = now(), source = profiles(), folder = path.join(parent(), `Before Barkdown ${to} - ${at.slice(0, 19).replace('T', ' ').replace(/:/g, '')}`), partial = folder + '.partial';
     let started = false;
@@ -109,9 +115,9 @@ function createUpdateCopy({ userData, profiles, trash = async () => {}, now = ()
       fs.renameSync(partial, folder); // the finished name means a finished copy
       const last = read('update-snapshot.json'), { earlier: older = [], ...before } = last || {};
       const earlier = [before, ...older].filter(copy => typeof copy.folder === 'string' && fs.existsSync(copy.folder));
-      const marker = { version: 1, kind: 'profiles', from, to, folder, at, works, files: all.filter(item => item.kind === 'file').length, bytes, earlier };
+      const marker = { version: 1, kind: 'profiles', from, to, folder, at, works: works && !(notes?.count === 0 && earlier.some(copy => held(copy, notes.profile) > 0)), notes, files: all.filter(item => item.kind === 'file').length, bytes, earlier };
       try { write('update-snapshot.json', marker); } catch (error) { await remove(folder); throw error; }
-      return works ? await clear(marker, either) : marker;
+      return marker.works ? await clear(marker, either) : marker;
     } catch (error) {
       if (started) await remove(partial).catch(cleanup => log(`[updates] half copy kept until the next start: ${cleanup.message}`));
       if (signal.aborted) throw problem('Barkdown was closed before it was done.');

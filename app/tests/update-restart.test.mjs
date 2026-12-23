@@ -1,8 +1,11 @@
 // Restart now (main/update-restart.js): saved, shut down, copied, given to macOS, opened again. No other quit touches it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
-const { createUpdateRestart } = createRequire(import.meta.url)('../main/update-restart');
+const require = createRequire(new URL('../main/main.js', import.meta.url));
+const { createUpdateRestart } = require('./update-restart');
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
 
 // An application that quits as main.js does: before-quit, a shutdown that takes a while and may be refused, the end.
@@ -64,4 +67,28 @@ test('opened again on the way: it comes back, also after a quit gave it up', asy
   const idle = fixture(); assert.equal(idle.restart.wake(), false, 'an ordinary click opens a window as always');
   const c = cancellable(), f = fixture({ take: c.take }); await f.restart.restart(); await c.running; assert.equal(f.restart.wake(), true); f.app.quit(); assert.equal(f.restart.wake(), true); await settle(); assert.deepEqual(f.log.slice(-2), ['opens again', 'closed']);
   const handing = fixture(); await handing.restart.restart(); await settle(); handing.app.quit(); handing.restart.wake(); handing.mac(); assert.equal(handing.log.at(-2), 'new version opens');
+});
+
+// The real thing from main.js: its before-quit, its wiring of Restart now, the real settlement and the real question.
+function real({ answers = 400, cookies = true } = {}) {
+  const main = fs.readFileSync(new URL('../main/main.js', import.meta.url), 'utf8'), log = [], part = (from, to) => { const i = main.indexOf(from), j = main.indexOf(to, i); assert.ok(i >= 0 && j > i, from); return main.slice(i, j); };
+  let handler; const state = { closed: false };
+  const app = { on(name, fn) { if (name === 'before-quit') handler = fn; }, relaunch() { log.push('opens again'); }, quit() { let held = false; handler({ preventDefault() { held = true; } }); if (!held) state.closed = true; } };
+  const win = { isDestroyed: () => false, webContents: { isDestroyed: () => false, send(channel, id) { if (channel === 'app:settle') setTimeout(() => vm.runInContext(`quitSettlement.reply(${JSON.stringify(id)}, [{ saved: true }])`, context), answers); } } };
+  const context = vm.createContext({ require, app, win, bootBusy: false, updateReady: null, browserSessions: new Map(), session: {}, relaunchArgs: () => [], agent: {}, terminal: { shutdown: async () => {} }, providerLogin: null, goalService: null, profileService: null, profilePool: null, localRuntime: null, localStartupError: null, profileConnection: null, syncServices: new Map(), syncService: () => null, countNotes: async () => ({ papers: 1, drafts: 0 }), readSettings: () => ({ barkpark: {} }),
+    updates: { status: () => ({ version: '1', latest: '2' }), begin() {}, refuse: why => log.push('refuse ' + why), handed: () => false, reopenAfter() {}, handOver: () => log.push('macOS') }, updateCopy: { take: async () => log.push('copy'), failed() {} }, dialog: { showMessageBox: async (_w, box) => log.push('DIALOG ' + box.title) }, console: { error() {} }, setTimeout, clearTimeout });
+  vm.runInContext(part('function localStatus()', '\n') + '\n' + part('const updateRestart = ', '// Where Barkdown does not update itself') + part('let localQuitDone = false', "app.on('will-quit'") + `\ncookiesFlushed = ${cookies};
+    updateReady = require('./update-ready').createUpdateReady({ profileId: () => 'p', paused: () => false, working: () => null, settlement: quitSettlement, check: async () => {} });`, context);
+  return { log, state, app, press: () => vm.runInContext('updateRestart.restart()', context), powerOff: () => vm.runInContext('updateRestart.powerOff()', context) };
+}
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+test('a quit or a shutdown right after Restart now closes at the first try, while the window is still being asked', async () => {
+  for (const [at, power, cookies] of [[50, false, true], [400, false, true], [400, true, true], [50, true, true], [400, false, false]]) {
+    const f = real({ cookies }), name = `${at} ms, ${power ? 'shutdown' : 'quit'}${cookies ? '' : ', cookies first'}`; void f.press(); await pause(at); if (power) f.powerOff(); f.app.quit(); for (let i = 0; i < 200 && !f.state.closed; i++) await pause(10);
+    assert.equal(f.state.closed, true, name); assert.ok(!f.log.some(line => /DIALOG|opens again|macOS/.test(line)), name + ': ' + f.log);
+  }
+  const f = real(); void f.press(); for (let i = 0; i < 300 && !f.log.includes('macOS'); i++) await pause(10); assert.deepEqual(f.log, ['copy', 'macOS'], 'without a quit it goes on as before');
+});
+test('a shutdown of the Mac that is cancelled leaves an application that can be used and asked again', async () => {
+  const f = real(); const pressed = f.press(); await pause(400); f.powerOff(); await pressed; assert.deepEqual(f.log, ['refuse null']); void f.press(); for (let i = 0; i < 300 && !f.log.includes('macOS'); i++) await pause(10); assert.equal(f.log.at(-1), 'macOS');
 });

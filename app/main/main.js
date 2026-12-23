@@ -46,8 +46,10 @@ const providerEnvReady = () => require('./shell-environment').providerEnvReady()
 // Updates (C086, docs/RELEASE.md phase 3): checked and downloaded in the background, installed only by Restart now.
 let updates, updateReady = null;
 const updateCopy = require('./update-copy').createUpdateCopy({ userData: () => app.getPath('userData'), profiles: () => profileRegistry.root, trash: folder => shell.trashItem(folder), log: line => console.error(line) });
-const updateRestart = require('./update-restart').createUpdateRestart({ app, updates: () => updates, ready: () => updateReady(), copy: updateCopy, relaunch: () => openAgain(),
-  works: () => (!readSettings().barkpark.local?.enabled || localStatus().phase === 'ready') && !(profilePool?.status() || []).some(library => ['failed', 'recovering'].includes(library.phase)),
+const countNotes = connection => require('./profile-export').countPapers(connection);
+const updateRestart = require('./update-restart').createUpdateRestart({ app, updates: () => updates, ready: () => updateReady(), copy: updateCopy, relaunch: () => openAgain(), cancel: () => quitSettlement.release(),
+  library: require('./update-ready').createLibraryState({ local: () => Boolean(readSettings().barkpark.local?.enabled), profile: () => profileService.view().profileId, count: () => countNotes(profileConnection),
+    healthy: () => (!readSettings().barkpark.local?.enabled || localStatus().phase === 'ready') && !(profilePool?.status() || []).some(library => ['failed', 'recovering'].includes(library.phase)) }),
   hold: () => { for (const service of syncServices.values()) service.stop(); return () => syncService()?.resume(); } });
 // Where Barkdown does not update itself: the copy of the profile taken before an update installs (docs/RELEASE.md, phase 3): an export into the
 // application's own folder, no picker, one kept; a marker names it so Settings › About can point at it
