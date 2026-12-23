@@ -5,6 +5,8 @@
 set -euo pipefail
 [ "${CI:-}" = true ] || exit 2
 cd "$(dirname "$0")/.."
+export TRIAL_PART; TRIAL_PART=$(cat tests/trial-part)
+[ "$TRIAL_PART" = 1 ] || [ "$ARCH" = x64 ] || { echo "arm64 ran everything in part 1"; exit 0; } # an hour is too short for one Intel job
 T="$RUNNER_TEMP/trial"; mkdir -p "$T/mnt" "$T/feed" "$T/a" "$T/b"
 A=0.6.0-nightly.20261222.8 B=0.6.0-nightly.20261222.9
 echo "== unit tests"
@@ -50,7 +52,7 @@ trap 'kill $s1 $s2' EXIT
 hashes=$(for v in a b; do codesign -dvvv "$T/$v/Barkdown.app" 2>&1 | sed -n 's/^CDHash=/cdhash:/p'; done | paste -sd, -)
 echo "== update"
 export SELF_UPDATE_TRIAL=1; bad=0
-TRIAL_PARTITIONS="$hashes,apple:,apple-tool:" BARKDOWN_UPDATE_URL=http://127.0.0.1:18080 BARKDOWN_TEST_DMG="$T/older.dmg" BARKDOWN_UPDATE_TO="v$B" node tests/updates-signed.live.mjs || bad=1
+[ "$ARCH$TRIAL_PART" = x641 ] || TRIAL_PARTITIONS="$hashes,apple:,apple-tool:" BARKDOWN_UPDATE_URL=http://127.0.0.1:18080 BARKDOWN_TEST_DMG="$T/older.dmg" BARKDOWN_UPDATE_TO="v$B" node tests/updates-signed.live.mjs || bad=1
 echo "== cases"
 TRIAL_A="$T/a/Barkdown.app" TRIAL_FROM=$A TRIAL_TO=$B TRIAL_PARTITIONS="$hashes,apple:,apple-tool:" node tests/self-update-cases.live.mjs || bad=1
 [ ! -s "$T/failed" ] || { echo "unit tests failed: $(cat "$T/failed")"; exit 1; }

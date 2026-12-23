@@ -31,7 +31,9 @@ async function world(name, feed) {
   execFileSync('security', ['set-generic-password-partition-list', '-S', TRIAL_PARTITIONS, '-s', appName + ' Safe Storage', '-k', 'x'], { stdio: 'ignore', timeout: 20000 });
   return w;
 }
+let nth = 0; const part = process.env.TRIAL_PART, first = [1, 2, 4];
 async function run(name, feed, fn) {
+  nth++; if (process.arch === 'x64' && first.includes(nth) !== (part === '1')) return;
   let w; const entry = { name, status: 'failed' }; report.cases.push(entry);
   try { w = await world(name, feed); await fn(w, entry); entry.status = 'passed'; } catch (error) { entry.error = String(error?.stack || error).slice(0, 1500); process.exitCode = 1; await w?.shot(`failed-${report.cases.length}.png`).catch(() => {}); }
   entry.log = w?.said.slice(-25); await w?.end(); persist(); console.log(JSON.stringify(entry, null, 1));
@@ -42,6 +44,22 @@ const stays = async (w, seconds = 12) => { await sleep(seconds * 1000); assert.d
 const copies = w => { try { return fs.readdirSync(path.join(userData(w), 'update-snapshots')); } catch { return []; } };
 // The moment a file is there, without giving the application time to go on.
 const caught = async (test, ms = 120000) => { const until = Date.now() + ms; while (Date.now() < until) { for (let i = 0; i < 400; i++) if (test()) return true; await sleep(1); } return false; };
+const count = w => w.page.evaluate(async () => (await window.barkdown.barkpark.list()).length), version = async w => (await w.page.evaluate(() => window.barkdown.updates.status())).version;
+const wayBack = (...args) => execFileSync('bash', ['../scripts/profiles-way-back.sh', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+await run('the way back in RELEASE.md: the older version opens the copy, and undo brings the newer notes back', good, async (w, e) => {
+  const user = userData(w), filler = path.join(user, 'profile-data', 'filler.bin'), room = () => { const s = fs.statfsSync(user); return s.bavail * s.bsize; };
+  execFileSync('dd', ['if=/dev/urandom', 'of=' + filler, 'bs=1m', 'count=900'], { stdio: 'ignore' });
+  await w.waiting(); const before = await count(w); await press(w); e.caught = await caught(() => has(path.join(user, 'update-attempt.json'))); const free = room(); await caught(() => has(path.join(user, 'update-snapshot.json'))); e.copyTookMb = Math.round((free - room()) / 1048576);
+  await w.closed; e.cloned = w.said.some(l => /cloning/.test(l)); for (let i = 0; i < 90 && w.version() !== B; i++) await sleep(1000); assert.equal(w.version(), B); for (let i = 0; i < 30 && !w.main().length; i++) await sleep(1000); assert.equal(w.main().length, 1, 'the new version opened'); await sleep(5000); await w.end(); // Squirrel opens it on the Mac's own library
+  assert.ok(e.cloned && e.copyTookMb < 500, `900 MB were cloned, not copied: ${e.copyTookMb} MB`);
+  await w.launch(); assert.equal(await version(w), B); await w.reads('Rhubarb before the update.'); await w.write('Written in the new version.');
+  const copy = read(path.join(user, 'update-snapshot.json')).folder; assert.throws(() => wayBack('back', user, copy), error => /Barkdown is open/.test(error.stderr)); await w.askQuit(); await w.closed; await sleep(2000);
+  e.said = wayBack('back', user, copy); const aside = /checked: (.*)/.exec(e.said)[1];
+  fs.renameSync(w.bundle, w.bundle + '.newer'); execFileSync('ditto', [TRIAL_A, w.bundle]); assert.equal(w.version(), A);
+  await w.launch(); assert.equal(await version(w), A); await w.reads('Rhubarb before the update.'); await assert.rejects(w.reads('Written in the new version.')); e.notes = [before, await count(w)]; assert.equal(e.notes[1], before, 'the same number of notes'); await w.write('Written after the way back.'); await w.reads('Written after the way back.'); await w.shot('way-back.png'); await w.askQuit(); await w.closed; await sleep(2000);
+  fs.renameSync(w.bundle, w.bundle + '.older'); fs.renameSync(w.bundle + '.newer', w.bundle); wayBack('undo', user, aside); await w.launch(); assert.equal(await version(w), B); await w.reads('Written in the new version.'); await w.askQuit(); await w.closed; await sleep(2000);
+  fs.rmSync(filler); execFileSync('tar', ['czf', path.join(out, 'library.tgz'), '--exclude=*credentials*', '--exclude=settings.json', '-C', user, 'profile-data']); // invented notes, for rehearsing the swap
+});
 await run('macOS refuses the update: the same version opens once, says why and can be written in', wrong, async (w, e) => {
   await w.waiting(); const old = w.main(); await press(w); const at = Date.now(); await w.closed; e.closedAfterMs = Date.now() - at;
   await w.attach(); e.reopenedAfterMs = Date.now() - at; assert.equal(w.version(), A); const now = w.main(); assert.equal(now.length, 1, 'one application'); assert.notDeepEqual(now, old);
@@ -65,15 +83,6 @@ await run('a quit after the copy, while macOS takes the update: Barkdown stays c
 await run('the Mac shuts down while it installs: Barkdown closes and stays closed', good, async (w, e) => {
   await w.waiting(); const app = w.app; await press(w); e.caught = await caught(() => has(path.join(userData(w), 'update-attempt.json'))); const at = Date.now(); await app.evaluate(({ app: running, powerMonitor }) => { setImmediate(() => { powerMonitor.emit('shutdown', { preventDefault() {} }); running.quit(); }); }).catch(error => { e.late = String(error.message).slice(0, 80); }); await w.closed; e.closedAfterMs = Date.now() - at; await stays(w, 20); e.version = w.version();
   await w.launch(); await w.reads('Rhubarb before the update.');
-});
-await run('the way back in RELEASE.md: the older version opens the copy, and the newer notes are kept aside', good, async (w, e) => {
-  await w.waiting(); await press(w); await w.closed; for (let i = 0; i < 90 && w.version() !== B; i++) await sleep(1000); assert.equal(w.version(), B); for (let i = 0; i < 30 && !w.main().length; i++) await sleep(1000); assert.equal(w.main().length, 1, 'the new version opened'); await sleep(5000); await w.end(); // Squirrel opens it on the Mac's own library
-  await w.launch(); assert.equal((await w.page.evaluate(() => window.barkdown.updates.status())).version, B); await w.reads('Rhubarb before the update.'); await w.write('Written in the new version.'); await w.askQuit(); await w.closed;
-  const user = userData(w), copy = read(path.join(user, 'update-snapshot.json')); e.copy = { files: copy.files, bytes: copy.bytes };
-  execFileSync('/bin/sh', ['-c', 'mv profile-data "profile-data newer" && ditto "$1" profile-data', 'sh', path.relative(user, copy.folder)], { cwd: user });
-  fs.renameSync(w.bundle, w.bundle + '.newer'); execFileSync('ditto', [TRIAL_A, w.bundle]); assert.equal(w.version(), A);
-  await w.launch(); assert.equal((await w.page.evaluate(() => window.barkdown.updates.status())).version, A); await w.reads('Rhubarb before the update.'); await assert.rejects(w.reads('Written in the new version.')); await w.write('Written after the way back.'); await w.reads('Written after the way back.'); await w.shot('way-back.png'); await w.askQuit(); await w.closed;
-  assert.ok(has(path.join(user, 'profile-data newer', 'registry.json')));
 });
 persist();
 process.exit(process.exitCode || 0);
