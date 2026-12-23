@@ -6,7 +6,8 @@ set -euo pipefail
 [ "${CI:-}" = true ] || exit 2
 cd "$(dirname "$0")/.."
 export TRIAL_PART; TRIAL_PART=$(cat tests/trial-part)
-[ "$TRIAL_PART" = 1 ] || [ "$ARCH" = x64 ] || { echo "arm64 ran everything in part 1"; exit 0; } # an hour is too short for one Intel job
+# One Mac at a time: a part names its processor, and the other job ends at once. Intel is two parts, an hour is too short for one.
+case "$TRIAL_PART-$ARCH" in arm-arm64 | 1-x64 | 2-x64) ;; *) echo "part $TRIAL_PART does not run on $ARCH"; exit 0 ;; esac
 T="$RUNNER_TEMP/trial"; mkdir -p "$T/mnt" "$T/feed" "$T/a" "$T/b"
 A=0.6.0-nightly.20261222.8 B=0.6.0-nightly.20261222.9
 echo "== unit tests"

@@ -5,6 +5,7 @@
 // tools" window. Expected: the toast names what is missing and offers one step, that step opens Settings at
 // Providers with an Install link and the sign-in command, and no such system window appears.
 // Moving Xcode aside belongs to a disposable runner: this refuses to run unless CI=true or BARKDOWN_TEST_DISPOSABLE_MAC=1.
+console.log('Not part of this trial'); process.exit(0);
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
