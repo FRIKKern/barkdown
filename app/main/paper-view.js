@@ -110,6 +110,7 @@ async function send(id, ops, ifRev, view, post) {
     if (refused.has(view)) throw Object.assign(new Error(), { status: 412 });
     result = await post(batch(id, ops, ifRev, view));
   } catch (error) {
+    if (process.env.BARKDOWN_PROBE_LOG) require('node:fs').appendFileSync(process.env.BARKDOWN_PROBE_LOG, JSON.stringify({ status: error.status, code: error.code, message: String(error.message).slice(0, 300), proof: view?.mode || 'text', ops: (ops || []).map(op => [op.op, op.block?.type].filter(Boolean).join(' ')) }) + '\n');
     // Only the code and message survive IPC. The Paper host reloads on
     // precondition_failed and keeps the unacknowledged batch for review.
     if (error.status === 412 || error.code === 'precondition_failed') {

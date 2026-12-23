@@ -102,3 +102,14 @@ if (!fs.promises.writeFile[HOOKED]) {
 // Every app a script launches through this module shows fixed paths in Settings (tests/lib/launch-fixtures.mjs).
 // The launch module gets Electron's launcher and nothing else.
 fixLaunch(_electron);
+// This branch only: an app that will not close is ended after 15 seconds, so the row still reports.
+const launchFixed = _electron.launch;
+_electron.launch = Object.assign(async function (...args) {
+  if (!process.env.BARKDOWN_PROBE_LOG) return launchFixed.apply(this, args); // the journey closes its own app
+  const app = await launchFixed.apply(this, args), close = app.close.bind(app), child = app.process();
+  app.close = () => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { console.error('close forced'); child.once('exit', resolve); child.kill('SIGKILL'); }, 15000);
+    close().then(value => { clearTimeout(timer); resolve(value); }, reject);
+  });
+  return app;
+}, { [Object.getOwnPropertySymbols(launchFixed)[0]]: launchFixed[Object.getOwnPropertySymbols(launchFixed)[0]] });
