@@ -104,21 +104,29 @@ function nodesIn(value, out = []) {
   else if (value && typeof value === 'object') { if (kept(value)) out.push(value); else Object.values(value).forEach(item => nodesIn(item, out)); }
   return out;
 }
-// The words outside those nodes, code included.
-const wordsIn = value => typeof value === 'string' ? value : Array.isArray(value) ? value.map(wordsIn).join('')
-  : value && typeof value === 'object' && !kept(value) ? ['text', 'value', 'code', 'content', 'children', 'items', 'head', 'rows', 'cells'].map(key => wordsIn(value[key])).join('') : '';
-const count = (text, word) => text.split(word).length - 1;
+// The words outside those nodes. Blocks, items and cells stand on lines of their own; the runs of one line do not.
+const INLINE = new Set(['text', 'strong', 'em', 'strikethrough', 'link', 'wikilink', 'tag']);
+function wordsIn(value, { code = true } = {}) {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map(item => wordsIn(item, { code })).join(value.some(item => INLINE.has(item?.type)) ? '' : '\n');
+  if (!value || typeof value !== 'object' || kept(value) || (!code && value.type === 'code')) return '\n';
+  return ['text', 'value', 'code', 'content', 'children', 'items', 'head', 'rows', 'cells'].filter(key => value[key] != null).map(key => wordsIn(value[key], { code })).join('\n');
+}
+const same = text => String(text).replace(/\s+/g, ' ').trim().toLowerCase();
 const escape = text => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+// How often words stand in a text as whole words, in capitals or not.
+const count = (text, words) => words ? [...same(text).matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escape(words)}(?![\\p{L}\\p{N}])`, 'gu'))].length : 0;
 
 // Markdown -> blocks, for an assistant's edit. `over` are the blocks it replaces, `note` all blocks of the note: a link
 // written as it was read becomes the note's own link again. A link that was rewritten, or left as bare words, is refused:
-// saved as text it would no longer lead anywhere.
-function markdownWithLinks(markdown, { over = [], note = over } = {}) {
+// saved as text it would no longer lead anywhere. `met` are blocks read earlier, for a link that has since been taken out.
+function markdownWithLinks(markdown, { over = [], note = over, met = [] } = {}) {
   const old = nodesIn(over), known = new Map();
-  for (const node of [...old, ...nodesIn(note).filter(node => !old.includes(node))]) {
-    const token = tokenOf(node);
-    if (!known.has(token)) known.set(token, { all: old.some(o => tokenOf(o) === token), nodes: [] });
-    if (!known.get(token).all || old.includes(node)) known.get(token).nodes.push(node);
+  // Written alike, a link of the blocks replaced comes before one elsewhere in the note, and that before one taken out.
+  for (const nodes of [old, nodesIn(note), nodesIn(met)]) {
+    const here = new Map();
+    for (const node of nodes) { const token = tokenOf(node); if (!known.has(token)) here.set(token, { nodes: [...(here.get(token)?.nodes || []), node] }); }
+    for (const [token, entry] of here) known.set(token, entry);
   }
   const tokens = [...known.keys()].sort((a, b) => b.length - a.length);
   // The converter sees one private character pair in place of each link, so nothing in a link is read as markup.
@@ -144,11 +152,15 @@ function markdownWithLinks(markdown, { over = [], note = over } = {}) {
   };
   const blocks = markdownToBlocks(written).map(restore);
   const before = wordsIn(over), after = wordsIn(blocks);
-  const foreign = (after.match(/\[\[[^\]\n]+\]\]/g) || []).find(link => !before.includes(link));
+  const foreign = (wordsIn(blocks, { code: false }).match(/\[\[[^\]\n]+\]\]/g) || []).find(link => !before.includes(link));
+  const names = node => [...new Set([wikilinkWords(node), node.target].map(same).filter(Boolean))];
+  // A link that is almost one of the note's own, wherever that one stands or stood.
+  const meant = foreign && [...known].find(([, { nodes: [node] }]) => node.type === 'wikilink' && foreign.slice(2, -2).split('|').some(part => names(node).includes(same(part))));
+  if (meant) stop(`${foreign} is not a link in this note and would become plain text. Write it exactly as ${meant[0]}`);
   for (const node of old.filter(node => node.type === 'wikilink')) {
-    const token = tokenOf(node), words = wikilinkWords(node) || String(node.target || '');
+    const token = tokenOf(node);
     if ((used.get(token) || 0) >= old.filter(other => tokenOf(other) === token).length) continue;
-    if (foreign || (words && count(after, words) > count(before, words))) {
+    if (foreign || names(node).some(words => count(after, words) > count(before, words))) {
       stop(`The link ${token} would become plain text${foreign ? ` (${foreign} is not a link in this note)` : ''}. Write it exactly as ${token}, or leave out both the link and its words`);
     }
   }

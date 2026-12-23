@@ -107,10 +107,13 @@ async function apply(input, config, persist) {
     const blocks = before.blocks;
     if (!Array.isArray(blocks)) throw refused('This paper has no editable blocks.');
     validate(input, blocks);
-    if (input.mode === 'replace' && input.cut) throw refused('Nothing was changed. This document is too long to be read whole, so rewriting all of it would delete the part that was cut off. Edit one block at a time with replace_block.');
+    if (input.cut != null && (input.mode === 'replace' || (input.mode === 'replace_block' && input.blockIndex >= input.cut))) {
+      throw refused(`Nothing was changed. This document is too long to be read whole: ${input.cut ? `only blocks 0 to ${input.cut - 1} were shown in full` : 'no block was shown in full'}, and this edit would delete words that were cut off. `
+        + (input.cut ? 'Edit those blocks one at a time with replace_block, or add text with append. ' : 'You can add text with append. ') + 'To change the rest, ask the person to do it in the note.');
+    }
     if (input.mode === 'replace_block') at = readTarget(input, blocks);
     const over = input.mode === 'replace' ? require('./paper-edit-ops').editableBody(blocks) : input.mode === 'replace_block' ? [blocks[at]] : [];
-    const written = unsent(() => markdownWithLinks(input.markdown, { over, note: blocks })).map(block => ({ ...block, id: 'agent-' + crypto.randomUUID() }));
+    const written = unsent(() => markdownWithLinks(input.markdown, { over, note: blocks, met: input.met })).map(block => ({ ...block, id: 'agent-' + crypto.randomUUID() }));
     if (input.mode === 'replace_block' && over[0].locked) throw refused('This block is locked. Agent body edits preserve the title and locked slots.');
     const added = keepUnwritten(input, blocks, over, written);
     let ops;

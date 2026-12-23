@@ -65,11 +65,20 @@ for (const [name, open] of [['the MCP server', overMcp], ['the API loop', overAp
   });
 }
 
-test('a note too long to be given whole is not rewritten whole', async context => {
-  const f = await library(context, [title, p('a', 'Intro'), p('long', 'word '.repeat(13000) + 'END')]), run = await overApi(context, f.config);
-  const out = await run([read, ['edit_document', { id: 'bp:note', mode: 'replace', markdown: 'Short', summary: 'x' }], edit(1, 'Better intro')]);
-  assert.ok(!out[0].text.includes('END'), 'the model is given only the first part');
-  assert.match(out[1].text, /too long to be read whole/);
-  assert.equal(out[2].error, false, out[2].text);
-  assert.ok(f.row()[2].content[0].value.endsWith('END'));
+const append = markdown => ['edit_document', { id: 'bp:note', mode: 'append', markdown, summary: 'x' }];
+for (const [name, open] of [['the MCP server', overMcp], ['the API loop', overApi]]) test('a link taken out of one block is the same link when it is put into another: ' + name, async context => {
+  const f = await library(context, blocks), run = await open(context, f.config);
+  const out = await run([read, edit(3, 'We go.'), edit(1, 'Intro, see [[Plan 2026]]'), edit(1, 'Intro, see [[Plan 2026|the plan]]'), read, append('Also [[Plan 2026|the plan]]'), edit(1, 'Intro'), edit(4, 'Bye'), read, append('PS [[Plan 2026|the plan]]')]);
+  assert.deepEqual(out.map(o => o.error), [false, false, true, false, false, false, false, true, false, false], JSON.stringify(out));
+  assert.match(out[2].text, /Write it exactly as \[\[Plan 2026\|the plan\]\]/);
+  assert.deepEqual(f.row().slice(3).map(b => b.content), [[t('We go.')], [t('Also '), link], [t('PS '), link]]);
+});
+
+for (const [name, format, extra] of [['as Markdown', undefined, []], ['as blocks', 'structured', []], ['as blocks, because of a table', undefined, [{ id: 'z', type: 'table', rows: [['no header']] }]]]) test('a block that was not given whole is not replaced: ' + name, async context => {
+  const f = await library(context, [title, p('a', 'Intro'), p('b', 'Second'), p('long', 'word '.repeat(13000) + 'END'), p('last', 'Last'), ...extra]), before = f.row(), run = await overApi(context, f.config);
+  const out = await run([['read_document', { id: 'bp:note', format }], ['edit_document', { id: 'bp:note', mode: 'replace', markdown: 'Short', summary: 'x' }], edit(3, 'word fixed'), edit(4, 'Better last'), edit(2, 'Better second'), append('PS')]);
+  assert.ok(!out[0].text.slice(0, 60000).includes('END'), 'the model is given only the first part');
+  for (const refused of out.slice(1, 4)) assert.match(refused.text, /only blocks 0 to 2 were shown in full/);
+  assert.deepEqual(out.map(o => o.error), [false, true, true, true, false, false], out[4].text);
+  assert.deepEqual(f.row().slice(3, -1), before.slice(3));
 });

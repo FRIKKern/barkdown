@@ -226,7 +226,7 @@ test('a link to a note written as it was read is the same link, wherever it stan
 test('a link that was rewritten, or left as bare words, is refused; one that is gone with its words is an ordinary edit', async context => {
   const blocks = [title, { id: 'a', ...line(t('See '), link, t(' first')) }], f = await note(context, blocks);
   for (const mode of ['replace', 'replace_block']) {
-    for (const markdown of ['See [[Plan 2027|the plan]] first', 'See [[Plan 2026]] first', 'See the plan first', 'See [the plan](https://e.org) first', `\`${plan}\``])
+    for (const markdown of ['See [[Plan 2027|the plan]] first', 'See [[Plan 2026]] first', 'See the plan first', 'The plan comes first', 'See the **plan** first', 'See Plan 2026 first', 'See [the plan](https://e.org) first', `\`${plan}\``])
       await assert.rejects(f.edit({ mode, blockIndex: 1, markdown }), error => error.status === 409 && error.message.includes(`Write it exactly as ${plan}`), markdown);
   }
   assert.deepEqual([f.row(), f.writes()], [blocks, 0]);
@@ -238,4 +238,13 @@ test('two links written alike that lead to different notes are not guessed at', 
   await assert.rejects(f.edit({ mode: 'replace', markdown: `${plan}\n\n${plan}` }), /lead to different notes/);
   await f.edit({ mode: 'replace_block', blockIndex: 2, markdown: `${plan}!` });
   assert.equal(f.row()[2].content[0].docId, 'paper-78');
+});
+test('a paragraph that opens with a number and a point is read and written as text', async context => {
+  const date = '17. mai er en fridag', f = await note(context, [title, para('a', date), { id: 'q', type: 'blockquote', content: [t('Vi feirer\n1. mai')] }]), given = await f.read();
+  assert.ok(given.endsWith('17\\. mai er en fridag\n\n> Vi feirer  \n> 1\\. mai'), given);
+  await f.next({ mode: 'replace_block', blockIndex: 1, markdown: '17\\. mai er en rød dag' });
+  assert.deepEqual(f.row()[1].content, [t('17. mai er en rød dag')]);
+  assert.equal(markdownLoss(f.row()[2]), null);
+  assert.equal(markdownLoss(para('b', '17\\. mai')), 'text that Markdown reads as something else', 'a backslash of the person\'s own is not lost');
+  assert.equal(markdownToBlocks('17. mai')[0].type, 'list');
 });

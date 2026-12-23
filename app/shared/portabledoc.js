@@ -52,6 +52,8 @@ function codeWords(block) {
   return '';
 }
 
+// Text that opens a line with a number and a point ("17. mai") would read as a list, so the point is escaped.
+const textLines = markdown => markdown.replace(/^([^\S\n]*\d{1,9})(?=[.)]\s)/gm, '$1\\');
 function pdInlineToMarkdown(nodes) {
   return (nodes || []).map(n => {
     if (!n || typeof n !== 'object') return String(n ?? '');
@@ -216,7 +218,7 @@ function blocksToMarkdown(blocks) {
     if (!block || typeof block !== 'object') return '';
     switch (block.type) {
       case 'heading': return '#'.repeat(headingLevel(block.level)) + ' ' + (typeof block.text === 'string' ? block.text : pdInlineToMarkdown(inlineOf(block)));
-      case 'paragraph': return pdInlineToMarkdown(inlineOf(block));
+      case 'paragraph': return textLines(pdInlineToMarkdown(inlineOf(block)));
       case 'list': {
         if ((block.items || []).some(item => item?.children != null)) return nestedListToMarkdown(block);
         const numbers = listNumbers(block.ordered && !block.task ? listStart(block.start) : 1);
@@ -225,11 +227,11 @@ function blocksToMarkdown(blocks) {
           return marker + pdInlineToMarkdown(itemInline(item));
         }).join(numbers.between);
       }
-      case 'blockquote': return pdInlineToMarkdown(inlineOf(block)).split('\n').map(line => '> ' + line).join('\n');
+      case 'blockquote': return textLines(pdInlineToMarkdown(inlineOf(block))).split('\n').map(line => '> ' + line).join('\n');
       case 'callout': case 'note': return '> ' + (block.title ? '**' + block.title + '** ' : '') + pdInlineToMarkdown(inlineOf(block));
       case 'code': return '```' + (block.lang ?? block.language ?? '') + '\n' + codeWords(block) + '\n```';
       case 'divider': return '---';
-      case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': return pdInlineToMarkdown(inlineOf(block)) || (Array.isArray(block.items) ? block.items.join(' · ') : '');
+      case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': return textLines(pdInlineToMarkdown(inlineOf(block))) || (Array.isArray(block.items) ? block.items.join(' · ') : '');
       case 'table': {
         if (!block.head?.length) throw new Error('Markdown export cannot preserve a table without headers.');
         if (block.spans || block.headCol || block.cols?.some(col => col?.width != null)) throw new Error('Markdown export cannot preserve this table structure.');

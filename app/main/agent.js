@@ -134,10 +134,10 @@ async function executeTool(run, name, input) {
       const doc = remote ? await paperTools(run).get(input.id.slice(3)) : documents.get(input.id);
       if (!doc) throw new Error(`No document with id ${input.id}. Use list_documents.`);
       emit({ type: 'activity', target: documentTarget(input.id, doc.title), label: `Opened ${doc.title}`, detail: 'Reading the document', paperRead: remote });
-      readingsOf(run).read(input.id, doc);
+      if (!remote) readingsOf(run).read(input.id, doc);
       (run.readTitles ||= new Map()).set(input.id, doc.title);
       if (!remote) return input.format === 'structured' ? JSON.stringify({ id: doc.id, title: doc.title, rev: doc.rev, content: doc.content }) : describeDocument(doc);
-      const given = text => { if (text.length > RESULT_CHARS) readingsOf(run).read(input.id, doc, true); return text; };
+      const given = text => { readingsOf(run).read(input.id, doc, require('./agent-readings').firstCut(text, RESULT_CHARS, doc)); return text; };
       if (input.format === 'structured') return given(barkpark.readablePaper(doc, 'structured'));
       const blocks = (doc.blocks || []).map((b, n) => `[${n}] ${b.type}${b.level ? ' h' + b.level : ''}`);
       return given([`# ${doc.title}`, `id: ${input.id} · rev ${doc.rev} · updated ${doc.updatedAt} · Barkpark paper`, '', 'Top-level blocks: ' + blocks.join(', '), '', barkpark.readablePaper(doc, input.format)].join('\n'));
