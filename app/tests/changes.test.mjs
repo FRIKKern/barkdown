@@ -41,6 +41,13 @@ assert(s.docs.length === 2 && s.docs[0].kind === 'proposed' && s.docs[1].kind ==
 assert(s.additions === 6 && s.deletions === 2 && s.total === 6, 'totals: ' + JSON.stringify({ a: s.additions, d: s.deletions, t: s.total }));
 assert(changeHeadline(s) === 'Edited 4 files · 2 documents', 'headline: ' + changeHeadline(s));
 assert(changeHeadline(summariseChanges([{ tool: 'Write', input: { file_path: 'x', content: 'a' }, ok: true }], [])) === 'Wrote 1 file', 'write-only headline');
+// A file written with its final newline has as many lines as without it: "l1\nl2\n" is two lines, not three.
+const ending = summariseChanges([
+  { tool: 'Write', input: { file_path: 'nl.txt', content: 'l1\nl2\n' }, ok: true },
+  { tool: 'NotebookEdit', input: { notebook_path: 'n.ipynb', new_source: 'x = 1\n' }, ok: true },
+  { tool: 'Write', input: { file_path: 'blank.txt', content: '\n' }, ok: true },
+], []);
+assert(ending.files.map(f => f.additions).join(',') === '2,1,1', 'trailing newline counts: ' + ending.files.map(f => f.additions));
 assert(summariseChanges([], []).total === 0, 'nothing');
 assert(summariseChanges([], [{label:'Edited Overview',target:{kind:'doc',id:'overview'}}]).docs[0].kind === 'edited', 'direct edit must not be labeled a proposal');
 console.log('ok summariseChanges');

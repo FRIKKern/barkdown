@@ -43,6 +43,7 @@ test('ordinary empty create keeps exact row, distinct revisions and durable read
   assert.equal((await f.service().create(f.requestId)).title, 'Later human title');
   assert.equal(f.requests.filter(r => r.method === 'POST').length, 1);
   assert.deepEqual([...new Set(f.requests.filter(r => r.method === 'GET').map(r => r.route))], [
+    `/w/one/p/notes/v1/data/doc/test/paper/${a.id}?perspective=raw&bpmlView=blocks`,
     `/w/one/p/notes/papers/${a.id}/source?format=bpml&perspective=raw&dataset=test`,
     `/v1/data/doc/test/paper/${a.id}?perspective=drafts`,
   ]);
@@ -64,6 +65,24 @@ test('agent initial content is one create with a locked title; replay cannot cha
   f.rows.get(paper.id).blocks[1].content = [{ type: 'text', value: 'Later human words' }];
   assert.match((await f.service().create(f.requestId, input)).markdown, /Later human words/);
   assert.equal(f.requests.filter(r => r.method === 'POST').length, 1);
+});
+
+test('an import cut off after it was sent finishes in a version that reads the file into other blocks', async () => {
+  const f = fixture(), title = 'Field notes', heading = level => ({ blocks: [{ id: 'import-0', type: 'heading', level, text: 'Four' }] });
+  f.offline(true);
+  await assert.rejects(f.service().create(f.requestId, { title }, heading(3)), { code: 'draft_creation_uncertain' });
+  // Nothing landed: the request stays open and can be asked again. It is not refused for good.
+  f.offline(false);
+  const missing = await f.service().create(f.requestId, { title }, heading(4)).catch(error => error);
+  assert.equal(missing.status, 404); assert.notEqual(missing.refused, true); assert.notEqual(missing.code, 'draft_identity');
+  // It had landed: the note this request made is the answer, and nothing is written again.
+  const sent = JSON.parse(fs.readFileSync(f.store.filePath(`paper-creation/${f.requestId}.json`)));
+  f.rows.set(sent.id, { _id: sent.id, _type: 'paper', _draft: true, _publishedId: sent.id.slice(7), _rev: 'opaque-revision', title, blocks: heading(3).blocks, barkdownCreation: sent.nonce });
+  const posts = f.requests.filter(r => r.method === 'POST').length, landed = await f.service().create(f.requestId, { title }, heading(4));
+  assert.equal(landed.id, sent.id); assert.equal(landed.importAlreadyLanded, true); assert.equal(landed.blocks[0].level, 3);
+  assert.equal(f.requests.filter(r => r.method === 'POST').length, posts);
+  assert.equal((await f.service().create(f.requestId, { title }, heading(5))).blocks[0].level, 3, 'also when the note was found but not yet written down as imported');
+  assert.equal(f.requests.filter(r => r.method === 'POST').length, posts);
 });
 
 test('agent creation removes the normalized opening title and keeps the body and later headings', async () => {

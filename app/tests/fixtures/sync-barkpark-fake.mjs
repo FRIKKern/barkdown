@@ -68,7 +68,9 @@ const PAPER_DERIVED = ['body', 'body_html', 'body_html_sv', 'preview', 'main_tag
 
 export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false, approval = false } = {}) {
   const imagePaper = doc => doc.blocks?.some(b => b.type === 'image');
-  const blockView = doc => crypto.createHash('sha256').update(JSON.stringify([projectId, doc._id, doc.blocks])).digest('hex');
+  // The proof view can leave out block properties.
+  const viewed = block => Object.fromEntries(Object.entries(block).filter(([k]) => !(api.leftOut || []).includes(k)));
+  const blockView = doc => crypto.createHash('sha256').update(JSON.stringify([projectId, doc._id, (doc.blocks || []).map(viewed)])).digest('hex');
   const docs = new Map(); // `${type}\u0000${id}` -> doc
   const events = []; // { id, doc_id, type, mutation, rev, previous_rev, committed, inserted_at }
   const hiddenDocs = new Set(); // keys the caller cannot read
@@ -294,10 +296,11 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       // raw prefers the exact id, else the draft twin.
       if (!doc && !id.startsWith('drafts.')) doc = docs.get(key(type, 'drafts.' + id));
       if (!doc || hiddenDocs.has(k)) return send(404, { error: { code: 'not_found' } });
-      if (type === 'paper' && m[1] === dataset && url.search === '?perspective=raw&bpmlView=blocks' && Array.isArray(doc.blocks)) {
+      if (type === 'paper' && m[1] === dataset && url.search === '?perspective=raw&bpmlView=blocks' && Array.isArray(doc.blocks) &&
+          (api.blockProof || imagePaper(doc))) {
         res.setHeader('x-paper-rev', String(doc.rev));
         res.setHeader('x-bpml-view', blockView(doc));
-        return send(200, { result: doc });
+        return send(200, { result: { ...doc, blocks: doc.blocks.map(viewed) } });
       }
       return send(200, doc);
     }
@@ -460,6 +463,11 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
         blocks.splice(op.after == null ? 0 : at(op.after) + 1, 0, moved);
       } else return send(422, { error: { code: 'malformed_op' } });
     }
+    // A block is changed only when the proof view held all of it.
+    if (native && (doc.blocks || []).some(b => Object.keys(viewed(b)).length < Object.keys(b).length &&
+        JSON.stringify(blocks.filter(x => x?.id === b.id)) !== JSON.stringify([b]))) return send(422, { error: { code: 'bpml_unshown' } });
+    // With the proof of the text, the result must be something the text can spell.
+    if (api.blockProof && payload.bpmlView && !native && imagePaper({ blocks })) return send(422, { error: { code: 'bpml_unprintable' } });
     if (!(payload.ops || []).length) return send(200, { ok: true, slug, rev: doc.rev, op_count: 0 });
     const { _id, _type, _rev, _updatedAt, body: _b, preview: _p, ...fields } = doc;
     // As on barkpark#36456: a block op bumps the revs but records no event (no feed entry, no history).

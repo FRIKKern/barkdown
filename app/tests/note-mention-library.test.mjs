@@ -13,7 +13,7 @@ const body = html.slice(html.indexOf('<body'), html.indexOf('<script src="dist/a
 const dom = new JSDOM(`<!doctype html>${body}</body>`, { url: 'http://localhost', pretendToBeVisual: true });
 for (const name of ['window', 'document', 'HTMLElement', 'customElements', 'CustomEvent', 'Event', 'InputEvent', 'KeyboardEvent', 'Node', 'MutationObserver', 'getComputedStyle', 'innerWidth', 'innerHeight']) globalThis[name] = dom.window[name];
 window.barkdown = {};
-const { attachMentionPicker, provideOpenPanes, mentionLibraryLanded, NO_NOTE_MATCHES, PAPER_CHECKING, PAPER_FAILED, PAPER_UNSURE } = await import('../renderer/src/note-mention.js');
+const { attachMentionPicker, readMentionedNotes, provideOpenPanes, mentionLibraryLanded, NO_NOTE_MATCHES, PAPER_CHECKING, PAPER_FAILED, PAPER_UNSURE } = await import('../renderer/src/note-mention.js');
 const { state } = await import('../renderer/src/state.js');
 const { createLibraryRefresh } = await import('../renderer/src/library-refresh.js');
 
@@ -301,3 +301,13 @@ test('a picker closed while its Try again waits on a background refresh draws an
   t.done();
 });
 
+test('a mentioned note with a checkbox under a checkbox is read, not called unavailable', async () => {
+  const { createRequire } = await import('node:module');
+  const { markdownView } = createRequire(import.meta.url)('../main/barkpark');
+  const box = (value, checked, children) => ({ content: [{ type: 'text', value }], checked, ...(children ? { children } : {}) });
+  const blocks = [{ type: 'list', task: true, items: [box('Pack', false, [{ type: 'list', task: true, items: [box('Tent', true)] }])] }];
+  window.barkdown.barkpark = { get: async id => ({ id, title: 'Trip', blocks, ...markdownView(blocks) }) };
+  const [note] = await readMentionedNotes([{ source: 'barkpark', id: 'trip', title: 'Trip' }]);
+  assert.equal(note.missing, undefined);
+  assert.equal(note.text, '- [ ] Pack\n  - [x] Tent\n');
+});
