@@ -340,7 +340,7 @@ function createWindow() {
     showShellFallbackNotice(win);
   });
   win.on('closed', () => { win = null; });
-  win.on('close', event => { const s = readSettings(); s.windowBounds = win.getBounds(); writeSettings(s); if (process.platform !== 'darwin' && !localQuitDone) { event.preventDefault(); app.quit(); } });
+  win.on('close', event => { const s = readSettings(); s.windowBounds = win.getBounds(); writeSettings(s); if (localQuitDone) return; if (process.platform === 'darwin') windowLeave.closing(event); else { event.preventDefault(); app.quit(); } });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   if (DEV) win.webContents.openDevTools({ mode: 'detach' });
   // Website tabs use <webview>, sandboxed, in the profile's own partition; browser-session.js gives that
@@ -522,7 +522,7 @@ function buildMenu() {
       isMac ? { role: 'close', accelerator: 'CmdOrCtrl+Shift+W' } : { role: 'quit' },
     ] },
     { role: 'editMenu' },
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+    { label: 'View', submenu: [{ label: 'Reload', accelerator: 'CmdOrCtrl+R', click: (_item, focused) => { if (focused && focused !== win) focused.webContents.reload(); else windowLeave.reload(); } }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(isMac ? [{ type: 'separator' }, { role: 'front' }] : [])] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -1248,13 +1248,14 @@ function assertAgentLaunchOpen() {
 const quitRuns = require('./quit-runs').createQuitRuns({ runs: require('./providers/runs').runs, agent });
 const quitSettlement = require('./quit-settlement').createQuitSettlement({ getWindow: () => win });
 const settleForQuit = require('./quit-settlement').createQuitQuestion({ settle: choice => quitSettlement.settle(choice), dialog, getWindow: () => win });
+const windowLeave = require('./window-leave').createWindowLeave({ ask: settleForQuit, settlement: quitSettlement, dialog, getWindow: () => win, busy: () => localQuitting || updateRestart.busy() });
 let cookiesFlushed = false;
 // Sign-ins made in website tabs reach disk before the process ends: Chromium writes cookies lazily, and a
 // quick quit lost a session once in the chain (C089). Two seconds at most, then the quit goes on.
 function flushCookies() { return Promise.race([Promise.all([...browserSessions.keys()].map(p => session.fromPartition(p).cookies.flushStore().catch(() => {}))), new Promise(resolve => setTimeout(resolve, 2000))]); }
 function openAgain() { app.relaunch({ args: relaunchArgs() }); }
 app.on('before-quit', event => {
-  if (bootBusy) { event.preventDefault(); return; }
+  if (bootBusy || windowLeave.leaving()) { event.preventDefault(); return; } // the window is asking already
   if (!cookiesFlushed) {
     event.preventDefault(); cookiesFlushed = true;
     flushCookies().then(() => app.quit());
@@ -1268,7 +1269,7 @@ app.on('before-quit', event => {
     localQuitting = true;
     // These services close permanently. A refused renderer save must leave them
     // usable in the window that stays open; begin irreversible drain only after it accepts.
-    settleForQuit().then(async () => {
+    settleForQuit('quit').then(async () => {
       agentLaunchClosed = true;
       await markdownImportIpc?.drain(); // the note being created finishes before its library stops
       const profiles = profileService?.close();

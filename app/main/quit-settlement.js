@@ -46,12 +46,16 @@ function createQuitSettlement({ getWindow, timeoutMs = 9000, log = message => co
     request.resolve(result);
     return true;
   }
-  return { settle, reply, release };
+  // The page that was asked is gone (closed or loaded anew): nothing is let go in the one that follows.
+  function done() { if (active?.answered) active = null; }
+  return { settle, reply, release, done };
 }
 // A quit with project files that are not saved asks what to do with them, and asks again if a save did not succeed or
 // another file turned up. Nothing is written or dropped without an answer.
+const LEAVING = { quit: ['quitting', 'Barkdown closes'], close: ['closing the window', 'the window closes'], reload: ['reloading', 'the window reloads'] };
 function createQuitQuestion({ settle, dialog, getWindow }) {
-  return async function ask() {
+  return async function ask(kind = 'quit') {
+    const [before, when] = LEAVING[kind];
     let choice; const leave = []; // files the person has said not to save
     for (let asked = false; ; asked = true) {
       try { return await settle(choice); }
@@ -60,8 +64,8 @@ function createQuitQuestion({ settle, dialog, getWindow }) {
         if (window.isMinimized?.()) window.restore();
         const shown = files.slice(0, 8).map(file => file.name), more = files.length - shown.length;
         const { response } = await dialog.showMessageBox(window, { type: 'warning', title: 'Project files are not saved', buttons: ['Save', 'Cancel', 'Don’t Save'], defaultId: 0, cancelId: 1, noLink: true,
-          message: files.length === 1 ? `Save ${files[0].name} before quitting?` : `Save ${files.length} project files before quitting?`,
-          detail: [asked ? error.message : null, files.length === 1 ? null : shown.join('\n') + (more ? `\nand ${more} more` : ''), 'Edits that are not saved are lost when Barkdown closes.'].filter(Boolean).join('\n\n') });
+          message: files.length === 1 ? `Save ${files[0].name} before ${before}?` : `Save ${files.length} project files before ${before}?`,
+          detail: [asked ? error.message : null, files.length === 1 ? null : shown.join('\n') + (more ? `\nand ${more} more` : ''), `Edits that are not saved are lost when ${when}.`].filter(Boolean).join('\n\n') });
         if (response === 0) choice = { save: true, leave };
         else if (response === 2) { leave.push(...files.map(file => file.key)); choice = { leave }; }
         else throw Object.assign(new Error('The quit was cancelled.'), { code: 'QUIT_CANCELLED' });
