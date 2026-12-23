@@ -76,7 +76,7 @@ function pressed(t, { broken = false } = {}) {
   let failed = broken; const pool = { status: () => [{ profileId: 'one', phase: failed === null ? 'stopped' : failed ? 'failed' : 'ready', error: null }] };
   const line = start => { const at = main.indexOf(start); assert.ok(at >= 0, start); return at; }, from = line('const updateRestart = '), to = line('// Where Barkdown does not update itself');
   const context = { require: name => require(name.replace('./', '../main/')), app: { quit() { queueMicrotask(quit); } }, updates: { status: () => ({ version: '1.0.1', latest: '1.0.2' }), begin() {}, refuse: why => log.push(why), handed: () => false, reopenAfter() {}, handOver: ({ stopped }) => { log.push('macOS'); state.stopped = stopped; } },
-    updateReady: async () => {}, updateCopy: f.copy, openAgain: () => log.push('opens again'), syncServices: new Map(), syncService: () => null, profilePool: pool, profileConnection: { server: 'http://library', token: 't', dataset: 'production' }, quitSettlement: { release() {} }, profileService: { view: () => ({ profileId: 'one' }) }, localStartupError: null, localRuntime: null, readSettings: () => ({ barkpark: { local: { enabled: true } } }), console: { error() {} }, setTimeout };
+    flushCookies: async () => {}, updateReady: async () => {}, updateCopy: f.copy, openAgain: () => log.push('opens again'), syncServices: new Map(), syncService: () => null, profilePool: pool, profileConnection: { server: 'http://library', token: 't', dataset: 'production' }, quitSettlement: { release() {} }, profileService: { view: () => ({ profileId: 'one' }) }, localStartupError: null, localRuntime: null, readSettings: () => ({ barkpark: { local: { enabled: true } } }), console: { error() {} }, setTimeout };
   const restart = vm.runInNewContext(`${/^function localStatus\(\).*$/m.exec(main)[0]}\n${main.slice(from, to)}\nupdateRestart`, context), state = { drained: false, draining: false, closed: false };
   const quit = () => { if (state.closed || restart.beforeQuit({ preventDefault() {} }, state)) return; if (state.drained) { state.closed = true; return; } if (state.draining) return; state.draining = true; failed = null; /* the runtime stops: from here it only says stopped */ state.drained = true; if (!restart.drained()) quit(); };
   return { ...f, log, state, quit, press: async () => { await restart.restart(); for (let i = 0; i < 400 && !log.includes('macOS') && !state.closed; i++) await new Promise(r => setTimeout(r, 10)); } };
@@ -107,12 +107,24 @@ test('where Barkdown does not update itself, the export from before stays too, a
     portable: { exportTo: async (_id, parent) => { const folder = path.join(parent, 'Before Barkdown export ' + ++n); fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(path.join(folder, 'manifest.json'), '{}'); return { folder }; } } };
   const from = main.indexOf('function updateSnapshots()'), exports = vm.runInNewContext(`${main.slice(from, main.indexOf('function installUpdates()', from))}\nupdateSnapshots()`, context);
   const copy = await go(f), first = await exports.take({ from: '1', to: '2' }), second = await exports.take({ from: '2', to: '3' });
-  assert.deepEqual(trashed, []); assert.deepEqual([...second.earlier].map(item => item.folder), [first.folder, copy.folder]); assert.equal(f.kept().length, 3);
+  assert.deepEqual(trashed, []); assert.deepEqual([...second.earlier].map(item => item.folder), [first.folder, copy.folder]); assert.equal(f.kept().length, 3); assert.equal(f.copy.attempt().to, '1.0.1');
+  assert.ok(!fs.readdirSync(f.userData).some(name => name.endsWith('.tmp'))); assert.match(main.slice(from, main.indexOf('function installUpdates()', from)), /updateCopy\.record\(/, 'the record is written whole or not at all');
 });
 test('a copy a person removed is no longer named; a record that names one that is not there falls back to the one before', async t => {
   const f = library(t), first = await go(f), second = await go(f), third = await go(f); fs.rmSync(second.folder, { recursive: true });
   assert.deepEqual((await go(f)).earlier.map(copy => copy.folder), [third.folder, first.folder]);
   fs.rmSync(f.copy.current().folder, { recursive: true }); assert.equal(f.copy.current().folder, third.folder);
+});
+test('a record that is damaged, or written by an older version, loses no copy and stops nothing', async t => {
+  const f = library(t), first = await go(f), second = await go(f), name = path.join(f.userData, 'update-snapshot.json'), whole = JSON.parse(fs.readFileSync(name, 'utf8')), folder = path.join(f.userData, 'update-snapshots');
+  const old = path.join(folder, 'Before Barkdown 9 - 2026-12-23 0800'); fs.mkdirSync(old); fs.writeFileSync(path.join(old, 'manifest.json'), '{}');
+  for (const not of ['notes a person put here', 'Before Barkdown 8 - 2026-12-23 0700.partial']) fs.mkdirSync(path.join(folder, not)); fs.mkdirSync(path.join(folder, 'Before Barkdown 8 - 2026-12-23 0700.partial', 'profiles'));
+  const made = [old, second.folder, first.folder];
+  for (const text of ['', '{"version":1,"fol', '{"version":2}', 'null', ...[null, {}, 'x', [null, 3]].map(earlier => JSON.stringify({ ...whole, earlier })), JSON.stringify({ version: 1, from: '1', to: '9', folder: old })]) {
+    fs.writeFileSync(name, text); const intact = text.includes(JSON.stringify(second.folder)); assert.equal(f.copy.current().folder, intact ? second.folder : old, text);
+    const next = await go(f); assert.deepEqual(next.earlier.map(copy => copy.folder).sort(), [...made].sort(), text); assert.deepEqual(f.copy.current(), next); made.push(next.folder);
+  }
+  const last = f.copy.current(); assert.deepEqual([last.earlier.at(-1).folder, last.earlier.at(-1).to], [first.folder, '1.0.1'], 'newest first, and the version is read from the name');
 });
 test('from the press on: the good copy stays when the database is broken or its notes are gone', async t => {
   for (const [harm, broken] of [['global/pg_control', true], ['PG_VERSION', true], ['base/5/16384', false]]) {

@@ -26,10 +26,28 @@ function createUpdateCopy({ userData, profiles, now = () => new Date().toISOStri
   const own = folder => typeof folder === 'string' && path.dirname(folder) === parent() && /^Before Barkdown .+\.partial$/.test(path.basename(folder));
   const remove = async folder => { if (own(folder)) await fs.promises.rm(folder, { recursive: true, force: true }); };
   const attempt = () => read('update-attempt.json');
-  // Every copy that is there, newest first; also an export from a copy that does not update itself.
-  const named = () => { const { earlier = [], ...last } = read('update-snapshot.json') || {}; return [last, ...earlier].filter(copy => typeof copy?.folder === 'string' && fs.existsSync(copy.folder)); };
+  // Finished copies in the folder itself, so none is lost with a record that is damaged or was written by an older
+  // version: a copy of the profiles, or an export from a copy that does not update itself.
+  function found() {
+    let entries = []; try { entries = fs.readdirSync(parent(), { withFileTypes: true }); } catch {}
+    return entries.filter(entry => entry.isDirectory() && !entry.name.endsWith('.partial')).flatMap(({ name }) => {
+      const folder = path.join(parent(), name), has = file => fs.existsSync(path.join(folder, file)), profiles = has('profiles');
+      if (!profiles && !has('manifest.json')) return [];
+      const [, to = null, day, h, m, s = '00'] = /^Before Barkdown (.+) - (\d{4}-\d\d-\d\d) (\d\d)(\d\d)(\d\d)?$/.exec(name) || [];
+      return [{ version: 1, ...(profiles ? { kind: 'profiles' } : {}), from: null, to, folder, at: day ? `${day}T${h}:${m}:${s}.000Z` : fs.statSync(folder).birthtime.toISOString() }];
+    });
+  }
+  // Every copy that is there: the last one, then the others, newest first.
+  function named() {
+    const { earlier, ...last } = read('update-snapshot.json') || {}, there = copy => typeof copy?.folder === 'string' && fs.existsSync(copy.folder);
+    const known = [last, ...(Array.isArray(earlier) ? earlier : [])].filter(there), all = [...known, ...found().filter(copy => !known.some(other => other.folder === copy.folder))];
+    const first = there(last) ? all.shift() : null, time = copy => Date.parse(copy.at) || 0;
+    return [...(first ? [first] : []), ...all.sort((a, b) => time(b) - time(a))];
+  }
+  // The record of a new copy, with every other one named under `earlier`.
+  function record(marker) { const value = { version: 1, ...marker, earlier: named().filter(copy => copy.folder !== marker.folder) }; write('update-snapshot.json', value); return value; }
   // The last one. A power cut can leave it named but not finished; then it is the one before.
-  const current = () => { const [first] = named(), last = read('update-snapshot.json'); return first && first.folder === last.folder ? last : first || null; };
+  const current = () => { const [first] = named(), last = read('update-snapshot.json'); return first && first.folder === last?.folder ? last : first || null; };
 
   // Every folder, file and link under root. Sockets are not content.
   function list(root) {
@@ -92,8 +110,7 @@ function createUpdateCopy({ userData, profiles, now = () => new Date().toISOStri
       await (clone ? files.cloneTree(source, partial, either) : copyAll(source, partial, all, either));
       verify(source, partial, all);
       either.throwIfAborted();
-      const marker = { version: 1, kind: 'profiles', from, to, folder, at, files: all.filter(item => item.kind === 'file').length, bytes, earlier: named() };
-      write('update-snapshot.json', marker); // first, so no finished copy is ever without a name
+      const marker = record({ kind: 'profiles', from, to, folder, at, files: all.filter(item => item.kind === 'file').length, bytes }); // first, so no finished copy is ever without a name
       fs.renameSync(partial, folder); // the finished name means a finished copy
       return marker;
     } catch (error) {
@@ -106,6 +123,6 @@ function createUpdateCopy({ userData, profiles, now = () => new Date().toISOStri
   function failed(reason) { try { const last = attempt(); if (last) write('update-attempt.json', { ...last, reason }); } catch (error) { log(`[updates] reason not kept: ${error.message}`); } }
   // At start: a half copy left by a power cut or a forced quit.
   async function tidy() { const partial = attempt()?.partial; if (own(partial) && fs.existsSync(partial)) { await remove(partial); log('[updates] a half copy from the last try was removed'); } }
-  return Object.freeze({ named, current, attempt, take, failed, tidy });
+  return Object.freeze({ named, record, current, attempt, take, failed, tidy });
 }
 module.exports = { createUpdateCopy };

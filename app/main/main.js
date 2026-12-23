@@ -46,8 +46,9 @@ const providerEnvReady = () => require('./shell-environment').providerEnvReady()
 // Updates (C086, docs/RELEASE.md phase 3): checked and downloaded in the background, installed only by Restart now.
 let updates, updateReady = null;
 const updateCopy = require('./update-copy').createUpdateCopy({ userData: () => app.getPath('userData'), profiles: () => profileRegistry.root, log: line => console.error(line) });
-const updateRestart = require('./update-restart').createUpdateRestart({ app, updates: () => updates, ready: () => updateReady(), copy: updateCopy, relaunch: () => openAgain(), cancel: () => quitSettlement.release(),
-  hold: () => { for (const service of syncServices.values()) service.stop(); return () => syncService()?.resume(); } });
+const updateRestart = require('./update-restart').createUpdateRestart({ app, updates: () => updates, ready: async () => { await flushCookies(); await updateReady(); }, copy: updateCopy, relaunch: () => openAgain(), cancel: () => quitSettlement.release(),
+  // The cookies were written before the last check, so the quit that follows it at once waits for nothing.
+  hold: () => { cookiesFlushed = true; for (const service of syncServices.values()) service.stop(); return () => { cookiesFlushed = false; syncService()?.resume(); }; } });
 // Where Barkdown does not update itself: the copy of the profile taken before an update installs (docs/RELEASE.md, phase 3): an export into the
 // application's own folder, no picker, never removed; a marker names it so Settings › About can point at it
 // after the restart, whether or not the new version opened the profile. Without a local runtime there is
@@ -60,9 +61,7 @@ function updateSnapshots() {
     const local = readSettings().barkpark.local; if (!local?.enabled || !portable) return null;
     const profileId = profileService.view().profileId;
     const done = await portable.exportTo(profileId, path.join(app.getPath('userData'), 'update-snapshots'), { name: `Before Barkdown ${to} - ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '')}` });
-    const marker = { version: 1, from, to, profileId, folder: done.folder, at: new Date().toISOString(), earlier: updateCopy.named() };
-    fs.writeFileSync(markerFile(), JSON.stringify(marker, null, 2) + '\n');
-    return marker;
+    return updateCopy.record({ from, to, profileId, folder: done.folder, at: new Date().toISOString() });
   } };
 }
 function installUpdates() {
@@ -1249,14 +1248,15 @@ function assertAgentLaunchOpen() {
 const quitRuns = require('./quit-runs').createQuitRuns({ runs: require('./providers/runs').runs, agent });
 const quitSettlement = require('./quit-settlement').createQuitSettlement({ getWindow: () => win });
 let cookiesFlushed = false;
+// Sign-ins made in website tabs reach disk before the process ends: Chromium writes cookies lazily, and a
+// quick quit lost a session once in the chain (C089). Two seconds at most, then the quit goes on.
+function flushCookies() { return Promise.race([Promise.all([...browserSessions.keys()].map(p => session.fromPartition(p).cookies.flushStore().catch(() => {}))), new Promise(resolve => setTimeout(resolve, 2000))]); }
 function openAgain() { app.relaunch({ args: relaunchArgs() }); }
 app.on('before-quit', event => {
   if (bootBusy) { event.preventDefault(); return; }
-  // Sign-ins made in website tabs reach disk before the process ends: Chromium writes cookies lazily, and a
-  // quick quit lost a session once in the chain (C089). Two seconds at most, then the quit goes on.
   if (!cookiesFlushed) {
     event.preventDefault(); cookiesFlushed = true;
-    Promise.race([Promise.all([...browserSessions.keys()].map(p => session.fromPartition(p).cookies.flushStore().catch(() => {}))), new Promise(resolve => setTimeout(resolve, 2000))]).then(() => app.quit());
+    flushCookies().then(() => app.quit());
     return;
   }
   // Restart now installs an update as the last step of its quit; any other quit passes straight through.

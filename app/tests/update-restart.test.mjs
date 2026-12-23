@@ -73,15 +73,15 @@ test('opened again on the way: it comes back, also after a quit gave it up', asy
 });
 
 // The real thing from main.js: its before-quit, its wiring of Restart now, the real settlement and the real question.
-function real({ answers = 400, cookies = true } = {}) {
+function real({ answers = 400, cookies = true, flush = null, working = () => null } = {}) {
   const main = fs.readFileSync(new URL('../main/main.js', import.meta.url), 'utf8'), log = [], part = (from, to) => { const i = main.indexOf(from), j = main.indexOf(to, i); assert.ok(i >= 0 && j > i, from); return main.slice(i, j); };
   let handler; const state = { closed: false };
   const app = { on(name, fn) { if (name === 'before-quit') handler = fn; }, relaunch() { log.push('opens again'); }, quit() { let held = false; handler({ preventDefault() { held = true; } }); if (!held) state.closed = true; } };
-  const win = { isDestroyed: () => false, webContents: { isDestroyed: () => false, send(channel, id) { if (channel === 'app:settle') setTimeout(() => vm.runInContext(`quitSettlement.reply(${JSON.stringify(id)}, [{ saved: true }])`, context), answers); } } };
-  const context = vm.createContext({ require, app, win, bootBusy: false, updateReady: null, browserSessions: new Map(), session: {}, relaunchArgs: () => [], agent: {}, terminal: { shutdown: async () => {} }, providerLogin: null, goalService: null, profileService: null, profilePool: null, localRuntime: null, localStartupError: null, profileConnection: null, syncServices: new Map(), syncService: () => null, readSettings: () => ({ barkpark: {} }),
+  const win = { isDestroyed: () => false, webContents: { isDestroyed: () => false, send(channel, id) { if (channel === 'app:settle') log.window?.('asked to save'); if (channel === 'app:settle') setTimeout(() => vm.runInContext(`quitSettlement.reply(${JSON.stringify(id)}, [{ saved: true }])`, context), answers); } } };
+  const context = vm.createContext({ require, app, win, bootBusy: false, updateReady: null, browserSessions: new Map(flush ? [['persist:web', {}]] : []), session: { fromPartition: () => ({ cookies: { flushStore: async () => { await flush(); log.window?.('cookies written'); } } }) }, working, relaunchArgs: () => [], agent: {}, terminal: { shutdown: async () => {} }, providerLogin: null, goalService: null, profileService: null, profilePool: null, localRuntime: null, localStartupError: null, profileConnection: null, syncServices: new Map(), syncService: () => null, readSettings: () => ({ barkpark: {} }),
     updates: { status: () => ({ version: '1', latest: '2' }), begin() {}, refuse: why => log.push('refuse ' + why), handed: () => false, reopenAfter() {}, handOver: () => log.push('macOS') }, updateCopy: { take: async () => log.push('copy'), failed() {} }, dialog: { showMessageBox: async (_w, box) => log.push('DIALOG ' + box.title) }, console: { error() {} }, setTimeout, clearTimeout });
   vm.runInContext(part('function localStatus()', '\n') + '\n' + part('const updateRestart = ', '// Where Barkdown does not update itself') + part('let localQuitDone = false', "app.on('will-quit'") + `\ncookiesFlushed = ${cookies};
-    updateReady = require('./update-ready').createUpdateReady({ profileId: () => 'p', paused: () => false, working: () => null, settlement: quitSettlement, check: async () => {} });`, context);
+    updateReady = require('./update-ready').createUpdateReady({ profileId: () => 'p', paused: () => false, working, settlement: quitSettlement, check: async () => {} });`, context);
   return { log, state, app, press: () => vm.runInContext('updateRestart.restart()', context), powerOff: () => vm.runInContext('updateRestart.powerOff()', context) };
 }
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -91,6 +91,14 @@ test('a quit or a shutdown right after Restart now closes at the first try, whil
     assert.equal(f.state.closed, true, name); assert.ok(!f.log.some(line => /DIALOG|opens again|macOS/.test(line)), name + ': ' + f.log);
   }
   const f = real(); void f.press(); for (let i = 0; i < 300 && !f.log.includes('macOS'); i++) await pause(10); assert.deepEqual(f.log, ['copy', 'macOS'], 'without a quit it goes on as before');
+});
+test('cookies are written before the last check, so words written after it are never closed over', async () => {
+  const steps = []; let asked = 0; const f = real({ answers: 5, cookies: false, flush: () => pause(60), working: () => { asked++; steps.push('checked'); setImmediate(() => steps.push('time for new words')); return null; } }); f.log.window = step => steps.push(step);
+  void f.press(); for (let i = 0; i < 300 && !f.log.includes('macOS'); i++) await pause(10); assert.deepEqual(f.log.slice(), ['copy', 'macOS']);
+  const last = steps.lastIndexOf('checked'); assert.equal(asked, 2); assert.equal(steps[last + 1], 'asked to save', steps.join(', ')); assert.equal(steps.filter(step => step === 'cookies written').length, 1);
+  // Refused: the application stays open, and the quit that comes later writes the cookies again.
+  steps.length = 0; const g = real({ answers: 5, cookies: false, flush: () => pause(5), working: () => 'A goal is running.' }); g.log.window = step => steps.push(step);
+  await g.press(); assert.match(g.log[0], /A goal is running/); g.app.quit(); for (let i = 0; i < 200 && !g.state.closed; i++) await pause(10); assert.equal(steps.filter(step => step === 'cookies written').length, 2);
 });
 test('a shutdown of the Mac that is cancelled leaves an application that can be used and asked again', async () => {
   const f = real(); const pressed = f.press(); await pause(400); f.powerOff(); await pressed; assert.deepEqual(f.log, ['refuse null']); void f.press(); for (let i = 0; i < 300 && !f.log.includes('macOS'); i++) await pause(10); assert.equal(f.log.at(-1), 'macOS');
