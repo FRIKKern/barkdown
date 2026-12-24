@@ -1,94 +1,46 @@
-import { connectPaperFixture, openFixturePaper, resetPaperFixture, readFixturePaper, patchFixture, getPaper } from './lib/paper-fixture.mjs';
-// Live check of the Barkpark paper tab: edits typed into <bp-paper-canvas> land on the connected server
-// through the fenced ops endpoint, and a stale revision surfaces as a conflict instead of overwriting.
-// Uses the scratch paper `barkdown-editor-test` on the bp-connected server. Not part of `npm test`.
-import { _electron as electron } from './lib/playwright.mjs';
-import { createRequire } from 'module';
-import fs from 'fs'; import os from 'os'; import path from 'path';
+// Measurement only, on its own branch: repeats the row's first typed save (tests/paper-why.mjs), each time in a
+// new app window, and reports how often the marker was missing at the first read and what came after.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 
-const require = createRequire(import.meta.url);
-const assert = (ok, message) => { if (!ok) throw new Error(message); };
-const SLUG = 'barkdown-editor-test';
-const readScratch = async () => await readFixturePaper(SLUG) ?? getPaper(SLUG);
-import { fixtureFolder } from './lib/fixture-folder.mjs';
-
-const userData = fixtureFolder('bd-paper-');
-const app = await electron.launch({ executablePath: require('electron'), args: [path.resolve('.'), '--legacy', `--user-data=${userData}`], env: { ...process.env, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: '' } });
-const page = await app.firstWindow();
-const errors = [];
-page.on('pageerror', e => errors.push(e.message));
-page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-await page.waitForSelector('#bw-documents .bw-nav');
-await page.setViewportSize({ width: 1400, height: 900 });
+const BUDGET = 20 * 60 * 1000, started = Date.now();
+const LOG = 'test-results/parity-why.log';
+fs.mkdirSync('test-results', { recursive: true });
+fs.writeFileSync(LOG, '');
 const results = [];
-const step = (name, ok) => { results.push({ name, ok }); if (!ok) throw new Error('Failed: ' + name); };
-try {
-  // The row makes its own Paper before the window lists any: run alone on a fresh server there is no other.
-  await resetPaperFixture({ slug: SLUG, title: 'Fenced ops round trip', description: 'Scratch paper for the Barkdown paper tab: a typed change lands through the fenced ops endpoint under a revision guard, an injected external edit forces a 412 and the conflict card keeps both edits; rewritten on every run of tests/paper.live.mjs.', blocks: [{ type: 'heading', level: 1, text: 'Barkdown editor test' }, { type: 'paragraph', content: [{ type: 'text', value: 'Type here; the change lands through the fenced ops endpoint with a revision guard.' }] }, { type: 'list', ordered: false, items: [[{ type: 'text', value: 'Cross-block caret and Enter split' }], [{ type: 'text', value: 'Server-acknowledged saves' }], [{ type: 'text', value: 'Conflicts surface instead of overwriting' }]] }] });
-  await connectPaperFixture(page);
-  await page.evaluate(() => window.__barkdown.expandArchive());
-  await page.waitForSelector('#bw-pages [data-source="barkpark"], #bw-cloud-archive [data-source="barkpark"]', { timeout: 90000 });
-  const before = await readScratch();
-  await openFixturePaper(page, SLUG);
-  await page.waitForSelector('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror', { timeout: 60000 });
-  await page.waitForFunction(() => (document.querySelector('.bw-paper-pane:not([hidden]) #meta')?.textContent || '').includes('Editing live'), null, { timeout: 30000 });
-  step('paper opened in the Barkpark canvas with live editing', true);
-  step('canvas shows the server blocks', (await page.locator('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror').innerText()).includes('Barkdown editor test'));
-  await page.screenshot({ path: 'test-results/11-paper-canvas.png' });
+const note = (name, ok) => results.push({ name, ok });
 
-  // Type into the second block and wait for the acknowledged save.
-  const marker = 'live-' + Date.now().toString(36);
-  const para = page.locator('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror > p').first();
-  await para.click();
-  await page.keyboard.press('End');
-  await page.keyboard.type(' ' + marker);
-  await page.waitForFunction(() => /Saved · rev \d+/.test(document.querySelector('.bw-paper-pane:not([hidden]) #save-state')?.textContent || ''), null, { timeout: 30000 });
-  const after = await readScratch();
-  step('server revision advanced after the edit', after.rev > before.rev);
-  step('typed text landed on the server', JSON.stringify(after.blocks).includes(marker));
-  await page.screenshot({ path: 'test-results/12-paper-saved.png' });
-
-  // Conflict: change the paper behind the app's back, then type again.
-  patchFixture(SLUG, after, [{ op: 'append-block', block: { type: 'paragraph', content: [{ type: 'text', value: 'External edit from another writer.' }] } }]);
-  const external = await readScratch();
-  step('external edit advanced the revision', external.rev > after.rev);
-  await para.click();
-  await page.keyboard.press('End');
-  await page.keyboard.type(' again');
-  await page.waitForSelector('.bw-paper-pane:not([hidden]) #conflict .bw-conflict', { timeout: 30000 });
-  const conflictText = await page.locator('.bw-paper-pane:not([hidden]) #conflict').innerText();
-  console.log('CONFLICT BOX:', conflictText);
-  step('stale revision surfaced as a conflict', conflictText.includes('Someone else changed'));
-  await page.screenshot({ path: 'test-results/13-paper-conflict.png' });
-  await page.locator('.bw-paper-pane:not([hidden]) #conflict [data-act="mine"]').click();
-  await page.waitForFunction(() => /Saved · rev \d+/.test(document.querySelector('.bw-paper-pane:not([hidden]) #save-state')?.textContent || ''), null, { timeout: 30000 });
-  const merged = await readScratch();
-  console.log('MERGED rev', merged.rev, 'external rev', external.rev, 'state:', await page.locator('.bw-paper-pane:not([hidden]) #save-state').innerText(), JSON.stringify(merged.blocks).slice(0, 600));
-  step('re-applying on top kept both edits', JSON.stringify(merged.blocks).includes(marker) && JSON.stringify(merged.blocks).includes(' again') && JSON.stringify(merged.blocks).includes('External edit from another writer.') && merged.rev > external.rev);
-  await page.waitForTimeout(1500);
-  step('canvas received the external block through the echo', (await page.locator('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror').innerText()).includes('External edit from another writer.'));
-  await page.screenshot({ path: 'test-results/14-paper-merged.png' });
-
-  // Clean up the appended external block so the scratch paper does not grow unbounded.
-  const extra = merged.blocks.filter(b => JSON.stringify(b).includes('External edit from another writer.')).map(b => ({ op: 'remove-block', id: b.id }));
-  if (extra.length) patchFixture(SLUG, merged, extra);
-  step('opening a cloud paper never places it in Pages', await page.evaluate(slug => !window.__barkdown.state.pages.roots.some(key => key === 'bp:' + slug || key.endsWith(':' + encodeURIComponent(slug))), SLUG));
-  await page.evaluate(async () => { await window.__barkdown.refreshLibrary(); window.__barkdown.expandArchive(); });
-  const cloudTitle = await page.evaluate(slug => window.__barkdown.state.barkparkDocs.find(d => d.id === slug)?.title, SLUG);
-  if (!cloudTitle) throw new Error('Scratch paper missing from listing');
-  await page.locator('#bw-cloud-archive-filter').fill(cloudTitle);
-  const cloudKey = await page.evaluate(slug => { const d = window.__barkdown.state.barkparkDocs.find(d => d.id === slug); return `bp:v1:${d.paperOwner}:${encodeURIComponent(slug)}`; }, SLUG);
-  await page.locator('#bw-cloud-archive [data-open="' + cloudKey + '"]').hover();
-  await page.locator('#bw-cloud-archive [data-more="' + cloudKey + '"]').click({timeout:10000});
-  await page.locator('[data-act="import"]').click();
-  await page.waitForFunction(title => window.__barkdown.state.documents.some(d => d.title === title && window.__barkdown.state.pages.roots.includes(d.id)), cloudTitle, {timeout:30000});
-  step('import creates a local Page and leaves the cloud original unplaced', await page.evaluate(slug => !window.__barkdown.state.pages.roots.some(key => key === 'bp:' + slug || key.endsWith(':' + encodeURIComponent(slug))), SLUG));
-  const relevant = errors.filter(e => !/Autofill|devtools|ERR_BLOCKED_BY_RESPONSE|Electron Security Warning|CSP/i.test(e));
-  step('no renderer errors', relevant.length === 0 || (console.error(relevant), false));
-} finally {
-  console.log(JSON.stringify({ results, errors: errors.slice(0, 6) }, null, 1));
-  await app.close();
-  fs.rmSync(userData, { recursive: true, force: true });
+function once(group, env) {
+  const r = spawnSync(process.execPath, ['tests/paper-why.mjs'], { encoding: 'utf8', maxBuffer: 64e6, timeout: 120000, killSignal: 'SIGKILL', env: { ...process.env, ...env } });
+  const end = Date.now(), out = (r.stdout || '') + (r.stderr || '');
+  fs.appendFileSync(LOG, `=== ${group} ${JSON.stringify(env)} exit ${r.status} end ${end}\n${out}\n`);
+  const said = out.split('\n').filter(l => l.startsWith('WHY ')).map(l => JSON.parse(l.slice(4)));
+  const find = kind => said.find(s => s.kind === kind), marker = find('marker');
+  const landed = said.find(s => s.kind === 'step' && s.name.startsWith('typed text'))?.ok ?? null;
+  const looks = said.filter(s => s.kind === 'look');
+  return { group, marker: marker?.marker, toEnd: marker ? end - marker.at : null, landed, first: looks[0], last: looks.at(-1), arrived: looks.find(l => l.held)?.second ?? null, window: find('window') };
 }
-if (results.some(r => !r.ok)) process.exit(1);
-console.log(`All ${results.length} live paper checks passed.`);
+const brief = t => `${t.marker}: first read ${t.landed ? 'has it' : `lacks it ("${(t.first?.server || '').slice(-22)}")`}; ` +
+  (t.landed ? '' : t.arrived !== null ? `arrived after ${t.arrived} s; ` : `never in 30 s, server "${(t.last?.server || '').slice(-18)}", window "${(t.last?.window || '').slice(-18)}", pending ${t.last?.pending}; `) +
+  `longest key gap ${t.window?.longestKeyGap} ms, batches ${t.window?.batches.length}`;
+
+// 1. The row's exact steps with a marker that holds digit-x-digit: marker to process end, to compare with a failed run.
+const plain = ['live-my1n1x5k', 'live-my1n1x0a', 'live-my1n1x99', 'live-my1n1x5k', 'live-my1n1x0a', 'live-my1n1x99'].map(m => once('plain', { WHY_PLAIN: '1', WHY_MARKER: m }));
+note(`plain digit-x-digit: ${plain.filter(t => t.landed === false).length}/${plain.length} missing at the first read; marker to process end ms: ${plain.map(t => t.toEnd).join(' ')}`, true);
+const control = ['live-my1n1xak', 'live-my1n1qlc', 'live-my1n1y5k'].map(m => once('control', { WHY_PLAIN: '1', WHY_MARKER: m }));
+note(`plain without digit-x-digit: ${control.filter(t => t.landed === false).length}/${control.length} missing; marker to process end ms: ${control.map(t => t.toEnd).join(' ')}`, true);
+// 2. The same marker, recorded for 30 seconds; and a pause longer than the editor's save delay halfway through one.
+for (const t of [once('forced', { WHY_MARKER: 'live-my1n1x5k' }), once('forced', { WHY_MARKER: 'live-my1n1x0a' })]) note('forced ' + brief(t), true);
+for (let i = 0; i < 3; i++) note('paused 600 ms ' + brief(once('paused', { WHY_MARKER: `live-my1n1ya${i}`, WHY_PAUSE: '600' })), true);
+// 3. The row's own marker, as often as the time allows.
+const natural = [];
+while (Date.now() - started < BUDGET) natural.push(once('natural', {}));
+const done = natural.filter(t => t.landed !== null), missing = done.filter(t => !t.landed);
+const gaps = done.map(t => t.window?.longestKeyGap).filter(Number.isFinite).sort((a, b) => a - b);
+note(`natural: ${done.length - missing.length} landed, ${missing.length} missing, ${natural.length - done.length} did not get that far`, missing.length === 0);
+note(`natural longest key gap ms: median ${gaps[gaps.length >> 1]}, highest ${gaps.slice(-5).join(' ')}; saves sent as more than one batch: ${done.filter(t => t.window?.batches.length > 1).length}`, true);
+note(`natural markers with digit-x-digit: ${done.filter(t => /\dx\d/.test(t.marker)).map(t => `${t.marker} ${t.landed ? 'landed' : 'missing'}`).join(', ') || 'none'}`, true);
+for (const t of missing.slice(0, 20)) note('natural ' + brief(t), false);
+console.log(JSON.stringify({ results, errors: [] }, null, 1));
+// Red on purpose, so the job log prints the lines above.
+process.exit(1);

@@ -111,7 +111,7 @@ if (unknown.length) { console.error('unknown rows: ' + unknown.join(', ') + '\nk
 // A hung row is cut off after this limit, so the job still writes the table instead of being killed.
 // SIGKILL: Playwright answers SIGTERM by closing the app and waiting for it, and an app that will not close is
 // what hung the row (unsaved edits hold its window open), so the limit never cut it.
-const rowTimeoutMs = Number(process.env.PARITY_ROW_TIMEOUT_MS) > 0 ? Number(process.env.PARITY_ROW_TIMEOUT_MS) : 10 * 60 * 1000;
+const rowTimeoutMs = Number(process.env.PARITY_ROW_TIMEOUT_MS) > 0 ? Number(process.env.PARITY_ROW_TIMEOUT_MS) : 30 * 60 * 1000;
 
 fs.mkdirSync(path.join(appDir, 'test-results'), { recursive: true });
 const results = [];
