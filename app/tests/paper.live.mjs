@@ -37,7 +37,8 @@ try {
   await page.screenshot({ path: 'test-results/11-paper-canvas.png' });
 
   // Type into the second block and wait for the acknowledged save.
-  const marker = 'live-' + Date.now().toString(36);
+  // Digits only: in base 36 about one marker in a hundred holds digit-x-digit, and the editor's typography turns 1x5 into 1×5.
+  const marker = 'live-' + Date.now();
   const para = page.locator('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror > p').first();
   await para.click();
   await page.keyboard.press('End');
