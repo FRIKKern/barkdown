@@ -54,6 +54,7 @@
         "run",
         "state",
         "tagSource",
+        "toggleSourceMode",
         "wikilinkSource"
       ],
       "tag": [
@@ -142,14 +143,35 @@
         "target"
       ],
       "why": "Barkdown's application target objects describe tab navigation and are unrelated to the canvas DOM target attribute."
+    },
+    {
+      "names": [
+        "block"
+      ],
+      "why": "In Barkdown block is the field of a save operation (op.block) or a spread copy of a block. The Paper tab mounts bp-paper-canvas and never reads the block property of bp-paper-editor."
     }
   ],
   "internals": [
     {
       "names": [
-        "_mode"
+        "_exitSourceMode",
+        "_sourceEl",
+        "_sourceOriginalMd"
       ],
-      "why": "Barkdown reads the canvas mode during send settlement to avoid flushing unsaved Markdown source and exiting source mode."
+      "why": "Leaving Markdown source has no public event, and the editor can leave out what it cannot read. Barkdown wraps the exit to keep the source as it was written, reads the text area without parsing it because recoverySnapshot parses first, and closes source as unwritten before it shows the library's text. It also reads _mode, so that a send does not leave source mode, and sets it when the exit fails; this check takes _mode for Barkdown's own because of that assignment, so it cannot be listed here."
+    },
+    {
+      "names": [
+        "bp-canvas-source"
+      ],
+      "why": "Kept Markdown source is put back in the source text area exactly as it was written. The public toggleSourceMode opens it, but no public member sets its text."
+    },
+    {
+      "names": [
+        "_blocks",
+        "_debounceBaselineBlocks"
+      ],
+      "why": "To put back a paragraph someone else deleted, Barkdown takes it out of what the editor counts as saved, so that the editor sends it as a new block. The public blocks setter also replaces the text on the screen, which holds the unsaved words, and no public member changes only the saved blocks."
     },
     {
       "names": [

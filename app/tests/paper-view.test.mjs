@@ -319,17 +319,19 @@ for (const [reason, answer] of Object.entries({
   'no count': { op_count: undefined }, 'too few ops': { op_count: 1 }, 'no ops at a new revision': { op_count: 0 }, 'unchanged': { unchanged: true },
 })) test('an assistant edit is not saved when Barkpark answers with ' + reason, async t => {
   const f = fixture(t);
-  f.state.blocks = [{ id: 'word', type: 'paragraph', content: [] }, { id: 'table', type: 'table', rows: [['A', 'B']] }];
+  const blocks = [{ id: 'word', type: 'paragraph', content: [] }, { id: 'table', type: 'table', rows: [['A', 'B']] }];
+  // The note holds the first edit once it is sent.
+  Object.defineProperty(f.state, 'blocks', { get: () => [...blocks, ...(f.posts[0]?.body.ops ?? []).map(op => op.block)] });
   const edits = createAgentEdits({ store: createStore(tempFolder('bd-count-edit-')), documents: {} });
-  const append = async () => edits.apply({ id: 'bp:note', mode: 'append', markdown: 'One\n\nTwo', baseRev: f.state.rev }, f.config);
+  const view = async () => (await barkpark.getPaper(f.config, 'note')).view;
+  const append = async () => edits.apply({ id: 'bp:note', mode: 'append', markdown: 'One\n\nTwo', baseRev: f.state.rev, view: await view() }, f.config);
   const saved = await append();
-  f.state.blocks = [...f.state.blocks, ...f.posts[0].body.ops.map(op => op.block)];
 
   f.state.answer = answer;
   await assert.rejects(edits.undo('bp:note', saved.id, f.config), /not acknowledged|did not confirm/);
   await assert.rejects(append(), /did not confirm/);
   // One op here, so "too few" would be a correct count.
-  if (answer.op_count !== 1) await assert.rejects(edits.applyTable({ id: 'bp:note', blockId: 'table', baseRev: f.state.rev, cells: [{ row: 0, column: 0, text: 'C' }] }, f.config), /did not confirm/);
+  if (answer.op_count !== 1) await assert.rejects(edits.applyTable({ id: 'bp:note', blockId: 'table', baseRev: f.state.rev, view: await view(), cells: [{ row: 0, column: 0, text: 'C' }] }, f.config), /did not confirm/);
   const latest = edits.latest('bp:note', f.config);
   assert.equal(latest.id, saved.id, 'no receipt claims the unconfirmed edits');
   assert.equal(latest.undone, undefined);
@@ -373,7 +375,7 @@ test('a count of 0 is saved only for ops that may change nothing, at the known r
   for (const batch of [[], [cells], [structure], [empty], [cells, structure, empty]]) {
     assert.equal((await answer(batch, 0, 2)).rev, 2);
     await assert.rejects(answer(batch, 0, 3), notConfirmed, 'a new revision');
-    await assert.rejects(answer(batch, 0, 2, null), notConfirmed, 'an unknown revision');
+    await assert.rejects(answer(batch, 0, 2, null), { code: 'paper_rev_unreadable', status: 409 }, 'an unknown revision: nothing is sent');
   }
   for (const batch of [ops, [...ops, ...ops], [words], [cells, words]]) await assert.rejects(answer(batch, 0, 2), notConfirmed);
   assert.equal((await answer([...ops, ...ops], 2, 3)).rev, 3);
@@ -755,7 +757,7 @@ test('sync gets its own scoped view before editing and refreshes a proof-free re
   });
   const { current, view } = await writer.readForEdit('note');
   await writer.edit(current, { blocks: [] }, null, { view });
-  assert.deepEqual(calls, ['blocks', 'source', 'doc', { ifRev: 2, bpmlView: b, ops, dataset: 'test' }, 'blocks', 'source']);
+  assert.deepEqual(calls, ['blocks', 'source', 'doc', { ifRev: 2, bpmlView: b, ops, dataset: 'test' }, 'blocks', 'source', 'doc']);
 });
 
 for (const queued of [false, true]) test('scoped comparison timeout stops ' + (queued ? 'a queued edit' : 'the first edit'), async t => {
@@ -866,4 +868,14 @@ for (const [mismatch, revision, text] of [
   assert.equal(saved.view.bpmlView, null, 'an unverified receipt cannot reintroduce the other project’s view');
   await f.save(paper.binding, 3);
   assert.deepEqual(f.posts.map(p => p.body), [{ ifRev: 2, ops }, { ifRev: 3, ops }]);
+});
+
+test('a read through the CLI says so, and a direct one does not: an old CLI and an old Barkpark give the same read', async t => {
+  assert.equal((await cliFixture(t).read()).view.cli, true); assert.equal('cli' in (await fixture(t).read()).view, false);
+});
+
+test('a block that is there already is a refusal, also without a status: accepting a proposal explains it by this code (main.js)', async () => {
+  const { send } = createRequire(import.meta.url)('../main/paper-view'), add = [{ op: 'append-block', block: { id: 'one', type: 'paragraph', content: [] } }];
+  for (const status of [undefined, 422]) await assert.rejects(send('note', add, 2, null, async () => { throw Object.assign(new Error('duplicate'), { code: 'duplicate_id', status }); }), { code: 'duplicate_id' });
+  await assert.rejects(send('note', add, 2, null, async () => { throw Object.assign(new Error('gone'), { code: 'request_failed' }); }), { code: 'paper_save_unconfirmed' });
 });

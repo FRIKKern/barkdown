@@ -174,11 +174,11 @@ function createSyncService({
     },
     stop() { runner?.stop(); },
     busy: () => Boolean(runner?.busy()),
-    // A person pressing "Sync now".
+    // A person pressing "Sync now": a note that waits for a tag is tried at once too.
     async runNow() {
       if (!saved()) return service.status();
       theRunner().start();
-      await theRunner().run().catch(() => null);
+      await theRunner().run({ retryHeld: true }).catch(() => null);
       return service.status();
     },
     // Electron's `online` and `resume` hints.

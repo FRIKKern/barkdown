@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-12-23T11-53-12-347Z/manifest.json",
-  "report": "docs/visual/runs/2026-12-23T11-53-12-347Z/comparison.json",
-  "manifestHash": "0dd3db6a893f31b71f2061e2c9d15f80d9eaec3cf5e370a37890f77f71300922",
-  "reportHash": "d5c8d7d21a8a3a39fbb05a239ec806215661ca27cf1d6806f4c7d40af2b27938",
-  "reviewer": "Claude Opus 5.6 (Barkdown builder)",
-  "note": "Assistant edits, export and import keep the words of a note. All 47 frames looked at; 43 match the approved baseline within tolerance, and the other four differ only in a chat's age: 1 min ago instead of just now. The new export message is not in these frames; it is covered by note-export.test.mjs, and the edits by agent-edit-blocks and agent-edit-tools.",
-  "reviewedAt": "2026-12-23T12:09:01.531Z",
-  "reviewPath": "docs/visual/reviews/approval-eacb310e31ed90e2c67e23fa16cca4490a0ae75b19f6783ed825eafa7ce87ae4.json",
-  "reviewHash": "eacb310e31ed90e2c67e23fa16cca4490a0ae75b19f6783ed825eafa7ce87ae4"
+  "manifest": "docs/visual/runs/2026-12-25T12-35-28-362Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-25T12-35-28-362Z/comparison.json",
+  "manifestHash": "6bf9dcf461f612a3f7f85698f7bc75ee881732d7937c0f0874928a670c90b8fb",
+  "reportHash": "7b3dd4a111949b4860daed898c5da3c0cc5da50ccffc59540501f3659395d1b4",
+  "reviewer": "Barkdown builder (agent)",
+  "note": "Shared notes keep every word, and Saved shows only when the note is saved. Hosted Windows run 51785591043 at 102576fa. All 47 frames looked at: 41 are byte-identical to the approved baseline, and the other six, compared side by side, have no pixel over the tolerance and no layout change. No frame shows a shared note being edited or its Saved state; the tests in this change cover those. The 'No assistant is set up yet' notice over Save is known and unchanged.",
+  "reviewedAt": "2026-12-25T12:39:36.127Z",
+  "reviewPath": "docs/visual/reviews/approval-c0a7168f1cce16c893fbfd7c749f2df12a424fe7ce30b6f37b98744cc5d214f4.json",
+  "reviewHash": "c0a7168f1cce16c893fbfd7c749f2df12a424fe7ce30b6f37b98744cc5d214f4"
 }

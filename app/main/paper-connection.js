@@ -1,6 +1,7 @@
 // In-session Paper ownership. A revision is not a connection identity.
 const crypto = require('crypto');
 const paperView = require('./paper-view');
+const { asStored } = require('../shared/live-blocks');
 const MAX_BINDINGS = 1024;
 
 function createPaperConnection({ config, cliScope, notify = () => {}, secret = crypto.randomBytes(32) }) {
@@ -54,7 +55,7 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
     } else binding = key;
     return { config: { ...c, ...(routing ? { cliRouting: [...routing] } : {}) }, binding, identity: key };
   }
-  async function read(binding, operation, required = false, { rebind = false } = {}) {
+  async function read(binding, operation, required = false, { rebind = false, shown = false } = {}) {
     const prior = views.get(binding);
     const conflict = prior?.conflict; // Ignore reads already in flight when the save failed.
     binding = connectionOf(binding);
@@ -79,9 +80,12 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
       // An idle refresh at the same rev updates the binding but leaves the
       // canvas in place. Never authorize that old canvas with newly visible
       // blocks. This comparison is local only, never the wire fingerprint.
-      const blocksKey = digest(value.blocks ?? null);
+      if (shown && value.view.mode !== 'blocks') value.view.reread = true; // paper-view.js `savedView`
+      const blocksKey = digest(asStored(value.blocks ?? null, value.asks));
       const samePaper = !rebind && prior?.view.id === value.id;
-      const review = samePaper && !conflict && prior.view.rev === value.rev &&
+      // `shown`: the window compares this read with what it holds, or puts it in front of the person, so there is
+      // nothing left to review.
+      const review = !shown && samePaper && !conflict && prior.view.rev === value.rev &&
         (prior.review || (prior.blocksKey && prior.blocksKey !== blocksKey));
       // A rendered HTML cache is never permission to append a second copy
       // of existing blocks, including the legacy body.blocks shape.
@@ -127,7 +131,7 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
         } else if (entry?.review && view.id === slug) {
           throw Object.assign(new Error('Visible blocks changed. Review the current Paper before editing again.'), { code: 'precondition_failed' });
         }
-        if (view?.mode !== 'blocks' && !paperView.match(view, slug, ifRev) && !entry?.warned) {
+        if (view?.mode !== 'blocks' && !view?.light && !paperView.match(view, slug, ifRev) && !entry?.warned) {
           const advice = c.viaCli ? ' Check that the CLI and server support Paper fingerprints.' : '';
           notify('No view fingerprint is available. The server may reject changes to existing blocks.' + advice);
           if (entry) entry.warned = true;
@@ -140,7 +144,8 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
       } catch (error) {
         if (error.code === 'precondition_failed') {
           if (entry) entry.conflict = {};
-          notify(error.message);
+          // Sent without a proof: the window finds out whether that was all, and asks if it was not.
+          if (!view?.light) notify(error.message);
         }
         throw error;
       }

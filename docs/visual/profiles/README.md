@@ -2,14 +2,15 @@
 
 Profile Settings controls with injected stable registry names. This tour makes no profile switch; real switching and Paper save protection have separate integration evidence.
 
-![Current view](../runs/2026-12-23T11-53-12-347Z/profiles-3.png)
+![Current view](../runs/2026-12-25T12-35-28-362Z/profiles-3.png)
 
-![Recorded interaction](../runs/2026-12-23T11-53-12-347Z/profiles.gif)
+![Recorded interaction](../runs/2026-12-25T12-35-28-362Z/profiles.gif)
 
-[Full comparison](../runs/2026-12-23T11-53-12-347Z/README.md) · [Capture manifest](../runs/2026-12-23T11-53-12-347Z/manifest.json)
+[Full comparison](../runs/2026-12-25T12-35-28-362Z/README.md) · [Capture manifest](../runs/2026-12-25T12-35-28-362Z/manifest.json)
 
 ## Changelog
 
+- 2026-12-25T12:39:36.127Z: Shared notes keep every word, and Saved shows only when the note is saved. Hosted Windows run 51785591043 at 102576fa. All 47 frames looked at: 41 are byte-identical to the approved baseline, and the other six, compared side by side, have no pixel over the tolerance and no layout change. No frame shows a shared note being edited or its Saved state; the tests in this change cover those. The 'No assistant is set up yet' notice over Save is known and unchanged. Source 102576fa6; [review](../reviews/approval-c0a7168f1cce16c893fbfd7c749f2df12a424fe7ce30b6f37b98744cc5d214f4.json) - [comparison](../runs/2026-12-25T12-35-28-362Z/comparison.json).
 - 2026-12-23T12:09:01.531Z: Assistant edits, export and import keep the words of a note. All 47 frames looked at; 43 match the approved baseline within tolerance, and the other four differ only in a chat's age: 1 min ago instead of just now. The new export message is not in these frames; it is covered by note-export.test.mjs, and the edits by agent-edit-blocks and agent-edit-tools. Source b544cd4ac; [review](../reviews/approval-eacb310e31ed90e2c67e23fa16cca4490a0ae75b19f6783ed825eafa7ce87ae4.json) - [comparison](../runs/2026-12-23T11-53-12-347Z/comparison.json).
 - 2026-12-23T11:01:17.526Z: Merged main into the sync branch. 43 of 47 frames match the approved baseline within tolerance; the other four, looked at before and after, differ only in a chat's age: just now instead of 1 min ago. Sync behaviour is covered by the 12 sync test files, 217 passed. Source 1dedc9ca3; [review](../reviews/approval-258b656dffb8b143a2dbf7a3660b7717a2c8caecd6e8eee8dc6159370df6ab71.json) - [comparison](../runs/2026-12-23T10-28-45-250Z/comparison.json).
 - 2026-12-23T09:48:13.399Z: Asking about unsaved project files at quit, window close and Reload. All 47 frames were looked through as contact sheets. One needed review: goals/worker-chat, where the sidebar says 1 min ago instead of just now, compared before and after enlarged. Three profiles frames differ by about ten pixels. The questions are the system's own dialogs and are not in this tour. Behavior: 191 local tests in the affected files. Source 508ffcbc9; [review](../reviews/approval-59765cc018fa0c6f2340c39fb508f8193b647e5e1eb840493893872273065ed8.json) - [comparison](../runs/2026-12-23T09-40-54-144Z/comparison.json).

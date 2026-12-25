@@ -18,10 +18,10 @@ The last one is an exported adapter with no desktop caller found, covered on ref
 Excluding it, coverage of called routes goes from 29 to 32. The existing tests include
 `api-paper`, `paper-catalog`, `draft-notes`, `paper-deletions`, `sync-{pull,push,paper,media}`,
 `media-upload`, `migration-{staging,media}`, `upstream-admission` and `canvas-bundle`.
-The suite now replays 34 routes in memory, including the scoped BPML source. It does not
+The suite now replays 33 routes in memory, including the scoped BPML source. It does not
 establish what a running server returns.
 
-## Flat data and Bulldocs routes (12)
+## Flat data and Bulldocs routes (11)
 
 `barkpark.js` accepts a bare value or `result` for reads. Its list helper accepts an
 array or `documents`, `revisions`, `results`, `items` or `data`. Unrecognized envelopes
@@ -37,9 +37,8 @@ can silently become empty lists. Catalog, draft and migration paths have stricte
 | GET `/v1/data/history/D/paper/:id` | `barkpark` reads revision, date, actor and summary. `paper-deletions` needs a matching draft delete in `revisions`. |
 | GET `/v1/data/revision/D/:revision` | `paper-deletions` checks `revision` against the retained identity, title, action, revision and blocks. |
 | POST `/v1/data/mutate/D` | `draft-notes` reads back the exact create. `paper-deletions` needs one matching `results[].document` or reconciles from history. `migration-switch` checks status only for tag setup. |
-| POST `B` | Legacy transport probe only. Native fixture blocks use create-only. HTML conversion requires the opened Paper's proof and uses a batch. HTML without a BPML view stays unchanged. |
-| POST `B/:slug/ops` | The batch carries `ifRev`, `ops` and the matching `bpmlView` when available. Direct and draft writes require JSON with a safe integer `rev` at least as new as `ifRev`, an `op_count` equal to the number of ops sent, and optional `unchanged`. An `op_count` of 0 is accepted only for table edits and empty patches at the same revision. `sync-paper` uses the same check. A missing receipt fingerprint triggers a fresh read. A 412 is a conflict. |
-| POST `B/:slug/create` | `sync-paper` expects successful JSON. `migration-staging` matches 201 `slug` and `rev` to readback, or reconciles 409 `paper_exists`. |
+| POST `B/:slug/ops` | The batch carries `ifRev`, `ops` and the matching `bpmlView` when available. Direct and draft writes require JSON with a safe integer `rev` at least as new as `ifRev`, an `op_count` equal to the number of ops sent, and optional `unchanged`. An `op_count` of 0 is accepted only for table edits and empty patches at the same revision. `sync-paper` uses the same check. A missing receipt fingerprint triggers a fresh read. A 412 is a conflict. HTML conversion requires the opened Paper's proof and uses a batch. HTML without a BPML view stays unchanged. |
+| POST `B/:slug/create` | `barkpark.publish` requires native blocks and passes replies through. `sync-paper` expects successful JSON and compares its `rev` with the paper it reads back. `migration-staging` matches 201 `slug` and `rev` to readback, or reconciles 409 `paper_exists`. |
 | POST `B/:slug/proposals` | `barkpark.propose` passes replies through. The test checks propagation of 404 and the error code without assuming a success schema. |
 
 ## Workspace data routes (7)
@@ -52,7 +51,7 @@ can silently become empty lists. Catalog, draft and migration paths have stricte
 | GET `W/v1/data/doc/D/:type/:id` | `sync-pull` accepts bare or result with matching _id and _type. A 404 or different identity yields null. `barkpark.getPaper` verifies the scoped row against the flat read before attaching a fingerprint. |
 | GET `W/v1/data/history/D/:type/:id` | `sync-push` requires revisions with id, action, content, optional rev, boolean has_more and an advancing next_since_rev when paged. |
 | POST `W/v1/data/mutate/D` | `sync-paper` and `sync-pull` register tags by creating a draft and publishing. They expect successful JSON. |
-| POST `W/v2021-06-07/data/mutate/D` | `sync-push` requests documents and looks for the matching `results[].document._rev`. `sync-pull` and `sync-paper` use the exact-ID route without returned documents. |
+| POST `W/v2021-06-07/data/mutate/D` | `sync-push`, `sync-paper` and `sync-pull` request documents and look for the matching `results[].document._rev`. |
 
 ## Media (7)
 

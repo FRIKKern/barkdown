@@ -88,6 +88,7 @@ function blocksToText(blocks) {
     if (value == null) return;
     if (typeof value === 'string') { out.push(value); return; }
     if (Array.isArray(value)) { value.forEach(walk); return; }
+    if (value.type === 'code' && portabledoc.codeOf(value).length) { portabledoc.codeOf(value).forEach(({ words }) => out.push(words)); return; }
     if (typeof value === 'object') {
       if (typeof value.value === 'string') out.push(value.value);
       if (typeof value.text === 'string') out.push(value.text);
@@ -178,7 +179,10 @@ function unverifiedPaper(paper, id, error) {
   return { ...paper, view: { id, rev: paper.rev, bpmlView: null, ...paperView.failedRead(id, error.status) } };
 }
 
-async function getPaper(config, id) {
+async function getPaper(config, id, { light = false } = {}) {
+  return light ? paperView.read(id, null, () => readPaperJson(config, id), { light }) : paperView.remember(await readPaper(config, id));
+}
+async function readPaper(config, id) {
   const captured = normalise(config);
   let verifiedRow;
   if (captured.token && !paperView.scoped(captured)) {
@@ -209,12 +213,13 @@ async function getPaper(config, id) {
     // /ops is flat. Check its identity, but never display a privileged flat
     // row's blocks in place of the scoped response's redacted blocks.
     const flat = verifiedRow ?? await readPaperJson(captured, id);
-    if (flat.id === id && ((flat.rev ?? 0) !== paper.rev || flat.revision !== paper.revision)) {
+    if (flat.id === id && (flat.rev !== paper.rev || flat.revision !== paper.revision)) {
       throw Object.assign(new Error('This Paper changed while it was opening. Reopen it to see the latest revision.'), { code: 'precondition_failed' });
     }
     if (!paper.revision || flat.id !== id) {
       throw Object.assign(new Error('The selected library returned a different Paper. Reopen the Paper before editing.'), { code: 'paper_connection_changed' });
     }
+    await paperView.withAsks(paper, () => flat);
   } else if (paper.view.bpmlView) {
     let scoped;
     try { scoped = verifiedRow ?? await scopedPaper(captured, id); }
@@ -233,7 +238,7 @@ async function readPaperJson(config, id, onHeaders) {
 
 function paperFromDocument(paper) {
   const view = markdownView(paper.blocks);
-  return { ...paperToSummary(paper), raw: paper, ...view, html: paper.body_html || null, blocks: paper.blocks || null, revision: paper._rev, rev: paper.rev ?? null, description: paper.description || '' };
+  return { ...paperToSummary(paper), raw: paper, ...view, html: paper.body_html || null, blocks: paper.blocks || null, revision: paper._rev, rev: paperView.paperRev(paper.rev), description: paper.description || '' };
 }
 
 async function search(config, query, limit = 20) {
@@ -276,11 +281,8 @@ async function applyOps(config, slug, ops, ifRev, view) {
 }
 // Fixture seeding is create-only. Never upsert blocks into a taken slug.
 async function publish(config, payload) {
-  const papers = '/v1/plugins/bulldocs/papers';
-  if (Array.isArray(payload.blocks)) return request(config, 'POST', papers + '/' + encodeURIComponent(payload.slug) + '/create', payload);
-  if (payload.bpml != null || payload.body_html != null) throw new Error('Publish requires native blocks for a new Paper.');
-  // Keep the legacy slug-only transport probe free of document content.
-  return request(config, 'POST', papers, { slug: payload.slug });
+  if (!Array.isArray(payload.blocks)) throw new Error('Publish requires native blocks for a new Paper.');
+  return request(config, 'POST', `/v1/plugins/bulldocs/papers/${encodeURIComponent(payload.slug)}/create`, payload);
 }
 
 async function propose(config, slug, proposal) {
@@ -475,12 +477,15 @@ async function cliPull(id, routing) {
   }
 }
 
-async function cliGetPaper(id, routing = []) {
-  return paperView.read(id, () => cliPull(id, routing), async doc => {
-    if (doc) return paperFromDocument(doc);
+async function cliGetPaper(id, routing = [], options) {
+  const plain = async () => {
     const data = unwrap(await cli([...routing, 'doc', 'get', 'paper', id, '--perspective', 'raw']));
     return paperFromDocument(data?.document || data);
-  });
+  };
+  const paper = await paperView.withAsks(await paperView.read(id, () => cliPull(id, routing), doc => (doc ? paperFromDocument(doc) : plain()), options), plain);
+  // Without a proof of the blocks it may be the CLI that is old, and not the Barkpark: the window says so with care.
+  if (paper.view) paper.view.cli = true;
+  return paper;
 }
 
 // Writes through the CLI. The fenced ops verb rejects a stale rev with precondition_failed.

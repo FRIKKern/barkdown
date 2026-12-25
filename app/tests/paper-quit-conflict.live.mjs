@@ -1,9 +1,9 @@
 // A save refused by a conflict at quit (A3). Real Electron + owned local Paper runtime. Another writer moves the note
 // while the person types; they quit at once, so the save is refused (412) and the words are kept as a retained draft.
 // After the restart the other writer moves the note once more. Opening the note names the words ("Words were not
-// saved"), and its one action puts them back. Then: a marker for a failure that was not a conflict, at an older
-// revision, is not shown, so old words do not come back over newer ones (that marker is written through the app's
-// own IPC; the rule itself is in tests/paper-unsaved.test.mjs). Putting words back over a note that moved on keeps
+// saved"), and its one action puts them back. Then: a marker whose words are in the note after all is not shown, and
+// goes (that marker is written through the app's own IPC; the comparison itself is in
+// tests/paper-kept-words.test.mjs). Putting words back over a note that moved on keeps
 // the newer text in Retained drafts first, and the notice says so before the press; a note that has not moved
 // reads as before (that marker is also written through the app's IPC).
 // Run: heavy env TMPDIR=/private/tmp/ BARKDOWN_TEST_BP_SOURCE=<packaged runtime> node tests/paper-quit-conflict.live.mjs
@@ -84,7 +84,7 @@ try {
   step(`reopened at rev ${movedOn}, past the refusal at ${refused}: the note says "Words were not saved"`);
 
   // 3. Its action puts the words back: one revision-checked write; the text it replaced is in the history.
-  const marker = await page.evaluate(({ n, rev }) => window.barkdown.paperDrafts.unsaved({ id: n.id, paperOwner: n.paperOwner, rev }), { n: note, rev: movedOn });
+  const [marker] = await page.evaluate(({ n, rev }) => window.barkdown.paperDrafts.unsaved({ id: n.id, paperOwner: n.paperOwner, rev }), { n: note, rev: movedOn });
   // The tab came back at launch, before the second writer: the press finds a newer note than shown, writes nothing,
   // and reloads it with the notice drawn again. Pressed again on what is now shown, it keeps and writes.
   await told.locator('[data-act="restore"]').click(); await told.locator('[data-act="restore"]').click();
@@ -102,23 +102,22 @@ try {
   const kept = await page.evaluate(async n => { const all = (await window.barkdown.paperDrafts.list()).filter(d => d.documentId === n.id); return Promise.all(all.map(d => window.barkdown.paperDrafts.read(d.key))); }, note);
   assert.ok(kept.some(r => r.content.draft.baseRevision === movedOn && JSON.stringify(r.content.draft.snapshot).includes('Other writer, after the restart.')), 'Retained drafts holds the newer text, other writer\'s line included');
   assert.equal(await told.count(), 0, 'the notice is gone');
-  assert.equal(await page.evaluate(({ n, rev }) => window.barkdown.paperDrafts.unsaved({ id: n.id, paperOwner: n.paperOwner, rev }), { n: note, rev: back.rev }), null, 'the marker is cleared');
+  assert.equal(await page.evaluate(({ n, rev }) => window.barkdown.paperDrafts.unsaved({ id: n.id, paperOwner: n.paperOwner, rev }), { n: note, rev: back.rev }).then(left => left.length), 0, 'the marker is cleared');
   await saved();
   await shot('02-words-put-back');
   step(`"Put the words back" wrote rev ${back.rev}; the words are on the note once, the marker is cleared, and the newer text (rev ${movedOn}) is in Retained drafts`);
 
-  // 4. A marker for a failure that was not a conflict, at an older revision, is not shown: its words may be on a newer
-  //    revision already, and putting them back would bring old words over new ones.
-  await page.evaluate(({ n, key, rev }) => window.barkdown.paperDrafts.markUnsaved({ id: n.id, paperOwner: n.paperOwner, key, rev }), { n: note, key: marker.key, rev: base });
+  // 4. A marker whose words are in the note after all, as when a save landed and its answer was lost, is not shown.
+  await page.evaluate(({ n, key, blocks, title }) => window.barkdown.paperDrafts.markUnsaved({ id: n.id, paperOwner: n.paperOwner, key, blocks, title }), { n: note, key: marker.key, blocks: marker.blocks, title: marker.title });
   await page.evaluate(() => { const b = window.__barkdown, c = b.state.chats[b.state.current]; return b.controllers.get(c.active).navigate(); });
   await pane().locator('.ProseMirror', { hasText: WORDS }).waitFor(); await saved();
   await page.waitForTimeout(1500);
-  assert.equal(await pane().locator('[data-unsaved-words]').count(), 0, 'an older marker that was not a conflict is not shown');
-  step('a marker at an older revision without a conflict is not shown, so no old words come back');
+  assert.equal(await pane().locator('[data-unsaved-words]').count(), 0, 'words that are in the note are not named');
+  step('a marker whose words are in the note is not shown');
 
   // 5. Words kept on a note that has not moved since: the notice reads as before, with no sentence about newer text.
-  const here = await read();
-  await page.evaluate(({ n, key, rev }) => window.barkdown.paperDrafts.markUnsaved({ id: n.id, paperOwner: n.paperOwner, key, rev }), { n: note, key: marker.key, rev: here.rev });
+  const here = await read(), older = kept.find(r => r.content.draft.baseRevision === movedOn).key;
+  await page.evaluate(({ n, key, blocks, title }) => window.barkdown.paperDrafts.markUnsaved({ id: n.id, paperOwner: n.paperOwner, key, blocks, title }), { n: note, key: older, blocks: here.blocks, title: here.title });
   await page.evaluate(() => { const b = window.__barkdown, c = b.state.chats[b.state.current]; return b.controllers.get(c.active).navigate(); });
   const still = pane().locator('[data-unsaved-words]');
   await still.waitFor({ timeout: 60000 });

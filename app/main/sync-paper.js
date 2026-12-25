@@ -14,9 +14,12 @@
 // - A tag is registered with exactly `[create, publish]`. Since barkpark#37156 a
 //   publish needs a signed review by a person (428 `publish_approval_required`),
 //   except in that batch for an id with no published version. A tag that is
-//   already published is never published again. One that waits as an unpublished
-//   draft is a person's to review: servers with that rule refuse it, and the
-//   refusal names the tag (`tags`), so sync holds what uses it and goes on.
+//   already published is read, not registered. One that waits as an unpublished
+//   draft is a person's to finish: `create` answers 409 while a draft holds the id,
+//   in the same transaction as the write, and sync stops there. The refusal names
+//   the tag (`tags`, code `tag_draft`), so sync holds what uses it and goes on.
+//   The batch lands whole or not at all, so sync leaves no draft of its own to
+//   come back to: after a lost reply the tag is either published or not there.
 // - Only authored fields are sent (`internals.authored`); the server derives
 //   `body`, `body_html*`, `preview`, `main_tag` and the integer `rev` itself.
 // - Block ops reach only blocks and a title derived from them. Other fields
@@ -30,7 +33,7 @@
 //   the workspace and project, and the body names the dataset.
 const { internals } = require('./sync-pull');
 const paperView = require('./paper-view');
-const { requestJson, fail, isObject, contentOf, authored, isRefusedWrite, EXACT_API } = internals;
+const { requestJson, fail, isObject, contentOf, authored, isRefusedWrite, ownRev, TAG_DRAFT, waitsForPerson, EXACT_API, UNAVAILABLE } = internals;
 
 const PAPER = 'paper';
 const TAG = 'tag';
@@ -112,14 +115,22 @@ function viewConflict() {
 // Paper writes against one server. `getDocument` is the target's own exact-id read.
 function paperWriter({ fetchImpl, scope, token, getDocument, before = async () => {} }) {
   const call = async (method, route, body, headers, options) => { await before(); return requestJson(fetchImpl, scope, token, method, route, body, headers, options); };
-  const readView = id => paperView.pull((_, method, route, body, options) =>
-    call(method, route, body, {}, options), { ...scope, token }, id);
+  // No answer when a note is opened (`unanswered`) says nothing about its text: that note waits for the next run.
+  const readView = async id => {
+    let away = null;
+    const view = await paperView.pull(async (_, method, route, body, options) => {
+      try { return await call(method, route, body, {}, options); } catch (error) { if (error.code === 'sync_transport' || UNAVAILABLE.has(error.status)) away = error; throw error; }
+    }, { ...scope, token }, id);
+    if (away) throw Object.assign(away, { unanswered: true });
+    return view;
+  };
   const ws = `/w/${enc(scope.workspace)}/p/${enc(scope.project)}`;
 
   // A tag is registered when a published `tag` document of that id exists. A
   // missing one is registered from `tagSource(id)`, the other side's own tag
   // document, when it has one; else by its name. A refused tag does not keep the
-  // others from being registered; the error then names those that wait for a review.
+  // others from being registered; the error then names those that wait for a person,
+  // of one kind at a time (a review, or a draft), so the advice fits every tag it names.
   async function registerTags(tags, tagSource = null) {
     if (!Array.isArray(tags)) return;
     const refused = [];
@@ -127,17 +138,27 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       const tag = isObject(entry) && typeof entry.tag === 'string' ? entry.tag : null;
       if (!tag || await getDocument(TAG, tag)) continue;
       const source = tagSource ? await tagSource(tag) : null;
+      // Read again right before the write, after the other side answered, to use the newest version.
+      if (tagSource && await getDocument(TAG, tag)) continue;
       try { await registerTag(isObject(source) && source._id === tag && source._type === TAG ? source : { _id: tag, _type: TAG, title: tag }); }
       catch (error) { if (!isRefusedWrite(error)) throw error; refused.push(error); }
     }
-    const review = refused.filter(error => error.status === 428);
-    if (review.length) throw Object.assign(review[0], { tags: review.flatMap(error => error.tags) });
-    if (refused.length) throw refused[0];
+    const waiting = refused.filter(waitsForPerson);
+    if (waiting.length) throw Object.assign(waiting[0], { tags: waiting.filter(error => error.serverCode === waiting[0].serverCode).flatMap(error => error.tags) });
+    if (refused.length) throw Object.assign(refused[0], { tags: refused.flatMap(error => error.tags) });
   }
   const registerTag = doc => publishTag({
     published: () => getDocument(TAG, doc._id),
     mutate: mutations => call('POST', `${ws}/v1/data/mutate/${enc(scope.dataset)}`, { mutations }),
   }, doc);
+
+  // The _rev of what this write saved. Someone can write between the write and this read: their revision is not ours,
+  // so the answer is then a mark no document has, and the next run sees their words as new. Not every write moves the
+  // number, so the text and the other fields are compared as well (sync-pull.js `ownRev`).
+  const written = async (id, rev, content) => {
+    const row = await getDocument(PAPER, id);
+    return row && Number.isInteger(row.rev) && row.rev > Number(rev) ? `past:${rev}` : row?._rev ? ownRev(row, content, PAPER) : null;
+  };
 
   return {
     // A separate read on each target. Never put a view in synced content,
@@ -147,12 +168,15 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       const { document: _shown, ...view } = await readView(id) ?? {};
       return { current: await getDocument(PAPER, id), view: view.id ? view : null };
     },
-    // A new paper: 409 when the slug is taken.
+    // A new paper: 409 when the slug is taken. Answers the _rev it made.
     async create(id, content, { tagSource } = {}) {
       const body = authored(contentOf(content), PAPER);
       await registerTags(body.tags, tagSource);
-      await call('POST', `${BULLDOCS}/${enc(id)}/create`, { ...body, dataset: scope.dataset });
+      const made = await call('POST', `${BULLDOCS}/${enc(id)}/create`, { ...body, dataset: scope.dataset });
+      return written(id, made.rev ?? Infinity, body);
     },
+    // Answers `rev`: the _rev it saved. A 412 with `moved`: someone wrote here since `current`, so nothing but
+    // words of ours can have landed, and the caller merges. `paperViewConflict`: the same revision, shown otherwise.
     async edit(current, content, idempotencyKey, { tagSource, view } = {}) {
       const from = authored(contentOf(current), PAPER), to = authored(contentOf(content), PAPER);
       const id = current._id, fields = fieldChanges(from, to);
@@ -160,22 +184,27 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       if (blocksChanged && !Array.isArray(to.blocks)) unwritable('paper_blocks_missing', 'A paper cannot lose its blocks');
       const ops = blocksChanged ? blockOps(from.blocks, to.blocks) : [];
       if (ops === null) unwritable('paper_blocks_without_ids', 'A paper block has no unique id');
-      if (!ops.length && !fields.length) return { changed: false };
+      if (!ops.length && !fields.length) return { changed: false, rev: current._rev };
       if (fields.length && (typeof current._rev !== 'string' || !current._rev)) unwritable('paper_rev_unreadable', 'The paper has no revision to fence on');
       const headers = idempotencyKey ? { 'idempotency-key': idempotencyKey } : {};
-      let row = current;
+      const rev = paperView.paperRev(current.rev);
+      if (ops.length && rev === null) unwritable('paper_rev_unreadable', 'The paper has no revision to fence on');
+      let row = current, landed = null;
       try {
         // Before the blocks: an edit whose tags must wait is kept whole, so the next one has the same base.
         if (fields.length) await registerTags(to.tags, tagSource);
         if (ops.length) {
-          if (view?.mode === 'blocks' && !paperView.match(view, id, current.rev)) viewConflict();
-          const body = { ...paperView.batch(id, ops, current.rev, view), dataset: scope.dataset };
+          if (view?.mode === 'blocks' && !paperView.match(view, id, rev)) viewConflict();
+          const body = { ...paperView.batch(id, ops, rev, view), dataset: scope.dataset };
           // Even an append can succeed without proof on the server.
           if (!body.bpmlView) viewConflict();
           const result = await call('POST', `${BULLDOCS}/${enc(id)}/ops`, body, headers, { requireJson: true });
-          const receipt = paperView.receipt(id, ops, current.rev, result);
-          const saved = await paperView.savedView(id, receipt, () => readView(id));
-          if (!fields.length) return { changed: true };
+          const receipt = paperView.receipt(id, ops, rev, result);
+          landed = receipt.rev;
+          let away = null;
+          const saved = await paperView.savedView(id, receipt, async () => { try { return await readView(id); } catch (error) { away = error; throw error; } });
+          if (!fields.length) return { changed: true, rev: await written(id, receipt.rev, to) };
+          if (away) throw away;
 
           // The receipt has an integer rev, not the opaque patch fence. A
           // concurrent edit between requests must never supply that fence.
@@ -188,12 +217,15 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
         for (const field of fields) (to[field] === undefined ? unset.push(field) : (set[field] = to[field]));
         const patch = { id, ifRevisionID: row._rev, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) };
         const patchHeaders = ops.length && idempotencyKey ? { 'idempotency-key': idempotencyKey + '-fields' } : headers;
-        await call('POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=false`, { mutations: [{ patch }] }, patchHeaders);
-        return { changed: true, fields };
+        const saved = await call('POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=true`, { mutations: [{ patch }] }, patchHeaders);
+        // Someone can have written in another field between the blocks and this patch: the note it saved holds that too.
+        const mine = Array.isArray(saved?.results) ? saved.results.find(r => r?.id === id)?.document : null;
+        return { changed: true, fields, rev: typeof mine?._rev === 'string' && mine._rev ? ownRev(mine, to, PAPER) : await written(id, Infinity, to) };
       } catch (error) {
-        if (ops.length && (error.status === 412 || error.serverCode === 'bpml_unshown')) {
-          error.paperViewConflict = true;
-          await readView(id);
+        if (error.status === 412 || (ops.length && error.serverCode === 'bpml_unshown')) {
+          const now = error.status === 412 ? await getDocument(PAPER, id) : null;
+          if (now && (landed === null ? now._rev !== current._rev : now.rev !== landed || now._rev !== row?._rev)) error.moved = true;
+          else if (ops.length) { error.paperViewConflict = true; await readView(id).catch(() => {}); }
         }
         throw error;
       }
@@ -209,22 +241,16 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
 // false when someone else had. `published` reads the published tag, or null.
 async function publishTag({ published, mutate }, doc) {
   const { _rev, _id, _type, ...content } = doc;
-  const publish = { publish: { id: _id, type: _type } };
   try {
-    await mutate([{ create: { ...authored(contentOf(content), TAG), _id, _type } }, publish]);
+    await mutate([{ create: { ...authored(contentOf(content), TAG), _id, _type } }, { publish: { id: _id, type: _type } }]);
     return true;
   } catch (error) {
     if (!isRefusedWrite(error)) throw error;
     // Registered between the caller's read and this write.
     if (await published()) return false;
-    error.tags = [_id];
-    if (error.status !== 409 || error.serverCode !== 'conflict') throw error;
-    // The id holds an unpublished draft. Its words are not replaced: servers without
-    // the review rule publish it as it stands; the others answer 428 and keep it.
-    try { await mutate([publish]); return false; } catch (draftError) {
-      if (await published()) return false;
-      throw isRefusedWrite(draftError) ? Object.assign(draftError, { tags: [_id] }) : draftError.status === 404 ? error : draftError;
-    }
+    // The id holds an unpublished draft: it stays as it is, on every server.
+    if (error.status === 409 && error.serverCode === 'conflict') error.serverCode = TAG_DRAFT;
+    throw Object.assign(error, { tags: [_id] });
   }
 }
 

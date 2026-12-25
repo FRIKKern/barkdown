@@ -378,12 +378,30 @@ test('the words for each state', () => {
   // A tag Barkpark won't publish without a review is named, with the notes that wait for it.
   const review = (unpublished, runner = { state: 'synced' }) => describeSync(connected(runner, { unpublished }), { time });
   const trip = { type: 'paper', docId: 'trip', title: 'Road trip', tags: ['travel'] }, travel = { type: 'tag', docId: 'travel', title: 'Travel', tags: ['travel'] };
-  assert.equal(review([trip, travel]).text, 'Up to date with the cloud library, except the tag “travel”, which Barkpark won’t publish without a review. The note “Road trip” waits for it; nothing was lost. Review and publish the tag in Barkpark, and sync tries again within an hour.');
+  assert.equal(review([trip, travel]).text, 'Up to date with the cloud library, except the tag “travel”, which Barkpark won’t publish without a review. The note “Road trip” waits for it; its latest changes are only on this computer until then. Review and publish the tag in Barkpark, and sync tries again within an hour.');
   assert.equal(review([trip]).kind, 'error');
   assert.equal(review([travel]).text, 'Up to date with the cloud library, except the tag “travel”, which Barkpark won’t publish without a review. Review and publish the tag in Barkpark, and sync tries again within an hour.');
-  assert.match(review([trip, { ...trip, docId: 'beds', title: null, tags: ['garden'] }]).text, /the tags “travel” and “garden”, .* The notes “Road trip” and a note without a title wait for them;/);
+  assert.match(review([trip, { ...trip, docId: 'beds', title: null, tags: ['garden'] }]).text, /the tags “travel” and “garden”, .* The notes “Road trip” and a note without a title wait for them; their latest changes are only on this computer until then\./);
   assert.match(review([trip], media([up('beach.png', 'missing', true)])).text, /the tag “travel”.* Also not synced: the note “Trip”, which waits on this computer\. Its picture “beach\.png”/);
+  // A tag with an unpublished draft: where it is, what the person can do with the note, and who else can end the wait.
+  const drafted = (d, draft = 'cloud') => ({ ...d, draft }), beds = { ...trip, docId: 'beds', title: 'Beds', tags: ['garden'] };
+  assert.equal(review([drafted(trip)]).text, 'Up to date with the cloud library, except the tag “travel”, which has an unpublished draft in the cloud library. The note “Road trip” waits for it; its latest changes are only on this computer until then. In Barkpark on this computer, use another tag on the note, or remove it if the note has others, and it goes up. Otherwise it goes up when whoever is writing the tag publishes it. If a draft is deleted, press Sync now.');
+  assert.equal(review([drafted(trip, 'local')]).text, 'Up to date with the cloud library, except the tag “travel”, which has an unpublished draft in the library on this computer. The note “Road trip” waits for it; a newer version of it is in the cloud library and has not come here yet. In the cloud library’s Barkpark, use another tag on the note, or remove it if the note has others, and it arrives here. If the draft is yours, you can publish the tag in Barkpark on this computer instead, then press Sync now.');
+  assert.match(review([drafted(trip), drafted(beds)]).text, /the tags “travel” and “garden”, which have unpublished drafts in the cloud library\. .* In Barkpark on this computer, use other tags on the notes, or remove them if they have others, and they go up\. Otherwise they go up when whoever is writing the tags publishes them\. If a draft is deleted, press Sync now\.$/);
+  assert.match(review([drafted(trip), drafted(beds, 'local')]).text, /unpublished drafts in Barkpark\. .* In Barkpark, use other tags on the notes, or remove them if they have others, and they sync\. Otherwise they sync when whoever is writing the tags publishes them\. If a draft is deleted, press Sync now\.$/, 'drafts on both sides');
+  assert.equal(review([drafted(travel)]).text, 'Up to date with the cloud library, except the tag “travel”, which has an unpublished draft in the cloud library. Sync leaves that draft as it is. Nothing was lost.');
+  assert.match(review([drafted(trip), beds]).text, /the tag “travel”, which has an unpublished draft .* Also not synced: the tag “garden”, which Barkpark won’t publish without a review\. The note “Beds” waits/);
+  const refused = (d, side = 'cloud') => ({ ...d, refused: side });
+  assert.equal(review([refused(trip)]).text, 'Up to date with the cloud library, except the tag “travel”, which the cloud library doesn’t accept. The note “Road trip” waits for it; its latest changes are only on this computer until then. In Barkpark on this computer, use another tag on the note, or remove it if the note has others, and it goes up.');
+  assert.match(review([refused(trip, 'local')]).text, /which the library on this computer doesn’t accept\. .*In the cloud library’s Barkpark, use another tag on the note, .* it arrives here\.$/);
+  assert.equal(review([refused(travel)]).text, 'Up to date with the cloud library, except the tag “travel”, which the cloud library doesn’t accept. Nothing was lost. Sync tries again within an hour.');
   assert.equal(review([]).text, 'Up to date with the cloud library.');
+  const unanswered = (notes, more = {}) => describeSync(connected({ state: 'synced' }, { unanswered: notes, ...more }), { time });
+  assert.deepEqual(unanswered([trip]), { text: 'Up to date with the cloud library, except the note “Road trip”, which couldn’t be opened just now. Its latest changes are only on this computer until then. Sync tries again by itself.', kind: '' });
+  assert.match(unanswered([{ ...trip, side: 'local' }]).text, /A newer version of it is in the cloud library and has not come here yet\. Sync tries again by itself\.$/);
+  assert.match(unanswered([trip, { ...beds, side: 'local' }]).text, /Their latest changes have not reached the other side yet\./);
+  assert.match(unanswered([trip, beds]).text, /except 2 notes, which couldn’t be opened just now\. Their latest changes are only on this computer until then\./);
+  assert.match(unanswered([beds], { unpublished: [drafted(trip)] }).text, /the tag “travel”.* Also not synced: the note “Beds”, which couldn’t be opened/);
   assert.equal(describeSync({ configured: true }).text, 'Connected. The first sync starts in a moment.');
 });
 

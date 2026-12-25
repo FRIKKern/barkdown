@@ -989,7 +989,7 @@ function wire() {
   // an open paper the sync removed shows the removed state, with its unsaved words kept as a retained draft.
   const followSync = createSyncFollower({ refreshLibrary,
     openPapers: () => [...controllers.values()].filter(c => c.type === 'doc' && c.tab.source === 'barkpark').map(c => ({
-      id: c.tab.path.at(-1), refresh: (id, options) => c.refresh?.(id, options), removed: id => c.removedBySync?.(id),
+      id: c.tab.path.at(-1), refresh: (id, options) => c.refresh?.(id, options), removed: id => c.removedBySync?.(id), status: status => c.syncStatus?.(status),
     })) });
   api.sync?.onChanged?.(status => { try { followSync(status); } catch (error) { console.warn('Sync follow:', error.message); } });
   installQuitSettlement({ api, root, state, controllers, savePositions, save, unsavedFiles: createUnsavedFiles({ buffers, write: (folder, file, text, mtime) => api.files.write(folder, file, text, mtime),

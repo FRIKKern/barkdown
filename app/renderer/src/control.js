@@ -6,6 +6,7 @@ import { blocksToMarkdown, blocksToText, markdownToBlocks } from '../../shared/p
 import { outlineRows, countWords, readingMinutes, outlineSummary } from './note-outline-model.js';
 import { isSubmitting } from './submission-state.js';
 import { libraryScope } from './library-refresh.js';
+import { sameWords } from './paper-conflict.js';
 import { showSwitchHold, holdText } from './switch-hold.js';
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -107,6 +108,17 @@ export function mountControl(ctx) {
     'browser.mode': v => typeof v === 'string', 'browser.loggedOut': v => typeof v === 'boolean', 'browser.blocking.enabled': v => typeof v === 'boolean', 'browser.blocking.allow': Array.isArray, 'browser.sites.mode': v => ['all', 'list'].includes(v), 'browser.sites.list': Array.isArray,
     'barkpark.enabled': v => typeof v === 'boolean', 'barkpark.writes': v => typeof v === 'boolean', 'barkpark.dataset': v => typeof v === 'string', 'barkpark.server': v => typeof v === 'string', 'barkpark.local.enabled': v => typeof v === 'boolean' };
 
+  // The read behind the revision a note command printed: `note edit --rev` is made on that text. When two reads at one
+  // revision showed different texts, nobody can tell which of them an edit means, so it asks for a new read.
+  const reads = new Map(), readKey = note => JSON.stringify([note.paperOwner || null, note.id]);
+  const keepRead = (note, paper) => {
+    const key = readKey(note), last = reads.get(key);
+    if (!paper?.binding || !Number.isSafeInteger(paper.rev)) reads.delete(key);
+    else reads.set(key, { rev: paper.rev, binding: paper.binding, paper, unclear: last?.rev === paper.rev && (last.unclear || !sameWords(last.paper, paper)) });
+  };
+  // An edit and Undo answer with a read that holds that change and nothing else (`read`), or null. The next `--rev` can
+  // go on from it when the text before it was read (`known`).
+  const keepEdit = (note, done, known) => { reads.delete(readKey(note)); if (known) keepRead(note, done?.read); };
   const panesOf = note => [...controllers.values()].filter(c => c.type === 'doc' && c.tab?.source === 'barkpark' && c.tab.path.at(-1) === note.id);
   const openNote = (note, context) => { const chat = (context?.chatId && state.chats[context.chatId]) || ctx.currentChat(); if (chat && chat.id !== DIRECT && state.mode === 'chat') ctx.openTarget({ kind: 'doc', id: note.id, source: 'barkpark', paperOwner: note.paperOwner }, chat, !context?.chatId, { focus: true }); else if (!context?.chatId) ctx.openDirect(note.id, 'barkpark', note.paperOwner); };
   // Goals belong to a chat in a profile; the main process checks this owner on every call.
@@ -174,7 +186,7 @@ export function mountControl(ctx) {
       return catalog.documents.map(note => ({ id: note.id, title: note.title, updated: note.updatedAt || note.updated || null }));
     },
     'note.search': async ({ query }) => (await api.barkpark.search(query)).map(hit => ({ id: hit.id || hit.slug, title: hit.title, snippet: hit.snippet || hit.excerpt || '' })),
-    'note.read': async ({ note: ref }) => { const note = await noteOf(ref); const open = [...controllers.values()].find(c => c.type === 'doc' && c.tab.source === 'barkpark' && c.tab.path.at(-1) === note.id && c.markdown); const paper = await api.barkpark.get(note.id, undefined, note.paperOwner), typing = Boolean(open?.isDirty?.()); return { id: note.id, title: paper?.title || note.title, rev: paper?.rev ?? null, ...(typing ? { unsaved: true } : {}), text: typing ? open.markdown() : paper.readingMarkdown ?? blocksToMarkdown(paper.blocks || []) }; },
+    'note.read': async ({ note: ref }) => { const note = await noteOf(ref); const open = [...controllers.values()].find(c => c.type === 'doc' && c.tab.source === 'barkpark' && c.tab.path.at(-1) === note.id && c.markdown); const paper = await api.barkpark.get(note.id, undefined, note.paperOwner), typing = Boolean(open?.isDirty?.()); keepRead(note, paper); return { id: note.id, title: paper?.title || note.title, rev: paper?.rev ?? null, ...(typing ? { unsaved: true } : {}), text: typing ? open.markdown() : paper.readingMarkdown ?? blocksToMarkdown(paper.blocks || []) }; },
     // The Outline panel's numbers: the first heading is the note's title, not a section, and not counted.
     'note.outline': async ({ note: ref }) => {
       const note = await noteOf(ref); const open = [...controllers.values()].find(c => c.type === 'doc' && c.tab.source === 'barkpark' && c.tab.path.at(-1) === note.id && c.markdown); const paper = await api.barkpark.get(note.id, undefined, note.paperOwner), typing = Boolean(open?.isDirty?.());
@@ -205,8 +217,11 @@ export function mountControl(ctx) {
       if (mode === 'replace' && rev === undefined) throw fail('usage', 'replace rewrites the whole note: give --rev with the revision note read printed, so a note changed since is not overwritten.');
       const note = await noteOf(ref), open = panesOf(note);
       if (open.some(c => c.isDirty?.())) throw fail('busy', `"${note.title}" has unsaved typing in a tab. Let it save first.`);
-      const paper = await api.barkpark.get(note.id, undefined, note.paperOwner);
-      const edit = await api.docs.applyEdit({ id: 'bp:' + note.id, mode, markdown: String(markdown), summary: summary || (mode === 'replace' ? 'Replaced the text from the command line' : 'Added text from the command line'), baseRev: rev ?? paper.rev, binding: paper.binding });
+      const read = rev === undefined ? await api.barkpark.get(note.id, undefined, note.paperOwner) : reads.get(readKey(note));
+      if (rev !== undefined && read?.unclear) { reads.delete(readKey(note)); throw fail('failed', `"${note.title}" has changed since revision ${rev} was first read. Read the note again: barkdown note read "${note.title}"`); }
+      if (rev !== undefined && read?.rev !== rev) throw fail('failed', `Revision ${rev} is not the one read last. Read the note again: barkdown note read "${note.title}"`);
+      const edit = await api.docs.applyEdit({ id: 'bp:' + note.id, mode, markdown: String(markdown), summary: summary || (mode === 'replace' ? 'Replaced the text from the command line' : 'Added text from the command line'), baseRev: read.rev, binding: read.binding });
+      keepEdit(note, edit, rev !== undefined);
       await Promise.all(open.map(c => c.refresh?.())); await ctx.refreshLibrary();
       return { id: note.id, title: note.title, rev: edit.afterRev, edit: edit.id, text: `Saved to "${note.title}" at revision ${edit.afterRev}. Undo: barkdown note undo "${note.title}"` };
     },
@@ -215,7 +230,8 @@ export function mountControl(ctx) {
       if (open.some(c => c.isDirty?.())) throw fail('busy', `"${note.title}" has unsaved typing in a tab. Let it save first.`);
       const paper = await api.barkpark.get(note.id, undefined, note.paperOwner), edit = await api.docs.agentEdit('bp:' + note.id, paper.binding);
       if (!edit || edit.undone || edit.undoUnavailable) throw fail('not_found', `"${note.title}" has no edit to undo.`);
-      const result = await api.docs.undoAgentEdit('bp:' + note.id, edit.id, paper.binding);
+      const known = reads.get(readKey(note)), result = await api.docs.undoAgentEdit('bp:' + note.id, edit.id, paper.binding);
+      keepEdit(note, result, known?.rev === edit.afterRev && !known.unclear);
       await Promise.all(open.map(c => c.refresh?.())); await ctx.refreshLibrary();
       return { id: note.id, title: note.title, rev: result?.rev ?? null, text: `Undid "${edit.summary}" in "${note.title}".` };
     },

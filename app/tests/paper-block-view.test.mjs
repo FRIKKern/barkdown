@@ -171,6 +171,7 @@ for (const race of [false, true]) test('native mixed sync ' + (race ? 'preserves
   const writer = paperWriter({ fetchImpl: fetch, scope: f.config, token: f.config.token,
     getDocument(type, id) {
       if (type !== 'paper') return f.server.get(type, id);
+      if (afterOps || !f.posts().length) return f.row();
       afterOps = f.row();
       if (race && f.posts().length) f.server.put('paper', 'note', { blocks, description: 'Another writer changed this field.' });
       return afterOps;
@@ -178,7 +179,7 @@ for (const race of [false, true]) test('native mixed sync ' + (race ? 'preserves
   });
   const { current, view } = await writer.readForEdit('note');
   const save = writer.edit(current, { blocks, description, tags }, 'mixed', { view });
-  if (race) await assert.rejects(save, { status: 412, paperViewConflict: true });
+  if (race) await assert.rejects(save, { status: 412, moved: true });
   else await save;
   assert.notEqual(afterOps._rev, current._rev);
   assert.deepEqual(f.posts(), [

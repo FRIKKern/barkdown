@@ -30,7 +30,7 @@ export function installProfilePreparation({ api, root, state, controllers, seria
       if (request.payload.writerOpen) await api.preparation.saveView(request.id, serialise());
       // Await every candidate so a sibling refusal cannot strand a later freeze.
       const outcomes = await Promise.allSettled(inventory.filter(([, c]) => c.freezeRecovery).map(async ([, c]) => {
-        const lease = await c.freezeRecovery({ retain: request.payload.writerOpen ? (token, draft) => api.preparation.retain(request.id, token, draft) : null });
+        const lease = await c.freezeRecovery({ retain: request.payload.writerOpen ? (token, draft, on) => api.preparation.retain(request.id, token, draft, on) : null });
         leases.push(lease);
       }));
       const assertCurrent = () => state.profileId === request.profileId && state.generation === request.generation && root.inert && !composing.size && !dirtyCount() &&

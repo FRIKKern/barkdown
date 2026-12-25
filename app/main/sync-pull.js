@@ -58,6 +58,8 @@ function scopeOf(options, label) {
 
 // One JSON request. Errors carry status and server code only: never the token
 // or a response body that might echo request data.
+// Out of reach for a moment: the run ends as `offline` and is tried again (sync-run.js).
+const UNAVAILABLE = new Set([502, 503, 504]);
 async function requestJson(fetchImpl, scope, token, method, route, body, extraHeaders = {}, { viewHeaders = false, requireJson = false, onHeaders } = {}) {
   let response;
   try {
@@ -68,7 +70,7 @@ async function requestJson(fetchImpl, scope, token, method, route, body, extraHe
     });
   } catch (error) { fail('transport', 'Barkpark could not be reached', { cause: error.name }); }
   if (response.ok && !response.redirected) onHeaders?.(response.headers);
-  if (viewHeaders && response.status !== 422) {
+  if (viewHeaders && response.status !== 422 && !UNAVAILABLE.has(response.status)) {
     await response.body?.cancel();
     return response.status === 200 ? response.headers : null;
   }
@@ -133,21 +135,34 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
   if (typeof assertOwned !== 'function') fail('scope', 'The local runtime needs an ownership assertion');
   const owned = async () => { if (await assertOwned() !== true) fail('target_owner', 'The local runtime is no longer owned by this profile'); };
   const ws = `/w/${enc(scope.workspace)}/p/${enc(scope.project)}`;
-  const mutate = async mutations => { await owned(); return requestJson(fetchImpl, scope, token, 'POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=false`, { mutations }); };
+  // Answers the _rev the write saved: someone can write here again before it is read back.
+  const mutate = async (mutation, id) => {
+    await owned();
+    const saved = await requestJson(fetchImpl, scope, token, 'POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=true`, { mutations: [mutation] });
+    const rev = Array.isArray(saved?.results) ? saved.results.find(r => r?.id === id)?.document?._rev : null;
+    return typeof rev === 'string' && rev ? rev : undefined;
+  };
+  // Written here since it was read: the caller merges.
+  const moved = () => fail('http', 'The local document changed during sync.', { status: 412, serverCode: 'precondition_failed', moved: true });
+  // The patch that makes `current` hold `doc`'s authored fields, fenced on the revision it was read at.
+  const patchOf = (current, doc, type) => {
+    const from = authored(contentOf(current), type), to = authored(contentOf(doc), type), unset = Object.keys(from).filter(k => !(k in to));
+    const set = Object.fromEntries(Object.entries(to).filter(([k, v]) => JSON.stringify(canonical(from[k])) !== JSON.stringify(canonical(v))));
+    return Object.keys(set).length || unset.length ? { patch: { id: doc._id, ifRevisionID: current._rev, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) } } : null;
+  };
   let writer = null;
   const papers = () => (writer ??= require('./sync-paper').paperWriter({ fetchImpl, scope, token, before: owned, getDocument: (type, id) => target.getDocument(type, id) }));
   // A new tag is registered; one already here takes the changed fields as a fenced
   // exact-id patch, as the push sends a tag edit, so nothing is published again.
   const taken = () => fail('http', 'The local tag changed during sync.', { status: 409, serverCode: 'conflict' });
-  const writeTag = async doc => {
+  const writeTag = async (doc, expectedRev) => {
     const current = await target.getDocument(TAG, doc._id);
-    if (!current) { if (!await papers().registerTag(doc)) taken(); return; }
-    const from = authored(contentOf(current), TAG), to = authored(contentOf(doc), TAG);
-    const set = Object.fromEntries(Object.entries(to).filter(([k, v]) => JSON.stringify(canonical(from[k])) !== JSON.stringify(canonical(v))));
-    const unset = Object.keys(from).filter(k => !(k in to));
-    if (!Object.keys(set).length && !unset.length) return;
-    try { await mutate([{ patch: { id: doc._id, ifRevisionID: current._rev, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) } }]); }
-    catch (error) { if (error.status === 412) taken(); throw error; }
+    if (expectedRev !== undefined && (current?._rev ?? null) !== expectedRev) moved();
+    if (!current) { if (!await papers().registerTag(doc)) taken(); return undefined; }
+    const patch = patchOf(current, doc, TAG);
+    if (!patch) return current._rev;
+    try { return await mutate(patch, doc._id); }
+    catch (error) { if (error.status === 412) moved(); throw error; }
   };
   const target = {
     scope,
@@ -165,19 +180,28 @@ function localTarget(options, fetchImpl = globalThis.fetch) {
     // The local server mints its own revision; the cloud's stays in the ledger.
     // Papers and tags are refused by the exact-id route, so they take their own
     // writers (sync-paper.js, slice 5). `tagSource` reads a tag a paper names
-    // that this runtime lacks, so it is registered as the cloud holds it.
+    // that this runtime lacks, so it is registered as the cloud holds it. Answers the _rev it saved.
     async write(doc, { tagSource, expectedRev } = {}) {
       if (doc._type === PAPER && !String(doc._id).startsWith('drafts.')) {
         const { current, view } = await papers().readForEdit(doc._id);
         if (expectedRev !== undefined && (current?._rev ?? null) !== expectedRev) {
-          fail('http', 'The local Paper changed during sync.', { status: 412, serverCode: 'precondition_failed', paperViewConflict: true });
+          moved();
         }
-        return current ? void await papers().edit(current, doc, null, { tagSource, view }) : papers().create(doc._id, doc, { tagSource });
+        return current ? (await papers().edit(current, doc, null, { tagSource, view })).rev : papers().create(doc._id, doc, { tagSource });
       }
-      if (doc._type === TAG && !String(doc._id).startsWith('drafts.')) return writeTag(doc);
-      const { _rev, ...body } = doc; await mutate([{ createOrReplace: body }]);
+      if (doc._type === TAG && !String(doc._id).startsWith('drafts.')) return writeTag(doc, expectedRev);
+      // Every other document: a note's draft among them.
+      const current = await target.getDocument(doc._type, doc._id), { _rev, ...body } = doc;
+      if (expectedRev !== undefined && (current?._rev ?? null) !== expectedRev) moved();
+      const mutation = current ? patchOf(current, doc, doc._type) : { create: body };
+      if (!mutation) return current._rev;
+      try { return await mutate(mutation, doc._id); }
+      catch (error) { if (error.status === 412 || (!current && error.status === 409 && await target.getDocument(doc._type, doc._id))) moved(); throw error; }
     },
-    async remove(type, id) { await mutate([{ delete: { id } }]); },
+    async remove(type, id, { expectedRev } = {}) {
+      try { await mutate({ delete: { id, ...(expectedRev ? { ifRevisionID: expectedRev } : {}) } }, id); }
+      catch (error) { if (error.status === 412) moved(); throw error; }
+    },
     registerTags: (tags, tagSource) => papers().registerTags(tags, tagSource),
     // This library's pictures, read and added by sync-media.js through the flat v1 upload, so they keep
     // flat /media/files/ addresses as the editor's own do. Required here, not at the top: it requires this module.
@@ -211,11 +235,32 @@ function canonical(value) {
 }
 const sameContent = (a, b, type) => JSON.stringify(canonical(authored(contentOf(a), type))) === JSON.stringify(canonical(authored(contentOf(b), type)));
 
+// The _rev of a document read back after a write, when the write did not answer with one. Someone can write in between: the
+// _rev is ours only if the document holds what was written. Else a mark no document has, and the next run reads and merges.
+const ownRev = (doc, content, type) => (JSON.stringify(canonical(authored(contentOf(doc), type))) === JSON.stringify(canonical(authored(contentOf(content), type))) ? doc._rev : `past:${doc._rev}`);
+
+const CARRIED_LIMIT = 10;
 function baseStore(store, profileId, scope) {
+  const at = key => baseName(profileId, scope, key);
+  // The sync state is written once per page or push, after many bases. Until then it names the base before, so that one
+  // is kept beside the new one (`previous`): a run that stops halfway finds it again. `rev` is the state's.
+  const find = (key, rev) => { const saved = store.readJson(at(key), null); return [saved, saved?.previous].find(b => isObject(b) && (b.rev ?? null) === (rev ?? null)) ?? null; };
+  const same = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
   return {
-    read(key, rev) { const saved = store.readJson(baseName(profileId, scope, key), null); return isObject(saved) && saved.rev === rev && isObject(saved.content) ? saved.content : null; },
-    save(key, rev, doc) { store.writeJson(baseName(profileId, scope, key), { rev, content: contentOf(doc) }); },
-    drop(key) { store.remove(baseName(profileId, scope, key)); },
+    read(key, rev) { const base = find(key, rev); return isObject(base?.content) ? base.content : null; },
+    // What is about to be written to a side (`cloud` or `local`), kept before the write: the reply can be lost, or only
+    // part of it land. `settled` (sync-push.js) then knows those words again. The next base, once in the state, forgets them.
+    carry(key, rev, to, content) {
+      const base = find(key, rev) ?? { rev: rev ?? null, content: null }, carried = Array.isArray(base.carried) ? base.carried : [];
+      if (carried.some(c => c.to === to && same(c.content, content))) return;
+      const next = { ...base, carried: [...carried, { to, content }].slice(-CARRIED_LIMIT) }, saved = store.readJson(at(key), null);
+      delete next.previous;
+      store.writeJson(at(key), saved?.previous && (saved.rev ?? null) === (rev ?? null) ? { ...next, previous: saved.previous } : next);
+    },
+    carried(key, rev, to) { return (find(key, rev)?.carried ?? []).filter(c => c.to === to && isObject(c.content)).map(c => c.content); },
+    // `before`: the rev the saved state still names for this document.
+    save(key, rev, doc, before = null) { const previous = find(key, before); if (previous) delete previous.previous; store.writeJson(at(key), { rev, content: contentOf(doc), ...(previous && previous.rev !== rev ? { previous } : {}) }); },
+    drop(key) { store.remove(at(key)); },
   };
 }
 
@@ -309,18 +354,46 @@ const keyOf = change => JSON.stringify([change.type, change.doc_id]);
 const REFUSED_WRITE = new Set([409, 422, 428]);
 // A write sync itself cannot express for this document (`sync_unwritable`, sync-paper.js) is held the same way.
 const isRefusedWrite = error => error?.paperViewConflict || (error?.code === 'sync_http' && REFUSED_WRITE.has(error.status)) || error?.code === 'sync_unwritable';
-const refusal = error => ({ status: error.status, serverCode: error.serverCode ?? null, ...(error.status === 428 && error.tags ? { tags: error.tags } : {}) });
+// A tag that has an unpublished draft on the side it is registered on (sync-paper.js `publishTag`).
+const TAG_DRAFT = 'tag_draft';
+// Refused until a person publishes something in Barkpark: a 428, or a tag's draft. Takes an error, a refusal or a held document.
+const waitsForPerson = refused => refused?.status === 428 || refused?.serverCode === TAG_DRAFT;
+// Refused because of a tag, whatever the reason: what uses the tag is held and named until the tag, or the note, changes.
+const waitsForTag = refused => waitsForPerson(refused) || Boolean(refused?.tags?.length);
+const refusal = error => ({ status: error.status, serverCode: error.serverCode ?? null, ...(error.tags ? { tags: error.tags } : {}) });
 
-// A write held by a 428. `side` is the side that refused it: `local` when the cloud's
+// A write held until a person publishes or changes something. `side` is the side that refused it: `local` when the cloud's
 // version could not be written here, which the pull tries again, else `cloud`, the
 // push's. Either way the same version is tried at most once an hour, or as soon as
 // the cloud's feed brings the published tag.
 const REFUSED_RETRY_MS = 60 * 60_000;
-const awaitsReview = held => held?.reason === 'write_refused' && held.status === 428;
+const awaitsReview = held => held?.reason === 'write_refused' && waitsForTag(held);
+// One run's openings of published papers (sync-paper.js `readView`), which can take seconds when there is no answer. A note
+// that got none on either side is not opened again in that run, and after OPEN_LIMIT on one side no more are opened there:
+// they wait, and are the first ones next time (`openFirst`).
+const OPEN_LIMIT = 5;
+function createOpenings() {
+  const unanswered = { cloud: new Set(), local: new Set() };
+  return {
+    tried: key => unanswered.cloud.has(key) || unanswered.local.has(key),
+    full: side => unanswered[side].size >= OPEN_LIMIT,
+    // After a failed opening: true when only this note waits. The side is asked for something that is not about the
+    // note; when that gets no answer either, its error ends the run as before.
+    async onlyThis(error, side, target, key) { if (!error?.unanswered) return false; await target.changes('0', 1); unanswered[side].add(key); return true; },
+  };
+}
+// Never opened first, then other notes, then the one that was opened longest ago.
+const openFirst = held => (held?.reason !== 'unanswered' ? 1 : held.triedAt ?? 0);
+// The pull's own hold (the push notes the local revision it tried): the cloud's version could not be written here.
+const refusedHere = held => ((held?.reason === 'write_refused' && !awaitsReview(held)) || held?.reason === 'unanswered') && held.localRev === undefined && Boolean(held.cloudRev);
 const triedLately = (held, now) => now() - (held.refusedAt ?? 0) < REFUSED_RETRY_MS;
-const reviewDetails = (status, side, doc, now) => (status === 428 ? { side, title: typeof doc?.title === 'string' ? doc.title : null, refusedAt: now() } : {});
+// Kept so the sync status can name the document and its tags.
+const reviewDetails = (refused, side, doc, now) => (waitsForTag(refused) ? { side, title: typeof doc?.title === 'string' ? doc.title : null, refusedAt: now() } : {});
 
-async function applyChange(change, state, cloud, local, tally, bases, now) {
+// Reads a tag from the cloud while this computer is written to: a cloud that fails then is not this side's error.
+const fromCloud = cloud => async id => { try { return await cloud.getDocument(TAG, id); } catch (error) { error.side = 'cloud'; throw error; } };
+
+async function applyChange(change, state, cloud, local, tally, bases, now, openings) {
   const key = keyOf(change), entry = state.documents[key];
   const hold = (reason, extra = {}) => {
     state.held[key] = { type: change.type, docId: change.doc_id, reason, cursor: change.cursor, cloudDeleted: change.deleted, ...extra };
@@ -344,7 +417,8 @@ async function applyChange(change, state, cloud, local, tally, bases, now) {
       return tally.skipped++;
     }
     if (!localIsOurs(localDoc)) return hold(entry ? 'local_changed' : 'local_only');
-    try { await local.remove(change.type, change.doc_id); } catch (error) {
+    try { await local.remove(change.type, change.doc_id, { expectedRev: localDoc._rev }); } catch (error) {
+      if (error.moved) return hold('local_changed');
       if (!isRefusedWrite(error)) throw error;
       return hold('write_refused', refusal(error));
     }
@@ -369,25 +443,36 @@ async function applyChange(change, state, cloud, local, tally, bases, now) {
   // Both sides already hold the same content (a tag each side registered for a
   // paper, a write whose ledger entry was lost): record it as synced, write nothing.
   if (localDoc && !entry && sameContent(localDoc, remote, change.type)) {
-    if (typeof remote._rev === 'string') bases.save(key, remote._rev, remote);
+    if (typeof remote._rev === 'string') bases.save(key, remote._rev, remote, entry?.rev);
     state.documents[key] = { type: change.type, docId: change.doc_id, rev: typeof remote._rev === 'string' ? remote._rev : change.rev ?? null, localRev: localDoc._rev, cursor: change.cursor, deleted: false };
     delete state.held[key];
     return tally.skipped++;
   }
   if (localDoc && !localIsOurs(localDoc)) return hold(entry && !entry.deleted ? 'local_changed' : 'local_only', { cloudRev: remote._rev ?? null });
   if (!localDoc && entry && !entry.deleted) return hold('local_deleted', { cloudRev: remote._rev ?? null });
-  try { await local.write(remote, { tagSource: id => cloud.getDocument(TAG, id), expectedRev: localDoc?._rev ?? null }); } catch (error) {
+  // `side`: whose latest version waits. `tried`: whether it was opened in this run.
+  const wait = tried => hold('unanswered', { cloudRev: remote._rev ?? null, side: 'local', title: remote.title ?? null, triedAt: tried ? now() : state.held[key]?.triedAt });
+  if (change.type === PAPER && !String(change.doc_id).startsWith('drafts.')) {
+    if (openings.tried(key)) return tally.skipped++;
+    if (openings.full('local')) return wait(false);
+  }
+  let wrote;
+  bases.carry(key, entry?.rev, 'local', authored(contentOf(remote), change.type));
+  try { wrote = await local.write(remote, { tagSource: fromCloud(cloud), expectedRev: localDoc?._rev ?? null }); } catch (error) {
+    // Edited here while it was written: the push merges the two.
+    if (error.moved) return hold('local_changed', { cloudRev: remote._rev ?? null });
     if (error.paperViewConflict) return hold('paper_view_changed', { cloudRev: remote._rev });
+    if (await openings.onlyThis(error, 'local', local, key)) return wait(true);
     if (!isRefusedWrite(error)) throw error;
     // The push leaves this copy alone until it is edited.
-    const localRev = error.status === 428 ? { localRev: (await local.getDocument(change.type, change.doc_id))?._rev ?? null } : {};
-    return hold('write_refused', { cloudRev: remote._rev ?? null, ...refusal(error), ...localRev, ...reviewDetails(error.status, 'local', remote, now) });
+    const localRev = waitsForTag(error) ? { localRev: (await local.getDocument(change.type, change.doc_id))?._rev ?? null } : {};
+    return hold('write_refused', { cloudRev: remote._rev ?? null, refusedAt: now(), ...refusal(error), ...localRev, ...reviewDetails(error, 'local', remote, now) });
   }
   tally.changed.push({ type: change.type, docId: change.doc_id });
   const saved = await local.getDocument(change.type, change.doc_id);
   if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
-  if (typeof remote._rev === 'string') bases.save(key, remote._rev, remote);
-  state.documents[key] = { type: change.type, docId: change.doc_id, rev: typeof remote._rev === 'string' ? remote._rev : change.rev ?? null, localRev: saved._rev, cursor: change.cursor, deleted: false };
+  if (typeof remote._rev === 'string') bases.save(key, remote._rev, remote, entry?.rev);
+  state.documents[key] = { type: change.type, docId: change.doc_id, rev: typeof remote._rev === 'string' ? remote._rev : change.rev ?? null, localRev: wrote ?? ownRev(saved, remote, change.type), cursor: change.cursor, deleted: false };
   delete state.held[key];
   return tally.written++;
 }
@@ -395,11 +480,14 @@ async function applyChange(change, state, cloud, local, tally, bases, now) {
 // Pull every page waiting after the saved cursor. Returns a tally; throws with
 // the profile unchanged when the first page is refused (other than a stale
 // cursor, which starts over from `0`).
-async function pullChanges({ store, profileId, cloud, local, now = Date.now, limit = 100, maxPages = 100, changed = [] }) {
+// `retryHeld`: a person asked for this run, so what waits for a published tag is tried now, not after the hour.
+// The push reads the same saved state, so it tries again too.
+async function pullChanges({ store, profileId, cloud, local, now = Date.now, limit = 100, maxPages = 100, changed = [], retryHeld = false, openings = createOpenings() }) {
   if (!store || typeof store.readJson !== 'function' || typeof store.writeJson !== 'function' || typeof store.remove !== 'function') fail('scope', 'A profile store is required');
   if (typeof profileId !== 'string' || !profileId) fail('scope', 'A profile id is required');
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) fail('scope', 'The page limit must be between 1 and 200');
   const { name, state } = loadState(store, profileId, cloud.scope);
+  if (retryHeld) for (const held of Object.values(state.held)) if (awaitsReview(held)) held.refusedAt = 0;
   const bases = baseStore(store, profileId, cloud.scope);
   // The runner can keep this list even if a later request interrupts the pull.
   const tally = { pages: 0, written: 0, deleted: 0, skipped: 0, held: [], changed, from: state.cursor, resynced: false, cursor: null, more: false };
@@ -415,7 +503,7 @@ async function pullChanges({ store, profileId, cloud, local, now = Date.now, lim
     // drafts.x still exists. A page names each document once, so no document's
     // own changes are reordered.
     const ordered = [...page.changes.filter(c => c.deleted), ...page.changes.filter(c => !c.deleted)];
-    for (const change of ordered) await applyChange(change, state, cloud, local, tally, bases, now);
+    for (const change of ordered) await applyChange(change, state, cloud, local, tally, bases, now, openings);
     state.cursor = page.cursor;
     state.syncedAt = receivedAt;
     store.writeJson(name, state);
@@ -424,16 +512,16 @@ async function pullChanges({ store, profileId, cloud, local, now = Date.now, lim
     if (!page.has_more) break;
   }
   tally.cursor = since;
-  // Cloud versions this library refused until a tag was reviewed. The feed does not name them again.
+  // Cloud versions this library refused, for a tag or for another reason. The feed does not name them again.
   if (!tally.more) {
-    for (const held of Object.values(state.held)) {
-      if (awaitsReview(held) && held.side === 'local' && !triedLately(held, now)) await applyChange({ type: held.type, doc_id: held.docId, rev: null, deleted: false, cursor: held.cursor ?? since }, state, cloud, local, tally, bases, now);
+    for (const held of Object.values(state.held).sort((a, b) => openFirst(a) - openFirst(b))) {
+      if ((awaitsReview(held) ? held.side === 'local' : refusedHere(held)) && !triedLately(held, now)) await applyChange({ type: held.type, doc_id: held.docId, rev: null, deleted: false, cursor: held.cursor ?? since }, state, cloud, local, tally, bases, now, openings);
     }
     store.writeJson(name, state);
   }
   // Papers the feed did not report: a block op moved the cloud _rev past the ledger.
   if (!tally.more && typeof cloud.revs === 'function') {
-    for (const change of await unreportedPapers(state, await cloud.revs(PAPER), entry => entry.rev, since)) await applyChange(change, state, cloud, local, tally, bases, now);
+    for (const change of await unreportedPapers(state, await cloud.revs(PAPER), entry => entry.rev, since)) await applyChange(change, state, cloud, local, tally, bases, now, openings);
     store.writeJson(name, state);
   }
   return tally;
@@ -453,5 +541,5 @@ function unreportedPapers(state, revs, side, cursor) {
 module.exports = {
   pullChanges, cloudSource, localTarget, stateName, baseName,
   // Shared with the push slice (sync-push.js).
-  internals: { unreportedPapers, PAPER, requestJson, scopeOf, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, REFUSED_RETRY_MS, awaitsReview, reviewDetails, authored, EXACT_API },
+  internals: { unreportedPapers, PAPER, requestJson, scopeOf, loadState, validatePage, readPage, isCursor, baseStore, contentOf, keyOf, fail, isObject, isRefusedWrite, refusal, TAG_DRAFT, waitsForPerson, waitsForTag, REFUSED_RETRY_MS, awaitsReview, refusedHere, createOpenings, openFirst, reviewDetails, fromCloud, authored, ownRev, EXACT_API, UNAVAILABLE },
 };
