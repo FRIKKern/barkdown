@@ -39,7 +39,7 @@ One rule (`paper.js` `watch`): what a Paper tab has waited with for two seconds 
 | The tab closes with words that were not sent yet | sent then, and a retained draft and a marker if they are refused; see 15 below |
 | The tab closes with nothing on its way: words behind a box, or a title that was not left | a retained draft and a marker at once, without being held first |
 | The app quits | a retained draft and a marker; if they cannot be written, the app does not quit |
-| Sync removes the note, the profile is prepared or switched | a retained draft, before anything else happens |
+| Sync removes the note, the profile is prepared or switched | a retained draft, before anything else happens; what is held for the tab becomes that same draft, so the next window does not make an older one of it |
 
 Known, and left as it is:
 

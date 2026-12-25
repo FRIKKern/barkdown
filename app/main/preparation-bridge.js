@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 // Requests are bound to one main frame and profile generation by the existing
 // IPC envelope gate. Only a live capture ticket admits recovery writes.
-function createPreparationBridge({ profiles, foreground, webContents, draftsFor, writerState }) {
+function createPreparationBridge({ profiles, foreground, webContents, draftsFor, unsavedFor, writerState }) {
   const pending = new Map();
   function request(profileId, method, payload) {
     const owner = profiles.view();
@@ -28,7 +28,14 @@ function createPreparationBridge({ profiles, foreground, webContents, draftsFor,
   function reply({ id, value, error }) {
     const ticket = owned(id); ticket.finish(error ? new Error(String(error)) : null, value); return true;
   }
-  function retain({ id, token, draft }) { const ticket = owned(id, true); return draftsFor(ticket.owner.profileId).retain(token, draft); }
+  // First the draft, then what is held for the tab (main/paper-unsaved.js): stopped between the two, the older words are
+  // held still and the newer ones are a retained draft. Words that are kept are kept, also when the second does not go.
+  function retain({ id, token, draft, on }) {
+    const { profileId } = owned(id, true).owner, receipt = draftsFor(profileId).retain(token, draft);
+    try { unsavedFor(profileId).follow({ documentId: receipt.documentId, paperOwner: receipt.paperOwner, draft, blocks: on?.blocks, title: on?.title }); }
+    catch (error) { console.warn('Held Paper words:', error.message); }
+    return receipt;
+  }
   function saveView({ id, snapshot }) { const ticket = owned(id, true); return profiles.save(ticket.owner, snapshot); }
   // Asks the window, before an update closes it, whether all its work is saved.
   const check = profileId => request(profileId, 'check');

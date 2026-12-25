@@ -330,3 +330,26 @@ test('a note renamed from its tab, and the title cannot be saved: held', async t
   const env = await open(t, PLAIN()); lab.noTitle = true; t.after(() => { lab.noTitle = false; }); await assert.rejects(env.controller.renameTitle('MY TITLE')); await wait(3000); assert.equal(tabs().length, 1); lab.noTitle = false;
   assert.ok((await open(t)).told()); assert.ok(Object.values(disk.drafts).some(d => d.title === 'MY TITLE'));
 });
+
+// The words a tab holds are kept as a draft by someone who does not mark it: what is held is that draft, not an older one.
+test('words are held, more is written and kept as a draft, and the app dies: nothing older is made of what was held', async t => {
+  const env = await open(t, NOTE()); await conflict(env); assert.equal(tabs().length, 1); type(env, 'two', ' LAST'); const receipt = await env.controller.retainRecovery(); await wait(20);
+  assert.deepEqual([receipt.current, tabs().length], [true, 1]); assert.deepEqual(tabs()[0].draft, disk.drafts[receipt.key]);
+  assert.ok((await open(t)).told()); assert.ok(Object.values(disk.drafts).every(d => /MINE.*LAST/.test(blocksIn(d))));
+});
+test('more is written while the draft is made: what is held then stays', async t => {
+  const env = await open(t, NOTE()), p = window.barkdown.paperDrafts, real = p.retain; t.after(() => { p.retain = real; }); await conflict(env);
+  let go; p.retain = async (...args) => { await new Promise(resolve => { go = resolve; }); return real(...args); };
+  type(env, 'two', ' EARLY'); const kept = env.controller.retainRecovery(); type(env, 'three', ' LATE'); await wait(3300); assert.match(blocksIn(tabs()[0].draft), /LATE/); go(); await kept; await wait(20);
+  assert.match(blocksIn(tabs()[0].draft), /EARLY.*LATE/);
+});
+test('nothing is held: a draft that is kept holds nothing', async t => {
+  const env = await open(t, NOTE()); type(env, 'one', ' MINE'); await env.controller.retainRecovery(); await wait(20); assert.equal(tabs().length, 0);
+});
+test('a preparation puts the newest words in the place of the held ones, is cancelled, and they are taken back: held as they stand', async t => {
+  const env = await open(t, NOTE()); await conflict(env); const before = structuredClone(tabs()[0]); type(env, 'two', ' BOLD'); let on;
+  const lease = await env.controller.freezeRecovery({ retain: async (_token, draft, writtenOn) => { on = writtenOn; Object.values(disk.held.tabs)[0].draft = structuredClone(draft); return { profileId: 'p', key: 'k' }; } });
+  assert.deepEqual(on, { blocks: before.blocks, title: before.title }); lease.release();
+  const ed = env.editor(); let at; ed.state.doc.descendants((n, pos) => { if (n.isText && n.text.includes(' BOLD')) at = pos + n.text.indexOf(' BOLD'); }); ed.view.dispatch(ed.state.tr.delete(at, at + 5)); await wait(3300);
+  assert.deepEqual(tabs()[0].draft.snapshot.blocks, before.draft.snapshot.blocks);
+});

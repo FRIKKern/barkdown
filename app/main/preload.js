@@ -28,7 +28,7 @@ const api = {
     dismiss: () => call('preparation:dismiss'),
     prepare: () => call('preparation:prepare'), status: () => call('preparation:status'),
     abort: () => call('preparation:abort'),
-    retain: (id, token, draft) => call('preparation:retain', { id, token, draft }),
+    retain: (id, token, draft, on) => call('preparation:retain', { id, token, draft, on }),
     saveView: (id, snapshot) => call('preparation:saveView', { id, snapshot }),
     onRequest: handler => {
       const listener = async (_event, request) => {

@@ -125,9 +125,13 @@ export function mountPaper(tab, host, ctx) {
     heldAt = performance.now();
     try {
       const draft = recoveryDraft(), next = wordsOf(draft);
-      if (next !== held) { held = next; Promise.resolve(api.paperDrafts.hold?.({ id: slug(), paperOwner: tab.paperOwner || null, draft, ...writtenOn() })).catch(error => { if (held === next) held = null; console.warn('Paper draft:', error); }); }
+      if (next !== held) putHeld(draft, next);
     } catch {} // a word being composed: at the next turn
     watch();
+  }
+  function putHeld(draft, next, on = writtenOn()) {
+    held = next;
+    Promise.resolve(api.paperDrafts.hold?.({ id: slug(), paperOwner: tab.paperOwner || null, draft, ...on })).catch(error => { if (held === next) held = null; console.warn('Paper draft:', error); });
   }
   // They are saved, kept as a draft, or given up. `kept`: that draft; only what is written after it is held then.
   function letGoOfWords(kept = null) {
@@ -206,8 +210,12 @@ export function mountPaper(tab, host, ctx) {
     // DOM input event. The receipt never clears dirty state or says Saved.
     const fingerprint = wordsOf(draft), owner = tab.paperOwner, profile = state.profileId;
     const same = JSON.stringify([token, draft.title, draft.snapshot]);
-    const receipt = lastKept?.same === same ? lastKept.receipt : await api.paperDrafts.retain(token, draft);
-    lastKept = receipt?.key ? { same, receipt } : null;
+    const before = held, on = writtenOn(), again = lastKept?.same === same ? lastKept : null;
+    const receipt = again ? again.receipt : await api.paperDrafts.retain(token, draft);
+    lastKept = receipt?.key ? again ?? { same, receipt, draft } : null;
+    // What is held for this tab is an earlier state of these words: it becomes the draft just kept, or the next window would
+    // make a second, older one of it. Not if more was held, or it was let go, while the draft was on its way.
+    if (lastKept && held !== null && held === before && held !== fingerprint && !destroyed && !preparationLock && !deletionPending && editor === canvas && generation === loadGeneration) putHeld(lastKept.draft, fingerprint, on);
     const assertCurrent = () => {
       if (destroyed || editor !== canvas || generation !== loadGeneration || paper?.recoveryToken !== token || owner !== tab.paperOwner || profile !== state.profileId) return false;
       try { return fingerprint === wordsOf(recoveryDraft()); } catch { return false; }
@@ -234,6 +242,7 @@ export function mountPaper(tab, host, ctx) {
     const release = () => {
       if (preparationLock !== lock) throw new Error('Paper preparation freeze ownership changed.');
       preparationLock = null; pane.inert = priorInert;
+      if (held !== null) held = ''; // main can have put the kept draft in its place: what stands here is held anew
       renderEditState();
     };
     const assertCurrent = () => {
@@ -242,7 +251,7 @@ export function mountPaper(tab, host, ctx) {
     };
     lock.assertCurrent = assertCurrent;
     try {
-      const receipt = retain ? await retain(token, draft) : { profileId: state.profileId };
+      const receipt = retain ? await retain(token, draft, writtenOn()) : { profileId: state.profileId };
       if (!assertCurrent()) throw new Error('Paper changed during preparation. Its earlier recovery copy is retained; capture again.');
       lock.receipt = receipt; lock.draft = draft;
       return Object.freeze({ profileId: receipt.profileId, sessionId: recoverySession,

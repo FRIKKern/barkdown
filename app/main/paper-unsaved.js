@@ -27,6 +27,15 @@ function createUnsavedWords({ store, profileId, readDraft, retain }) {
       const value = held(); value.tabs[draft.sessionId] = { run, id, paperOwner: paperOwner ?? null, draft, blocks, title: title ?? null, at: new Date().toISOString() };
       store.writeJson(HELD, value); return true;
     },
+    // The words of a tab are a retained draft now, made while the tab cannot hold or let go itself (main/preparation-bridge.js).
+    // What is held for it becomes that same draft, so that the next window finds one draft and not an older one beside it.
+    // Another note's words, and newer ones, stay as they are. `blocks`: as for `hold`; what an unknown text says is not guessed.
+    follow({ documentId, paperOwner, draft, blocks, title }) {
+      const value = held(), tab = value.tabs[draft.sessionId];
+      if (!tab || name(tab.id, tab.paperOwner) !== name(documentId, paperOwner) || !(tab.draft.inputVersion <= draft.inputVersion)) return false;
+      value.tabs[draft.sessionId] = { ...tab, draft, blocks: Array.isArray(blocks) ? blocks : null, title: title ?? null, at: new Date().toISOString() };
+      store.writeJson(HELD, value); return true;
+    },
     letGo({ sessionId }) { const value = held(); if (value.tabs[sessionId]) { delete value.tabs[sessionId]; store.writeJson(HELD, value); } return true; },
     // `run`: the window that asks. Words are let go only when they are kept.
     adopt(run) {

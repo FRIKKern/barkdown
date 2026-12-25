@@ -8,16 +8,16 @@ function fixture() {
   globalThis.document = dom.window.document; globalThis.window = dom.window;
   const root = document.getElementById('app'); root.inert = false;
   const state = { loaded: true, profileId: 'a', generation: 'one', chats: { main: { draft: 'unsent', draftImages: ['image'], tabs: [] }, side: { draft: 'side unsent', parent: 'main', side: true } } };
-  const controllers = new Map(), calls = []; let listener, dirty = 0;
+  const controllers = new Map(), calls = [], sentOn = []; let listener, dirty = 0;
   const api = { preparation: {
     onRequest: fn => listener = fn,
     saveView: async (id, snapshot) => calls.push({ id, snapshot: structuredClone(snapshot) }),
-    retain: async () => { calls.push('retain'); return { key: 'retained' }; },
+    retain: async (...args) => { calls.push('retain'); sentOn.push(args); return { key: 'retained' }; },
     prepare: async () => calls.push('prepare'), status: async () => ({ readOnly: false }),
   }, profiles: { status: async () => ({ profiles: [] }) } };
   const ui = installProfilePreparation({ api, root, state, controllers, serialise: () => state, savePositions: () => {}, dirtyCount: () => dirty });
   const request = (method, payload = { writerOpen: true }) => listener({ id: 'ticket', profileId: 'a', generation: 'one', method, payload });
-  return { dom, root, state, controllers, calls, request, ui, dirty: n => dirty = n };
+  return { dom, root, state, controllers, calls, sentOn, request, ui, dirty: n => dirty = n };
 }
 test('capture persists main/side drafts and images then detects late human navigation', async () => {
   const f = fixture(); let released = false;
@@ -31,6 +31,11 @@ test('capture persists main/side drafts and images then detects late human navig
   assert.equal(await f.request('assert', receipt), false);
   await f.request('release', receipt); assert.equal(released, true); assert.equal(f.root.inert, false);
   await assert.rejects(f.request('assert', receipt), /no longer available/);
+});
+test('a note hands over its words and what they were written on, with the ticket', async () => {
+  const f = fixture(), draft = { inputVersion: 9 }, on = { blocks: [], title: 'Trip' };
+  f.controllers.set('paper', { freezeRecovery: async ({ retain }) => { await retain('cap', draft, on); return { draftKeys: [], assertCurrent: () => true, release() {} }; } });
+  await f.request('capture'); assert.deepEqual(f.sentOn, [['ticket', 'cap', draft, on]]);
 });
 test('composition, dirty project and dirty legacy buffers refuse before preparation', async () => {
   const f = fixture(), input = f.root.querySelector('textarea');

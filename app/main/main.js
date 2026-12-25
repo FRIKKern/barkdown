@@ -654,10 +654,10 @@ function registerIpc() {
   handle('paperDrafts:retain', ({ token, draft }) => paperDrafts().retain(token, draft));
   handle('paperDrafts:list', input => { unsavedWords().adopt(input?.run); return paperDrafts().list(); });
   // Words a save could not deliver (A3); when a reopened note names them: main/paper-unsaved.js.
-  const unsavedWords = () => {
-    const profileId = profileService.view().profileId;
-    return createUnsavedWords({ store: store.createStore(profileRegistry.storeFor(profileId).storeDir, { create: false }), profileId, readDraft: key => paperDrafts().read(key),
-      retain: ({ id, paperOwner, draft }) => { const drafts = paperDrafts(); return drafts.retain(drafts.open({ id, paperOwner }), draft); } });
+  const unsavedWords = (selectedId = null) => {
+    const profileId = selectedId || profileService.view().profileId;
+    return createUnsavedWords({ store: store.createStore(profileRegistry.storeFor(profileId).storeDir, { create: false }), profileId, readDraft: key => paperDrafts(profileId).read(key),
+      retain: ({ id, paperOwner, draft }) => { const drafts = paperDrafts(profileId); return drafts.retain(drafts.open({ id, paperOwner }), draft); } });
   };
   handle('paperDrafts:markUnsaved', input => unsavedWords().mark(input));
   handle('paperDrafts:clearUnsaved', input => unsavedWords().clear(input));
@@ -694,7 +694,7 @@ function registerIpc() {
     };
     preparationForeground = require('./preparation-foreground').createPreparationForeground({ isClosed: profileId => preparationStatus(profileId).readOnly });
     const bridge = require('./preparation-bridge').createPreparationBridge({ profiles: profileService, foreground: preparationForeground,
-      webContents: () => win?.webContents, draftsFor: paperDrafts, writerState });
+      webContents: () => win?.webContents, draftsFor: paperDrafts, unsavedFor: unsavedWords, writerState });
     preparation = require('./profile-preparation').createProfilePreparation({ registry: profileRegistry, profiles: profileService, goals: goalService, checkpoint: (phase, detail) => console.error(`[preparation] ${phase}`),
       freezeForeground: bridge.freeze, drainForeground: preparationForeground.drain, drainTerminals: profileId => terminal.stopAll(profileId) });
     const { createUpdateReady, createWorking } = require('./update-ready');
