@@ -195,7 +195,13 @@ try {
   assert.deepEqual(copied, retained);
   await page.setViewportSize({ width: 900, height: 760 }); await shot('06-retained-copy-after-reopen');
   await page.getByRole('button', { name: 'Close retained drafts' }).click();
-  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  // The source typed above was held, retained by the preparation and never sent (`writes` below), so the note says so itself
+  // beside the preparation's notice. Each has its own Dismiss: this one takes the preparation's away and leaves the note's.
+  const unsaved = page.locator('.bw-paper-pane [data-unsaved-words]');
+  await unsaved.waitFor(); assert.match(await unsaved.innerText(), /Words were not saved/);
+  await page.locator('.bw-preparation-notice [data-dismiss]').click();
+  await page.locator('.bw-preparation-notice').waitFor({ state: 'detached' });
+  assert.equal(await unsaved.count(), 1, 'the note still says that its words were not saved');
   await page.keyboard.press('Control+,');
   await page.getByRole('button', { name: 'View drafts', exact: true }).click();
   await page.waitForFunction(text => document.querySelector('.bw-retained-text')?.value === text, raw);
