@@ -1,46 +1,46 @@
 # Visual health
 
-Approved fixture captures of the real Electron UI. No live provider, Paper-server save, migration or sync proof is implied. See [rules](RULES.md), [coverage](coverage.json) and the [review report](runs/2026-12-23T11-53-12-347Z/README.md).
+Approved fixture captures of the real Electron UI. No live provider, Paper-server save, migration or sync proof is implied. See [rules](RULES.md), [coverage](coverage.json) and the [review report](runs/2026-12-25T12-35-28-362Z/README.md).
 
-Reviewed by Claude Opus 5.6 (Barkdown builder). Assistant edits, export and import keep the words of a note. All 47 frames looked at; 43 match the approved baseline within tolerance, and the other four differ only in a chat's age: 1 min ago instead of just now. The new export message is not in these frames; it is covered by note-export.test.mjs, and the edits by agent-edit-blocks and agent-edit-tools.
+Reviewed by Barkdown builder (agent). Shared notes keep every word, and Saved shows only when the note is saved. Hosted Windows run 51785591043 at 102576fa. All 47 frames looked at: 41 are byte-identical to the approved baseline, and the other six, compared side by side, have no pixel over the tolerance and no layout change. No frame shows a shared note being edited or its Saved state; the tests in this change cover those. The 'No assistant is set up yet' notice over Save is known and unchanged.
 
-Source commit: b544cd4ac07ed941e37517abad0c179971103b80; platform: win32; Electron: 44.5.1. Source fingerprints, including dirty capture inputs, are recorded in the manifest.
+Source commit: 102576fa6061a119387e48f83a3096cf99d017fb; platform: win32; Electron: 44.5.1. Source fingerprints, including dirty capture inputs, are recorded in the manifest.
 
 ## [workspace](workspace/README.md)
 
-![Real desktop navigation with disposable local notes; no cloud or provider.](runs/2026-12-23T11-53-12-347Z/workspace.gif)
+![Real desktop navigation with disposable local notes; no cloud or provider.](runs/2026-12-25T12-35-28-362Z/workspace.gif)
 
 ## [chat](chat/README.md)
 
-![Shared main composer: draft, provider chooser and model chooser. No message is sent.](runs/2026-12-23T11-53-12-347Z/chat.gif)
+![Shared main composer: draft, provider chooser and model chooser. No message is sent.](runs/2026-12-25T12-35-28-362Z/chat.gif)
 
 ## [side-chat](side-chat/README.md)
 
-![A real saved side conversation and its independent composer, using disposable fixture state.](runs/2026-12-23T11-53-12-347Z/side-chat.gif)
+![A real saved side conversation and its independent composer, using disposable fixture state.](runs/2026-12-25T12-35-28-362Z/side-chat.gif)
 
 ## [documents](documents/README.md)
 
-![Read-only legacy document viewer. The light frame is a theme-contrast comparison; no Paper server or editing is used.](runs/2026-12-23T11-53-12-347Z/documents.gif)
+![Read-only legacy document viewer. The light frame is a theme-contrast comparison; no Paper server or editing is used.](runs/2026-12-25T12-35-28-362Z/documents.gif)
 
 ## [retained](retained/README.md)
 
-![After the library switch the legacy notes are retained read-only. Dark by default; the light frame compares theme contrast. Fixture journal; no Paper server.](runs/2026-12-23T11-53-12-347Z/retained.gif)
+![After the library switch the legacy notes are retained read-only. Dark by default; the light frame compares theme contrast. Fixture journal; no Paper server.](runs/2026-12-25T12-35-28-362Z/retained.gif)
 
 ## [settings](settings/README.md)
 
-![Real Settings navigation and the approval choice at a narrow width. No server connection or credential is configured.](runs/2026-12-23T11-53-12-347Z/settings.gif)
+![Real Settings navigation and the approval choice at a narrow width. No server connection or credential is configured.](runs/2026-12-25T12-35-28-362Z/settings.gif)
 
 ## [goals](goals/README.md)
 
-![Goal component with explicitly injected fixture snapshots and providers blocked. Saved worker chats use the ordinary composer; this is not live scheduler/provider proof.](runs/2026-12-23T11-53-12-347Z/goals.gif)
+![Goal component with explicitly injected fixture snapshots and providers blocked. Saved worker chats use the ordinary composer; this is not live scheduler/provider proof.](runs/2026-12-25T12-35-28-362Z/goals.gif)
 
 ## [profiles](profiles/README.md)
 
-![Profile Settings controls with injected stable registry names. This tour makes no profile switch; real switching and Paper save protection have separate integration evidence.](runs/2026-12-23T11-53-12-347Z/profiles.gif)
+![Profile Settings controls with injected stable registry names. This tour makes no profile switch; real switching and Paper save protection have separate integration evidence.](runs/2026-12-25T12-35-28-362Z/profiles.gif)
 
 ## [adoption](adoption/README.md)
 
-![Real recovery window with explicit fixture states; no migration is performed in this visual tour. Actual transaction/restart proof is separate.](runs/2026-12-23T11-53-12-347Z/adoption.gif)
+![Real recovery window with explicit fixture states; no migration is performed in this visual tour. Actual transaction/restart proof is separate.](runs/2026-12-25T12-35-28-362Z/adoption.gif)
 
 ## Dedicated journeys and remaining limits
 
