@@ -90,15 +90,14 @@ Barkdown runs in Electron. Each profile has its own library, and Barkpark handle
 ## News
 
 <!-- news:start -->
+**Thursday 24 December.** A quiet Thursday: nothing in the app changed. One test of papers can now run alone, and Wednesday’s recap reached the README. The Mac nightly from 25 December has the same app as the one from 24 December. [The full day](docs/news/2026-12-24.md)
+- **Tests:** The test of papers makes its own Paper first, so it no longer depends on the tests before it. ([#385](https://github.com/FRIKKern/barkdown/pull/385))
+- **News:** Open the recap for 23 December from the project front page. ([#384](https://github.com/FRIKKern/barkdown/pull/384))
+
 **Wednesday 23 December.** Barkdown now fetches new versions by itself, and Restart now installs one after everything is saved and all profiles are copied. Quit, close the window or reload with unsaved project files, and Barkdown asks first. A Markdown file keeps its headings, list numbers and checkboxes on the way in and out, and an assistant’s edit that would lose a picture or a callout is refused with the reason. All of it is in the Mac nightlies: the last fix in the one from 24 December, the rest in the one from 23 December. [The full day](docs/news/2026-12-23.md)
 - **App: updates and files:** New versions come in the background and wait for Restart now, and unsaved project files are never dropped without a question. In the 23 December Mac nightly. ([#377](https://github.com/FRIKKern/barkdown/pull/377), [#382](https://github.com/FRIKKern/barkdown/pull/382))
 - **App: notes and sync:** Markdown goes in and out whole, assistant edits, export and import keep the words of a note, and one tag that waits for a review no longer stops sync. In the Mac nightlies of 23 and 24 December. ([#374](https://github.com/FRIKKern/barkdown/pull/374), [#383](https://github.com/FRIKKern/barkdown/pull/383), [#367](https://github.com/FRIKKern/barkdown/pull/367), [#375](https://github.com/FRIKKern/barkdown/pull/375))
 - **Tests and builds:** Keep is now tried against a real Barkpark, two editor tests are steadier, and a Mac build tries again when Apple gives no timestamp. ([#379](https://github.com/FRIKKern/barkdown/pull/379), [#376](https://github.com/FRIKKern/barkdown/pull/376), [#378](https://github.com/FRIKKern/barkdown/pull/378), [#380](https://github.com/FRIKKern/barkdown/pull/380))
-
-**Tuesday 22 December.** Barkdown now says an edit is saved only when Barkpark has confirmed every part of it. Keep, which puts an assistant’s suggestion into a Paper, now saves every paragraph or says why it did not, and a refused Keep no longer holds back export. These fixes are on main, not yet in a build. Two tests that went red at random are steady, and the README’s pictures can be taken on GitHub’s own Mac. [The full day](docs/news/2026-12-22.md)
-- **App: saving and Keep:** Every save needs Barkpark’s own count of what it saved, Keep saves all paragraphs of a suggestion, and a refused Keep or Discard leaves export free. Merged, not yet in a build. ([#372](https://github.com/FRIKKern/barkdown/pull/372), [#349](https://github.com/FRIKKern/barkdown/pull/349), [#365](https://github.com/FRIKKern/barkdown/pull/365))
-- **Tests:** Two rows now wait for the editor before they type, and the parity suite checks Barkpark’s plugins by name instead of by number. ([#369](https://github.com/FRIKKern/barkdown/pull/369), [#373](https://github.com/FRIKKern/barkdown/pull/373), [#370](https://github.com/FRIKKern/barkdown/pull/370))
-- **Pictures and news:** The status pictures show the app set up, taken on a Mac GitHub owns, and Monday’s recap reached the README. ([#368](https://github.com/FRIKKern/barkdown/pull/368), [#371](https://github.com/FRIKKern/barkdown/pull/371), [#366](https://github.com/FRIKKern/barkdown/pull/366))
 <!-- news:end -->
 
 ## The Barkpark family
