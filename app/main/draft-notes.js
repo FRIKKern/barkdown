@@ -44,10 +44,10 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
     return { ...barkpark.paperToSummary(d), title: d.title || 'Untitled', slug: d._id,
       paperOwner, paperOrigin: { kind: 'local', profileId }, perspective: 'drafts', publishedId: d._publishedId };
   }
-  async function read(id) {
+  async function read(id, options) {
     assertOwned();
     if (typeof id !== 'string' || !/^drafts\.[a-zA-Z0-9_-]+$/.test(id)) throw invalid('Exact draft ID required.');
-    return paperView.read(id, () => paperView.pull(request, captured, id), doc => readRow(id, doc));
+    return paperView.withAsks(await paperView.read(id, () => paperView.pull(request, captured, id), doc => readRow(id, doc), options), () => readRow(id));
   }
   async function readRow(id, native) {
     assertOwned();

@@ -6,7 +6,7 @@
 // Electron (dialog, clipboard, the PDF window) is injected by main.js; see main/note-pdf.js.
 const path = require('path');
 const { headingLevel, listStart, listNumbers } = require('../shared/markdown');
-const { blocksToText, codeWords } = require('../shared/portabledoc');
+const { blocksToText, codeLang, allCodes } = require('../shared/portabledoc');
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const FORMATS = { markdown: { ext: 'md', name: 'Markdown' }, html: { ext: 'html', name: 'HTML' }, pdf: { ext: 'pdf', name: 'PDF' } };
@@ -81,7 +81,7 @@ const PLAIN = {
   columns: b => array(b.columns).flatMap(column => Array.isArray(column) ? column : column?.type ? [column] : part(column)),
   steps: b => list(array(b.steps).filter(Boolean).map(step => typeof step === 'string' ? step : ({ content: parts(step.title), children: [...line(...inlineOf(step)), ...inside(step)] })), true),
   tabs: b => array(b.tabs).filter(Boolean).flatMap(part),
-  'code-tabs': b => array(b.tabs).filter(Boolean).flatMap(tab => [...bold(tab.label), ...code(tab.language ?? tab.lang, codeWords(tab))]),
+  'code-tabs': b => array(b.tabs).filter(Boolean).flatMap(tab => [...bold(tab.label), ...allCodes(tab).flatMap(words => code(tab.language ?? tab.lang, words))]),
   figure: b => [...(b.child ? [b.child] : []), ...inside(b), ...caption(b.caption)],
   equation: b => code('math', b.tex ?? b.value),
   diagram: b => [...code('mermaid', b.source), ...caption(b.caption)],
@@ -270,9 +270,11 @@ function blockMd(block, image) {
       return all.some(Boolean) ? quoteMd(all) : '';
     }
     case 'code': {
-      const value = codeWords(block), lang = String(block.lang ?? block.language ?? '').replace(/[^\w+#.-]/g, '');
-      const fence = '`'.repeat(Math.max(3, ...(value.match(/`{3,}/g) || []).map(run => run.length + 1)));
-      return fence + lang + '\n' + value + '\n' + fence;
+      const lang = String(codeLang(block) ?? '').replace(/[^\w+#.-]/g, '');
+      return allCodes(block).map(value => {
+        const fence = '`'.repeat(Math.max(3, ...(value.match(/`{3,}/g) || []).map(run => run.length + 1)));
+        return fence + lang + '\n' + value + '\n' + fence;
+      }).join('\n\n');
     }
     case 'divider': return '---';
     case 'table': return tableMd(block);
@@ -347,7 +349,7 @@ function blockHtml(block, image) {
     case 'list': return listHtml(block, image);
     case 'blockquote': return `<blockquote><p>${inlineHtml(inlineOf(block))}</p>${inside(block).map(b => blockHtml(b, image)).join('')}${quotedBy(block) ? `<p>${escapeHtml(quotedBy(block))}</p>` : ''}</blockquote>`;
     case 'callout': case 'note': return `<aside class="callout">${headline(block) ? `<p><strong>${escapeHtml(headline(block))}</strong></p>` : ''}<p>${inlineHtml(inlineOf(block))}</p>${inside(block).map(b => blockHtml(b, image)).join('')}</aside>`;
-    case 'code': { const lang = String(block.lang ?? block.language ?? '').replace(/[^\w+#.-]/g, ''); return `<pre><code${lang ? ` class="language-${escapeHtml(lang)}"` : ''}>${escapeHtml(codeWords(block))}</code></pre>`; }
+    case 'code': { const lang = String(codeLang(block) ?? '').replace(/[^\w+#.-]/g, ''); return allCodes(block).map(value => `<pre><code${lang ? ` class="language-${escapeHtml(lang)}"` : ''}>${escapeHtml(value)}</code></pre>`).join(''); }
     case 'divider': return '<hr>';
     case 'table': return tableHtml(block);
     case 'image': {

@@ -39,6 +39,7 @@ window.barkdown = {
   },
   docs: { paperProposals: async () => [], agentEdit: async () => null },
   sync: {
+    status: async () => structuredClone(library.service.status()),
     conflict: async (type, id) => library.service.conflict(type, id),
     resolve: (key, choice) => library.service.resolve(key, choice),
   },
@@ -109,7 +110,7 @@ async function setup(t, { retain, type = 'note' } = {}) {
   const controllers = new Map([[tab.id, controller]]);
   const follow = createSyncFollower({ refreshLibrary: async () => {},
     openPapers: () => [...controllers.values()].filter(c => c.type === 'doc' && c.tab.source === 'barkpark').map(c => ({
-      id: c.tab.path.at(-1), refresh: (id, options) => c.refresh?.(id, options), removed: id => c.removedBySync?.(id),
+      id: c.tab.path.at(-1), refresh: (id, options) => c.refresh?.(id, options), removed: id => c.removedBySync?.(id), status: status => c.syncStatus?.(status),
     })) });
   const service = createSyncService({
     store: () => store, profileId: () => PROFILE, local: () => localOptions, encrypt, decrypt, now: () => clock,
@@ -304,4 +305,28 @@ test('a deletion moves keyboard focus from the active editor to the removed noti
   await env.run();
   await until(() => env.saveState() === 'Deleted', 'the removed state for the focused Paper');
   assert.equal(document.activeElement, env.q('#canvas-host .bw-reference-notice'));
+});
+
+test('an open Paper says that its note waits for a tag, also when opened again, and stops once another tag is used', async t => {
+  const env = await setup(t, { type: 'paper' });
+  const waiting = () => env.q('#sync-conflict [data-sync-waiting]');
+  const retag = tag => {
+    const { _id, _type, _rev, _updatedAt, body, preview, main_tag, rev, ...rest } = env.localServer.get('paper', 'alpha');
+    env.localServer.put('paper', 'alpha', { ...rest, tags: [{ tag, strength: 80, rationale: 'This is part of trip planning.' }] });
+  };
+  assert.equal(waiting(), null);
+  env.cloudServer.put('tag', 'drafts.travel', { title: 'Words someone wrote' });
+  retag('travel');
+  await env.run();
+  assert.match(waiting()?.textContent ?? '', /^This note is waiting for a tag\. The tag “travel” has an unpublished draft in the cloud library/);
+  const shown = waiting();
+  await env.run();
+  assert.equal(waiting(), shown, 'said once, not at every run');
+  await env.controller.navigate();
+  await until(waiting, 'the notice after the note is opened again');
+  assert.equal(env.controller.isDirty(), false, 'the note can still be edited and saved');
+  retag('planning');
+  await env.run();
+  assert.equal(waiting(), null);
+  assert.equal(env.cloudServer.get('tag', 'drafts.travel').title, 'Words someone wrote');
 });

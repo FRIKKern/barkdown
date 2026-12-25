@@ -370,6 +370,7 @@ const ELSEWHERE = {
   'a link to a note, by its alias': [{ type: 'paragraph', content: [{ type: 'wikilink', target: 'Budget', alias: 'numbers', children: [t('old')] }] }, 'numbers'],
   'code in a line, in children': [{ type: 'paragraph', content: [{ type: 'code', children: [t('ls')] }] }, '`ls`'],
   'code in text': [{ type: 'code', lang: 'sh', text: 'ls' }, '```sh\nls\n```'], 'code in content': [{ type: 'code', content: [t('ls')] }, '```\nls\n```'],
+  'two codes in one block': [{ type: 'code', value: 'new()', code: 'old()' }, '```\nnew()\n```\n\n```\nold()\n```'], 'two codes in one tab': [{ type: 'code-tabs', tabs: [{ label: 'Mac', value: 'new()', code: 'old()' }] }, '**Mac**\n\n```\nnew()\n```\n\n```\nold()\n```'],
   'code as a list of text': [{ type: 'code', value: [t('l'), t('s')] }, '```\nls\n```'], 'code beside an empty value': [{ type: 'code', value: '', code: 'ls' }, '```\nls\n```'],
   'a number as a list item': [{ type: 'list', items: [47, 'x'] }, '- 47\n- x'], 'text beside empty content': [{ type: 'paragraph', content: [], text: 'Words' }, 'Words'],
   'a column that is one block': [{ type: 'columns', columns: [p('L'), { title: 'R', content: [t('r')] }] }, 'L\n\n**R**\n\nr'],

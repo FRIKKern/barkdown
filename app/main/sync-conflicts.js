@@ -28,8 +28,9 @@
 //   comparing them would tell two copies of the same content apart.
 const crypto = require('node:crypto');
 const { internals: pull } = require('./sync-pull');
+const { codeOf } = require('../shared/portabledoc');
 const { patchBody, internals: push } = require('./sync-push');
-const { loadState, baseStore, contentOf, fail, isObject, awaitsReview, authored } = pull;
+const { loadState, baseStore, contentOf, fail, isObject, awaitsReview, waitsForPerson, waitsForTag, TAG_DRAFT, authored, ownRev } = pull;
 const { idempotencyKey, writtenRev, equal } = push;
 const { PAPER, TAG } = require('./sync-paper');
 const { withMedia, localPictures } = require('./sync-media');
@@ -93,6 +94,7 @@ function blockText(block) {
     if (typeof node === 'string') return;
     if (Array.isArray(node)) { node.forEach(walk); return; }
     if (!isObject(node)) return;
+    if (node.type === 'code' && codeOf(node).length) { codeOf(node).forEach(({ words }) => out.push(words)); return; }
     for (const k of ['text', 'value']) if (typeof node[k] === 'string') out.push(node[k]);
     for (const [k, v] of Object.entries(node)) if (k !== 'text' && k !== 'value' && typeof v === 'object') walk(v);
   };
@@ -202,8 +204,13 @@ function syncStatus({ store, profileId, scope }) {
     lastSynced: times.length ? new Date(Math.max(...times)).toISOString() : null,
     waiting: Object.values(state.held).filter(h => h?.reason !== 'conflict').length,
     conflicts,
-    // What Barkpark will not publish without a review: each document with the tags that wait (sync-paper.js).
-    unpublished: Object.values(state.held).filter(awaitsReview).map(h => ({ type: h.type, docId: h.docId, title: h.title || null, tags: h.tags || [] }))
+    // Notes a side did not answer for in the last run (`side`: the one that lacks the latest). They are tried again.
+    unanswered: Object.values(state.held).filter(h => h?.reason === 'unanswered').map(h => ({ type: h.type, docId: h.docId, title: h.title || null, side: h.side === 'local' ? 'local' : 'cloud' })),
+    // What waits for a tag, or for a person to publish it in Barkpark: each document with the tags that wait (sync-paper.js).
+    // Why, and on which side (`cloud` or `local`): the tags have an unpublished `draft` there, are `refused` there for
+    // another reason, or Barkpark asked for a `review` there.
+    unpublished: Object.values(state.held).filter(awaitsReview)
+      .map(h => ({ type: h.type, docId: h.docId, title: h.title || null, tags: h.tags || [], [h.serverCode === TAG_DRAFT ? 'draft' : waitsForPerson(h) ? 'review' : 'refused']: h.side === 'local' ? 'local' : 'cloud' }))
       .sort((a, b) => a.type.localeCompare(b.type) || a.docId.localeCompare(b.docId)),
   };
 }
@@ -252,12 +259,15 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   // A picture here that could not be uploaded keeps its local address, which never goes to the cloud (sync-media.js).
   if (choice !== 'theirs' && localDoc && localPictures(localDoc, cloud.scope.server).length) fail('picture_unsent', 'A picture in this note could not be sent to the cloud yet');
 
-  const write = async (mutation, ifRev, id = docId) => {
+  // `content`: the whole document as this write leaves it.
+  const write = async (mutation, ifRev, content, id = docId) => {
     if (type === PAPER && !String(id).startsWith('drafts.') && !mutation.delete) return writePaper(mutation, ifRev, id);
     const result = await cloud.mutate([mutation], idempotencyKey(profileId, key, ifRev, mutation));
-    const rev = writtenRev(result, id) ?? (mutation.delete ? null : (await cloud.getDocument(type, id))?._rev ?? null);
-    if (!mutation.delete && !rev) fail('write_unverified', 'The cloud did not return the revision it just wrote');
-    return rev;
+    const rev = writtenRev(result, id);
+    if (rev || mutation.delete) return rev;
+    const saved = await cloud.getDocument(type, id);
+    if (!saved?._rev) fail('write_unverified', 'The cloud did not return the revision it just wrote');
+    return ownRev(saved, content, type);
   };
   // A published paper is written as in the push (sync-paper.js): a real Barkpark refuses to
   // create a paper on the exact-id route. A create is Bulldocs `create` (409 when the id is
@@ -267,18 +277,18 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
   // local runtime's copy.
   const tagSource = tag => local.getDocument(TAG, tag);
   const writePaper = async (mutation, ifRev, id) => {
+    let rev;
     if (mutation.create) {
       const { _id, _type, ...content } = mutation.create;
-      await cloud.papers.create(id, content, { tagSource });
+      rev = await cloud.papers.create(id, content, { tagSource });
     } else {
       const { current, view } = await cloud.papers.readForEdit(id);
       if (!current || current._rev !== ifRev) fail('http', 'Barkpark answered 412 (precondition_failed)', { status: 412, serverCode: 'precondition_failed' });
       const { set = {}, unset = [] } = mutation.patch;
       const content = { ...authored(contentOf(current), type), ...set };
       for (const field of unset) delete content[field];
-      await cloud.papers.edit(current, content, idempotencyKey(profileId, key, ifRev, mutation), { tagSource, view });
+      ({ rev } = await cloud.papers.edit(current, content, idempotencyKey(profileId, key, ifRev, mutation), { tagSource, view }));
     }
-    const rev = (await cloud.getDocument(type, id))?._rev ?? null;
     if (!rev) fail('write_unverified', 'The cloud did not return the paper it just wrote');
     return rev;
   };
@@ -294,15 +304,15 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
     if (sideMissing(record.local)) return { deleted: true, rev: await fenced(() => write({ delete: { id: docId, ifRevisionID: record.cloud.rev } }, record.cloud.rev)) };
     const mine = authored(contentOf(localDoc), type);
     if (sideMissing(record.cloud)) {
-      try { return { rev: await write({ create: { ...mine, _id: docId, _type: type } }, null) }; } catch (error) {
-        if (error.status === 409) refresh(null, sideNow(await cloud.getDocument(type, docId), type));
+      try { return { rev: await write({ create: { ...mine, _id: docId, _type: type } }, null, mine) }; } catch (error) {
+        if (error.status === 409 && !waitsForTag(error)) refresh(null, sideNow(await cloud.getDocument(type, docId), type));
         throw error;
       }
     }
     const { set, unset } = patchBody(authored(contentOf(remote), type), mine);
     if (!Object.keys(set).length && !unset.length) return { rev: remote._rev };
     const patch = { id: docId, ifRevisionID: remote._rev, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) };
-    return { rev: await fenced(() => write({ patch }, remote._rev)) };
+    return { rev: await fenced(() => write({ patch }, remote._rev, mine)) };
   };
 
   let copy = null, sent = null;
@@ -311,7 +321,7 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
     const copyId = copyIdOf(record), cloudContent = authored(contentOf(remote), type);
     const content = { ...cloudContent, title: copyTitleOf(record), ...(typeof cloudContent.slug === 'string' && cloudContent.slug ? { slug: `${cloudContent.slug}-copy-${copyId.slice(-6)}` } : {}) };
     let rev;
-    try { rev = await write({ create: { ...content, _id: copyId, _type: type } }, null, copyId); } catch (error) {
+    try { rev = await write({ create: { ...content, _id: copyId, _type: type } }, null, content, copyId); } catch (error) {
       if (error.status !== 409) throw error;
       // Made by an earlier attempt whose reply was lost: the same authored content is
       // the same copy (the server added its derived fields to it), so this is success.
@@ -325,22 +335,27 @@ async function resolveConflict({ store, profileId, cloud, local, key, choice, no
 
   // Phase 2: the local runtime and the sync state.
   const settle = (k, d, rev, localRev, content) => {
-    if (content) bases.save(k, rev, content); else bases.drop(k);
+    if (content) bases.save(k, rev, content, state.documents[k]?.rev); else bases.drop(k);
     state.documents[k] = { type, docId: d, rev: content ? rev : null, localRev: content ? localRev : null, cursor: state.documents[k]?.cursor ?? null, deleted: !content };
   };
   const writeLocal = async (id, content) => {
+    let wrote;
     try {
-      await local.write({ ...content, _id: id, _type: type }, { expectedRev: id === docId ? localDoc?._rev ?? null : undefined });
+      wrote = await local.write({ ...content, _id: id, _type: type }, { expectedRev: id === docId ? localDoc?._rev ?? null : undefined });
     } catch (error) {
-      if (error.paperViewConflict) refresh(sideNow(await local.getDocument(type, docId), type), null);
+      error.side ??= 'local';
+      if (error.paperViewConflict || error.moved) refresh(sideNow(await local.getDocument(type, docId), type), null);
       throw error;
     }
     const saved = await local.getDocument(type, id);
     if (!saved || typeof saved._rev !== 'string' || !saved._rev) fail('write_unverified', 'The local runtime did not return the document it just saved');
-    return saved._rev;
+    return wrote ?? ownRev(saved, content, type);
   };
   if (choice === 'theirs') {
-    if (!remote) { if (localDoc) await local.remove(type, docId); settle(key, docId, null, null, null); }
+    if (!remote) {
+      if (localDoc) try { await local.remove(type, docId, { expectedRev: localDoc._rev }); } catch (error) { if (error.moved) refresh(sideNow(await local.getDocument(type, docId), type), null); throw error; }
+      settle(key, docId, null, null, null);
+    }
     else { const theirs = authored(contentOf(remote), type); settle(key, docId, remote._rev, await writeLocal(docId, theirs), theirs); }
   } else {
     if (sent.deleted) settle(key, docId, null, null, null);
@@ -367,8 +382,14 @@ function plainError(error) {
   // Barkpark's publish wall refuses a paper that near-duplicates a published one (E4 dedup), so a
   // paper's "Keep both" copy is refused when its title and tags are close to the original's.
   if (error?.status === 409 && error?.serverCode === 'duplicate_of') return { code: 'duplicate', message: 'The cloud library won’t keep a second paper this close to an existing one, so “Keep both” can’t be saved for this paper. Nothing was changed on this computer. Choose “Keep my version” or “Keep the cloud version”.' };
-  if (error?.status === 428) {
+  if (waitsForPerson(error)) {
     const names = (error.tags || []).map(tag => `“${tag}”`).join(', ');
+    if (error.serverCode === TAG_DRAFT) {
+      const many = error.tags?.length > 1, them = many ? 'them' : 'it';
+      const lead = (version, place) => `${version} uses the ${many ? 'tags' : 'tag'} ${names}, which ${many ? 'have unpublished drafts' : 'has an unpublished draft'} ${place}, so your choice isn’t finished yet.`;
+      if (error.side === 'local') return { code: 'unpublished', message: `${lead('The cloud version', 'in the library on this computer')} If the ${many ? 'drafts are' : 'draft is'} yours, publish ${them} in Barkpark on this computer. Otherwise change the note’s tags in the cloud library’s Barkpark. Then choose again.` };
+      return { code: 'unpublished', message: `${lead('Your version', 'in the cloud library')} In Barkpark on this computer, use ${many ? 'other tags' : 'another tag'} on your version, or remove ${them} if the note has others, then choose again. Otherwise wait until whoever is writing the ${many ? 'tags publishes them' : 'tag publishes it'}.` };
+    }
     return { code: 'unpublished', message: `Barkpark won’t publish ${names ? `the tag ${names}` : 'this'} without a review, so your choice isn’t finished yet. The note stays here until it is. Review and publish ${names ? 'the tag' : 'it'} in Barkpark, then choose again.` };
   }
   if (code === 'sync_unwritable') return { code: 'unwritable', message: 'Sync cannot write this paper as it is (a block without an id, or no revision to check against), so this choice can’t be saved. Nothing was changed on this computer.' };

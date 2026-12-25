@@ -45,13 +45,6 @@ function wikilinkMarkdown(node) {
   const words = wikilinkWords(node), target = String(node.target || '');
   return '[[' + (target && words !== target ? target + '|' + words : words) + ']]';
 }
-// The text of a code block, in the order Barkpark's reader looks for it.
-function codeWords(block) {
-  const words = value => ['string', 'number'].includes(typeof value) ? String(value) : Array.isArray(value) ? value.map(words).join('') : value && typeof value === 'object' ? words(value.value ?? value.text ?? value.children) : '';
-  for (const key of ['value', 'code', 'content', 'text']) { const text = words(block[key]); if (text) return text; }
-  return '';
-}
-
 // Text that opens a line with a number and a point ("17. mai") would read as a list, so the point is escaped.
 const textLines = markdown => markdown.replace(/^([^\S\n]*\d{1,9})(?=[.)]\s)/gm, '$1\\');
 function pdInlineToMarkdown(nodes) {
@@ -188,6 +181,79 @@ function tableCellSignature(cell) {
   return { align: cell?.align || 'left', runs };
 }
 
+// ---- Code blocks written by other tools ----
+// Barkpark takes a code block's code from the first of these fields that is not blank. Our own blocks use `value`.
+const CODE_FIELDS = ['value', 'code', 'content', 'text'];
+const codeText = value => (typeof value === 'string' ? value : typeof value === 'number' ? String(value)
+  : Array.isArray(value) ? value.map(node => (node && typeof node === 'object' && !Array.isArray(node) ? nodeText(node) : codeText(node))).join('') : '');
+const nodeText = node => ['value', 'text', 'content', 'children'].map(key => codeText(node[key])).find(Boolean) ?? '';
+// The different codes a block holds, the shown one first: `{ field, words }`. Normally one.
+function codeOf(block) {
+  const found = CODE_FIELDS.map(field => ({ field, words: codeText(block?.[field]) })).filter(({ words }) => words.trim());
+  return found.filter(({ words }, i) => found.findIndex(other => other.words === words) === i);
+}
+const codeLang = block => block.lang ?? block.language;
+// The shown code, also when it is only white space or stands in a field in a form the editor does not read.
+const codeWords = block => codeOf(block)[0]?.words ?? CODE_FIELDS.map(field => codeText([block?.[field]])).find(Boolean) ?? '';
+// Every code a block holds, for a file or a reader; an empty block is still a block.
+const allCodes = block => (codeOf(block).length ? codeOf(block).map(({ words }) => words) : [codeWords(block)]);
+
+// The rest of this part is for the vendored editor (renderer/vendor/bp-paper-editor.bundle.js), which reads only `value` and
+// `lang`, also for code inside tabs, steps, callouts and lists. Delete them, their use in renderer/src/tabs/paper.js and tests/code-blocks.test.mjs's editor cases once a
+// bundle that reads all four fields is vendored.
+function mapCode(value, change) {
+  if (Array.isArray(value)) { const next = value.map(item => mapCode(item, change)); return next.some((item, i) => item !== value[i]) ? next : value; }
+  if (!value || typeof value !== 'object') return value;
+  if (value.type === 'code') return change(value);
+  let out = value;
+  for (const key of Object.keys(value)) { const next = mapCode(value[key], change); if (next !== value[key]) out = { ...out, [key]: next }; }
+  return out;
+}
+// The blocks as the editor reads them. The note itself is not changed.
+const forEditor = blocks => mapCode(blocks, block => {
+  const [shown] = codeOf(block), lang = codeLang(block);
+  if ((!shown || shown.field === 'value') && lang === block.lang) return block;
+  return { ...block, ...(shown ? { value: shown.words } : {}), ...(lang != null ? { lang } : {}) };
+});
+// Every code block in `list`, at any depth, by id.
+const codeById = list => { const found = new Map(); mapCode(list, block => { if (block.id) found.set(block.id, block); return block; }); return found; };
+// The editor's ops for a note that holds `blocks`: code that was shown and edited is in `value` alone from now on, and
+// another code in the same block stays where it is. `kept`: whole blocks from a retained draft; one kept without its
+// code, by a version that did not show it, gets it back. `editor`: the blocks the editor showed before these ops.
+function fromEditor(ops, blocks, { kept = false, editor = [] } = {}) {
+  const stored = codeById(blocks), edited = codeById(editor);
+  const older = block => CODE_FIELDS.slice(1).filter(field => codeText(block[field]).trim());
+  const shownIn = block => (edited.has(block.id) ? codeText(edited.get(block.id).value) : codeOf(block)[0]?.words);
+  // The older fields of a block that hold what the editor showed, and nothing else, such as a link. All others are another code.
+  const plain = value => !Array.isArray(value) || value.every(node => typeof node === 'string' || (node?.type === 'text' && Object.keys(node).every(key => ['type', 'value', 'text'].includes(key))));
+  const shownFields = was => older(was).filter(field => codeText(was[field]) === shownIn(was) && plain(was[field]));
+  const whole = block => {
+    const was = stored.get(block.id), gone = was ? shownFields(was) : [];
+    const stay = !was ? [] : older(was).filter(field => (kept && !codeOf(block).length) || !gone.includes(field));
+    return stay.length ? { ...block, ...Object.fromEntries(stay.map(field => [field, was[field]])) } : block;
+  };
+  return ops.map(op => {
+    const was = op.op === 'patch-block' && stored.get(op.id);
+    if (!was) return { ...op, ...(op.patch ? { patch: mapCode(op.patch, whole) } : {}), ...(op.block ? { block: mapCode(op.block, whole) } : {}) };
+    const moved = 'value' in op.patch ? shownFields(was) : [];
+    return { ...op, patch: { ...op.patch, ...Object.fromEntries(moved.map(field => [field, field === 'content' ? [] : ''])), ...('value' in op.patch && was.language != null ? { lang: op.patch.lang ?? '', language: '' } : {}) } };
+  });
+}
+// The code blocks as `ops` leave them in a note that held `blocks`.
+function codeAfter(ops, blocks) {
+  const stored = codeById(blocks), patched = ops.filter(op => op.op === 'patch-block' && stored.has(op.id)).map(op => ({ ...stored.get(op.id), ...op.patch }));
+  return [...patched, ...codeById(ops.flatMap(op => [op.patch, op.block])).values()];
+}
+// Code that is saved in a note's blocks beside the code they show: `{ at, words }`, `at` counting code blocks from 1.
+// `editor`: the blocks the editor shows. When the shown code was cleared there, the first one left is not shown either.
+// `saved`: code blocks saved since `blocks` was read, by id.
+function otherCode(blocks, editor = [], saved = new Map()) {
+  const out = [], edited = codeById(editor); let at = 0;
+  const cleared = block => typeof block.value === 'string' && !block.value.trim() && edited.has(block.id) && !codeText(edited.get(block.id).value).trim();
+  mapCode(blocks, read => { const block = saved.get(read.id) ?? read; if (block.id) at++; for (const { words } of codeOf(block).slice(cleared(block) ? 0 : 1)) out.push({ at, words }); return read; });
+  return out;
+}
+
 const itemInline = item => Array.isArray(item) ? item : typeof item === 'string' ? [{ type: 'text', value: item }] : inlineOf(item || {});
 // A list with lists in it is written only when it reads back as the same list: every level, number, tick and word. A
 // paragraph under an item, two lists of one kind in a row, or words that read as markup are refused, and the reader of
@@ -229,7 +295,7 @@ function blocksToMarkdown(blocks) {
       }
       case 'blockquote': return textLines(pdInlineToMarkdown(inlineOf(block))).split('\n').map(line => '> ' + line).join('\n');
       case 'callout': case 'note': return '> ' + (block.title ? '**' + block.title + '** ' : '') + pdInlineToMarkdown(inlineOf(block));
-      case 'code': return '```' + (block.lang ?? block.language ?? '') + '\n' + codeWords(block) + '\n```';
+      case 'code': return allCodes(block).map(words => '```' + (codeLang(block) ?? '') + '\n' + words + '\n```').join('\n\n');
       case 'divider': return '---';
       case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': return textLines(pdInlineToMarkdown(inlineOf(block))) || (Array.isArray(block.items) ? block.items.join(' · ') : '');
       case 'table': {
@@ -265,6 +331,7 @@ function blocksToText(blocks) {
   const walk = value => {
     if (typeof value === 'string') values.push(value);
     else if (Array.isArray(value)) value.forEach(walk);
+    else if (value?.type === 'code' && codeOf(value).length) codeOf(value).forEach(({ words }) => values.push(words));
     else if (value && typeof value === 'object') for (const key of ['text', 'value', 'title', 'content', 'children', 'items', 'head', 'rows', 'cells']) if (value[key] != null) walk(value[key]);
   };
   walk(blocks);
@@ -311,4 +378,21 @@ function htmlToBlocks(html) {
   return markdownToBlocks(lines.join('\n\n'));
 }
 
-module.exports = { pmDocToBlocks, oneQuote, markdownToBlocks, blocksToMarkdown, wikilinkWords, wikilinkMarkdown, codeWords, blocksToText, pdInlineToText, pdInlineToMarkdown, appendOps, replaceBlockOps, replaceAllOps, htmlToBlocks };
+// A note's blocks after `ops`, in order. null when an op says nothing about where it goes. A new block may have no id yet.
+function blocksAfter(blocks, ops) {
+  const out = [...blocks], at = id => out.findIndex(b => b?.id === id);
+  for (const op of ops || []) {
+    if (op.op === 'append-block' && op.block) { out.push(op.block); continue; }
+    if (op.op === 'insert-after' && op.block && at(op.afterId) >= 0) { out.splice(at(op.afterId) + 1, 0, op.block); continue; }
+    const i = at(op.id);
+    if (i < 0) return null;
+    if (op.op === 'remove-block') out.splice(i, 1);
+    else if (op.op === 'patch-block') out[i] = { ...out[i], ...op.patch };
+    else if (op.op === 'replace-block' && op.block) out[i] = { ...op.block, id: op.id };
+    else if (op.op === 'move-block' && (op.after == null || at(op.after) >= 0)) { const [block] = out.splice(i, 1); out.splice(op.after == null ? 0 : at(op.after) + 1, 0, block); }
+    else return null;
+  }
+  return out;
+}
+
+module.exports = { codeOf, codeLang, codeWords, allCodes, forEditor, fromEditor, codeById, codeAfter, otherCode, pmDocToBlocks, oneQuote, markdownToBlocks, blocksToMarkdown, wikilinkWords, wikilinkMarkdown, blocksToText, blocksAfter, pdInlineToText, pdInlineToMarkdown, appendOps, replaceBlockOps, replaceAllOps, htmlToBlocks };

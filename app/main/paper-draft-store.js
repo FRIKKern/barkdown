@@ -31,7 +31,7 @@ function canonical(value, seen = new Set()) {
 }
 function draft(value) {
   if (!value || !uuid(value.sessionId) || !Number.isSafeInteger(value.inputVersion) || value.inputVersion < 0 ||
-      !Number.isSafeInteger(value.baseRevision) || value.baseRevision < 0 || typeof value.title !== 'string') fail('Paper draft identity or revision is invalid.');
+      value.baseRevision !== null && (!Number.isSafeInteger(value.baseRevision) || value.baseRevision < 0) || typeof value.title !== 'string') fail('Paper draft identity or revision is invalid.');
   const s = value.snapshot;
   if (!s || !['rich', 'markdown'].includes(s.mode) || Object.hasOwn(s, 'serialization_error') || !Array.isArray(s.blocks) ||
       s.mode === 'markdown' && typeof s.raw_source !== 'string') fail('Paper recovery serialization is incomplete. Keep the editor open.');

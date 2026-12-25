@@ -114,9 +114,9 @@ test('Bulldocs sends the verified view on flat ops and refreshes it before the n
     [edit, ...response(replies.ops)],
     ...readPaper(replies.savedSource, replies.savedPaper),
     [edit, replies.conflict, 412],
-    [`POST ${papers}`, replies.created, 201],
     [`POST ${papers}/field/proposals`, replies.missing, 404],
-    [`POST ${papers}/field/create`, replies.created, 201]);
+    [`POST ${papers}/field/create`, replies.created, 201],
+    [`GET ${scope}/v1/data/doc/production/paper/field`, replies.paper]);
   const paper = await barkpark.getPaper(config, 'field');
   const saved = await barkpark.applyOps(config, 'field', ops, paper.rev, paper.view);
   assert.deepEqual(saved, { ok: true, rev: 4, opCount: 1, unchanged: false,
@@ -126,11 +126,15 @@ test('Bulldocs sends the verified view on flat ops and refreshes it before the n
     { ifRev: 3, bpmlView: digest(replies.paperSource), ops },
     { ifRev: 4, bpmlView: digest(replies.savedSource), ops },
   ]);
-  assert.deepEqual(await barkpark.publish(config, { slug: 'field' }), { ok: true, slug: 'field', rev: '1' });
+  const sent = calls.length;
+  for (const payload of [{ slug: 'field' }, { slug: 'field', bpml: 'Birch' }, { slug: 'field', body_html: '<p>Birch</p>' }])
+    await assert.rejects(barkpark.publish(config, payload), { message: 'Publish requires native blocks for a new Paper.' });
+  assert.equal(calls.length, sent, 'nothing is sent without blocks');
   // Exported adapter only. No current caller or assumed success shape for proposals.
   await assert.rejects(barkpark.propose(config, 'field', {}), { status: 404, code: 'not_found' });
-  await cloudTarget(config).papers.create('field', { title: 'Field notes', blocks: [] });
-  assert.equal(JSON.parse(calls.at(-1).body).dataset, 'production');
+  // Read back at a later revision than it made: someone wrote in between, and that revision is not this write's.
+  assert.equal(await cloudTarget(config).papers.create('field', { title: 'Field notes', blocks: [] }), 'past:1');
+  assert.equal(JSON.parse(calls.at(-2).body).dataset, 'production');
 });
 
 test('an HTML 200 cannot acknowledge a direct Paper edit', async t => {

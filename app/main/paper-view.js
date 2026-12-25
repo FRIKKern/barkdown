@@ -1,7 +1,13 @@
+const { asksIn, canBeAnswers } = require('../shared/live-blocks');
 // A view belongs to one read. Never look up the latest hash by slug or rev:
 // two open editors can see different blocks at the very same revision.
 function fingerprint(value) {
   return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value) ? value : null;
+}
+
+// The revision a Paper is edited on: a whole number, from 0. null when it cannot be read; then nothing is saved.
+function paperRev(value) {
+  return value == null ? 0 : Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 const slug = value => typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value);
@@ -57,13 +63,30 @@ function nativeView(id, document, rev, bpmlView) {
   // read keeps the legacy warning and can still add the first paragraph.
   if (rev == null && bpmlView == null) return null;
   const view = { id, rev, bpmlView, mode: 'blocks' };
-  if (document?._id !== id || !Array.isArray(document.blocks) || !match(view, id, document.rev)) {
+  if (document?._id !== id || !Array.isArray(document.blocks) || !match(view, id, paperRev(document.rev))) {
     return { id, mode: 'blocks', bpmlView: null };
   }
   return { ...view, document };
 }
 
-async function read(id, readView, readJson) {
+// A digest of blocks that does not depend on the order of keys.
+const ordered = value => (Array.isArray(value) ? value.map(ordered)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, ordered(value[k])])) : value);
+const digest = blocks => require('node:crypto').createHash('sha256').update(JSON.stringify(ordered(blocks ?? null))).digest('hex');
+
+// The blocks each read showed, kept beside its view and never sent or stored.
+const shown = new WeakMap();
+function remember(paper) {
+  if (paper?.view) shown.set(paper.view, digest(paper.blocks));
+  return paper;
+}
+// Whether `blocks` are the ones read with `view`: false when nothing was read with it.
+const sameBlocks = (view, blocks) => shown.get(view) === digest(blocks);
+
+// `light`: one request, without a proof. For a window that knows this Barkpark does not check one when blocks are saved, and
+// reads the note before every save: with the proof each save cost up to twelve reads of the 300 a minute it is allowed.
+async function read(id, readView, readJson, { light = false } = {}) {
+  if (light) { const paper = await readJson(); return remember({ ...paper, view: { id, rev: paper.rev, bpmlView: null, light: true } }); }
   // Pull first. A visibility change during the JSON read must leave us with
   // the earlier, stale proof, never a newer proof for older content.
   const view = await readView();
@@ -72,7 +95,15 @@ async function read(id, readView, readJson) {
     throw Object.assign(new Error('The requested Paper and its draft do not match. Reopen the correct Paper.'), { code: 'paper_connection_changed' });
   }
   const bpmlView = paper.id === id ? match(view, id, paper.rev) : null;
-  return { ...paper, view: { id, rev: paper.rev, bpmlView, ...modeOf(view) } };
+  return remember({ ...paper, view: { id, rev: paper.rev, bpmlView, ...modeOf(view) } });
+}
+
+// Which blocks ask Barkpark for what they show (shared/live-blocks.js): a read with a proof has the answers alone. `plain` reads
+// the same version without them. When that fails, nothing is taken for an answer.
+async function withAsks(paper, plain) {
+  if (paper.view?.mode !== 'blocks' || !paper.view.bpmlView || !canBeAnswers(paper.blocks)) return paper;
+  try { const raw = await plain(); if (raw?.id === paper.id && raw.rev === paper.rev) paper.asks = asksIn(raw.blocks); } catch {}
+  return paper;
 }
 
 function unconfirmed(message = 'The server did not acknowledge a valid Paper revision. Review the saved Paper before retrying.') {
@@ -84,6 +115,7 @@ const blockOps = new Set(['append-block', 'insert-after', 'move-block', 'patch-b
 
 // These refusals come before anything is sent. The 409 lets the writer fence settle them.
 function batch(id, ops, ifRev, view) {
+  if (!Number.isSafeInteger(ifRev) || ifRev < 0) throw Object.assign(new Error('Barkdown could not read which version of this note the library has, so your changes were not saved. They stay here. Reload the note before you try again.'), { code: 'paper_rev_unreadable', status: 409 });
   const bpmlView = match(view, id, ifRev);
   if (view?.mode === 'blocks') {
     // The proof is good, but for a newer revision: someone else saved since this edit's blocks were read. That is a
@@ -96,7 +128,7 @@ function batch(id, ops, ifRev, view) {
       throw Object.assign(new Error('This Paper view supports only block edits. Your changes were not saved.'), { code: 'paper_blocks_only', status: 409 });
     }
   }
-  return { ...(ifRev != null ? { ifRev } : {}), ...(bpmlView ? { bpmlView } : {}), ops };
+  return { ifRev, ...(bpmlView ? { bpmlView } : {}), ops };
 }
 
 function apply(request, config, id, ops, ifRev, view) {
@@ -106,6 +138,13 @@ function apply(request, config, id, ops, ifRev, view) {
     request(config, 'POST', '/v1/plugins/bulldocs/papers/' + encodeURIComponent(id) + '/ops' + query, body, { requireJson: true }));
 }
 
+// Can the library have the words after a save that failed? The one place that answers. Only a refusal says that it has not: an
+// answer below 500, or one of these codes, which come before anything is written. After everything else (a time limit, a broken
+// connection, a cut answer, a 5xx, `request_failed` from the CLI, which often gives no status) the save can have landed, and the
+// window reads the note before it sends or says anything (`paper_save_unconfirmed`; only the code and the message reach it).
+const REFUSES = new Set(['rate_limited', 'bpml_unavailable', 'bpml_unshown', 'duplicate_id', 'validation_failed', 'halted', 'not_found', 'unauthorized', 'forbidden']);
+const canHaveLanded = ({ status, code }) => !REFUSES.has(code) && !(status >= 400 && status < 500 && status !== 408);
+
 // A refused edit needs an explicit new read. In particular, an assistant's
 // next guard read cannot turn its original failed edit into an authorized one.
 const refused = new WeakSet();
@@ -113,7 +152,11 @@ async function send(id, ops, ifRev, view, post) {
   let result;
   try {
     if (refused.has(view)) throw Object.assign(new Error(), { status: 412 });
-    result = await post(batch(id, ops, ifRev, view));
+    const body = batch(id, ops, ifRev, view);
+    try { result = await post(body); } catch (error) {
+      if (!canHaveLanded(error)) throw error;
+      throw Object.assign(new Error(error.message, { cause: error }), { code: 'paper_save_unconfirmed', ...(error.status ? { status: error.status } : {}) });
+    }
   } catch (error) {
     // Only the code and message survive IPC. The Paper host reloads on
     // precondition_failed and keeps the unacknowledged batch for review.
@@ -165,6 +208,8 @@ async function savedView(id, result, readView, previous) {
   // Both /sync and newer /ops can return a server-printed view. Older
   // servers and proof-free batches require another source read.
   const { rev, slug, bpmlView } = result;
+  // `reread`: the window reads the note again before its next save, whatever this would say.
+  if (previous?.light || previous?.reread) return { id, rev, bpmlView: null, light: true };
   if ((slug === undefined || slug === id) && fingerprint(bpmlView)) return { id, rev, bpmlView, ...modeOf(previous) };
   // Keep the acknowledgement. A failed refresh blocks the next queued
   // edit without inviting a replay of the one already saved.
@@ -174,4 +219,4 @@ async function savedView(id, result, readView, previous) {
   return { id, rev, bpmlView: match(fresh, id, rev), ...modeOf(fresh) };
 }
 
-module.exports = { scoped, pull, failedRead, nativeView, read, match, batch, apply, send, jsonResponse, receipt, confirmed, savedView, unconfirmed };
+module.exports = { canHaveLanded, withAsks, paperRev, digest, remember, sameBlocks, scoped, pull, failedRead, nativeView, read, match, batch, apply, send, jsonResponse, receipt, confirmed, savedView, unconfirmed };

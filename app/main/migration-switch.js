@@ -12,7 +12,7 @@ const { createMigrationComparison } = require('./migration-comparison');
 const { createMigrationSelection, selectionStatus } = require('./migration-selection');
 const { createStore } = require('./store');
 const { docToText } = require('../shared/markdown');
-const { internals: { requestJson } } = require('./sync-pull');
+const { internals: { requestJson, TAG_DRAFT } } = require('./sync-pull');
 const { publishTag } = require('./sync-paper');
 
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
@@ -47,6 +47,7 @@ async function ensureMigratedTag(target, fetchImpl = globalThis.fetch) {
     if (await published()) return;
     await publishTag({ published, mutate: mutations => request('POST', `/v1/data/mutate/${dataset}`, { mutations }) }, { _id: 'migrated', _type: 'tag', title: 'Migrated' });
   } catch (error) {
+    if (error.serverCode === TAG_DRAFT) fail('switch_tag', 'The tag “migrated” has an unpublished draft in the library on this computer, and the switch won’t change or publish it. Review the draft, then publish or delete it in Barkpark, and start the switch again. No notes were moved.');
     if (error.status === 428) fail('switch_tag', 'The tag “migrated” waits as an unpublished draft in this library, and Barkpark won’t publish it without a review. Review and publish it in Barkpark, then start the switch again. No notes were moved.');
     fail('switch_tag', 'The migrated tag could not be published on the runtime: ' + error.message);
   }

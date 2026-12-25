@@ -328,6 +328,22 @@ test('a note deleted in the cloud: keep mine restores it, keep theirs deletes it
   }
 });
 
+test('a note deleted in the cloud and written in while the choice is made: the card shows the new words, and nothing is deleted', async t => {
+  const env = await setup(t);
+  env.cloudServer.put('note', 'gone', { title: 'Gone', blocks: [block('g1', 'Still here')] });
+  await env.pull(); env.tick();
+  editLocal(env, 'gone', d => ({ ...d, blocks: [block('g1', 'Still here, edited')] }));
+  env.cloudServer.remove('note', 'gone');
+  await env.pull(); env.tick(); await env.push();
+  const { remove } = env.local;
+  env.local.remove = (...args) => { env.local.remove = remove; editLocal(env, 'gone', d => ({ ...d, blocks: [block('g1', 'Still here, edited again')] })); return remove(...args); };
+  await assert.rejects(env.resolve('gone', 'theirs'), { code: 'sync_moved' });
+  assert.equal(env.localServer.get('note', 'gone').blocks[0].text, 'Still here, edited again');
+  assert.match(JSON.stringify(env.view('gone').blocks), /edited again/);
+  await env.resolve('gone', 'theirs');
+  assert.equal(env.localServer.get('note', 'gone'), null);
+});
+
 test('a note deleted here but changed in the cloud: keep mine deletes it under the shown rev', async t => {
   const env = await setup(t);
   env.cloudServer.put('note', 'beta', { title: 'Beta', blocks: [block('b1', 'Body')] });
@@ -545,3 +561,39 @@ test('paper, keep mine with a changed description: guarded ops followed by a met
   assert.equal(env.state().conflicts[PAPER_KEY], undefined, 'settled');
 });
 
+// A choice that needs a tag with an unpublished draft: the draft stays, the card stays with both versions, and the
+// same choice lands once the tag is published. The card is redrawn once when the tag is added to a version it shows.
+const TRAVEL = { tag: 'travel', strength: 80, rationale: 'the trip is about travel' };
+const service = env => createSyncConflicts({ store: () => env.store, profileId: () => PROFILE, cloud: () => env.cloudOptions, local: () => env.localOptions, now: env.now });
+const withTravel = server => {
+  const { _id, _type, _rev, _updatedAt, body, preview, main_tag, rev, ...rest } = server.get('paper', 'trip');
+  server.put('paper', 'trip', { ...rest, tags: [...rest.tags, TRAVEL] });
+};
+for (const [choice, place] of [['mine', 'cloud'], ['theirs', 'local']]) {
+  test(`paper, keep ${choice} with a tag that has a draft ${place === 'cloud' ? 'in the cloud' : 'on this computer'}: the draft stays, and the choice lands once the tag is published`, async t => {
+    const env = await setup(t), conflicts = service(env);
+    await paperInConflict(env);
+    const chosen = env[choice === 'mine' ? 'localServer' : 'cloudServer'], target = env[place + 'Server'];
+    withTravel(chosen);
+    target.put('tag', 'drafts.travel', { title: 'Words someone wrote' });
+    const draft = target.get('tag', 'drafts.travel');
+    assert.equal((await conflicts.resolve(PAPER_KEY, choice)).code, 'moved', 'the card is redrawn with the new tag');
+    const answer = await conflicts.resolve(PAPER_KEY, choice);
+    assert.equal(answer.ok, false);
+    assert.equal(answer.code, 'unpublished');
+    assert.match(answer.message, choice === 'mine' ? /^Your version uses the tag “travel”, .* in the cloud library/ : /^The cloud version uses the tag “travel”, .* on this computer/);
+    assert.deepEqual([target.get('tag', 'drafts.travel'), target.get('tag', 'travel')], [draft, null]);
+    assert.ok(answer.view && env.state().conflicts[PAPER_KEY], 'still a choice to make');
+    assert.deepEqual(chosen.get('paper', 'trip').tags.map(x => x.tag), ['planning', 'travel'], 'the chosen version is as it was');
+
+    target.remove('tag', 'drafts.travel');
+    target.put('tag', 'travel', { title: 'Words someone wrote' });
+    let landed = await conflicts.resolve(PAPER_KEY, choice);
+    if (landed.code === 'moved') landed = await conflicts.resolve(PAPER_KEY, choice);
+    assert.equal(landed.ok, true, landed.message);
+    assert.deepEqual(target.get('paper', 'trip').tags.map(x => x.tag), ['planning', 'travel']);
+    assert.deepEqual(paperText(target, 'trip'), paperText(chosen, 'trip'));
+    assert.equal(target.get('tag', 'travel').title, 'Words someone wrote');
+    assert.equal(env.state().conflicts[PAPER_KEY], undefined);
+  });
+}

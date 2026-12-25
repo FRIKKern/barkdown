@@ -652,14 +652,17 @@ function registerIpc() {
     return entry.drafts;
   };
   handle('paperDrafts:retain', ({ token, draft }) => paperDrafts().retain(token, draft));
-  handle('paperDrafts:list', () => paperDrafts().list());
+  handle('paperDrafts:list', input => { unsavedWords().adopt(input?.run); return paperDrafts().list(); });
   // Words a save could not deliver (A3); when a reopened note names them: main/paper-unsaved.js.
   const unsavedWords = () => {
     const profileId = profileService.view().profileId;
-    return createUnsavedWords({ store: store.createStore(profileRegistry.storeFor(profileId).storeDir, { create: false }), profileId, readDraft: key => paperDrafts().read(key) });
+    return createUnsavedWords({ store: store.createStore(profileRegistry.storeFor(profileId).storeDir, { create: false }), profileId, readDraft: key => paperDrafts().read(key),
+      retain: ({ id, paperOwner, draft }) => { const drafts = paperDrafts(); return drafts.retain(drafts.open({ id, paperOwner }), draft); } });
   };
   handle('paperDrafts:markUnsaved', input => unsavedWords().mark(input));
   handle('paperDrafts:clearUnsaved', input => unsavedWords().clear(input));
+  handle('paperDrafts:hold', input => unsavedWords().hold(input));
+  handle('paperDrafts:letGo', input => unsavedWords().letGo(input));
   handle('paperDrafts:unsaved', input => unsavedWords().find(input));
   handle('paperDrafts:read', key => paperDrafts().read(key));
   // Cloud sync (P4 slices 3 and 6, #7): connect the profile to a cloud library, its runner's status, and the
@@ -838,11 +841,25 @@ function registerIpc() {
     const { id, binding } = typeof input === 'string' ? { id: input } : input;
     return id.startsWith('bp:') ? (await paperConnection.read(binding, c => require('./agent-edits').latest(id, c), true)).value : require('./agent-edits').latest(id);
   });
-  handle('docs:undoAgentEdit', ({ id, editId, binding }) => id.startsWith('bp:') ? paperConnection.write(binding, c => require('./agent-edits').undo(id, editId, c)) : require('./agent-edits').undo(id, editId, barkparkConfig()));
+  // The note after an edit, as a read the next one can be made on. null when it holds anything but that edit.
+  const readEdit = async (binding, documentId, done, rev) => {
+    const id = documentId.slice(3);
+    if (!done.afterBlocks) return null;
+    try {
+      const { value, binding: read } = await paperConnection.read(binding, c => id.startsWith('drafts.') && paperOrigin(c).kind === 'local' ? draftNotes(c).read(id) : c.viaCli ? barkpark.cliGetPaper(id, c.cliRouting) : barkpark.getPaper(c, id), false, { shown: true });
+      return value.rev === rev && require('./paper-view').digest(value.blocks) === done.afterBlocks ? { rev, binding: read, title: value.title, blocks: value.blocks } : null;
+    } catch { return null; }
+  };
+  handle('docs:undoAgentEdit', async ({ id, editId, binding }) => {
+    if (!id.startsWith('bp:')) return require('./agent-edits').undo(id, editId, barkparkConfig());
+    const done = await paperConnection.write(binding, c => require('./agent-edits').undo(id, editId, c));
+    return { ...done, read: await readEdit(binding, id, done, done.rev) };
+  });
   // The control surface's `note edit` (C095): the assistants' edit path, with its revision check and Undo receipt.
-  handle('docs:applyEdit', ({ id, mode, markdown, summary, baseRev, binding }) => {
+  handle('docs:applyEdit', async ({ id, mode, markdown, summary, baseRev, binding }) => {
     if (!String(id || '').startsWith('bp:') || !['append', 'replace'].includes(mode)) throw new Error('A Paper note and an edit mode (append or replace) are required.');
-    return paperConnection.write(binding, (c, view) => require('./agent-edits').apply({ id, mode, markdown: String(markdown || ''), summary: String(summary || 'Edited from the command line'), baseRev, view }, c));
+    const done = await paperConnection.write(binding, (c, view) => require('./agent-edits').apply({ id, mode, markdown: String(markdown || ''), summary: String(summary || 'Edited from the command line'), baseRev, view }, c));
+    return { ...done, read: await readEdit(binding, id, done, done.afterRev) };
   });
   handle('docs:list', () => documents.list());
   handle('docs:get', id => documents.get(id));
@@ -1068,9 +1085,10 @@ function registerIpc() {
     const result = await paperConnection.read(binding, async c => {
       if (rebind !== true && Object.hasOwn(request, 'paperOwner')) paperNavigation.assert(request.paperOwner, c);
       const paperOwner = paperNavigation.identify(c);
-      const paper = await (id.startsWith('drafts.') && paperOrigin(c).kind === 'local' ? draftNotes(c).read(id) : c.viaCli ? barkpark.cliGetPaper(id, c.cliRouting) : barkpark.getPaper(c, id));
+      const light = { light: request.light === true };
+      const paper = await (id.startsWith('drafts.') && paperOrigin(c).kind === 'local' ? draftNotes(c).read(id, light) : c.viaCli ? barkpark.cliGetPaper(id, c.cliRouting, light) : barkpark.getPaper(c, id, light));
       return { ...paper, paperOwner };
-    }, false, { rebind: rebind === true });
+    }, false, { rebind: rebind === true, shown: request.shown === true });
     return { ...result.value, binding: result.binding, connectionIdentity: result.connectionIdentity,
       recoveryToken: drafts?.open({ id, paperOwner: result.value.paperOwner }) };
   });

@@ -23,11 +23,10 @@
 //   same token every few seconds would change nothing.
 // - The token never leaves this module in a status or an error: only HTTP status
 //   and the server's error code.
-const { pullChanges, localTarget } = require('./sync-pull');
+const { pullChanges, localTarget, internals: { UNAVAILABLE, createOpenings } } = require('./sync-pull');
 const { pushChanges, cloudTarget } = require('./sync-push');
 const { withMedia, newReport, LASTING } = require('./sync-media');
 
-const UNAVAILABLE = new Set([502, 503, 504]);
 const DEFAULT_BACKOFF = [5_000, 15_000, 60_000, 300_000];
 const DEFAULT_INTERVAL = 60_000;
 
@@ -41,7 +40,7 @@ const plainError = error => ({ code: String(error?.code || 'sync_failed'), ...(e
 
 // One run: pull, then push. Never throws for an out-of-reach or refusing cloud;
 // returns { status: 'synced' | 'offline' | 'refused' | 'failed', pull, push, error }.
-async function syncOnce({ store, profileId, cloud, local, now = Date.now, limit, maxPages, pulledChanges = [] }) {
+async function syncOnce({ store, profileId, cloud, local, now = Date.now, limit, maxPages, pulledChanges = [], retryHeld = false }) {
   const extra = { ...(limit ? { limit } : {}), ...(maxPages ? { maxPages } : {}) };
   // The local runtime being down is not the cloud being out of reach: tag which side failed.
   // Pictures cross in cloud addresses: a new one here is uploaded before the note that shows it,
@@ -49,9 +48,10 @@ async function syncOnce({ store, profileId, cloud, local, now = Date.now, limit,
   const media = newReport();
   const localSide = withMedia(sided(local, 'local'), cloud, { store, profileId, report: media });
   let pull = null, push = null;
+  const openings = createOpenings();
   try {
-    pull = await pullChanges({ store, profileId, cloud, local: localSide, now, ...extra, changed: pulledChanges });
-    push = await pushChanges({ store, profileId, cloud, local: localSide, now, ...extra });
+    pull = await pullChanges({ store, profileId, cloud, local: localSide, now, openings, ...extra, changed: pulledChanges, retryHeld });
+    push = await pushChanges({ store, profileId, cloud, local: localSide, now, openings, ...extra });
   } catch (error) {
     if (!String(error?.code || '').startsWith('sync_')) throw error;
     return { status: error.side === 'local' ? 'failed' : classify(error), pull, push, media, error: { ...plainError(error), ...(error.side ? { side: error.side } : {}) } };
@@ -84,7 +84,7 @@ function createSyncRunner({
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = timer => clearTimeout(timer),
   onStatus = () => {},
 } = {}) {
-  let chain = Promise.resolve(), running = null, queued = null, timer = null, started = false, waiting = 0;
+  let chain = Promise.resolve(), running = null, queued = null, timer = null, started = false, retryHeld = false, waiting = 0;
   const status = { state: 'idle', lastRunAt: null, lastSyncedAt: null, offlineSince: null, attempts: 0, nextAttemptAt: null, last: null, error: null };
   const publish = () => { try { onStatus({ ...status }); } catch {} };
 
@@ -109,10 +109,11 @@ function createSyncRunner({
     if (!cloudOptions || !localOptions) { Object.assign(status, { state: 'off', error: null }); publish(); return { status: 'off' }; }
     status.state = 'running'; publish();
     const wasOffline = status.offlineSince !== null;
-    const pulledChanges = [];
+    const pulledChanges = [], retry = retryHeld;
+    retryHeld = false;
     let result;
     try {
-      result = await syncOnce({ store: store(), profileId: profileId(), cloud: cloudTarget(cloudOptions, fetchImpl), local: localTarget(localOptions, fetchImpl), now, pulledChanges });
+      result = await syncOnce({ store: store(), profileId: profileId(), cloud: cloudTarget(cloudOptions, fetchImpl), local: localTarget(localOptions, fetchImpl), now, pulledChanges, retryHeld: retry });
     } catch (error) {
       result = { status: 'failed', error: plainError(error) };
     }
@@ -139,7 +140,9 @@ function createSyncRunner({
   }
 
   // Run now, or right after the run in progress. Callers asking during a run share one follow-up.
-  function run() {
+  // `retryHeld` (a person pressing Sync now): the run that starts next also tries what waits for a tag.
+  function run(options = {}) {
+    if (options.retryHeld) retryHeld = true;
     if (running && queued) return queued;
     if (running) {
       queued = running.then(() => undefined, () => undefined).then(() => { queued = null; return run(); });

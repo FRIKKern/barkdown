@@ -20,13 +20,15 @@
 //   without `removed()` refreshes instead.
 // - A tab and a document are the same paper when their ids are, `drafts.` set aside on both sides: a local
 //   note's tab is `drafts.<id>`.
+// - Every status also goes to each open paper's `status()`, when it has one: the tab says when its note waits for
+//   a tag, and takes that down once the note has synced or the cloud is disconnected.
 // - Ids only: the status carries no content and never the token.
 
 // Match tabs and synced documents by the same id, with the draft prefix set aside.
 export const paperId = docId => String(docId || '').replace(/^drafts\./, '');
 
 // `refreshLibrary()` reloads Pages. `openPapers()` lists the open paper tabs as
-// `{ id, refresh(id, { checkRemoval }), removed?(id) }`. Returns `follow(status)`, which reports what it did.
+// `{ id, refresh(id, { checkRemoval }), removed?(id), status?(status) }`. Returns `follow(status)`, which reports what it did.
 export function createSyncFollower({ refreshLibrary, openPapers }) {
   let followedRun = null, followedChoice = null;
   const act = changed => {
@@ -53,6 +55,7 @@ export function createSyncFollower({ refreshLibrary, openPapers }) {
   };
   return function follow(status) {
     const done = { library: false, papers: [] };
+    for (const tab of openPapers()) { try { tab.status?.(status); } catch { /* One tab never stops the others. */ } }
     if (!status?.connected) return done;
     const run = status.runner;
     if (run?.lastRunAt && run.lastRunAt !== followedRun) {

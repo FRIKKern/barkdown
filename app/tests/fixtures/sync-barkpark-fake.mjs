@@ -23,7 +23,7 @@
 // Bulldocs instead: `…/papers/:slug/create` (409 paper_exists when taken; the tags
 // it names must be published `tag` documents, else 422 unknown_tag) and
 // `…/papers/:slug/ops` (block ops, atomic, fenced on the integer `rev`; 412 on a
-// stale one). Every paper write derives the integer `rev`; block ops add no history
+// stale one). Every paper write moves the integer `rev`, as on Barkpark main; block ops add no history
 // revision and no changes-feed event, as on a real server today. Tags are registered through `/v1/…/mutate`: a draft, then a publish.
 // That route is atomic, and `create` is a 409 `conflict` when the draft exists. With `approval: true` it follows
 // Barkpark main since barkpark#37156 (publish_batch.ex, publish_approval.ex): a publish without a signed review is a 428
@@ -32,7 +32,7 @@
 // An exact-id `patch` of a paper (its description, tags, style, title, and blocks with
 // them) is fenced on `_rev` and runs the publish wall, as on the e2e pin: 422
 // `label_spine` without a description of 20+ characters or a tag, 422 `unknown_tag`
-// for a tag not registered. It bumps the integer `rev` and records a feed event and a
+// for a tag not registered. It moves the integer `rev` and records a feed event and a
 // revision. Stricter than the server: a derived field in it is a 422 `derived_field`.
 // A `query` listing returns published rows with system fields (sync reads papers' _revs).
 // History since a rev: revisions after the anchor, oldest first, with content;
@@ -79,6 +79,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
   const revisions = []; // { id, key, action, rev, content, timestamp }
   const idempotency = new Map(); // key -> { body, status, data }
   const refusedWrites = new Map(); // doc id -> { status, code }: every write naming it is refused
+  const sourceRead = new Map(); // paper -> its blocks when its text was last read with a proof
   const media = new Map(); // path -> { bytes, mime, sha1, sourceId, workspace, project, dataset, stream, fail }
   const uploads = []; // { route, workspace, project, dataset, name, mime, sourceId, fields, bytes }
   const forbidden = new Set(); // media paths answered 403
@@ -136,12 +137,14 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       const existing = docs.get(key(type, id));
       // As Barkpark does on every write: `body` and `preview` are derived from the blocks and title.
       const derived = derive && Array.isArray(fields.blocks) ? { body: { blocks: structuredClone(fields.blocks), html: fields.blocks.map(b => `<p>${b?.text ?? ''}</p>`).join('') }, preview: { title: fields.title ?? null, type } } : {};
-      // A paper's integer rev counts its writes.
-      const paperRev = type === 'paper' ? { rev: (Number.isInteger(existing?.rev) ? existing.rev : 0) + 1 } : {};
+      // As Barkpark main (lifecycle.ex `merge_published_content`, writer.ex `prepare_paper`): every paper write moves its
+      // integer rev. `sameNumber`: a write that gives a new `_rev` and leaves the number, as a patch did before barkpark#37337.
+      const paperRev = type === 'paper' ? { rev: !Number.isInteger(existing?.rev) ? 1 : existing.rev + (opts.sameNumber ? 0 : 1) } : {};
       docs.set(key(type, id), { ...fields, ...derived, ...paperRev, _id: id, _type: type, _rev: mintRev(), _updatedAt: new Date().toISOString() });
       if (opts.silent) return null;
       return record(type, id, existing ? 'update' : 'create', opts);
     },
+    setPaperRev(id, rev) { docs.get(key('paper', id)).rev = rev; },
     remove(type, id, opts) { docs.delete(key(type, id)); return record(type, id, 'delete', opts); },
     commit(event) { event.committed = true; },
     hide(type, id, { tombstone = true } = {}) { hiddenDocs.add(key(type, id)); if (tombstone) hiddenTombstones.add(key(type, id)); },
@@ -210,6 +213,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       const doc = docs.get(key('paper', decodeURIComponent(m[3])));
       if (!doc || url.searchParams.get('format') !== 'bpml' || url.searchParams.get('dataset') !== dataset) return send(404, {});
       if (imagePaper(doc)) return send(422, { error: { code: 'bpml_unprintable' } });
+      sourceRead.set(doc._id, JSON.stringify(doc.blocks));
       res.writeHead(200, { 'x-paper-rev': String(doc.rev), 'x-bpml-view': (projectId === 'local' ? 'a' : 'b').repeat(64) });
       return res.end('BPML fixture');
     }
@@ -444,6 +448,9 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     if (payload.ifRev != null && payload.ifRev !== doc.rev) return send(412, { error: { code: 'precondition_failed' } });
     const native = payload.bpmlView === blockView(doc) && payload.ifRev === doc.rev;
     if (imagePaper(doc) && !native) return send(412, { error: { code: 'precondition_failed' } });
+    // As Barkpark main since barkpark#37256 (bulldocs_ingest_controller.ex): a proof of another text than the note holds now
+    // is refused, also at the same number. The fixture's proof is the same letters every time, so what it was given out for is remembered here.
+    if (payload.bpmlView && !native && sourceRead.has(slug) && sourceRead.get(slug) !== JSON.stringify(doc.blocks)) return send(412, { error: { code: 'precondition_failed' } });
     let blocks = structuredClone(doc.blocks || []);
     const at = id => blocks.findIndex(b => b?.id === id);
     for (const op of payload.ops || []) {

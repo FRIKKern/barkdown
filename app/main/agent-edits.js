@@ -4,10 +4,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const barkpark = require('./barkpark');
 const { markdownToDoc } = require('../shared/markdown');
+const { blocksToText, blocksAfter } = require('../shared/portabledoc');
 const { isDeepStrictEqual } = require('node:util');
 const { markdownHolds, markdownLoss, markdownWithLinks } = require('../shared/markdown-holds');
 const { replaceBlockOps } = require('./paper-block-ops');
-const { confirmed } = require('./paper-view');
+const paperView = require('./paper-view');
 
 function createAgentEdits({ store, documents, retiredLegacyWrites = false }) {
 const writer = documents.writer || require('./writer-admission').writerForStore(store);
@@ -61,6 +62,25 @@ function guard(actual, expected) {
   if (expected == null) throw refused('Read the document before editing it.');
   if (actual !== expected) throw refused('Document changed since it was read. Read it again before editing.');
 }
+// An edit is made on the text that was read.
+const guardBlocks = (view, blocks) => { if (!paperView.sameBlocks(view, blocks)) throw refused('Document changed since it was read. Read it again before editing.'); };
+// Whether a note read back holds the text that was read with this edit in it, and nothing else. The library may add
+// fields of its own to a block an edit wrote: its type and words tell it is the same.
+function isEdit(before, ops, saved) {
+  const expected = blocksAfter(before, ops), own = new Set(ops.map(op => op.id ?? op.block?.id));
+  const same = (block, there) => block.type === there?.type && blocksToText([block]) === blocksToText([there]) && (block.id ? block.id === there.id && own.has(block.id) : true);
+  return expected !== null && expected.length === saved.length && expected.every((block, i) => paperView.digest(block) === paperView.digest(saved[i]) || same(block, saved[i]));
+}
+// The note as a saved edit left it: what the next edit, or Undo, is compared with. null when it cannot be read back,
+// or when it holds words nobody has read yet.
+async function readBack(api, slug, result, before, ops) {
+  try {
+    const saved = await api.get(slug);
+    if (saved.rev !== result.rev || !Array.isArray(saved.blocks) || !isEdit(before || [], ops, saved.blocks)) return null;
+    paperView.remember({ view: result.view, blocks: saved.blocks });
+    return paperView.digest(saved.blocks);
+  } catch { return null; }
+}
 // The block an assistant means is the one it read under that number, found again by its ID: an earlier edit may have
 // moved it. Gone, or no longer as it was read, and the edit is refused.
 function readTarget(input, blocks) {
@@ -99,13 +119,14 @@ async function apply(input, config, persist) {
   const { id, baseRev } = input;
   config = config && structuredClone(config);
   const paperOwner = id.startsWith('bp:') ? ownership.identify(config, { create: true }) : undefined;
-  let before, afterRev, view, at = input.blockIndex, rewrote;
+  let before, afterRev, view, afterBlocks, at = input.blockIndex, rewrote;
   if (id.startsWith('bp:')) {
     const api = remote(config), slug = id.slice(3);
     before = await api.get(slug);
     guard(before.rev, baseRev);
     const blocks = before.blocks;
     if (!Array.isArray(blocks)) throw refused('This paper has no editable blocks.');
+    guardBlocks(input.view, blocks);
     validate(input, blocks);
     if (input.cut != null && (input.mode === 'replace' || (input.mode === 'replace_block' && input.blockIndex >= input.cut))) {
       throw refused(`Nothing was changed. This document is too long to be read whole: ${input.cut ? `only blocks 0 to ${input.cut - 1} were shown in full` : 'no block was shown in full'}, and this edit would delete words that were cut off. `
@@ -124,8 +145,9 @@ async function apply(input, config, persist) {
     // assistant saw when it chose the edit, even at an identical revision.
     const result = await api.apply(slug, ops, baseRev, input.view);
     view = result.view;
-    if (!Number.isFinite(result.rev) || !confirmed(result, ops)) throw unacknowledged();
+    if (!Number.isFinite(result.rev) || !paperView.confirmed(result, ops)) throw unacknowledged();
     afterRev = result.rev;
+    afterBlocks = await readBack(api, slug, result, before.blocks, ops);
   } else {
     // What the retired app wrote (legacy retirement R4): reachable only from fixtures that build
     // libraries of that era, through `retiredLegacyWrites`; the app never passes it.
@@ -141,7 +163,7 @@ async function apply(input, config, persist) {
     if (result.conflict) throw new Error('Document changed. Read it again before editing.');
     afterRev = result.doc.rev;
   }
-  const receipt = { id: crypto.randomUUID(), documentId: id, ...(paperOwner ? { paperOwner } : {}), beforeRev: before.rev, afterRev, mode: input.mode, blockIndex: at, summary: input.summary, at: new Date().toISOString(), before: id.startsWith('bp:') ? { blocks: before.blocks } : { content: before.content, title: before.title } };
+  const receipt = { id: crypto.randomUUID(), documentId: id, ...(paperOwner ? { paperOwner } : {}), beforeRev: before.rev, afterRev, ...(afterBlocks !== undefined ? { afterBlocks } : {}), mode: input.mode, blockIndex: at, summary: input.summary, at: new Date().toISOString(), before: id.startsWith('bp:') ? { blocks: before.blocks } : { content: before.content, title: before.title } };
   persist(receipt);
   // For the next edit in this run (agent-readings.js), not for the receipt on disk.
   return { ...receipt, ...(view ? { view } : {}), ...(rewrote ? { rewrote } : {}) };
@@ -152,6 +174,7 @@ async function applyTable(input, config, persist) {
   const paperOwner = ownership.identify(config, { create: true });
   const api = remote(config), slug = input.id.slice(3), before = await api.get(slug);
   guard(before.rev, input.baseRev);
+  guardBlocks(input.view, before.blocks);
   const matches = (before.blocks || []).map((block, index) => ({ block, index })).filter(item => item.block.id === input.blockId);
   if (typeof input.blockId !== 'string' || !input.blockId || matches.length !== 1) throw refused('Table identity no longer resolves uniquely. Read it again.');
   if (input.seen && !input.seen.some(block => block?.id === input.blockId)) throw refused('Nothing was changed. This table is not the one you last read. Read the document again before editing its cells.');
@@ -159,8 +182,9 @@ async function applyTable(input, config, persist) {
   const patch = unsent(() => require('../shared/table-edits').tablePatch(block, input.cells));
   const ops = [{ op: 'patch-block', id: block.id, patch }];
   const result = await api.apply(slug, ops, input.baseRev, input.view);
-  if (!Number.isFinite(result.rev) || !confirmed(result, ops)) throw unacknowledged();
-  const receipt = { id: crypto.randomUUID(), documentId: input.id, beforeRev: before.rev, afterRev: result.rev, mode: 'replace_block', blockIndex: index, blockId: block.id, summary: input.summary || 'Edited table cells', at: new Date().toISOString(), before: { blocks: before.blocks } };
+  if (!Number.isFinite(result.rev) || !paperView.confirmed(result, ops)) throw unacknowledged();
+  const afterBlocks = await readBack(api, slug, result, before.blocks, ops);
+  const receipt = { id: crypto.randomUUID(), documentId: input.id, beforeRev: before.rev, afterRev: result.rev, afterBlocks, mode: 'replace_block', blockIndex: index, blockId: block.id, summary: input.summary || 'Edited table cells', at: new Date().toISOString(), before: { blocks: before.blocks } };
   receipt.paperOwner = paperOwner;
   persist(receipt);
   return result.view ? { ...receipt, view: result.view } : receipt;
@@ -176,9 +200,13 @@ async function undo(id, editId, config, persist) {
   if (id.startsWith('bp:')) {
     const api = remote(config), slug = id.slice(3), current = await api.get(slug);
     guard(current.rev, edit.afterRev);
+    // Receipts written before `afterBlocks` have none.
+    if (edit.afterBlocks === null) throw refused('This edit could not be compared with the note as it is now, so Undo changed nothing.');
+    if (edit.afterBlocks && edit.afterBlocks !== paperView.digest(current.blocks)) throw refused('Document changed since this edit, so Undo changed nothing.');
     const ops = require('./paper-edit-ops').restoreBlocks(current.blocks, edit.before.blocks);
     result = await api.apply(slug, ops, current.rev, current.view);
-    if (!Number.isSafeInteger(result.rev) || result.rev < current.rev || !confirmed(result, ops)) throw new Error('Undo was not acknowledged. Read the paper before retrying.');
+    if (!Number.isSafeInteger(result.rev) || result.rev < current.rev || !paperView.confirmed(result, ops)) throw new Error('Undo was not acknowledged. Read the paper before retrying.');
+    result = { ...result, afterBlocks: await readBack(api, slug, result, current.blocks, ops) };
   } else {
     documents.reload(id);
     guard(documents.get(id)?.rev, edit.afterRev);

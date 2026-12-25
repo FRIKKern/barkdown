@@ -9,7 +9,7 @@ for (const name of ['window', 'document', 'HTMLElement', 'customElements', 'Cust
 window.barkdown = {};
 const require = createRequire(import.meta.url);
 const { conflictView } = require('../main/sync-conflicts');
-const { syncConflictCard, renderSyncSection } = await import('../renderer/src/sync-conflict.js');
+const { syncConflictCard, renderSyncSection, drawSyncWaiting } = await import('../renderer/src/sync-conflict.js');
 
 const block = (id, text) => ({ id, type: 'paragraph', content: [{ type: 'text', value: text }] });
 const record = (over = {}) => ({
@@ -145,10 +145,37 @@ test('Settings: hidden until sync is set up, one calm line when nothing is in co
   assert.equal(box.querySelectorAll('.bw-sync-card').length, 0);
   const statuses = [{ configured: true, lastSynced: '2026-12-11T09:30:00Z', waiting: 2, conflicts: [{ key: KEY }] }, { configured: true, lastSynced: '2026-12-11T09:31:00Z', waiting: 2, conflicts: [] }];
   await renderSyncSection(box, { status: async () => statuses.shift() ?? { configured: true, lastSynced: null, waiting: 0, conflicts: [] }, conflicts: async () => [view()], resolve: async () => ({ ok: true, result: {} }) });
-  assert.match(box.querySelector('.bw-sync-summary').textContent, /^Last synced .+\. 2 notes are waiting to be sent\. 1 note needs your choice\.$/);
+  assert.match(box.querySelector('.bw-sync-summary').textContent, /^Last synced .+\. 2 notes are waiting to sync\. 1 note needs your choice\.$/);
   assert.equal(box.querySelector('.bw-sync-card h3').textContent, 'Two versions of “Trip, mine”');
   box.querySelector('[data-choice="mine"]').click();
   await tick(); await tick();
   assert.match(box.querySelector('.bw-sync-summary').textContent, /No conflicts\.$/);
   box.remove();
+});
+
+test('a note that waits for a tag: the notice says where the draft is and what to do, and is not drawn again for the same words', () => {
+  const slot = document.createElement('div'); document.body.append(slot);
+  const entry = { type: 'paper', docId: 'trip', title: 'Road trip', tags: ['travel'], draft: 'cloud' };
+  drawSyncWaiting(slot, entry);
+  const notice = slot.querySelector('.bw-conflict');
+  assert.equal(notice.getAttribute('role'), 'status');
+  assert.equal(notice.textContent, 'This note is waiting for a tag. The tag “travel” has an unpublished draft in the cloud library, and sync leaves drafts as they are. The note waits for it, and your latest changes are only on this computer until then. In Barkpark on this computer, use another tag on the note, or remove it if the note has others, and it goes up. Otherwise it goes up when whoever is writing the tag publishes it. If a draft is deleted, press Sync now.');
+  drawSyncWaiting(slot, structuredClone(entry));
+  assert.equal(slot.firstElementChild, notice, 'the same notice stays');
+  drawSyncWaiting(slot, { ...entry, draft: 'local' });
+  assert.match(slot.textContent, /in the library on this computer, .* The cloud library has a newer version of this note that has not come here yet, and what you write here stays on this computer until it does\. In the cloud library’s Barkpark, use another tag on the note, .* it arrives here\. If the draft is yours, you can publish the tag in Barkpark on this computer instead, then press Sync now\.$/);
+  drawSyncWaiting(slot, { ...entry, tags: ['travel', 'a<b>'] });
+  assert.match(slot.textContent, /^This note is waiting for its tags\. The tags “travel” and “a<b>” have/);
+  drawSyncWaiting(slot, { ...entry, draft: undefined, review: 'cloud' });
+  assert.match(slot.textContent, /won’t publish “travel” without a review\. The note waits for it, and your latest changes are only on this computer until then\./);
+  drawSyncWaiting(slot, { ...entry, draft: undefined, refused: 'cloud' });
+  assert.equal(slot.textContent, 'This note is waiting for a tag. The cloud library doesn’t accept the tag “travel”. The note waits for it, and your latest changes are only on this computer until then. In Barkpark on this computer, use another tag on the note, or remove it if the note has others, and it goes up.');
+  assert.equal(slot.children.length, 1);
+  drawSyncWaiting(slot, null);
+  assert.equal(slot.children.length, 0, 'gone once the note has synced');
+  // Two versions to choose between come first.
+  slot.append(syncConflictCard(view(), { resolve: async () => ({ ok: true }) }));
+  drawSyncWaiting(slot, entry);
+  assert.equal(slot.querySelector('[data-sync-waiting]'), null);
+  slot.remove();
 });
