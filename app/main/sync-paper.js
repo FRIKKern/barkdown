@@ -1,13 +1,13 @@
 // P4 slice 5 (#7): write papers through Bulldocs on both sync targets.
 //
-// Exact-id create accepts a drafts.* Paper and refuses an occupied id.
-// Published Papers need Bulldocs create. Both kinds use guarded block ops
-// for edits once a target exists.
+// A real Barkpark does not create a paper through the exact-id route the other
+// document kinds use (slice 4, #217): `create`/`createOrReplace` answer 422
+// `validation_failed`. So a paper is written the way Barkdown edits one:
 //
 // - A block edit is a batch of Bulldocs block ops (`…/papers/:slug/ops`) derived
 //   from the paper's current blocks and the blocks it should hold, fenced on the
 //   paper's integer `rev` (412 on a stale one). The batch is atomic.
-// - A new published paper goes through `…/papers/:slug/create` (409 `paper_exists` if the
+// - A new paper goes through `…/papers/:slug/create` (409 `paper_exists` if the
 //   slug is taken), which runs the publish wall: it needs a description and
 //   weighted tags, and every tag must be registered (a published `tag`
 //   document). The writer registers the paper's tags first (`publishTag`).
@@ -108,14 +108,6 @@ function blockOps(from, to) {
 // A write this one paper cannot take: the sync holds it (`write_refused`).
 const unwritable = (serverCode, message) => fail('unwritable', message, { status: null, serverCode });
 
-// A missing proof is not a concurrent edit. Retrying or rebasing the
-// same draft cannot make an unprintable view safe.
-function unavailable() {
-  fail('unwritable', 'Barkpark cannot verify this Paper view.', {
-    status: 422, serverCode: 'bpml_unavailable', paperViewUnavailable: true,
-  });
-}
-
 function viewConflict() {
   fail('http', 'Review the current Paper and its visibility before syncing again.', { status: 412, serverCode: 'precondition_failed' });
 }
@@ -125,16 +117,10 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
   const call = async (method, route, body, headers, options) => { await before(); return requestJson(fetchImpl, scope, token, method, route, body, headers, options); };
   // No answer when a note is opened (`unanswered`) says nothing about its text: that note waits for the next run.
   const readView = async id => {
-    let away = null, failure = null;
+    let away = null;
     const view = await paperView.pull(async (_, method, route, body, options) => {
-      try { return await call(method, route, body, {}, options); }
-      catch (error) {
-        if (error.code === 'sync_transport' || UNAVAILABLE.has(error.status)) away = error;
-        else if ([401, 403, 429].includes(error.status) || error.status >= 500) failure = error;
-        throw error;
-      }
+      try { return await call(method, route, body, {}, options); } catch (error) { if (error.code === 'sync_transport' || UNAVAILABLE.has(error.status)) away = error; throw error; }
     }, { ...scope, token }, id);
-    if (failure) throw failure;
     if (away) throw Object.assign(away, { unanswered: true });
     return view;
   };
@@ -180,24 +166,11 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
     async readForEdit(id) {
       // The proof view can leave out block properties; the whole row is compared.
       const { document: _shown, ...view } = await readView(id) ?? {};
-      const current = await getDocument(PAPER, id);
-      // A fresh draft can have a missing or null rev. Barkpark's op_rev
-      // and the editor treat that first revision as zero. Require its proof.
-      if (id.startsWith('drafts.') && current && current.rev == null && paperView.match(view, id, 0)) {
-        return { current: { ...current, rev: 0 }, view };
-      }
-      return { current, view: view.id ? view : null };
+      return { current: await getDocument(PAPER, id), view: view.id ? view : null };
     },
     // A new paper: 409 when the slug is taken. Answers the _rev it made.
     async create(id, content, { tagSource } = {}) {
       const body = authored(contentOf(content), PAPER);
-      if (id.startsWith('drafts.')) {
-        // Only insert. On 409 the caller compares the winner before any
-        // edit can be authorized. A draft must never enter the publish wall.
-        const create = { ...body, _id: id, _type: PAPER };
-        await call('POST', `${ws}/${EXACT_API}/data/mutate/${enc(scope.dataset)}?returnDocuments=false`, { mutations: [{ create }] });
-        return written(id, Infinity, body);
-      }
       await registerTags(body.tags, tagSource);
       const made = await call('POST', `${BULLDOCS}/${enc(id)}/create`, { ...body, dataset: scope.dataset });
       return written(id, made.rev ?? Infinity, body);
@@ -208,14 +181,6 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       const from = authored(contentOf(current), PAPER), to = authored(contentOf(content), PAPER);
       const id = current._id, fields = fieldChanges(from, to);
       const blocksChanged = !equal(from.blocks, to.blocks);
-      // When the server cannot print these blocks, even an invalid
-      // block list must lead to a closable pause on the conflict card.
-      if ((blocksChanged || (fields.length && id.startsWith('drafts.'))) && !paperView.match(view, id, current.rev)) {
-        if (view?.bpmlView && view.rev != null && String(view.rev) !== String(current.rev)) {
-          fail('http', 'The Paper changed during the source read.', { status: 412, serverCode: 'precondition_failed', paperViewConflict: true });
-        }
-        unavailable();
-      }
       if (blocksChanged && !Array.isArray(to.blocks)) unwritable('paper_blocks_missing', 'A paper cannot lose its blocks');
       const ops = blocksChanged ? blockOps(from.blocks, to.blocks) : [];
       if (ops === null) unwritable('paper_blocks_without_ids', 'A paper block has no unique id');
@@ -227,12 +192,12 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
       let row = current, landed = null;
       try {
         // Before the blocks: an edit whose tags must wait is kept whole, so the next one has the same base.
-        if (fields.length && !id.startsWith('drafts.')) await registerTags(to.tags, tagSource);
+        if (fields.length) await registerTags(to.tags, tagSource);
         if (ops.length) {
           if (view?.mode === 'blocks' && !paperView.match(view, id, rev)) viewConflict();
           const body = { ...paperView.batch(id, ops, rev, view), dataset: scope.dataset };
           // Even an append can succeed without proof on the server.
-          if (!body.bpmlView) unavailable();
+          if (!body.bpmlView) viewConflict();
           const result = await call('POST', `${BULLDOCS}/${enc(id)}/ops`, body, headers, { requireJson: true });
           const receipt = paperView.receipt(id, ops, rev, result);
           landed = receipt.rev;
@@ -257,10 +222,8 @@ function paperWriter({ fetchImpl, scope, token, getDocument, before = async () =
         const mine = Array.isArray(saved?.results) ? saved.results.find(r => r?.id === id)?.document : null;
         return { changed: true, fields, rev: typeof mine?._rev === 'string' && mine._rev ? ownRev(mine, to, PAPER) : await written(id, Infinity, to) };
       } catch (error) {
-        if (error.serverCode === 'bpml_unshown' || error.serverCode === 'bpml_unavailable') {
-          error.paperViewUnavailable = true;
-        } else if (error.status === 412) {
-          const now = await getDocument(PAPER, id);
+        if (error.status === 412 || (ops.length && error.serverCode === 'bpml_unshown')) {
+          const now = error.status === 412 ? await getDocument(PAPER, id) : null;
           if (now && (landed === null ? now._rev !== current._rev : now.rev !== landed || now._rev !== row?._rev)) error.moved = true;
           else if (ops.length) { error.paperViewConflict = true; await readView(id).catch(() => {}); }
         }

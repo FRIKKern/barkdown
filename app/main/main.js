@@ -1082,10 +1082,10 @@ function registerIpc() {
   handle('barkpark:get', async value => {
     const request = input(value), { id, binding, rebind } = request;
     const drafts = profileService ? paperDrafts() : null;
-    const result = await paperConnection.read(binding, async c => {
+    const result = await paperConnection.read(binding, async (c, needsBlocks) => {
       if (rebind !== true && Object.hasOwn(request, 'paperOwner')) paperNavigation.assert(request.paperOwner, c);
       const paperOwner = paperNavigation.identify(c);
-      const light = { light: request.light === true };
+      const light = { light: request.light === true && !needsBlocks };
       const paper = await (id.startsWith('drafts.') && paperOrigin(c).kind === 'local' ? draftNotes(c).read(id, light) : c.viaCli ? barkpark.cliGetPaper(id, c.cliRouting, light) : barkpark.getPaper(c, id, light));
       return { ...paper, paperOwner };
     }, false, { rebind: rebind === true, shown: request.shown === true });

@@ -80,16 +80,6 @@ await test('a cold bundle resolves before committing destination identity or mou
   bundle.resolve({});await tick();
   try {assert.equal(m.canvas().blocks[0].id,'B-p');assert.equal(m.tab.title,'B');} finally {m.close();}
 });
-await test('HTML without a verified view explains why conversion is unavailable before click', async () => {
-  transport = { get: async id => ({ ...paper(id), blocks: null, html: '<p>Original</p>', view: { id, rev: 1, bpmlView: null } }) };
-  const m = mount();
-  try {
-    await tick();
-    assert.equal(m.host.querySelector('[data-act="convert"]'), null);
-    assert.match(m.host.textContent, /cannot verify this HTML/i);
-  } finally { m.close(); }
-});
-
 await test('document targets reuse only tabs with the same explicit source', async () => {
   const find = new Function(functionSource('function findTabForTarget(', '// Open (or reuse)') + '; return findTabForTarget;')();
   const local={type:'doc',path:['A']},cloud={type:'doc',source:'barkpark',path:['A','B']};
@@ -232,6 +222,18 @@ await test('navigation refuses to discard pending content and restores the sourc
   const m = mount(); await tick(); const canvas = m.canvas(); canvas.pending = true;
   m.tab.path = ['B']; m.controller.navigate(); await tick();
   try { assert.equal(m.canvas(), canvas); assert.deepEqual(m.tab.path, ['A']); } finally { m.close(); }
+});
+await test('a failed proof read is not called busy and a permanent refusal asks for an update', async () => {
+  for (const [code, message] of [['bpml_unavailable', 'Missing'], ['paper_block_proof_required', 'Update Barkpark and bp before retrying.']]) {
+    transport = { get: async id => paper(id), applyOps: async () => { throw new Error('[' + code + '] ' + message); } };
+    const m = mount();
+    try {
+      await tick(); m.canvas().emit(); await tick();
+      const reason = m.host.querySelector('#conflict [data-why]').textContent;
+      assert.doesNotMatch(reason, /busy|sent again by themselves/i);
+      assert.match(reason, code === 'bpml_unavailable' ? /could not verify.*read it again/i : /Update Barkpark and bp/);
+    } finally { m.close(); }
+  }
 });
 await test('a rejected batch stays on screen during reload', async () => {
   transport = { get: async id => paper(id), applyOps: async () => { throw new Error('offline'); } };
@@ -687,7 +689,7 @@ await test('saved legacy Paper verifies its projection without claiming recovery
     assert.equal((await m.controller.settle({ timeoutMs: 0 })).kept, false);
   } finally { m.close(); }
 });
-for (const [status, reapply, native] of [[412], [422], [200], [404], [412, true], [412, false, true], [0, false, 'hollow'], [409, false, true], [0, false, true], [0, false, 'offline']]) await test(native === 'offline'
+for (const [status, reapply, native] of [[412], [422], [200], [412, true], [412, false, true], [412, false, 'hollow'], [409, false, true], [0, false, true], [0, false, 'offline']]) await test(native === 'offline'
   ? 'a failed native read keeps the unsent edit on screen and retains the draft'
   : native === 'hollow'
   ? 'a title-only Paper without headers keeps the refused replacement visibly unsaved'
@@ -719,7 +721,6 @@ for (const [status, reapply, native] of [[412], [422], [200], [404], [412, true]
     }
     const serverRev = reapply || native === true ? 1 + posts.length : 1;
     if (url.includes('/source?')) {
-      if (status === 404) return new Response('', { status: 404 });
       if (native) return Response.json({ error: { code: 'bpml_unprintable' } }, { status: 422 });
       const hash = ++pulls === 1 ? 'a' : 'b';
       return new Response('BPML', { headers: { 'x-paper-rev': String(serverRev), 'x-bpml-view': hash.repeat(64) } });
@@ -770,12 +771,17 @@ for (const [status, reapply, native] of [[412], [422], [200], [404], [412, true]
     if (status === 412) {
       assert.equal(reads, 2); assert.equal(pulls, 2);
       assert.match(m.host.querySelector('#conflict').textContent, /unsaved edits are still on screen/i);
-      assert.match(notices[0], /review/i);
+      if (native === 'hollow') {
+        assert.equal(posts[0].ops[0].op, 'replace-block');
+        assert.ok(!('bpmlView' in posts[0]));
+        assert.match(notices[0], /fingerprint/i);
+        assert.match(notices.at(-1), /not saved/i);
+      } else assert.match(notices[0], /review/i);
     } else {
-      const refusal = { 404: /not saved/i, 0: native !== true ? /not saved.*draft/i : /only block/i, 409: /keep some content/i, 422: /hidden content/i, 200: /did not acknowledge/i };
+      const refusal = { 0: native === 'offline' ? /not saved.*draft/i : /only block/i, 409: /keep some content/i, 422: /hidden content/i, 200: /did not acknowledge/i };
       assert.match(m.host.querySelector('#conflict').textContent, refusal[status]);
       // Without a proof it is sent again by itself: held, and a draft only when the tab or the app goes.
-      assert.deepEqual((status === 404 || native === 'offline' || native === 'hollow' ? held : retained)[0].snapshot.blocks, draft);
+      assert.deepEqual((native === 'offline' ? held : retained)[0].snapshot.blocks, draft);
     }
     assert.deepEqual(canvas.acknowledgements, []);
     assert.equal(canvas.pending, true);
@@ -794,8 +800,8 @@ for (const [status, reapply, native] of [[412], [422], [200], [404], [412, true]
     }
     assert.deepEqual((await m.controller.settle({ timeoutMs: 0 })).kept, true);
     assert.deepEqual(retained.at(-1).snapshot.blocks, draft);
-    assert.equal(posts.length, status && status !== 404 ? 1 : 0);
-    if (status && status !== 404) assert.equal(posts[0].bpmlView, 'a'.repeat(64));
+    assert.equal(posts.length, status ? 1 : 0);
+    if (status && native !== 'hollow') assert.equal(posts[0].bpmlView, 'a'.repeat(64));
   } finally { m.close(); globalThis.fetch = originalFetch; }
 });
 

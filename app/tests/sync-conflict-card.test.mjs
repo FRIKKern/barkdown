@@ -153,24 +153,6 @@ test('Settings: hidden until sync is set up, one calm line when nothing is in co
   box.remove();
 });
 
-test('an unprovable Paper replaces keep choices with a non-destructive close', async () => {
-  const blocked = view({ type: 'paper', reason: 'paper_view_unavailable' });
-  const calls = [];
-  const card = mount(view({ type: 'paper' }), { resolve: async (_, choice) => {
-    calls.push(choice);
-    return choice === 'dismiss' ? { ok: true } : { ok: false, code: 'paper_view_unavailable', view: blocked, message: blocked.explain };
-  } });
-  card.querySelector('[data-choice="mine"]').click();
-  await tick();
-  assert.match(card.textContent, /update Barkpark/i);
-  assert.deepEqual([...card.querySelectorAll('button')].map(b => b.textContent), ['Close']);
-  card.querySelector('button').click();
-  await tick();
-  assert.deepEqual(calls, ['mine', 'dismiss']);
-  assert.match(card.textContent, /kept/i);
-  card.remove();
-});
-
 test('a note that waits for a tag: the notice says where the draft is and what to do, and is not drawn again for the same words', () => {
   const slot = document.createElement('div'); document.body.append(slot);
   const entry = { type: 'paper', docId: 'trip', title: 'Road trip', tags: ['travel'], draft: 'cloud' };

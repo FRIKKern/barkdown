@@ -79,7 +79,7 @@ export function mountPaper(tab, host, ctx) {
   let mergeAfterSave = false;
   // A save had no proof to go with, also when the last read here did: the note is read again before the next try.
   let readFirst = false;
-  // After a refusal the save error explains the missing proof.
+  // A save on a read without a proof was refused, and the note was as this tab knew it: this Barkpark does check it.
   let proofNeeded = false;
   // Blocks the person has written in and someone else deleted, by id: their words stand on the screen and nowhere else, and are
   // kept out of what is saved, so that the rest is saved as always (paper-conflict.js `fitOps`). `back`: the ones on their way back in.
@@ -379,10 +379,6 @@ export function mountPaper(tab, host, ctx) {
       node.querySelector('[data-act="enable"]').onclick = async () => { try { state.settings = await api.settings.set({ barkpark: { writes: true } }); toast('Live editing enabled for Barkpark papers'); if (canvas && paper?.blocks) { canvas.setAttribute('editable', 'true'); q('#title').disabled = false; renderBanner(); renderMeta(true); sendUnsent(); } else load(); } catch (error) { toast(error.message, 'error'); } };
       banner.appendChild(node);
     } else if (paper && !paper.blocks && paper.html) {
-      if (!paper.view?.bpmlView || Array.isArray(paper.raw?.body?.blocks)) {
-        banner.appendChild(el('<div class="bw-conflict"><strong>This paper is stored as HTML.</strong> Barkpark cannot verify this HTML for conversion. You can still read it here.</div>'));
-        return;
-      }
       const node = el(`<div class="bw-conflict"><strong>This paper is stored as HTML.</strong> Converting it to blocks makes it editable here; the conversion keeps headings, paragraphs, lists, quotes and code and drops other markup. <button data-act="convert">Convert to blocks</button></div>`);
       node.querySelector('[data-act="convert"]').onclick = async () => {
         if (!await askConfirm(`Convert "${paper.title}" to PortableDoc blocks on the server? This replaces its HTML body.`, { title: 'Convert to blocks?', confirm: 'Convert' })) return;
@@ -622,7 +618,7 @@ export function mountPaper(tab, host, ctx) {
     const id = slug(), editor = canvas, generation = loadGeneration;
     const here = () => generation === loadGeneration && editor === canvas && id === slug(), current = () => !destroyed && here();
     const before = { rev, paper };
-    let read = null, asked = false, sentOn = null, sentWith = null;
+    let read = null, asked = false, light = false, sentOn = null, sentWith = null;
     const from = performance.now(); watch();
     // Whether the note read has nothing this save must ask about first.
     const asKnown = (seen, titles = true) => (agreed ? sameWords(seen, agreed) : mergeAfterSave ? !lastAcked.shared(fitted.ops, seen).length && (!titles || lastAcked.titled(seen)) : lastAcked.holds(seen));
@@ -695,11 +691,11 @@ export function mountPaper(tab, host, ctx) {
       // Read again when the last read is a while ago (paper-conflict.js `stale` and `holds`).
       // While `mergeAfterSave` is set the editor does not show all of it yet: then only the blocks this edit touches count.
       // A Barkpark that does not check what a save was made on is read before every save, and nothing is sent without that.
-      // A save needs the target’s proof even when the previous read had none.
+      // Such a read is one request (main/paper-view.js `light`), so that writing does not use up the reads a minute allows.
       const unchecked = !checksProof(paper?.view);
       if (agreed || mergeAfterSave || rev == null || unchecked || readFirst || lastAcked.stale(rev)) {
-        let seen = null;
-        try { seen = await api.barkpark.get(id, paper?.binding, tab.paperOwner || null, false, true, false); } catch (error) { if (agreed || mergeAfterSave || !rev || unchecked || readFirst) throw error; }
+        let seen = null; light = !readFirst && !proofNeeded && checksNothing(paper);
+        try { seen = await api.barkpark.get(id, paper?.binding, tab.paperOwner || null, false, true, light); } catch (error) { if (agreed || mergeAfterSave || !rev || unchecked || readFirst) throw error; }
         // A tab closed meanwhile still sends its last words.
         if (!here()) return;
         if (seen) fit(seen);
@@ -735,7 +731,8 @@ export function mountPaper(tab, host, ctx) {
       await onNote(landed, result.rev);
     } catch (error) {
       let code = errorCode(error), refused = code === 'precondition_failed' || error.status === 412, server = null;
-      if (code === 'bpml_unavailable') { readFirst = true; proofNeeded = true; }
+      if (code === 'bpml_unavailable' || code === 'paper_block_proof_required') readFirst = true;
+      if (code === 'paper_block_proof_required') proofNeeded = true;
       if (destroyed && here()) return void await keepLastWords();
       if (!current()) return;
       // The choice is spent: back to what the person last saw, so the next try asks again.
@@ -760,9 +757,9 @@ export function mountPaper(tab, host, ctx) {
         // open, it is read through an older `bp`, or a task in a list changed, which the proof covers. Sent again with the proof
         // there is now, on what the person has seen or chosen. Refused with that very proof, or
         // with a new one that nothing here explains: then it is something else, and is not sent again without being asked for.
-        const explained = Object.keys({ ...server?.asks, ...asksIn(server?.blocks) }).length > 0;
+        const explained = light || Object.keys({ ...server?.asks, ...asksIn(server?.blocks) }).length > 0;
         if (server && asked && explained && server.rev === sentOn && asKnown(server) && !(server.view?.bpmlView && server.view.bpmlView === sentWith)) {
-          readFirst = true;
+          readFirst = true; proofNeeded ||= light;
           if (server.view?.bpmlView && tries < 3) { pendingRetry = null; return void await applyOps(ops, seq, agreed && server, tries + 1); }
           if (server.view?.bpmlView || server.view?.mode === 'blocks') { refused = false; code = 'bpml_unavailable'; } // the read for it failed on the way
           else {
@@ -798,7 +795,8 @@ export function mountPaper(tab, host, ctx) {
         // No answer, or the server failed: the library is away. One on this computer restarts by itself, and this save is sent again then.
         const away = (!code || code === 'paper_save_unconfirmed' || /^\d+$/.test(code)) && /^5\d\d\b|fetch failed|terminated|ECONNREFUSED|ECONNRESET|socket hang up|timed out|timeout|is not running|stopped answering/i.test(errorMessage(error));
         // Too many requests, or a read that failed on the way. Nothing of this was saved: it can be sent again without asking.
-        const full = code === 'rate_limited' || code === 'bpml_unavailable' || /^429\b/.test(errorMessage(error)), again = full || (away && !asked);
+        const full = code === 'rate_limited' || /^429\b/.test(errorMessage(error));
+        const unverified = code === 'bpml_unavailable', again = full || unverified || (away && !asked);
         // Sent, and no answer that can be trusted: the words can be on the note or not. The editor keeps this batch as sent until the
         // note has told, so that what is written meanwhile is measured from the right text.
         // An answer that was no answer (a sign-in page, say) is only looked into: the words are not sent again unasked.
@@ -815,7 +813,7 @@ export function mountPaper(tab, host, ctx) {
         let discarded = !lost && canvas.discardInflightOps?.(seq) === true;
         const box = q('#conflict');
         emptyBox();
-        const message = /known DocPatchOp/.test(error.message) && ops.some(o => o.op === 'move-block') ? 'Moving blocks needs the newer Barkpark server (move-block landed on main; this server predates it). Your edit is still on screen.' : full ? 'The library is busy, so this is not saved yet. Your words stay here, and are sent again by themselves in a moment.' : lost ? 'It is not known whether this was saved. The note is read in a moment, to find out.' + (away ? '' : ' ' + errorMessage(error)) : away ? 'The library did not answer. Your words are sent again when it does.' : errorMessage(error);
+        const message = /known DocPatchOp/.test(error.message) && ops.some(o => o.op === 'move-block') ? 'Moving blocks needs the newer Barkpark server (move-block landed on main; this server predates it). Your edit is still on screen.' : unverified ? 'Barkdown could not verify this note. Your edits were not saved. Your draft stays here while Barkdown tries to read it again.' : full ? 'The library is busy, so this is not saved yet. Your words stay here, and are sent again by themselves in a moment.' : lost ? 'It is not known whether this was saved. The note is read in a moment, to find out.' + (away ? '' : ' ' + errorMessage(error)) : away ? 'The library did not answer. Your words are sent again when it does.' : errorMessage(error);
         const node = el(`<div class="bw-conflict"><strong>Could not save:</strong> <span data-why>${esc(message)}</span> <span data-kept hidden>Your words are kept as a retained draft.</span> <button data-act="retry">Retry</button><button data-act="discard">Discard unsaved edits</button></div>`);
         // After a discard the canvas re-diffs on Retry (resending the old ops would land an insert twice); an older
         // canvas without the seam keeps the batch in flight and Retry resends it as before.
@@ -1107,7 +1105,6 @@ export function mountPaper(tab, host, ctx) {
         done: (result, message) => {
           if (!current()) return;
           toast(message);
-          if (result.choice === 'dismiss') { q('#sync-conflict').replaceChildren(); return; }
           if (result.deleted) void controller.removedBySync(id);
           else void load({ quiet: true });
         },

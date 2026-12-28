@@ -220,14 +220,12 @@ test('draft ops require an exact row and integer Paper revision, and reject inva
     await assert.rejects(service.apply(id, ops, rev), { code: 'draft_identity' });
   }
   assert.equal(calls.length, 0);
-  const view = { id: 'drafts.good', rev: 0, bpmlView: 'a'.repeat(64) };
-  await assert.rejects(service.apply('drafts.good', ops, 0), { code: 'bpml_unavailable' });
-  assert.equal((await service.apply('drafts.good', ops, 0, view)).rev, 1);
+  assert.equal((await service.apply('drafts.good', ops, 0)).rev, 1);
   assert.equal(calls[0][2], '/v1/plugins/bulldocs/papers/drafts.good/ops?dataset=test');
-  assert.deepEqual(calls[0][3], { ifRev: 0, bpmlView: view.bpmlView, ops });
-  await assert.rejects(createDraftNotes({ ...f.options, request: async () => ({ rev: '1' }) }).apply('drafts.good', ops, 0, view), /acknowledge/);
+  assert.deepEqual(calls[0][3], { ifRev: 0, ops });
+  await assert.rejects(createDraftNotes({ ...f.options, request: async () => ({ rev: '1' }) }).apply('drafts.good', ops, 0), /acknowledge/);
   for (const answer of [{ rev: 1 }, { rev: 1, op_count: 0 }, { rev: 1, op_count: 2 }]) {
-    await assert.rejects(createDraftNotes({ ...f.options, request: async () => answer }).apply('drafts.good', ops, 0, view),
+    await assert.rejects(createDraftNotes({ ...f.options, request: async () => answer }).apply('drafts.good', ops, 0),
       { code: 'paper_save_unconfirmed', message: /did not confirm that every change was saved/ }, JSON.stringify(answer));
   }
 });

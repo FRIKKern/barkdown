@@ -60,7 +60,7 @@ function match(view, id, rev) {
 // attach a native fingerprint to a separate JSON read, even at equal rev.
 function nativeView(id, document, rev, bpmlView) {
   // Older servers and title-only Papers can omit both headers. Such a
-  // read can fall back to a verified text view.
+  // read keeps the legacy warning and can still add the first paragraph.
   if (rev == null && bpmlView == null) return null;
   const view = { id, rev, bpmlView, mode: 'blocks' };
   if (document?._id !== id || !Array.isArray(document.blocks) || !match(view, id, paperRev(document.rev))) {
@@ -106,10 +106,6 @@ async function withAsks(paper, plain) {
   return paper;
 }
 
-function unavailable() {
-  return Object.assign(new Error('Barkpark cannot verify this Paper view. Your changes were not saved. Keep your draft and update Barkpark or reload the Paper.'), { code: 'bpml_unavailable', status: 409 });
-}
-
 function unconfirmed(message = 'The server did not acknowledge a valid Paper revision. Review the saved Paper before retrying.') {
   return Object.assign(new Error(message), { code: 'paper_save_unconfirmed' });
 }
@@ -132,8 +128,7 @@ function batch(id, ops, ifRev, view) {
       throw Object.assign(new Error('This Paper view supports only block edits. Your changes were not saved.'), { code: 'paper_blocks_only', status: 409 });
     }
   }
-  if (!bpmlView) throw unavailable();
-  return { ifRev, bpmlView, ops };
+  return { ifRev, ...(bpmlView ? { bpmlView } : {}), ops };
 }
 
 function apply(request, config, id, ops, ifRev, view) {
@@ -159,6 +154,10 @@ async function send(id, ops, ifRev, view, post) {
     if (refused.has(view)) throw Object.assign(new Error(), { status: 412 });
     const body = batch(id, ops, ifRev, view);
     try { result = await post(body); } catch (error) {
+      // An explicit refusal of the submitted view is not a temporary read failure.
+      if (error.code === 'bpml_unavailable' && [400, 409, 422].includes(error.status)) {
+        throw Object.assign(new Error('This library cannot verify the edit. Your changes were not saved. Update Barkpark and bp, then reload the note before retrying.'), { code: 'paper_block_proof_required', status: error.status });
+      }
       if (!canHaveLanded(error)) throw error;
       throw Object.assign(new Error(error.message, { cause: error }), { code: 'paper_save_unconfirmed', ...(error.status ? { status: error.status } : {}) });
     }
@@ -211,7 +210,7 @@ function receipt(id, ops, ifRev, result) {
 
 async function savedView(id, result, readView, previous) {
   // Both /sync and newer /ops can return a server-printed view. Older
-  // servers and null receipts require another source read.
+  // servers and proof-free batches require another source read.
   const { rev, slug, bpmlView } = result;
   // `reread`: the window reads the note again before its next save, whatever this would say.
   if (previous?.light || previous?.reread) return { id, rev, bpmlView: null, light: true };
@@ -224,4 +223,4 @@ async function savedView(id, result, readView, previous) {
   return { id, rev, bpmlView: match(fresh, id, rev), ...modeOf(fresh) };
 }
 
-module.exports = { canHaveLanded, withAsks, paperRev, digest, remember, sameBlocks, scoped, pull, failedRead, nativeView, read, match, unavailable, batch, apply, send, jsonResponse, receipt, confirmed, savedView, unconfirmed };
+module.exports = { canHaveLanded, withAsks, paperRev, digest, remember, sameBlocks, scoped, pull, failedRead, nativeView, read, match, batch, apply, send, jsonResponse, receipt, confirmed, savedView, unconfirmed };

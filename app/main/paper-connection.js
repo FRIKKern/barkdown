@@ -10,6 +10,12 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
   // Give each Paper read a separate handle, including reads in other tabs.
   // Evicting a proof leaves the original connection checks intact.
   const views = new Map();
+  // Remember the capability, never a reusable fingerprint. The binding scopes
+  // it to the library, profile, credential and CLI route, across tab reads.
+  const blockConnections = new Set();
+  function observe(binding, view) {
+    if (view?.mode === 'blocks' && paperView.match(view, view.id, view.rev)) blockConnections.add(binding);
+  }
   const connectionOf = binding => typeof binding === 'string' ? binding.replace(/\.[0-9a-f]{32}$/, '') : binding;
   function remember(binding, entry) {
     views.delete(binding);
@@ -66,7 +72,7 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
     const reloadKey = reloadIdentity(bound.config);
     const route = bound.config.cliRouting?.slice(2) || null;
     if (rebind && (reloadKey !== previous.key || digest(route) !== previous.route)) throw changed();
-    const value = await operation(bound.config);
+    const value = await operation(bound.config, blockConnections.has(bound.binding));
     assertCurrent(bound.identity);
     if (reloadKey) {
       // Reload eligibility is disposable. Keep the most recently read bindings.
@@ -76,6 +82,7 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
     }
     let handle = bound.binding;
     if (value?.view && value.view.id === value.id) {
+      observe(bound.binding, value.view);
       handle += '.' + crypto.randomBytes(16).toString('hex');
       // An idle refresh at the same rev updates the binding but leaves the
       // canvas in place. Never authorize that old canvas with newly visible
@@ -90,7 +97,7 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
       // A rendered HTML cache is never permission to append a second copy
       // of existing blocks, including the legacy body.blocks shape.
       const htmlOnly = Boolean(value.html && !value.blocks && !Array.isArray(value.raw?.body?.blocks));
-      remember(handle, { view: value.view, blocksKey, htmlOnly, review });
+      remember(handle, { view: value.view, blocksKey, htmlOnly, review, warned: samePaper && prior.warned });
       // The host adopts handle on Load server version. Re-apply instead
       // retains the draft's handle and submits the reviewed server rev.
       // Pin just that conflict read, never a subsequent background read.
@@ -131,11 +138,22 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
         } else if (entry?.review && view.id === slug) {
           throw Object.assign(new Error('Visible blocks changed. Review the current Paper before editing again.'), { code: 'precondition_failed' });
         }
-        if (view?.mode !== 'blocks' && !paperView.match(view, slug, ifRev)) throw paperView.unavailable();
+        // Check at dispatch too: another tab can establish support after this
+        // read, or this handle may have been evicted. Native reads still go
+        // through batch(), including its revision-conflict and outage checks.
+        if (view?.mode !== 'blocks' && blockConnections.has(connectionOf(binding))) {
+          throw Object.assign(new Error('The library no longer supplied a block fingerprint. Your edits were not saved. Reload the note. If this continues, update Barkpark and bp before retrying.'), { code: 'paper_block_proof_required', status: 409 });
+        }
+        if (view?.mode !== 'blocks' && !view?.light && !paperView.match(view, slug, ifRev) && !entry?.warned) {
+          const advice = c.viaCli ? ' Check that the CLI and server support Paper fingerprints.' : '';
+          notify('No view fingerprint is available. The server may reject changes to existing blocks.' + advice);
+          if (entry) entry.warned = true;
+        }
         const result = await operation(c, view);
+        observe(connectionOf(binding), result.view);
         // Acknowledgement can immediately flush a queued edit before the
         // host's JSON echo arrives. Advance this read alone, never a sibling.
-        if (view?.id === slug && views.get(binding) === entry && result.view) remember(binding, { view: result.view });
+        if (view?.id === slug && views.get(binding) === entry && result.view) remember(binding, { view: result.view, warned: entry.warned });
         return result;
       } catch (error) {
         if (error.code === 'precondition_failed') {

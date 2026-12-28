@@ -28,7 +28,7 @@ function edit(server, change, id = 'trip') {
 }
 const append = (id, word) => fields => ({ ...fields, blocks: fields.blocks.map(b => (b.id === id ? para(id, `${b.content[0].value} ${word}`) : b)) });
 
-async function setup(id = 'trip') {
+async function setup(id = 'trip', { ignoresProof = false } = {}) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'bd-sync-typing-'));
   const servers = {
     cloud: await startFakeBarkpark({ workspace: 'acme', project: 'notes', token: 'cloud-token', derive: true, approval: true }),
@@ -41,9 +41,15 @@ async function setup(id = 'trip') {
   const through = side => async (url, request) => {
     // A draft goes in one write, so it is both.
     const kind = request.method !== 'POST' ? null : /\/papers\/trip\/(ops|create)$/.test(url) ? 'text' : !/\/data\/mutate\//.test(url) || !new RegExp(`"_?id":"${id}"`).test(request.body) ? null : id === 'trip' ? 'fields' : 'whole';
-    const act = kind && hook?.({ side, kind });
+    const draftOps = ignoresProof && request.method === 'POST' && new URL(url).pathname.endsWith('/papers/' + id + '/ops');
+    const act = draftOps ? hook?.({ side, kind: 'whole' }) : kind && hook?.({ side, kind });
     if (act?.answer) return Response.json({ error: { code: 'validation_failed' } }, { status: act.answer });
     act?.before?.();
+    // v0.2.43 forwards ifRev alone on /ops. It still checks ifRevisionID on a patch.
+    if (draftOps) {
+      const { bpmlView, ...body } = JSON.parse(request.body);
+      request = { ...request, body: JSON.stringify(body) };
+    }
     const answer = await fetch(url, request);
     act?.after?.();
     if (act?.lose) { await answer.text(); throw new TypeError('connection lost'); }
@@ -61,6 +67,33 @@ async function setup(id = 'trip') {
     async close() { await servers.cloud.close(); await servers.here.close(); fs.rmSync(root, { recursive: true, force: true }); },
   };
 }
+
+test('draft sync on a server ignoring proofs preserves a concurrent same-number edit', async t => {
+  const id = 'drafts.trip', env = await setup(id, { ignoresProof: true });
+  t.after(() => env.close());
+  const { here, cloud } = env.servers;
+  cloud.put('paper', id, NOTE);
+  await env.run();
+  const original = cloud.get('paper', id), start = cloud.requests.length;
+  edit(here, fields => ({ ...fields, blocks: [para('p1', 'Mine'), fields.blocks[1]] }), id);
+  let raced = false;
+  env.on(({ side, kind }) => {
+    if (side !== 'cloud' || kind !== 'whole' || raced) return;
+    return { before() {
+      raced = true;
+      cloud.put('paper', id, { ...NOTE, blocks: [para('p1', 'Theirs'), NOTE.blocks[1]] }, { sameNumber: true });
+    } };
+  });
+  await env.run();
+  const writes = cloud.requests.slice(start).filter(r => r.method === 'POST' && r.body?.mutations?.[0]?.patch?.id === id);
+  assert.ok(raced);
+  assert.equal(writes[0].body.mutations[0].patch.ifRevisionID, original._rev);
+  assert.equal(cloud.get('paper', id).rev, original.rev);
+  assert.notEqual(cloud.get('paper', id)._rev, original._rev);
+  assert.equal(words(cloud.get('paper', id))[0], 'Theirs');
+  assert.equal(words(here.get('paper', id))[0], 'Mine');
+  assert.ok(env.card());
+});
 
 const EVENTS = {
   'types before the text lands': { kind: 'text', during: 'before' },
