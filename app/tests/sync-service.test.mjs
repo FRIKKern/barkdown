@@ -174,6 +174,25 @@ test('the runner waits while the profile’s runtime is not ready, and runs once
   assert.equal(env.service.status().runner.state, 'synced');
 });
 
+test('Sync now tries a note that waits for a tag at once; a run on its own does not', async t => {
+  const env = await setup(t);
+  env.tick(1_000_000_000);
+  await env.service.connect(env.input);
+  await env.service.runNow();
+  env.cloudServer.put('tag', 'drafts.travel', { title: 'Unpublished' });
+  env.localServer.put('paper', 'trip', { title: 'Road trip', description: 'A plan for the family trip north.', tags: [{ tag: 'travel', strength: 80, rationale: 'the trip is about travel' }], blocks: [{ id: 'p1', type: 'paragraph', content: [{ type: 'text', value: 'Pack' }] }] });
+  await env.service.runNow();
+  assert.deepEqual(env.service.status().unpublished.map(d => [d.docId, d.tags, d.draft]), [['trip', ['travel'], 'cloud']]);
+  const tries = () => env.cloudServer.requests.filter(r => r.method === 'POST' && r.path.endsWith('/v1/data/mutate/production')).length;
+  const before = tries();
+  env.tick();
+  await env.service.resume();
+  assert.equal(tries(), before);
+  env.tick();
+  await env.service.runNow();
+  assert.equal(tries(), before + 1);
+});
+
 test('offline, then the online/resume hint: the edit made offline goes up at once and the run is marked reconnected', async t => {
   const env = await setup(t);
   env.cloudServer.put('note', 'alpha', { title: 'Alpha', blocks: [block('a1', 'One')] });

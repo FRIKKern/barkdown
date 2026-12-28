@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "recordedAt": "2026-12-23T00:49:09.455Z",
+  "policy": "Preserve older evidence in place; no visual approval or disk-space reduction implied",
+  "textEncoding": "UTF8 with Git LF normalisation; binary bytes unchanged",
+  "files": [
+    {
+      "file": "docs/images/status/editing.94061ac8.gif",
+      "bytes": 3243095,
+      "sha256": "ea9e4a4f9d391cb534d98698ad8417916fe002b8e370e597b1d32dfd3d8ddaf0"
+    },
+    {
+      "file": "docs/images/status/settings-barkpark.6aa8b7d7.png",
+      "bytes": 183342,
+      "sha256": "f1005554699fda58faf68bc010e30870a862ce74f6d5c0d8241f56d804368484"
+    }
+  ]
+}

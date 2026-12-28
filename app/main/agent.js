@@ -40,7 +40,7 @@ function toolDefinitions(context) {
     { name: 'list_documents', description: 'List local documents and connected Barkpark papers (bp: ids) with ids, titles and excerpts.', input_schema: { type: 'object', properties: {}, additionalProperties: false } },
     { name: 'search_documents', description: 'Search local documents and connected Barkpark papers. Returns ids, titles and snippets.', input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false } },
     { name: 'read_document', description: 'Read a local document or connected Barkpark paper (bp:<slug>), with revision and block indexes. Unsupported Markdown content is returned as authoritative structured blocks. Also opens it beside the chat.', input_schema: { type: 'object', properties: { id: { type: 'string' }, format: { type: 'string', enum: ['markdown', 'structured'], description: 'Use structured for exact blocks and stable table block IDs.' } }, required: ['id'], additionalProperties: false } },
-    { name: 'edit_document', description: 'Apply and save a document edit directly, with Undo. Read the document first. mode=append adds blocks at the end, mode=replace rewrites the body while preserving a locked title, mode=replace_block replaces one top-level block by index (0-based, as listed by read_document). In Markdown, single newlines within a paragraph become spaces. For a hard break, end the line with a backslash or two spaces. Leave a blank line to start a new paragraph.', input_schema: { type: 'object', properties: { id: { type: 'string' }, mode: { type: 'string', enum: ['append', 'replace', 'replace_block'] }, blockIndex: { type: 'integer' }, markdown: { type: 'string' }, summary: { type: 'string', description: 'One sentence describing the change' } }, required: ['id', 'mode', 'markdown', 'summary'], additionalProperties: false } },
+    { name: 'edit_document', description: 'Apply and save a document edit directly, with Undo. Read the document first. mode=append adds blocks at the end, mode=replace rewrites the body while preserving a locked title, mode=replace_block replaces one top-level block by index (0-based, as listed by your last read_document; the numbers stay valid while you edit). A [[link]] to a note stays a link when you write it exactly as you read it. In Markdown, single newlines within a paragraph become spaces. For a hard break, end the line with a backslash or two spaces. Leave a blank line to start a new paragraph.', input_schema: { type: 'object', properties: { id: { type: 'string' }, mode: { type: 'string', enum: ['append', 'replace', 'replace_block'] }, blockIndex: { type: 'integer' }, markdown: { type: 'string' }, summary: { type: 'string', description: 'One sentence describing the change' } }, required: ['id', 'mode', 'markdown', 'summary'], additionalProperties: false } },
     { name: 'create_document', description: 'Create a document in the Barkdown library and open it beside the chat. Barkdown adds the title automatically. Omit a leading H1 that repeats it.', input_schema: { type: 'object', properties: { title: { type: 'string' }, markdown: { type: 'string' }, requestId: { type: 'string', description: 'Reuse the request UUID from an uncertain creation with the original title/markdown; never retry as a new creation.' } }, required: ['title', 'markdown'], additionalProperties: false } },
     { name: 'edit_table', description: 'Edit existing cells in a Barkpark paper by stable table blockId from read_document with format=structured. Read first. Row and column are zero-based; header=true addresses the header row (row=0). Provide text or PortableDoc inline content, and/or left/center/right alignment. Preserves all untouched cells and table metadata; saves directly with Undo.', input_schema: { type: 'object', properties: {
       id: { type: 'string' }, blockId: { type: 'string' }, summary: { type: 'string' },
@@ -89,6 +89,9 @@ const isPaper = id => typeof id === 'string' && id.startsWith('bp:');
 const documentTarget = (id, title) => isPaper(id)
   ? { kind: 'doc', id: id.slice(3), source: 'barkpark', title }
   : { kind: 'doc', id, title };
+// The most of one tool result the model is given.
+const RESULT_CHARS = 60000;
+const readingsOf = run => run.readings ||= require('./agent-readings').createReadings();
 function paperTools(run) {
   return run.paperTools ||= require('./paper-tools').createPaperTools({ ...run.scope,
     onConnection: c => { run.paperOwner = require('./paper-navigation').createPaperNavigation(run.scope.store).identify(c); } });
@@ -131,24 +134,25 @@ async function executeTool(run, name, input) {
       const doc = remote ? await paperTools(run).get(input.id.slice(3)) : documents.get(input.id);
       if (!doc) throw new Error(`No document with id ${input.id}. Use list_documents.`);
       emit({ type: 'activity', target: documentTarget(input.id, doc.title), label: `Opened ${doc.title}`, detail: 'Reading the document', paperRead: remote });
-      (run.readRevisions ||= new Map()).set(input.id, { baseRev: doc.rev, view: doc.view });
+      if (!remote) readingsOf(run).read(input.id, doc);
       (run.readTitles ||= new Map()).set(input.id, doc.title);
       if (!remote) return input.format === 'structured' ? JSON.stringify({ id: doc.id, title: doc.title, rev: doc.rev, content: doc.content }) : describeDocument(doc);
-      if (input.format === 'structured') return barkpark.readablePaper(doc, 'structured');
+      const given = text => { readingsOf(run).read(input.id, doc, require('./agent-readings').firstCut(text, RESULT_CHARS, doc)); return text; };
+      if (input.format === 'structured') return given(barkpark.readablePaper(doc, 'structured'));
       const blocks = (doc.blocks || []).map((b, n) => `[${n}] ${b.type}${b.level ? ' h' + b.level : ''}`);
-      return [`# ${doc.title}`, `id: ${input.id} · rev ${doc.rev} · updated ${doc.updatedAt} · Barkpark paper`, '', 'Top-level blocks: ' + blocks.join(', '), '', barkpark.readablePaper(doc, input.format)].join('\n');
+      return given([`# ${doc.title}`, `id: ${input.id} · rev ${doc.rev} · updated ${doc.updatedAt} · Barkpark paper`, '', 'Top-level blocks: ' + blocks.join(', '), '', barkpark.readablePaper(doc, input.format)].join('\n'));
     }
     case 'edit_document':
     case 'propose_document_edit': {
-      const edit = await edits.apply({ ...input, ...(run.readRevisions?.get(input.id) ?? { baseRev: undefined, view: undefined }) }, isPaper(input.id) ? await paperTools(run).connection() : run.scope.connection);
-      run.readRevisions.set(input.id, { baseRev: edit.afterRev, view: edit.view });
+      const edit = await edits.apply({ ...input, ...readingsOf(run).of(input.id) }, isPaper(input.id) ? await paperTools(run).connection() : run.scope.connection);
+      readingsOf(run).saved(input.id, edit);
       const title = run.readTitles?.get(input.id) || documents.get(input.id)?.title || input.id;
       emit({ type: 'activity', target: documentTarget(input.id, title), label: `Edited ${title}`, detail: input.summary, libraryChanged: true, agentEdit: true });
       return `Saved edit to "${title}" at revision ${edit.afterRev}. Undo is available in the document.`;
     }
     case 'edit_table': {
-      const edit = await edits.applyTable({ ...input, ...(run.readRevisions?.get(input.id) ?? { baseRev: undefined, view: undefined }) }, await paperTools(run).connection());
-      run.readRevisions.set(input.id, { baseRev: edit.afterRev, view: edit.view });
+      const edit = await edits.applyTable({ ...input, ...readingsOf(run).of(input.id) }, await paperTools(run).connection());
+      readingsOf(run).saved(input.id, edit);
       const title = run.readTitles?.get(input.id) || input.id;
       emit({ type: 'activity', target: documentTarget(input.id, title), label: `Edited ${title}`, detail: input.summary, libraryChanged: true, agentEdit: true });
       return `Saved table edit to "${title}" at revision ${edit.afterRev}. Undo is available in the document.`;
@@ -157,13 +161,13 @@ async function executeTool(run, name, input) {
       const papers = paperTools(run);
       if (papers.managed) {
         const doc = await papers.create(input), id = 'bp:' + doc.id;
-        (run.readRevisions ||= new Map()).set(id, { baseRev: doc.rev, view: doc.view });
+        readingsOf(run).created(id, doc);
         (run.readTitles ||= new Map()).set(id, doc.title);
         emit({ type: 'activity', target: documentTarget(id, doc.title), label: 'Created ' + doc.title, detail: 'New Paper note in the library', libraryChanged: true });
         return 'Created document ' + id + ' (' + JSON.stringify(doc.title) + ') at rev ' + doc.rev + '.';
       }
       const doc = documents.create({ title: input.title, markdown: input.markdown, actor: 'agent' });
-      (run.readRevisions ||= new Map()).set(doc.id, { baseRev: doc.rev, view: doc.view });
+      readingsOf(run).created(doc.id, doc);
       emit({ type: 'activity', target: { kind: 'doc', id: doc.id, title: doc.title }, label: `Created ${doc.title}`, detail: 'New document in the library', libraryChanged: true });
       return `Created document ${doc.id} ("${doc.title}") at rev 1.`;
     }
@@ -386,7 +390,7 @@ async function startApi({ chatId, messages, context, settings, send, images, ori
           let isError = false;
           try { output = await executeTool(run, use.name, use.input || {}); } catch (error) { output = `Error: ${error.message}`; isError = true; }
           run.emit({ type: 'tool_result', tool: use.name, toolUseId: use.id, ok: !isError, preview: String(output).slice(0, 240), output: String(output).slice(0, 30000) });
-          results.push({ type: 'tool_result', tool_use_id: use.id, content: String(output).slice(0, 60000), is_error: isError || undefined });
+          results.push({ type: 'tool_result', tool_use_id: use.id, content: String(output).slice(0, RESULT_CHARS), is_error: isError || undefined });
         }
         history.push({ role: 'user', content: results });
         finalText += '\n';

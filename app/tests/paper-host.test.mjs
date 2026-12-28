@@ -2,15 +2,17 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { startFakeBarkpark } from './fixtures/sync-barkpark-fake.mjs';
 const dom = new JSDOM('<!doctype html><body><div id="bw-toasts"></div><div id="bw-dialog" hidden></div></body>', { url: 'http://localhost', pretendToBeVisual: true });
 for (const name of ['window','document','HTMLElement','customElements','CustomEvent','Node','NodeFilter']) globalThis[name] = dom.window[name];
 globalThis.requestAnimationFrame = fn => setTimeout(fn, 0);
 globalThis.matchMedia = () => ({ matches: false });
 let transport;
 window.barkdown = {
-  paperDrafts: { retain: (...args) => transport.retain(...args), read: (...args) => transport.readDraft ? transport.readDraft(...args) : Promise.reject(new Error('Profile is preparing')), markUnsaved: (...args) => transport.markUnsaved?.(...args), unsaved: (...args) => Promise.resolve(transport.unsaved?.(...args) ?? null), clearUnsaved: (...args) => Promise.resolve(transport.clearUnsaved?.(...args) ?? true) },
+  paperDrafts: { retain: (...args) => transport.retain(...args), hold: (...args) => Promise.resolve(transport.hold?.(...args) ?? true), letGo: async () => true, read: (...args) => transport.readDraft ? transport.readDraft(...args) : Promise.reject(new Error('Profile is preparing')), markUnsaved: (...args) => transport.markUnsaved?.(...args), unsaved: (...args) => Promise.resolve([transport.unsaved?.(...args) ?? []].flat()), clearUnsaved: (...args) => Promise.resolve(transport.clearUnsaved?.(...args) ?? true) },
   barkpark: { get: (...args) => transport.get(...args), applyOps: (...args) => transport.applyOps(...args), patchTitle: (...args) => transport.patchTitle(...args), backlinks: async () => [], history: () => transport.history?.() || Promise.resolve([]), bundle: () => transport.bundle?.() || Promise.resolve({}), onLocalStatus: () => () => {} },
-  docs: { paperProposals: id => transport.proposals?.(id) || Promise.resolve([]), agentEdit: async () => null },
+  docs: { paperProposals: id => transport.proposals?.(id) || Promise.resolve([]), agentEdit: async () => null, resolvePaperProposal: (...args) => transport.resolveProposal(...args) },
 };
 class Canvas extends HTMLElement {
   pending = false; acknowledgements = []; echoes = [];
@@ -38,7 +40,7 @@ const { state } = await import('../renderer/src/state.js');
 state.settings = { barkpark: { writes: true } };
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return { promise, resolve, reject }; };
-const paper = (id, rev = 1) => ({ id, slug: id, title: id, rev, binding: 'connection-A', blocks: [{ id: id + '-p', type: 'paragraph', content: [{ type: 'text', value: id }] }] });
+const paper = (id, rev = 1) => ({ id, slug: id, title: id, rev, view: { id, rev, mode: 'blocks', bpmlView: 'a'.repeat(64) }, binding: 'connection-A', blocks: [{ id: id + '-p', type: 'paragraph', content: [{ type: 'text', value: id }] }] });
 const mount = (tabState = {}) => {
   const host = document.createElement('div'); document.body.append(host);
   const tab = { id: 'test', source: 'barkpark', path: ['A'], ...tabState };
@@ -350,6 +352,17 @@ await test('discard waits for a saved copy and cannot overwrite intervening inpu
   canvas.dispatchEvent(new CustomEvent('beforeinput'));read.resolve(paper('A',2));await tick();
   try {assert.equal(canvas.pending,true);assert.ok(m.host.querySelector('[data-act="retry"]'));}finally{m.close();}
 });
+await test('Keep waits until the person\'s own words are saved', async () => {
+  const saved=deferred(),kept=[];
+  transport={get:async id=>paper(id),proposals:async()=>[{id:'p1',mode:'append',markdown:'Suggested',createdAt:new Date().toISOString()}],applyOps:()=>saved.promise,resolveProposal:async(...args)=>{kept.push(args);return{ok:true,rev:3};}};
+  const m=mount();await tick();const canvas=m.canvas();canvas.emit();await tick();
+  const keep=()=>m.host.querySelector('#proposals [data-act="keep"]').click();
+  try {
+    keep();await tick();assert.deepEqual(kept,[]);assert.match(document.querySelector('#bw-toasts').textContent,/Finish saving your edit before Keep/);assert.ok(m.host.querySelector('#proposals [data-id="p1"]'));
+    saved.resolve({rev:2});await tick();assert.equal(m.controller.isDirty(),false);
+    keep();await tick();assert.equal(kept.length,1);assert.deepEqual(kept[0].slice(0,3),['A','p1',true]);
+  } finally {saved.resolve({rev:2});m.close();}
+});
 await test('title writes serialize while retaining a newer typed title', async () => {
   const first=deferred(),second=deferred(),writes=[];
   transport={get:async id=>paper(id),patchTitle:(id,title,binding)=>{writes.push([id,title,binding]);return writes.length===1?first.promise:second.promise;}};
@@ -357,8 +370,8 @@ await test('title writes serialize while retaining a newer typed title', async (
   try {assert.equal(writes.length,1);first.resolve();await tick();assert.deepEqual(writes,[['A','First title','connection-A'],['A','Latest title','connection-A']]);assert.equal(title.value,'Latest title');second.resolve();await tick();assert.equal(m.tab.title,'Latest title');assert.equal(m.controller.isDirty(),false);}finally{first.resolve();second.resolve();m.close();}
 });
 await test('choosing the server conflict version clears the dirty navigation guard', async () => {
-  transport={get:async id=>paper(id,2),applyOps:async()=>{const error=new Error('conflict');error.status=412;throw error;}};
-  const m=mount();await tick();m.canvas().emit();await tick();m.host.querySelector('[data-act="theirs"]').click();
+  transport={get:async id=>({...paper(id,2),recoveryToken:'owned-A'}),applyOps:async()=>{const error=new Error('conflict');error.status=412;throw error;},retain:async()=>({key:'a'.repeat(64)}),markUnsaved:async()=>true};
+  const m=mount();await tick();m.canvas().emit();await tick();m.host.querySelector('[data-act="theirs"]').click();for(let i=0;i<4;i++)await tick();
   try {assert.equal(m.controller.isDirty(),false);assert.equal(m.controller.canClose(),true);}finally{m.close();}
 });
 await test('a fully acknowledged human edit during reload also defeats its stale snapshot', async () => {
@@ -674,7 +687,13 @@ await test('saved legacy Paper verifies its projection without claiming recovery
     assert.equal((await m.controller.settle({ timeoutMs: 0 })).kept, false);
   } finally { m.close(); }
 });
-for (const [status, reapply] of [[412], [422], [200], [404], [412, true]]) await test(reapply
+for (const [status, reapply, native] of [[412], [422], [200], [404], [412, true], [412, false, true], [0, false, 'hollow'], [409, false, true], [0, false, true], [0, false, 'offline']]) await test(native === 'offline'
+  ? 'a failed native read keeps the unsent edit on screen and retains the draft'
+  : native === 'hollow'
+  ? 'a title-only Paper without headers keeps the refused replacement visibly unsaved'
+  : native ? ({ 412: 'image Paper keeps the draft on a concurrent write', 409: 'removing the last image leaves only a heading and retains the refused draft',
+    0: 'native non-block edit shows a refusal and keeps the draft' })[status]
+  : reapply
   ? 'two writers: the host re-applies only after Mine, using the conflict read and the second writer’s revision'
   : 'HTTP ' + status + ' keeps the draft through quit without retrying the write', async () => {
   const { createRequire } = await import('node:module');
@@ -682,7 +701,7 @@ for (const [status, reapply] of [[412], [422], [200], [404], [412, true]]) await
   const { wireMessage } = require('../shared/error-code');
   const barkpark = require('../main/barkpark');
   const { createPaperConnection } = require('../main/paper-connection');
-  const originalFetch = globalThis.fetch, notices = [], retained = [], posts = [];
+  const originalFetch = globalThis.fetch, notices = [], retained = [], held = [], posts = [];
   const config = { enabled: true, writes: true, server: 'https://library.invalid', token: 'fixture', workspace: 'one', project: 'notes' };
   const connection = createPaperConnection({ config: () => config, notify: message => notices.push(message) });
   let reads = 0, pulls = 0;
@@ -692,39 +711,59 @@ for (const [status, reapply] of [[412], [422], [200], [404], [412, true]]) await
       // A blind retry would succeed and destroy the unreviewed draft.
       if (posts.length > 1) {
         if (reapply && (posts[1].bpmlView !== 'b'.repeat(64) || posts[1].ifRev !== 2)) return Response.json({}, { status: 412 });
-        return Response.json({ rev: 3, bpmlView: 'c'.repeat(64) });
+        return Response.json({ rev: 3, op_count: posts[1].ops.length, bpmlView: 'c'.repeat(64) });
       }
+      if (status === 409) return Response.json({ error: { code: 'halted', message: 'Keep some content below the heading.' } }, { status });
       if (status === 200) return new Response('<html>Login</html>', { headers: { 'content-type': 'text/html' } });
       return Response.json(status === 412 ? {} : { error: { code: 'bpml_unshown' } }, { status });
     }
-    const serverRev = reapply ? 1 + posts.length : 1;
+    const serverRev = reapply || native === true ? 1 + posts.length : 1;
     if (url.includes('/source?')) {
       if (status === 404) return new Response('', { status: 404 });
+      if (native) return Response.json({ error: { code: 'bpml_unprintable' } }, { status: 422 });
       const hash = ++pulls === 1 ? 'a' : 'b';
       return new Response('BPML', { headers: { 'x-paper-rev': String(serverRev), 'x-bpml-view': hash.repeat(64) } });
     }
     if (new URL(url).pathname.startsWith('/v1/data/doc/')) reads++;
     const blocks = paper('A').blocks;
+    if (native === 'hollow') {
+      blocks[0] = { id: 'A-p', type: 'heading', role: 'title', level: 1, text: 'A' };
+      if (url.endsWith('?perspective=raw&bpmlView=blocks')) pulls++;
+    } else if (native) {
+      if (status === 409) blocks[0] = { id: 'A-p', type: 'heading', level: 1, text: 'Title' };
+      blocks.push({ id: 'pic', type: 'image', src: 'https://example.org/a.png' });
+      if (url.endsWith('?perspective=raw&bpmlView=blocks')) {
+        if (native === 'offline') return Response.json({}, { status: 503 });
+        const hash = ++pulls === 1 ? 'a' : 'b';
+        return Response.json({ result: { _id: 'A', _rev: 'row-' + serverRev, title: 'A', rev: serverRev, blocks } },
+          { headers: { 'x-paper-rev': String(serverRev), 'x-bpml-view': hash.repeat(64) } });
+      }
+    }
     if (reapply && posts.length) blocks.push(...paper('other writer').blocks);
     return Response.json({ _id: 'A', _rev: 'row-' + serverRev, title: 'A', rev: serverRev, blocks });
   };
   transport = {
     get: async (id, binding) => {
       const read = await connection.read(binding, c => barkpark.getPaper(c, id));
-      return { ...read.value, binding: read.binding, recoveryToken: 'owned-A' };
+      // To the tab, a Barkpark that checks what a save was made on: no read of its own before each save.
+      return { ...read.value, view: { ...read.value.view, mode: 'blocks', bpmlView: read.value.view.bpmlView || 'a'.repeat(64) }, binding: read.binding, recoveryToken: 'owned-A' };
     },
     applyOps: async (slug, ops, ifRev, binding) => {
       try {
+        if (native === 'hollow') ops = [{ op: 'replace-block', id: 'A-p', block: { id: 'A-p', type: 'heading', role: 'title', level: 1, text: 'Edited' } }];
+        if (status === 409) ops = [{ op: 'remove-block', id: 'pic' }];
+        if (!status && native === true) ops = [...ops, { op: 'set-title', title: 'Other' }];
         return await connection.save({ slug, ifRev, binding }, (c, view) => barkpark.applyOps(c, slug, ops, ifRev, view));
       } catch (error) { throw new Error(wireMessage(error)); } // Electron only preserves the message.
     },
     retain: async (_token, draft) => { retained.push(structuredClone(draft)); return { key: 'a'.repeat(64) }; },
+    hold: ({ draft }) => { held.push(structuredClone(draft)); return true; },
     markUnsaved: async () => true,
   };
   const m = mount();
   try {
     await tick(); await tick();
-    const canvas = m.canvas(), draft = paper('my exact unsaved words').blocks;
+    const canvas = m.canvas(), draft = status === 409 ? [canvas.blocks[0]] : paper('my exact unsaved words').blocks;
     canvas.snapshot = { mode: 'rich', blocks: draft };
     canvas.emit();
     await tick(); await tick();
@@ -733,8 +772,10 @@ for (const [status, reapply] of [[412], [422], [200], [404], [412, true]]) await
       assert.match(m.host.querySelector('#conflict').textContent, /unsaved edits are still on screen/i);
       assert.match(notices[0], /review/i);
     } else {
-      assert.match(m.host.querySelector('#conflict').textContent, status === 422 ? /hidden content/i : status === 404 ? /cannot verify/i : /did not acknowledge/i);
-      assert.deepEqual(retained[0].snapshot.blocks, draft);
+      const refusal = { 404: /not saved/i, 0: native !== true ? /not saved.*draft/i : /only block/i, 409: /keep some content/i, 422: /hidden content/i, 200: /did not acknowledge/i };
+      assert.match(m.host.querySelector('#conflict').textContent, refusal[status]);
+      // Without a proof it is sent again by itself: held, and a draft only when the tab or the app goes.
+      assert.deepEqual((status === 404 || native === 'offline' || native === 'hollow' ? held : retained)[0].snapshot.blocks, draft);
     }
     assert.deepEqual(canvas.acknowledgements, []);
     assert.equal(canvas.pending, true);
@@ -753,40 +794,104 @@ for (const [status, reapply] of [[412], [422], [200], [404], [412, true]]) await
     }
     assert.deepEqual((await m.controller.settle({ timeoutMs: 0 })).kept, true);
     assert.deepEqual(retained.at(-1).snapshot.blocks, draft);
-    if (status === 404) { assert.deepEqual(posts, []); return; }
-    assert.equal(posts.length, 1);
-    assert.equal(posts[0].bpmlView, 'a'.repeat(64));
+    assert.equal(posts.length, status && status !== 404 ? 1 : 0);
+    if (status && status !== 404) assert.equal(posts[0].bpmlView, 'a'.repeat(64));
   } finally { m.close(); globalThis.fetch = originalFetch; }
 });
 
-await test('a save refused by a conflict at quit marks its words with the library revision that refused them', async () => {
+await test('a save refused by a conflict at quit marks its words with the text they were written on, not theirs', async () => {
   let gets = 0; const marks = [];
-  transport = { get: async id => ({ ...paper(id, ++gets > 1 ? 4 : 1), recoveryToken: 'owned-A' }), applyOps: async () => { const error = new Error('conflict'); error.status = 412; throw error; },
+  transport = { get: async id => ({ ...paper(id, ++gets > 1 ? 4 : 1), ...(gets > 1 ? { title: 'Theirs', blocks: [{ id: 'A-p', type: 'paragraph', content: [{ type: 'text', value: 'Theirs' }] }] } : {}), recoveryToken: 'owned-A' }), applyOps: async () => { const error = new Error('conflict'); error.status = 412; throw error; },
     retain: async () => ({ key: 'a'.repeat(64) }), markUnsaved: async input => { marks.push(input); return true; } };
   const m = mount(); await tick(); await tick();
   try {
     m.canvas().emit(); await tick(); await tick();
     const result = await m.controller.settle({ timeoutMs: 0 });
     assert.equal(result.kept, true);
-    assert.deepEqual(marks.map(({ rev, refusedRev }) => ({ rev, refusedRev })), [{ rev: 1, refusedRev: 4 }]);
+    assert.deepEqual(marks.map(({ title, blocks }) => [title, blocks]), [['A', paper('A').blocks]]);
   } finally { m.close(); }
 });
-await test('a save that failed without a conflict marks its words without a refusal', async () => {
+// A conflict whose server copy cannot be read: the other writer saves again meanwhile, or the library is away.
+const refusedSave = failures => {
+  let gets = 0; const kept = [], held = [], saves = [];
+  transport = { get: async id => { if (gets++ && gets - 2 < failures) throw new Error('This Paper changed while it was opening.'); return { ...paper(id, gets > 1 ? 4 : 1), recoveryToken: 'owned-A' }; },
+    applyOps: async (...input) => { saves.push(input); const error = new Error('conflict'); error.status = 412; throw error; },
+    retain: async (_token, draft) => { kept.push(draft); return { key: 'a'.repeat(64) }; }, hold: input => { held.push(input); return true; } };
+  return { kept, held, saves };
+};
+const shown = async (m, act) => { for (let i = 0; i < 400 && !m.host.querySelector(`#conflict [data-act="${act}"]`); i++) await tick(); return m.host.querySelector(`#conflict [data-act="${act}"]`); };
+await test('a conflict read that fails once is read again, and the choice is shown', async () => {
+  const seen = refusedSave(1), m = mount(); await tick(); await tick();
+  try {
+    m.canvas().emit();
+    assert.ok(await shown(m, 'mine')); assert.equal(seen.kept.length, 0); assert.equal(seen.held.length, 1);
+  } finally { m.close(); }
+});
+await test('a conflict whose server copy cannot be read holds the words at once and offers Try again, which reaches the choice', async () => {
+  const seen = refusedSave(3), m = mount(); await tick(); await tick();
+  try {
+    m.canvas().emit(); await tick(); await tick();
+    assert.equal(seen.held.length, 1, 'held before their note is read');
+    const again = await shown(m, 'read-again'); assert.ok(again);
+    assert.equal(m.host.querySelector('#save-state').textContent, 'Conflict');
+    again.click();
+    assert.ok(await shown(m, 'mine'), 'the conflict can now be settled');
+    assert.equal(seen.saves.length, 1, 'nothing is sent again before the choice');
+  } finally { m.close(); }
+});
+// Their words are on the screen before I write on: nothing is asked. The editor could not take them, and I write in the
+// same paragraph: that is the conflict choice, never an error that Retry cannot settle.
+for (const unseen of [false, true]) await test(`someone else saving between my save and its echo ${unseen ? 'where I write on leads to the conflict choice' : 'is shown'}, and my words land`, async () => {
+  const require = createRequire(import.meta.url), barkpark = require('../main/barkpark'), { wireMessage } = require('../shared/error-code');
+  const server = await startFakeBarkpark(); server.blockProof = true;
+  const block = (id, text) => ({ id, type: 'paragraph', text });
+  server.put('paper', 'A', { title: 'A', blocks: [block('mine', 'A'), block('theirs', 'B')] });
+  const config = { enabled: true, writes: true, server: server.url, token: server.token, workspace: server.workspace, project: server.project };
+  const connection = require('../main/paper-connection').createPaperConnection({ config: () => config });
+  const blocks = () => server.get('paper', 'A').blocks;
+  const until = async ready => { for (let i = 0; i < 400 && !ready(); i++) await tick(); assert.ok(ready(), String(ready)); };
+  let race = false, echoed = false;
+  transport = {
+    get: async (id, binding) => {
+      if (race) { race = false; server.put('paper', 'A', { title: 'A', blocks: [blocks()[0], block('theirs', 'Their words')] }); }
+      const read = await connection.read(binding, c => barkpark.getPaper(c, id)); echoed = read.value.rev === 3; return { ...read.value, binding: read.binding, recoveryToken: 'owned-A' };
+    },
+    applyOps: async (slug, ops, ifRev, binding) => { try { return await connection.save({ slug, ifRev, binding }, (c, view) => barkpark.applyOps(c, slug, ops, ifRev, view)); } catch (error) { throw new Error(wireMessage(error)); } },
+    retain: async () => ({ key: 'a'.repeat(64) }), markUnsaved: async () => true,
+  };
+  const m = mount();
+  try {
+    await until(() => m.canvas()?.blocks); await tick();
+    m.canvas().rejectExternal = unseen;
+    const type = (seq, text, id = 'mine') => { m.canvas().pending = true; m.canvas().dispatchEvent(new CustomEvent('bp-canvas-ops', { detail: { seq, ops: [{ op: 'patch-block', id, patch: { text } }] } })); };
+    race = true; type(1, 'First'); await until(() => echoed); await tick();
+    type(2, 'Second', unseen ? 'theirs' : 'mine');
+    if (unseen) {
+      await until(() => m.host.querySelector('#conflict button')); assert.equal(blocks()[1].text, 'Their words');
+      m.host.querySelector('#conflict [data-act="mine"]').click();
+    }
+    await until(() => blocks()[unseen ? 1 : 0].text === 'Second');
+    assert.deepEqual(blocks().map(b => b.text), unseen ? ['First', 'Second'] : ['Second', 'Their words']);
+    assert.equal(m.host.querySelector('#conflict button'), null);
+  } finally { m.close(); await server.close(); }
+});
+await test('words that were not sent at quit are marked the same way', async () => {
   const marks = [];
   transport = { get: async id => ({ ...paper(id), recoveryToken: 'owned-A' }), retain: async () => ({ key: 'a'.repeat(64) }), markUnsaved: async input => { marks.push(input); return true; } };
   const m = mount(); await tick(); await tick();
   try {
     m.canvas().pending = true;
     assert.equal((await m.controller.settle({ timeoutMs: 0 })).kept, true);
-    assert.equal(marks.length, 1); assert.equal(marks[0].rev, 1); assert.equal('refusedRev' in marks[0], false);
+    assert.equal(marks.length, 1); assert.deepEqual([marks[0].title, marks[0].blocks], ['A', paper('A').blocks]);
   } finally { m.close(); }
 });
 // Words kept at an earlier quit, named when the note reopens. The note may have moved on since they were written.
-const keptWords = ({ serverRev, retain, onApply, laterRev }) => {
+// `moved`: they were written on other text than the note has.
+const keptWords = ({ serverRev, retain, onApply, laterRev, moved = serverRev > 3 }) => {
   const calls = []; let gets = 0;
   const kept = { key: 'k'.repeat(64), content: { documentId: 'A', draft: { snapshot: { mode: 'rich', blocks: [{ id: 'old', type: 'paragraph', content: [{ type: 'text', value: 'kept words' }] }] } } } };
-  transport = { get: async id => ({ ...paper(id, ++gets > 1 && laterRev ? laterRev : serverRev), recoveryToken: 'owned-A' }),
-    unsaved: () => ({ key: kept.key, rev: 3, refusedRev: 4, at: '2026-11-18T23:00:00.000Z' }), readDraft: async () => kept,
+  transport = { get: async id => { const later = ++gets > 1 && laterRev, note = paper(id, later || serverRev); if (later) note.blocks.push({ id: 'later', type: 'paragraph', content: [{ type: 'text', value: 'later' }] }); return { ...note, recoveryToken: 'owned-A' }; },
+    unsaved: () => ({ key: kept.key, title: 'A', blocks: moved ? [] : paper('A').blocks, at: '2026-11-18T23:00:00.000Z' }), readDraft: async () => kept,
     retain: async (token, draft) => { calls.push(['retain', token, draft.baseRevision, JSON.stringify(draft.snapshot.blocks)]); return retain(); },
     applyOps: async (id, ops, rev) => { calls.push(['apply', rev, ops.map(o => o.op).join(',')]); onApply?.(); return { rev: rev + 1 }; } };
   return calls;
@@ -837,9 +942,33 @@ await test('a note that changes while the notice is open is not written until th
     assert.equal(calls[1][1], 6);
   } finally { m.close(); document.querySelector('#bw-toasts').innerHTML = ''; }
 });
+await test('put back over other words keeps those as a retained draft first', async () => {
+  const calls = keptWords({ serverRev: 3, moved: true, retain: () => ({ key: 'n'.repeat(64) }) });
+  const m = mount(); for (let i = 0; i < 4; i++) await tick();
+  try {
+    assert.equal(m.host.querySelector('[data-unsaved-words] [data-moved]').hidden, false);
+    await pressPutBack(m);
+    assert.deepEqual(calls.map(c => c[0]), ['retain', 'apply']);
+  } finally { m.close(); }
+});
+await test('put back is saved on the note as it was shown: other words are shown first, and the save uses that read', async () => {
+  const calls = keptWords({ serverRev: 3, retain: () => ({ key: 'n'.repeat(64) }) }), get = transport.get, bindings = [];
+  let gets = 0;
+  transport.get = async (...args) => { const note = await get(...args); note.binding = 'read-' + ++gets; note.revision = 'row-1'; if (gets > 1) note.blocks[0].content[0].value = 'other words'; return note; };
+  const apply = transport.applyOps; transport.applyOps = async (id, ops, rev, binding) => { bindings.push(binding); return apply(id, ops, rev); };
+  const m = mount(); for (let i = 0; i < 4; i++) await tick();
+  try {
+    await pressPutBack(m);
+    assert.deepEqual(calls, []);
+    for (let i = 0; i < 6; i++) await tick();
+    assert.match(JSON.stringify(m.canvas().blocks), /other words/);
+    await pressPutBack(m);
+    assert.deepEqual(bindings, ['read-4'], 'the read right before the save');
+  } finally { m.close(); document.querySelector('#bw-toasts').innerHTML = ''; }
+});
 // Every way a person can leave words that a conflict at quit kept, and what the NEXT open of that note shows. A way
-// that settles the words (puts them back, dismisses them, takes the library's text, saves over them) leaves no notice;
-// only a person who has not chosen yet (closed the tab, or quit and started again) sees it again. Real marker rules
+// that settles the words (puts them back, dismisses them, takes the library's text, saves them) leaves no notice;
+// only a person who has not chosen yet (closed the tab, quit and started again, or saved something else) sees it again. Real marker rules
 // (main/paper-unsaved.js) behind a small library: 412 on a stale revision, 503 when told to fail.
 await test('every way out of kept words: the next open shows the notice only while the person has not chosen', async () => {
   const { createRequire } = await import('node:module');
@@ -859,7 +988,7 @@ await test('every way out of kept words: the next open shows the notice only whi
       retain: async (token, draft) => { const key = String(drafts.size).padEnd(64, 'k'); drafts.set(key, { key, retainedAt: new Date().toISOString(), content: { documentId: 'A', draft } }); return { key }; },
       readDraft: async key => drafts.get(key),
       markUnsaved: async input => words.mark({ ...input, id: 'A' }),
-      unsaved: input => words.find(input),
+      unsaved: input => words.find({ ...input, run: 1 }),
       clearUnsaved: input => words.clear(input),
     };
     return lib;
@@ -868,6 +997,7 @@ await test('every way out of kept words: the next open shows the notice only whi
   // reason: the window stays, with the conflict on screen.
   const conflictAtQuit = async lib => {
     const m = mount(); await ticks();
+    m.canvas().blocks = [{ id: 'A-p', type: 'paragraph', content: [{ type: 'text', value: 'A, and my words' }] }]; // the note never gets these
     lib.rev = 4; m.canvas().emit(); await ticks();
     assert.equal((await m.controller.settle({ timeoutMs: 0 })).kept, true);
     return m;
@@ -896,8 +1026,8 @@ await test('every way out of kept words: the next open shows the notice only whi
     next.close(); document.querySelector('#bw-toasts').innerHTML = '';
   }
   assert.deepEqual(table, {
-    'put the words back': 'no notice', 'dismiss': 'no notice', 'load the server version': 'no notice', 're-apply my edit on top': 'no notice',
-    'a later successful save': 'no notice', 'discard unsaved edits after a failed save': 'no notice',
+    'put the words back': 'no notice', 'dismiss': 'no notice', 'load the server version': 'notice', 're-apply my edit on top': 'no notice',
+    'a later successful save': 'notice', 'discard unsaved edits after a failed save': 'no notice',
     'close the tab and reopen': 'notice', 'quit and start again': 'notice',
   });
 });

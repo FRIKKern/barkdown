@@ -3,7 +3,7 @@
 // sync-conflict.js. The work happens in main/sync-service.js; the token goes in once, on Connect, and is never
 // shown again. Hidden when this profile has no library of its own on this computer to sync.
 import { esc } from './ui.js';
-import { renderSyncSection, syncSummary } from './sync-conflict.js';
+import { renderSyncSection, syncSummary, tagAdvice, tagPlace } from './sync-conflict.js';
 
 let serial = 0;
 const host = server => { try { return new URL(server).host; } catch { return String(server || ''); } };
@@ -45,6 +45,47 @@ function pictureWords(media) {
   return null;
 }
 
+// What waits for a person to publish it in Barkpark (main/sync-paper.js): the tags by name, why they wait (each has
+// an unpublished draft, or Barkpark asks for a review), and the notes that wait for them. A person has to act, so
+// it is an error line; like a picture line, automatic runs leave it in place.
+const list = names => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+// One sentence group for each reason (main/sync-conflicts.js `unpublished`), so what it says fits every tag it names.
+function reviewWords(unpublished) {
+  const said = ['draft', 'refused', 'review'].map(why => reasonWords((unpublished || []).filter(d => (d.draft ? 'draft' : d.refused ? 'refused' : 'review') === why), why)).filter(Boolean);
+  return said.length ? { text: said.map((text, i) => (i ? text.replace(EXCEPT, 'Also not synced:') : text)).join(' '), kind: 'error', picture: true } : null;
+}
+const EXCEPT = 'Up to date with the cloud library, except';
+function reasonWords(waits, why) {
+  if (!waits.length) return null;
+  const tags = [...new Set(waits.flatMap(d => d.tags || []))].map(tag => `“${tag}”`), many = tags.length > 1;
+  const notes = waits.filter(d => d.type !== 'tag'), names = notes.map(d => (d.title ? `“${d.title}”` : 'a note without a title')), one = notes.length === 1;
+  const places = new Set((notes.length ? notes : waits).map(d => d[why] ?? 'cloud')), place = places.size > 1 ? 'both' : [...places][0];
+  const held = place === 'cloud' ? `${one ? 'its' : 'their'} latest changes are only on this computer until then`
+    : place === 'local' ? (one ? 'a newer version of it is in the cloud library and has not come here yet' : 'newer versions of them are in the cloud library and have not come here yet')
+      : 'their latest changes have not reached the other side yet';
+  const those = `${one ? 'The note' : 'The notes'} ${list(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)} ${one ? 'waits' : 'wait'}`;
+  if (!tags.length) return `${EXCEPT} what Barkpark won’t publish without a review. ${those}; ${held}. Review and publish in Barkpark, and sync tries again within an hour.`;
+  const what = `${EXCEPT} the ${many ? 'tags' : 'tag'} ${list(tags)}, which`, waiting = `${those} for ${many ? 'them' : 'it'}; ${held}.`;
+  const advice = notes.length ? `${waiting} ${tagAdvice({ tags: tags.length, place, notes: notes.length, refused: why === 'refused' })}` : '';
+  if (why === 'draft') return `${what} ${many ? 'have unpublished drafts' : 'has an unpublished draft'} in ${tagPlace(place)}. ${advice || `Sync leaves ${many ? 'those drafts' : 'that draft'} as ${many ? 'they are' : 'it is'}. Nothing was lost.`}`;
+  if (why === 'refused') return `${what} ${tagPlace(place)} doesn’t accept. ${advice || 'Nothing was lost. Sync tries again within an hour.'}`;
+  return `${what} Barkpark won’t publish without a review.${notes.length ? ` ${waiting}` : ''} Review and publish the ${many ? 'tags' : 'tag'} in Barkpark, and sync tries again within an hour.`;
+}
+// Nothing for the person to do: the next run opens these notes again.
+function unansweredWords(notes) {
+  if (!notes?.length) return null;
+  const one = notes.length === 1, sides = new Set(notes.map(n => n.side ?? 'cloud'));
+  const held = sides.size > 1 ? 'Their latest changes have not reached the other side yet'
+    : sides.has('local') ? (one ? 'A newer version of it is in the cloud library and has not come here yet' : 'Newer versions of them are in the cloud library and have not come here yet')
+      : `${one ? 'Its' : 'Their'} latest changes are only on this computer until then`;
+  return { text: `${EXCEPT} ${one ? noteName(notes[0]) : `${notes.length} notes`}, which couldn’t be opened just now. ${held}. Sync tries again by itself.`, kind: '' };
+}
+// Several can be true at once: none hides another.
+function exceptions(status) {
+  const said = [reviewWords(status.unpublished), pictureWords(status.runner?.last?.media), unansweredWords(status.unanswered)].filter(Boolean);
+  return said.length ? { ...said[0], text: said.map(({ text }, i) => (i ? text.replace(EXCEPT, 'Also not synced:') : text)).join(' ') } : null;
+}
+
 // What sync is doing, in one or two plain sentences, and whether it needs the person (kind 'error').
 export function describeSync(status, { time = at } = {}) {
   if (!(status?.connected ?? status?.configured)) return { text: 'Not connected. Your notes stay in the library on this computer.', kind: '' };
@@ -54,7 +95,7 @@ export function describeSync(status, { time = at } = {}) {
   if (status.available === false || runner.state === 'off') return { text: 'Paused until the library on this computer has started. Nothing is lost meanwhile.', kind: '' };
   switch (runner.state) {
     case 'running': return { text: 'Syncing…', kind: '' };
-    case 'synced': return pictureWords(runner.last?.media) || { text: 'Up to date with the cloud library.', kind: 'ok' };
+    case 'synced': return exceptions(status) || { text: 'Up to date with the cloud library.', kind: 'ok' };
     case 'offline': return { text: `Offline: the cloud library can’t be reached. Your edits are kept on this computer and sent when it can be reached${runner.nextAttemptAt ? ` (next try at ${time(runner.nextAttemptAt)})` : ''}.`, kind: '' };
     case 'refused': return { text: 'The cloud library no longer accepts the token. Nothing was lost. Disconnect, then connect again with a new token.', kind: 'error' };
     case 'failed': return runner.error?.side === 'local'
@@ -77,7 +118,7 @@ export async function renderSyncSettings(box, sync) {
   box.hidden = false;
 
   // One message per event: the same words again are not written again, so the live region does not repeat them.
-  // `picture`: the line names a picture a run could not move (pictureWords).
+  // `picture`: the line names a picture a run could not move (pictureWords) or a tag that waits for a review (reviewWords).
   let pictureLine = false;
   const say = (text, kind = '', picture = false) => {
     const line = box.querySelector('.bw-sync-state'); if (!line) return;

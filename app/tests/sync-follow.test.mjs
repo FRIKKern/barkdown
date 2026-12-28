@@ -67,6 +67,15 @@ test('a run that names more than it lists refreshes every open paper', async () 
   assert.deepEqual(seen, { library: 1, refreshed: ['alpha', 'beta'] });
 });
 
+test('every status reaches the open papers that ask for it, also when disconnected; one that throws stops nothing', () => {
+  const seen = [];
+  const follow = createSyncFollower({ refreshLibrary: async () => {}, openPapers: () => [
+    { id: 'alpha', refresh() {}, status() { throw new Error('closed'); } }, { id: 'beta', refresh() {}, status: s => { seen.push(s); } }, { id: 'gamma', refresh() {} }] });
+  const run = ran('2026-12-12T05:00:00Z'), off = { configured: false, connected: false };
+  follow(run); follow(off);
+  assert.deepEqual(seen, [run, off]);
+});
+
 test('not connected, no run yet, or a malformed status: nothing happens and nothing throws', async () => {
   const { seen, follow } = screen(['alpha']);
   for (const status of [undefined, null, {}, { connected: false, runner: ran('x', [note('alpha')]).runner }, { connected: true }, { connected: true, runner: { state: 'idle', lastRunAt: null } }, { connected: true, runner: { lastRunAt: '2026-12-12T04:00:00Z', last: null } }, { connected: true, runner: { lastRunAt: '2026-12-12T04:01:00Z', last: { changed: { documents: 'alpha' } } } }]) {
@@ -311,5 +320,6 @@ test('the window follows every sync:changed status: index.js hands it to the fol
   assert.match(INDEX, /createSyncFollower\(\{ refreshLibrary,/, 'Pages is the same refresh every other library change uses');
   assert.match(INDEX, /c\.type === 'doc' && c\.tab\.source === 'barkpark'/, 'only Paper tabs, not retained originals or other tabs');
   assert.match(INDEX, /removed: id => c\.removedBySync\?\.\(id\)/, 'a removed note’s tab shows the removed state (tests/sync-removed-paper.test.mjs)');
+  assert.match(INDEX, /status: status => c\.syncStatus\?\.\(status\)/, 'a note that waits for a tag says so in its tab');
   assert.match(INDEX, /api\.sync\?\.onChanged\?\.\(status => \{ try \{ followSync\(status\); \}/, 'subscribed once, and a throw never reaches the IPC listener');
 });

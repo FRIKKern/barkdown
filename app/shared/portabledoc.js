@@ -1,7 +1,7 @@
 // PortableDoc (Barkpark paper blocks) <-> markdown, via the ProseMirror JSON the markdown module already produces.
 // Wire shapes follow api/assets/paper-editor/src/convert.js: inline text is {type:"text", value}, marks nest as
 // {type:"strong"|"em"|"strikethrough"|"underline", children} and {type:"link", href, children}; code is a leaf {type:"code", value}.
-const { markdownToDoc } = require('./markdown');
+const { markdownToDoc, headingLevel, listStart, listNumbers } = require('./markdown');
 
 function pmInlineToPd(nodes) {
   const out = [];
@@ -38,6 +38,15 @@ function pdInlineToText(nodes) {
   }).join('');
 }
 
+// A link to a note shows its alias, else its own words, else the note's name. Written [[name]], or [[name|words]] when
+// the words are others.
+const wikilinkWords = node => String(node.alias || pdInlineToText(node.children) || node.target || '');
+function wikilinkMarkdown(node) {
+  const words = wikilinkWords(node), target = String(node.target || '');
+  return '[[' + (target && words !== target ? target + '|' + words : words) + ']]';
+}
+// Text that opens a line with a number and a point ("17. mai") would read as a list, so the point is escaped.
+const textLines = markdown => markdown.replace(/^([^\S\n]*\d{1,9})(?=[.)]\s)/gm, '$1\\');
 function pdInlineToMarkdown(nodes) {
   return (nodes || []).map(n => {
     if (!n || typeof n !== 'object') return String(n ?? '');
@@ -49,7 +58,7 @@ function pdInlineToMarkdown(nodes) {
       case 'strikethrough': return '~~' + pdInlineToMarkdown(n.children) + '~~';
       case 'underline': return pdInlineToMarkdown(n.children);
       case 'link': return '[' + pdInlineToMarkdown(n.children) + '](' + (n.href || '') + ')';
-      case 'wikilink': return '[[' + (n.alias || n.target || '') + ']]';
+      case 'wikilink': return wikilinkMarkdown(n);
       case 'tag': return '#' + (n.name || '');
       default: return n.children ? pdInlineToMarkdown(n.children) : (n.value || n.fallback || '');
     }
@@ -68,9 +77,18 @@ function paragraphContent(nodes, context) {
   return (nodes || []).flatMap((node, index) => [...(index ? [{ type: 'text', value: '\n' }] : []), ...pmInlineToPd(node.content)]);
 }
 
+// What is written to a Paper must be exact, so an odd start is refused here. Reading one never fails (listStart).
+function exactListStart(start) {
+  if (start == null) return 1;
+  if (!Number.isSafeInteger(start) || start < 0) throw new Error('Cannot convert invalid ordered list start');
+  return start;
+}
+
 function pmListToPd(node) {
   const task = node.type === 'taskList';
-  return { type: 'list', ordered: node.type === 'orderedList', ...(task ? { task: true } : {}),
+  const ordered = node.type === 'orderedList';
+  const start = ordered ? exactListStart(node.attrs?.start) : 1;
+  return { type: 'list', ordered, ...(start !== 1 ? { start } : {}), ...(task ? { task: true } : {}),
     items: (node.content || []).map(item => {
       const [body, ...children] = item.content || [];
       if (item.type !== (task ? 'taskItem' : 'listItem') || body?.type !== 'paragraph' ||
@@ -109,7 +127,7 @@ function pmDocToBlocks(doc) {
         const content = pmInlineToPd(node.content);
         // Plain headings keep their established text carrier. Formatting needs
         // the native inline carrier; flattening it silently loses marks/links.
-        blocks.push({ type: 'heading', level: Math.min(3, Math.max(1, node.attrs?.level || 2)),
+        blocks.push({ type: 'heading', level: headingLevel(node.attrs?.level),
           ...(content.some(part => part.type !== 'text') ? { content } : { text: pdInlineToText(content) }),
           ...(['center', 'right'].includes(node.attrs?.textAlign) ? { align: node.attrs.textAlign } : {}) });
         break;
@@ -133,7 +151,11 @@ function pmDocToBlocks(doc) {
   return blocks;
 }
 
-function markdownToBlocks(markdown) { return pmDocToBlocks(markdownToDoc(markdown, { strictPortable: true })); }
+// A Markdown quote of several paragraphs is one Paper quote with a blank line between them, so its links and marks stay.
+// Only for Markdown: the library switch (pmDocToBlocks) refuses such a legacy quote.
+const oneQuote = node => node.type === 'blockquote' && node.content?.length > 1 && node.content.every(part => part.type === 'paragraph')
+  ? { ...node, content: [{ type: 'paragraph', content: node.content.flatMap((part, i) => [...(i ? [{ type: 'hardBreak' }, { type: 'hardBreak' }] : []), ...(part.content || [])]) }] } : node;
+function markdownToBlocks(markdown) { return pmDocToBlocks({ type: 'doc', content: markdownToDoc(markdown, { strictPortable: true }).content.map(oneQuote) }); }
 
 // Markdown export is offered only when parsing it back preserves each table cell.
 // Normalize carrier/string and adjacent text segmentation, not content or marks.
@@ -159,23 +181,123 @@ function tableCellSignature(cell) {
   return { align: cell?.align || 'left', runs };
 }
 
+// ---- Code blocks written by other tools ----
+// Barkpark takes a code block's code from the first of these fields that is not blank. Our own blocks use `value`.
+const CODE_FIELDS = ['value', 'code', 'content', 'text'];
+const codeText = value => (typeof value === 'string' ? value : typeof value === 'number' ? String(value)
+  : Array.isArray(value) ? value.map(node => (node && typeof node === 'object' && !Array.isArray(node) ? nodeText(node) : codeText(node))).join('') : '');
+const nodeText = node => ['value', 'text', 'content', 'children'].map(key => codeText(node[key])).find(Boolean) ?? '';
+// The different codes a block holds, the shown one first: `{ field, words }`. Normally one.
+function codeOf(block) {
+  const found = CODE_FIELDS.map(field => ({ field, words: codeText(block?.[field]) })).filter(({ words }) => words.trim());
+  return found.filter(({ words }, i) => found.findIndex(other => other.words === words) === i);
+}
+const codeLang = block => block.lang ?? block.language;
+// The shown code, also when it is only white space or stands in a field in a form the editor does not read.
+const codeWords = block => codeOf(block)[0]?.words ?? CODE_FIELDS.map(field => codeText([block?.[field]])).find(Boolean) ?? '';
+// Every code a block holds, for a file or a reader; an empty block is still a block.
+const allCodes = block => (codeOf(block).length ? codeOf(block).map(({ words }) => words) : [codeWords(block)]);
+
+// The rest of this part is for the vendored editor (renderer/vendor/bp-paper-editor.bundle.js), which reads only `value` and
+// `lang`, also for code inside tabs, steps, callouts and lists. Delete them, their use in renderer/src/tabs/paper.js and tests/code-blocks.test.mjs's editor cases once a
+// bundle that reads all four fields is vendored.
+function mapCode(value, change) {
+  if (Array.isArray(value)) { const next = value.map(item => mapCode(item, change)); return next.some((item, i) => item !== value[i]) ? next : value; }
+  if (!value || typeof value !== 'object') return value;
+  if (value.type === 'code') return change(value);
+  let out = value;
+  for (const key of Object.keys(value)) { const next = mapCode(value[key], change); if (next !== value[key]) out = { ...out, [key]: next }; }
+  return out;
+}
+// The blocks as the editor reads them. The note itself is not changed.
+const forEditor = blocks => mapCode(blocks, block => {
+  const [shown] = codeOf(block), lang = codeLang(block);
+  if ((!shown || shown.field === 'value') && lang === block.lang) return block;
+  return { ...block, ...(shown ? { value: shown.words } : {}), ...(lang != null ? { lang } : {}) };
+});
+// Every code block in `list`, at any depth, by id.
+const codeById = list => { const found = new Map(); mapCode(list, block => { if (block.id) found.set(block.id, block); return block; }); return found; };
+// The editor's ops for a note that holds `blocks`: code that was shown and edited is in `value` alone from now on, and
+// another code in the same block stays where it is. `kept`: whole blocks from a retained draft; one kept without its
+// code, by a version that did not show it, gets it back. `editor`: the blocks the editor showed before these ops.
+function fromEditor(ops, blocks, { kept = false, editor = [] } = {}) {
+  const stored = codeById(blocks), edited = codeById(editor);
+  const older = block => CODE_FIELDS.slice(1).filter(field => codeText(block[field]).trim());
+  const shownIn = block => (edited.has(block.id) ? codeText(edited.get(block.id).value) : codeOf(block)[0]?.words);
+  // The older fields of a block that hold what the editor showed, and nothing else, such as a link. All others are another code.
+  const plain = value => !Array.isArray(value) || value.every(node => typeof node === 'string' || (node?.type === 'text' && Object.keys(node).every(key => ['type', 'value', 'text'].includes(key))));
+  const shownFields = was => older(was).filter(field => codeText(was[field]) === shownIn(was) && plain(was[field]));
+  const whole = block => {
+    const was = stored.get(block.id), gone = was ? shownFields(was) : [];
+    const stay = !was ? [] : older(was).filter(field => (kept && !codeOf(block).length) || !gone.includes(field));
+    return stay.length ? { ...block, ...Object.fromEntries(stay.map(field => [field, was[field]])) } : block;
+  };
+  return ops.map(op => {
+    const was = op.op === 'patch-block' && stored.get(op.id);
+    if (!was) return { ...op, ...(op.patch ? { patch: mapCode(op.patch, whole) } : {}), ...(op.block ? { block: mapCode(op.block, whole) } : {}) };
+    const moved = 'value' in op.patch ? shownFields(was) : [];
+    return { ...op, patch: { ...op.patch, ...Object.fromEntries(moved.map(field => [field, field === 'content' ? [] : ''])), ...('value' in op.patch && was.language != null ? { lang: op.patch.lang ?? '', language: '' } : {}) } };
+  });
+}
+// The code blocks as `ops` leave them in a note that held `blocks`.
+function codeAfter(ops, blocks) {
+  const stored = codeById(blocks), patched = ops.filter(op => op.op === 'patch-block' && stored.has(op.id)).map(op => ({ ...stored.get(op.id), ...op.patch }));
+  return [...patched, ...codeById(ops.flatMap(op => [op.patch, op.block])).values()];
+}
+// Code that is saved in a note's blocks beside the code they show: `{ at, words }`, `at` counting code blocks from 1.
+// `editor`: the blocks the editor shows. When the shown code was cleared there, the first one left is not shown either.
+// `saved`: code blocks saved since `blocks` was read, by id.
+function otherCode(blocks, editor = [], saved = new Map()) {
+  const out = [], edited = codeById(editor); let at = 0;
+  const cleared = block => typeof block.value === 'string' && !block.value.trim() && edited.has(block.id) && !codeText(edited.get(block.id).value).trim();
+  mapCode(blocks, read => { const block = saved.get(read.id) ?? read; if (block.id) at++; for (const { words } of codeOf(block).slice(cleared(block) ? 0 : 1)) out.push({ at, words }); return read; });
+  return out;
+}
+
+const itemInline = item => Array.isArray(item) ? item : typeof item === 'string' ? [{ type: 'text', value: item }] : inlineOf(item || {});
+// A list with lists in it is written only when it reads back as the same list: every level, number, tick and word. A
+// paragraph under an item, two lists of one kind in a row, or words that read as markup are refused, and the reader of
+// the note then gets its blocks instead (main/barkpark.js markdownView).
+function nestedListToMarkdown(block) {
+  const refuse = () => { throw new Error('Markdown export cannot preserve this nested list; use structured export.'); };
+  const write = (list, pad) => {
+    if (list?.type !== 'list') refuse();
+    const numbers = listNumbers(list.ordered ? listStart(list.start) : 1);
+    return (list.items || []).map((item, n) => {
+      const marker = list.ordered ? `${numbers.at(n)}. ` : '- ', box = list.task ? (item?.checked === true ? '[x] ' : '[ ] ') : '';
+      return [pad + marker + box + pdInlineToMarkdown(itemInline(item)), ...(item?.children || []).map(child => write(child, pad + ' '.repeat(marker.length)))].join('\n');
+    }).join('\n');
+  };
+  // As much as a flat list keeps: the words, their Markdown, and a page link as [[its target]].
+  const words = nodes => nodes.map(n => n?.type === 'wikilink' ? pdInlineToMarkdown([n]) : n?.children ? words(n.children) : pdInlineToText([n])).join('');
+  const shape = list => [Boolean(list.ordered), list.ordered ? listStart(list.start) : 1, Boolean(list.task), (list.items || []).map(item =>
+    [words(itemInline(item)).trim(), pdInlineToMarkdown(itemInline(item)).trim(), Boolean(list.task) && item?.checked === true, (item?.children || []).map(shape)])];
+  const markdown = write(block, '');
+  let read; try { read = markdownToBlocks(markdown); } catch { refuse(); }
+  if (read.length !== 1 || read[0].type !== 'list' || JSON.stringify(shape(read[0])) !== JSON.stringify(shape(block))) refuse();
+  return markdown;
+}
+
 function blocksToMarkdown(blocks) {
   if (!Array.isArray(blocks)) return '';
   return blocks.map(block => {
     if (!block || typeof block !== 'object') return '';
     switch (block.type) {
-      case 'heading': return '#'.repeat(Math.min(6, block.level || 2)) + ' ' + (typeof block.text === 'string' ? block.text : pdInlineToMarkdown(inlineOf(block)));
-      case 'paragraph': return pdInlineToMarkdown(inlineOf(block));
-      case 'list':
-        // The Markdown importer deliberately rejects nested syntax. Keep the
-        // structured fallback instead of exporting only each parent's body.
-        if ((block.items || []).some(item => item?.children != null)) throw new Error('Markdown export cannot preserve nested lists; use structured export.');
-        return (block.items || []).map((item, n) => (block.task ? (item && item.checked === true ? '- [x] ' : '- [ ] ') : block.ordered ? `${n + 1}. ` : '- ') + pdInlineToMarkdown(Array.isArray(item) ? item : typeof item === 'string' ? [{ type: 'text', value: item }] : inlineOf(item || {}))).join('\n');
-      case 'blockquote': return pdInlineToMarkdown(inlineOf(block)).split('\n').map(line => '> ' + line).join('\n');
+      case 'heading': return '#'.repeat(headingLevel(block.level)) + ' ' + (typeof block.text === 'string' ? block.text : pdInlineToMarkdown(inlineOf(block)));
+      case 'paragraph': return textLines(pdInlineToMarkdown(inlineOf(block)));
+      case 'list': {
+        if ((block.items || []).some(item => item?.children != null)) return nestedListToMarkdown(block);
+        const numbers = listNumbers(block.ordered && !block.task ? listStart(block.start) : 1);
+        return (block.items || []).map((item, n) => {
+          const marker = block.task ? (item?.checked === true ? '- [x] ' : '- [ ] ') : block.ordered ? `${numbers.at(n)}. ` : '- ';
+          return marker + pdInlineToMarkdown(itemInline(item));
+        }).join(numbers.between);
+      }
+      case 'blockquote': return textLines(pdInlineToMarkdown(inlineOf(block))).split('\n').map(line => '> ' + line).join('\n');
       case 'callout': case 'note': return '> ' + (block.title ? '**' + block.title + '** ' : '') + pdInlineToMarkdown(inlineOf(block));
-      case 'code': return '```' + (block.lang ?? block.language ?? '') + '\n' + (block.value || block.code || '') + '\n```';
+      case 'code': return allCodes(block).map(words => '```' + (codeLang(block) ?? '') + '\n' + words + '\n```').join('\n\n');
       case 'divider': return '---';
-      case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': return pdInlineToMarkdown(inlineOf(block)) || (Array.isArray(block.items) ? block.items.join(' · ') : '');
+      case 'eyebrow': case 'byline': case 'ingress': case 'pullquote': return textLines(pdInlineToMarkdown(inlineOf(block))) || (Array.isArray(block.items) ? block.items.join(' · ') : '');
       case 'table': {
         if (!block.head?.length) throw new Error('Markdown export cannot preserve a table without headers.');
         if (block.spans || block.headCol || block.cols?.some(col => col?.width != null)) throw new Error('Markdown export cannot preserve this table structure.');
@@ -209,6 +331,7 @@ function blocksToText(blocks) {
   const walk = value => {
     if (typeof value === 'string') values.push(value);
     else if (Array.isArray(value)) value.forEach(walk);
+    else if (value?.type === 'code' && codeOf(value).length) codeOf(value).forEach(({ words }) => values.push(words));
     else if (value && typeof value === 'object') for (const key of ['text', 'value', 'title', 'content', 'children', 'items', 'head', 'rows', 'cells']) if (value[key] != null) walk(value[key]);
   };
   walk(blocks);
@@ -248,11 +371,28 @@ function htmlToBlocks(html) {
     if (tag === 'pre') { lines.push('```\n' + decode(body.replace(/<[^>]+>/g, '')) + '\n```'); continue; }
     if (tag === 'li') { const text = inline(body); if (!text) continue; if (lines.length && lines[lines.length - 1].startsWith('- ')) lines[lines.length - 1] += '\n- ' + text; else lines.push('- ' + text); continue; }
     if (tag === 'blockquote') { const text = inline(body); if (text) lines.push('> ' + text); continue; }
-    if (/^h/.test(tag)) { const text = inline(body); if (text) lines.push('#'.repeat(Math.min(3, Number(tag[1]))) + ' ' + text); continue; }
+    if (/^h/.test(tag)) { const text = inline(body); if (text) lines.push('#'.repeat(Number(tag[1])) + ' ' + text); continue; }
     const text = inline(body);
     if (text) lines.push(text);
   }
   return markdownToBlocks(lines.join('\n\n'));
 }
 
-module.exports = { pmDocToBlocks, markdownToBlocks, blocksToMarkdown, blocksToText, pdInlineToText, pdInlineToMarkdown, appendOps, replaceBlockOps, replaceAllOps, htmlToBlocks };
+// A note's blocks after `ops`, in order. null when an op says nothing about where it goes. A new block may have no id yet.
+function blocksAfter(blocks, ops) {
+  const out = [...blocks], at = id => out.findIndex(b => b?.id === id);
+  for (const op of ops || []) {
+    if (op.op === 'append-block' && op.block) { out.push(op.block); continue; }
+    if (op.op === 'insert-after' && op.block && at(op.afterId) >= 0) { out.splice(at(op.afterId) + 1, 0, op.block); continue; }
+    const i = at(op.id);
+    if (i < 0) return null;
+    if (op.op === 'remove-block') out.splice(i, 1);
+    else if (op.op === 'patch-block') out[i] = { ...out[i], ...op.patch };
+    else if (op.op === 'replace-block' && op.block) out[i] = { ...op.block, id: op.id };
+    else if (op.op === 'move-block' && (op.after == null || at(op.after) >= 0)) { const [block] = out.splice(i, 1); out.splice(op.after == null ? 0 : at(op.after) + 1, 0, block); }
+    else return null;
+  }
+  return out;
+}
+
+module.exports = { codeOf, codeLang, codeWords, allCodes, forEditor, fromEditor, codeById, codeAfter, otherCode, pmDocToBlocks, oneQuote, markdownToBlocks, blocksToMarkdown, wikilinkWords, wikilinkMarkdown, blocksToText, blocksAfter, pdInlineToText, pdInlineToMarkdown, appendOps, replaceBlockOps, replaceAllOps, htmlToBlocks };

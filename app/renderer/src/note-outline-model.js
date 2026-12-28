@@ -1,6 +1,8 @@
 // The note outline's arithmetic, free of the DOM (tests/note-outline.test.mjs): headings as rows nested by
 // level, words and reading time for the footer, and which section the reader is in.
 
+import { headingLevel } from '../../shared/markdown.js';
+
 export const WORDS_PER_MINUTE = 230;
 const number = new Intl.NumberFormat('en-US');
 
@@ -14,7 +16,7 @@ export function headingLabel(text) {
 export function outlineRows(items) {
   const stack = [];
   return (items || []).map((item, index) => {
-    const level = Number(item.level) || 1;
+    const level = headingLevel(item.level, 1);
     while (stack.length && stack.at(-1) >= level) stack.pop();
     const depth = stack.length;
     stack.push(level);

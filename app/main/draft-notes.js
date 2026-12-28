@@ -44,14 +44,14 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
     return { ...barkpark.paperToSummary(d), title: d.title || 'Untitled', slug: d._id,
       paperOwner, paperOrigin: { kind: 'local', profileId }, perspective: 'drafts', publishedId: d._publishedId };
   }
-  async function read(id) {
+  async function read(id, options) {
     assertOwned();
     if (typeof id !== 'string' || !/^drafts\.[a-zA-Z0-9_-]+$/.test(id)) throw invalid('Exact draft ID required.');
-    return paperView.read(id, () => paperView.pull(request, captured, id), () => readRow(id));
+    return paperView.withAsks(await paperView.read(id, () => paperView.pull(request, captured, id), doc => readRow(id, doc), options), () => readRow(id));
   }
-  async function readRow(id) {
+  async function readRow(id, native) {
     assertOwned();
-    const response = await request(captured, 'GET', `/v1/data/doc/${dataset}/paper/${encodeURIComponent(id)}?perspective=drafts`);
+    const response = native ?? await request(captured, 'GET', `/v1/data/doc/${dataset}/paper/${encodeURIComponent(id)}?perspective=drafts`);
     assertOwned();
     const d = exactDraft(response?.result?.document || response?.result || response?.document || response, id);
     return { ...summary(d), raw: d, ...barkpark.markdownView(d.blocks), blocks: d.blocks,
@@ -111,6 +111,9 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
       } else {
         // A prepared request wrote nothing and can take the current content.
         if (record.status === 'prepared' && record.contentHash !== contentHash) { record.contentHash = contentHash; persist(); }
+        // Blocks from a file or a chat can come out differently in a newer version. What this request already sent
+        // is its note all the same: find it by the nonce and never call it other content.
+        if (native && sent && record.contentHash && record.contentHash !== contentHash) return { ...await reconcile(), importAlreadyLanded: true };
         if (record.contentHash ? record.contentHash !== contentHash : title !== '' || markdown !== '') throw invalid('This creation request has different content. Read its original note instead of replaying it.');
         if (record.status === 'refused') throw invalid('The server refused this creation. Its existing note was not changed.');
         // A sent intent is read-only on every retry, including after process restart.
@@ -157,9 +160,9 @@ function createDraftNotes({ store, config, paperOwner, profileId, assertOwned, r
     if (typeof id !== 'string' || !/^drafts\.[a-zA-Z0-9_-]+$/.test(id) || !Number.isSafeInteger(ifRev) || ifRev < 0 || !Array.isArray(ops) || !ops.length) throw invalid('Exact draft ID, Paper revision and operations required.');
     const result = await paperView.apply(request, captured, id, ops, ifRev, view);
     assertOwned();
-    const next = await paperView.savedView(id, result, () => paperView.pull(request, captured, id));
+    const next = await paperView.savedView(id, result, () => paperView.pull(request, captured, id), view);
     assertOwned();
-    return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count ?? ops.length, view: next };
+    return { ok: true, rev: result.rev, unchanged: Boolean(result.unchanged), opCount: result.op_count, view: next };
   }
   async function search(query) {
     assertOwned();

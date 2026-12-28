@@ -23,4 +23,4 @@ function restoreBlocks(current, before) {
   return replaceBody(current, target);
 }
 
-module.exports = { replaceBody, restoreBlocks };
+module.exports = { editableBody, replaceBody, restoreBlocks };

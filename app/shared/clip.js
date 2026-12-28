@@ -7,6 +7,7 @@
 // The output is the strict-portable markdown that shared/portabledoc.js#markdownToBlocks accepts
 // (one level of list, one-paragraph quotes, rectangular tables). That parser has no escapes, so text that
 // would read as markdown structure is broken with a word joiner (U+2060) instead.
+const { listNumbers } = require('./markdown');
 const { markdownToBlocks } = require('./portabledoc');
 const { allowedUrl } = require('./safe-url');
 
@@ -162,7 +163,9 @@ function converter(resolve) {
     let run = null; // the open inline run (text directly inside a container)
     const flush = () => { if (run !== null) { const p = paragraph(run); if (p) out.push(p); run = null; } };
     const list = (el, items) => {
-      let n = Number.parseInt(el.getAttribute('start'), 10) || 1;
+      const first = Number.parseInt(el.getAttribute('start'), 10);
+      const numbers = listNumbers(Number.isInteger(first) && first >= 0 && first <= 999_999_999 ? first : 1); // what Markdown can start a list with
+      let n = 0;
       const ordered = tag(el) === 'ol';
       for (const li of el.children) {
         if (tag(li) !== 'li') { if (['ul', 'ol'].includes(tag(li))) list(li, items); continue; }
@@ -170,7 +173,7 @@ function converter(resolve) {
         const clone = li.cloneNode(true);
         for (const c of [...clone.children]) if (['ul', 'ol'].includes(tag(c))) c.remove();
         const text = oneLine(inline(clone));
-        if (text.replace(WJ, '')) items.push(`${ordered ? (n++) + '.' : '-'} ${text.replace(new RegExp('^' + WJ), '')}`);
+        if (text.replace(WJ, '')) items.push(`${ordered ? numbers.at(n++) + '.' : '-'} ${text.replace(new RegExp('^' + WJ), '')}`);
         for (const sub of nested) list(sub, items);
       }
       return items;
@@ -188,7 +191,7 @@ function converter(resolve) {
         continue;
       }
       flush();
-      if (/^h[1-6]$/.test(name)) { const text = oneLine(inline(child)); if (text.replace(WJ, '')) out.push(`${Number(name[1]) <= 2 ? '##' : '###'} ${text.replace(new RegExp('^' + WJ), '')}`); }
+      if (/^h[1-6]$/.test(name)) { const text = oneLine(inline(child)); if (text.replace(WJ, '')) out.push(`${'#'.repeat(Math.max(2, Number(name[1])))} ${text.replace(new RegExp('^' + WJ), '')}`); }
       else if (name === 'p' || name === 'summary' || name === 'dt' || name === 'caption' || name === 'figcaption' || name === 'legend') { const p = paragraph(inline(child)); if (p) out.push(p); }
       else if (name === 'ul' || name === 'ol') { const items = list(child, []); if (items.length) out.push(items.join('\n')); }
       else if (name === 'li') { const items = list({ children: [child], getAttribute: () => null, localName: 'ul', nodeType: 1 }, []); if (items.length) { if (lastLi) out[out.length - 1] += '\n' + items.join('\n'); else out.push(items.join('\n')); lastLi = true; } }
@@ -255,7 +258,7 @@ function clipPage({ html, url, selectionHtml = null, now = new Date(), parse, ma
   let parts = converter(resolve).blocks(root);
   // The article's own title heading is already the note's title.
   const first = parts.findIndex(p => !p.startsWith('[Image'));
-  if (first >= 0 && /^#{2,3} /.test(parts[first]) && collapse(parts[first].replace(/^#+ /, '')).trim().toLowerCase() === title.toLowerCase()) parts.splice(first, 1);
+  if (first >= 0 && /^#{2,6} /.test(parts[first]) && collapse(parts[first].replace(/^#+ /, '')).trim().toLowerCase() === title.toLowerCase()) parts.splice(first, 1);
   const kept = []; let size = 0, truncated = false;
   for (const part of parts) {
     if (size + part.length + 2 > maxChars || kept.length >= MAX_BLOCKS) { truncated = true; break; }

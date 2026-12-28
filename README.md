@@ -73,7 +73,7 @@ The [migration estimate](docs/PLAN.md#migration-effort-estimate) from 7 October 
 
 The [recording](docs/visual/agent-notes/README.md#readme-demo) uses scripted agent responses. The [still](docs/images/status/manifest.json) shows live Paper and a sample conversation in an isolated library.
 
-![A sample chat beside a live Paper note with a checklist and a table.](docs/images/status/paper-dark.fe94c8a8.png)
+![A sample chat beside a live Paper note with a checklist and a table.](docs/images/status/paper-dark.85307213.png)
 
 </details>
 
@@ -90,15 +90,11 @@ Barkdown runs in Electron. Each profile has its own library, and Barkpark handle
 ## News
 
 <!-- news:start -->
-**Friday 18 December.** Eleven merges: ten bug fixes, each with a test that fails on main, and the news. The review tab now shows changed lines that start with -- or ++, such as a removed Markdown rule, and counts them; that fix is merged, not yet in a build. The other nine fix repo checks and scripts, three of them in the AGENTS.md link check added on Thursday. Thursday’s recap reached the README. [The full day](docs/news/2026-12-18.md)
-- **App: review tab:** Diff lines that start with -- or ++ inside a change now show, and the file’s counts include them. Merged, not yet in a build. ([#287](https://github.com/FRIKKern/barkdown/pull/287))
-- **Checks and scripts:** Cycle links follow GitHub’s anchors, impossible dates are refused, root and section links pass, a re-run’s CI delay is measured from its latest attempt, and review bundle headings lose their mojibake. ([#288](https://github.com/FRIKKern/barkdown/pull/288), [#289](https://github.com/FRIKKern/barkdown/pull/289), [#290](https://github.com/FRIKKern/barkdown/pull/290), [#291](https://github.com/FRIKKern/barkdown/pull/291), [#292](https://github.com/FRIKKern/barkdown/pull/292), [#293](https://github.com/FRIKKern/barkdown/pull/293), [#294](https://github.com/FRIKKern/barkdown/pull/294), [#295](https://github.com/FRIKKern/barkdown/pull/295), [#296](https://github.com/FRIKKern/barkdown/pull/296))
-- **News:** Thursday’s recap reached the README. ([#286](https://github.com/FRIKKern/barkdown/pull/286))
+**Sunday 27 December.** A quiet Sunday: nothing in the app’s code changed, and Saturday’s recap reached the README. The Mac nightlies from 27 and 28 December have the same app as the one from 26 December. [The full day](docs/news/2026-12-27.md)
+- **News:** Open the recap for 26 December from the project front page. ([#389](https://github.com/FRIKKern/barkdown/pull/389))
 
-**Thursday 17 December.** Five merges, none in the app. npm run check now runs six script tests that nothing ran before, with a guard that catches the next such file, and it passed 157 tests where it passed 147. Desktop and screenshot demos must now start on one dedicated Mac under a shared lock, and installer temp folders are checked to go away even after an interrupt. Wednesday’s recap reached the README. [The full day](docs/news/2026-12-17.md)
-- **Checks and tests:** Six forgotten script tests run, AGENTS.md links to cycle sections that must exist, and 15 installer tests check temp folder clean-up. ([#281](https://github.com/FRIKKern/barkdown/pull/281), [#282](https://github.com/FRIKKern/barkdown/pull/282), [#284](https://github.com/FRIKKern/barkdown/pull/284))
-- **Demos:** Live desktop and capture runs wait for one dedicated Mac instead of starting elsewhere. ([#283](https://github.com/FRIKKern/barkdown/pull/283))
-- **News:** Wednesday’s recap reached the README. ([#280](https://github.com/FRIKKern/barkdown/pull/280))
+**Saturday 26 December.** A quiet Saturday: nothing in the app’s code changed. The Mac nightly from 26 December came out in the morning with Friday’s work on shared notes, and Friday’s recap reached the README. The nightly from 27 December has the same app. [The full day](docs/news/2026-12-26.md)
+- **News:** Open the recap for 25 December from the project front page. ([#388](https://github.com/FRIKKern/barkdown/pull/388))
 <!-- news:end -->
 
 ## The Barkpark family

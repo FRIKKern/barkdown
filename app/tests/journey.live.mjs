@@ -1,6 +1,6 @@
 // The next complete journey (docs/PLAN.md), on one Mac, as one run: create a local profile → write with an
-// assistant beside you → restart, cleanly and by a forced kill → move the profile to another installation and
-// keep going there. A ledger records every piece of work as it is made: what the person typed, what the agent
+// assistant beside you → restart, cleanly and by a forced kill, with Keep on a stored proposal in between → move
+// the profile to another installation and keep going there. A ledger records every piece of work as it is made: what the person typed, what the agent
 // wrote with `barkdown note edit`, a picture, the main chat and a side chat. After every restart and the move
 // the whole ledger is read back from the app; one missing entry fails the run.
 // Model replies are scripted (the API SDK over a local fixture). The second installation is a second user-data
@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -82,19 +83,45 @@ const caret = () => page.evaluate(() => { const sel = getSelection(), p = sel.an
 // The editor learns where a click or End put the caret from the browser's selectionchange, a few milliseconds
 // later. A person never types inside that gap; Playwright does, and Enter then lands at the editor's old caret.
 const caretHeard = () => page.waitForFunction(() => { const v = document.querySelector('.bw-paper-pane:not([hidden]) bp-paper-canvas')?._editor?.view, d = getSelection(); return Boolean(v && d.anchorNode && v.dom.contains(d.anchorNode)) && v.posAtDOM(d.anchorNode, d.anchorOffset) === v.state.selection.head; }, null, { timeout: 5000 });
+// If the editor redraws inside that gap it puts its old caret back, and End is lost: both then agree on the old place.
+// So press End until the caret stands at the end. Answers how many presses it took.
+const caretAtEnd = c => Boolean(c.atEnd && c.editor?.atEnd);
+const pressLineEnd = async () => {
+  for (let presses = 1; ; presses++) {
+    await page.keyboard.press(LINE_END); await caretHeard();
+    if (caretAtEnd(await caret()) || presses === 10) return presses;
+    await page.waitForTimeout(100);
+  }
+};
 const typeAtEnd = async text => {
   const entry = { text, editors: await editors() }; (report.typing ||= []).push(entry); persist();
-  await pane().locator('p').last().click(); await caretHeard(); await page.keyboard.press(LINE_END); await caretHeard();
+  await pane().locator('p').last().click(); await caretHeard(); entry.endPresses = await pressLineEnd();
   entry.caretBeforeEnter = await caret(); persist();
   await page.keyboard.press('Enter'); await page.keyboard.type(text);
   entry.caretAfterTyping = await caret(); entry.editorsAfter = await editors(); persist();
+  // More than one press means the editor really does redraw in that gap here. The step copes, but say so where it is seen.
+  if (entry.endPresses > 1) console.log(`${process.env.GITHUB_ACTIONS ? '::warning title=Journey::' : 'note  '}End was pressed ${entry.endPresses} times before the caret stood at the end, before typing "${text}"`);
   const { editor } = entry.caretBeforeEnter;
-  assert.ok(entry.caretBeforeEnter.atEnd && entry.caretBeforeEnter.paragraph === entry.caretBeforeEnter.of - 1 && editor?.atEnd && editor.block === editor.of - 1, 'the caret is at the end of the last paragraph before the person types · ' + JSON.stringify(entry));
+  assert.ok(caretAtEnd(entry.caretBeforeEnter) && entry.caretBeforeEnter.paragraph === entry.caretBeforeEnter.of - 1 && editor.block === editor.of - 1, 'the caret is at the end of the last paragraph before the person types · ' + JSON.stringify(entry));
   await paperSaved();
 };
 
 // The ledger: every piece of work, in the order it was made, and how to find it again.
 const ledger = { note: 'Harbour ledger', lines: [], chats: [] };
+// A change the assistant proposed in an earlier version, as documents.js stored it: the words, and the block they were
+// written for. Nothing makes new ones, but a profile can still hold them, and Keep writes one into the note.
+const storeProposal = async (id, receipt, from, to) => {
+  const storeDir = await page.evaluate(() => window.__barkdown.state.settings.userData), edits = path.join(storeDir, 'agent-edits');
+  const owned = fs.readdirSync(edits).map(name => fs.readFileSync(path.join(edits, name), 'utf8')).find(text => text.includes(receipt));
+  const paperOwner = /"paperOwner":\s*"([0-9a-f]{64})"/.exec(owned || '')?.[1];
+  assert.ok(paperOwner, 'the agent edit names the library it was made in');
+  const { blocks } = await page.evaluate(id => window.barkdown.barkpark.get(id), id), blockIndex = blocks.findIndex(block => JSON.stringify(block).includes(from));
+  assert.ok(blockIndex >= 0, 'the paragraph to replace is in the note');
+  const file = path.join(storeDir, 'paper-proposals.json'), all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  all[id] = [{ id: crypto.randomUUID(), createdAt: new Date().toISOString(), status: 'pending', mode: 'replace_block', blockIndex, before: [blocks[blockIndex]], markdown: to, summary: 'Say who carries on', paperOwner }];
+  fs.writeFileSync(file, JSON.stringify(all, null, 2) + '\n');
+  return () => JSON.parse(fs.readFileSync(file, 'utf8'))[id] || [];
+};
 const verify = async moment => {
   const read = await json('note', 'read', ledger.note);
   const missing = ledger.lines.filter(line => !read.text.includes(line));
@@ -170,9 +197,22 @@ try {
   check('the person writes a note, the agent edits it with Undo offered, the person carries on; a picture, the main chat and a side chat', await verify('after writing'));
 
   // 3. Restart without losing work: a clean quit, then a forced kill straight after an acknowledged save.
+  const carriedOn = ledger.lines.at(-1), kept = 'The person carries on after the agent, and keeps its proposal.';
+  const proposals = await storeProposal(noteId, edited.edit, carriedOn, kept);
   await quit(); await launch(first); await runtimeReady(); await dismissAll();
   assert.equal(await page.evaluate(() => window.__barkdown.state.profileId), desk, 'the profile is still selected');
   check('a clean quit and reopen keeps everything', await verify('after a clean restart'));
+  // The person presses Keep, against the real Barkpark: the words take the place of the paragraph they were written for,
+  // everything else stays, and only then is the proposal gone.
+  const before = (await json('note', 'read', ledger.note)).text;
+  assert.equal(proposals().length, 1, 'the proposal waits until the person answers');
+  await page.locator('.bw-paper-pane:not([hidden]) .bw-proposal [data-act="keep"]').click();
+  await pane().filter({ hasText: kept }).waitFor();
+  await page.locator('.bw-paper-pane:not([hidden]) .bw-proposal').waitFor({ state: 'detached' });
+  ledger.lines[ledger.lines.indexOf(carriedOn)] = kept;
+  assert.equal((await json('note', 'read', ledger.note)).text, before.replace(carriedOn, kept), 'Keep changes that paragraph and nothing else');
+  assert.deepEqual(proposals(), [], 'a kept proposal is answered');
+  check('Keep puts a stored proposal in the place of the paragraph it was written for', await verify('after Keep'));
   ledger.lines.push('Typed just before the power went.');
   await typeAtEnd(ledger.lines.at(-1));
   await kill(); await launch(first); await runtimeReady(); await dismissAll();

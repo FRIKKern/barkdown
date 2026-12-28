@@ -139,8 +139,8 @@ const ALLOWED = [
   ['app/tests/conversations.test.mjs', 'fba6950bd9bc67ac', "compares the app's own wording about the CLI"], // line 58
   ['app/tests/lib/paper-fixture.mjs', '073664891d046e02', GUARDED], // line 59
   ['app/tests/paper-agent-takeover.live.mjs', 'c0618d695d682687', GUARDED], // line 22
-  ['app/tests/paper-agent-takeover.live.mjs', '3a3871d38a13a737', GUARDED], // line 34
-  ['app/tests/paper-agent-takeover.live.mjs', '5931e8e2190ffbc9', GUARDED], // line 49
+  ['app/tests/paper-agent-takeover.live.mjs', 'de845b518542ef07', GUARDED], // line 36
+  ['app/tests/paper-agent-takeover.live.mjs', 'eeff2825209fd5d7', GUARDED], // line 51
   ['app/tests/paper-block-identity.live.mjs', 'b34daec4803e5417', GUARDED], // line 30
   ['app/tests/paper-callouts.live.mjs', 'b34daec4803e5417', GUARDED], // line 24
   ['app/tests/paper-catalog.test.mjs', '6974a2bf91352aec', 'compares the command name the app passed to a recording mock'], // line 32
@@ -161,7 +161,7 @@ const ALLOWED = [
   ['app/tests/paper-origin.test.mjs', 'e741c5e572e3ac2a', UNIT], // line 12
   ['app/tests/paper-rich-clipboard.live.mjs', 'b34daec4803e5417', GUARDED], // line 31
   ['app/tests/paper-rich-takeover.live.mjs', 'b34daec4803e5417', GUARDED], // line 41
-  ['app/tests/paper-rich-takeover.live.mjs', '0308e921b7893e7c', GUARDED], // line 55
+  ['app/tests/paper-rich-takeover.live.mjs', 'e467fbecd9031644', GUARDED], // line 57
   ['app/tests/paper-shot.mjs', '2d577f9f692582e2', GUARDED], // line 23
   ['app/tests/paper-structured-table.live.mjs', 'b34daec4803e5417', GUARDED], // line 35
   ['app/tests/paper-upload-history.live.mjs', 'b34daec4803e5417', GUARDED], // line 31

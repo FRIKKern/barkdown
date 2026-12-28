@@ -1,4 +1,4 @@
-// A Paper note's Outline: a narrow panel beside the note listing its headings (h1–h4) nested by level, the
+// A Paper note's Outline: a narrow panel beside the note listing its headings (h1–h6) nested by level, the
 // note's title on top and "1,234 words · 5 min read" below. It follows the editor while it is open (one
 // MutationObserver, debounced), never edits the note or moves its caret: a row scrolls the note's scroller
 // so the heading sits near the top and briefly highlights it with a CSS highlight, which ProseMirror never
@@ -10,7 +10,7 @@
 import { el, iconHtml } from './ui.js';
 import { outlineRows, countWords, outlineSummary, currentSection, readingLine } from './note-outline-model.js';
 
-const HEADINGS = 'h1, h2, h3, h4';
+const HEADINGS = 'h1, h2, h3, h4, h5, h6';
 const DEBOUNCE_MS = 200;
 const TOP_MARGIN = 16; // a chosen heading lands this far below the top edge
 const READING_LINE = 40; // a heading this close to the top counts as the section being read

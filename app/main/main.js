@@ -43,10 +43,14 @@ let providerLogin = null;
 // ready by the time a chat or a sign-in check needs it; never applied to the packaged runtime.
 const shellEnvironment = require('./shell-environment').install(require('./shell-environment').createShellEnvironment({ log: line => console.error(line) }), { hydrate: process.env.BARKDOWN_SHELL_ENV !== 'off' });
 const providerEnvReady = () => require('./shell-environment').providerEnvReady();
-// Updates (C086, docs/RELEASE.md phase 3): checked in the background, downloaded and installed only when asked.
-let updates;
-// The copy of the profile taken before an update installs (docs/RELEASE.md, phase 3): an export into the
-// application's own folder, no picker, one kept; a marker names it so Settings › About can point at it
+// Updates (C086, docs/RELEASE.md phase 3): checked and downloaded in the background, installed only by Restart now.
+let updates, updateReady = null;
+const updateCopy = require('./update-copy').createUpdateCopy({ userData: () => app.getPath('userData'), profiles: () => profileRegistry.root, log: line => console.error(line) });
+const updateRestart = require('./update-restart').createUpdateRestart({ app, updates: () => updates, ready: async () => { await flushCookies(); await updateReady(); }, copy: updateCopy, relaunch: () => openAgain(), cancel: () => quitSettlement.release(),
+  // The cookies were written before the last check, so the quit that follows it at once waits for nothing.
+  hold: () => { cookiesFlushed = true; for (const service of syncServices.values()) service.stop(); return () => syncService()?.resume(); } });
+// Where Barkdown does not update itself: the copy of the profile taken before an update installs (docs/RELEASE.md, phase 3): an export into the
+// application's own folder, no picker, never removed; a marker names it so Settings › About can point at it
 // after the restart, whether or not the new version opened the profile. Without a local runtime there is
 // nothing local to copy, and the install goes ahead.
 function updateSnapshots() {
@@ -55,19 +59,16 @@ function updateSnapshots() {
   const current = () => { try { const m = JSON.parse(fs.readFileSync(markerFile(), 'utf8')); return m?.version === 1 && fs.existsSync(path.join(m.folder, 'manifest.json')) ? m : null; } catch { return null; } };
   return { current, take: async ({ from, to }) => {
     const local = readSettings().barkpark.local; if (!local?.enabled || !portable) return null;
-    const profileId = profileService.view().profileId, earlier = current();
+    const profileId = profileService.view().profileId;
     const done = await portable.exportTo(profileId, path.join(app.getPath('userData'), 'update-snapshots'), { name: `Before Barkdown ${to} - ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '')}` });
-    const marker = { version: 1, from, to, profileId, folder: done.folder, at: new Date().toISOString() };
-    fs.writeFileSync(markerFile(), JSON.stringify(marker, null, 2) + '\n');
-    if (earlier && earlier.folder !== marker.folder) { try { await shell.trashItem(earlier.folder); } catch (error) { console.error(`[updates] earlier snapshot kept: ${error.message}`); } }
-    return marker;
+    return updateCopy.record({ from, to, profileId, folder: done.folder, at: new Date().toISOString() });
   } };
 }
 function installUpdates() {
   const packaged = app.isPackaged;
   // codesign prints "Signature=adhoc" for an ad hoc signature; a Developer ID signature names its authority.
-  let signed = false; try { if (packaged && process.platform === 'darwin') { const out = require('node:child_process').spawnSync('codesign', ['-dv', '--verbose=2', process.execPath], { encoding: 'utf8' }); signed = !/Signature=adhoc/.test(out.stderr + out.stdout) && /Authority=Developer ID Application/.test(out.stderr + out.stdout); } } catch { signed = false; }
-  updates = require('./updates').createUpdates({ app, autoUpdater: require('electron-updater').autoUpdater, version: app.getVersion(), repository: { owner: 'FRIKKern', repo: 'barkdown' }, signed, configDir: app.getPath('userData'), snapshots: updateSnapshots(), log: line => console.error(line), onChange: status => win?.webContents.send('updates:changed', status) });
+  let signed = false; try { if (packaged && process.platform === 'darwin') { const out = require('node:child_process').spawnSync('codesign', ['-dv', '--verbose=2', process.execPath], { encoding: 'utf8' }); signed = out.status === 0 && !/Signature=adhoc/.test(out.stderr + out.stdout) && /Authority=Developer ID Application/.test(out.stderr + out.stdout); } } catch { signed = false; }
+  updates = require('./updates').createUpdates({ app, autoUpdater: require('electron-updater').autoUpdater, native: process.platform === 'darwin' ? require('electron').autoUpdater : null, version: app.getVersion(), repository: { owner: 'FRIKKern', repo: 'barkdown' }, signed, configDir: app.getPath('userData'), snapshots: signed ? updateCopy : updateSnapshots(), log: line => console.error(line), onChange: status => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('updates:changed', status); } });
   updates.start();
 }
 function loginService() { return providerLogin ||= require('./provider-login').createProviderLogin({ storeDir: app.getPath('userData'), binaryFor: provider => readSettings().providerBinary?.[provider] || '' }); }
@@ -298,7 +299,7 @@ function syncService(profileId = profileService?.view().profileId) {
   return syncServices.get(profileId);
 }
 // The system's hint that the network or the machine is back: a runner that is offline tries at once.
-function syncOnline() { for (const service of syncServices.values()) service.online(); }
+function syncOnline() { if (updateRestart.busy()) return; for (const service of syncServices.values()) service.online(); }
 
 // ---------- window ----------
 let shellFallbackNoticeShown = false;
@@ -339,7 +340,7 @@ function createWindow() {
     showShellFallbackNotice(win);
   });
   win.on('closed', () => { win = null; });
-  win.on('close', event => { const s = readSettings(); s.windowBounds = win.getBounds(); writeSettings(s); if (process.platform !== 'darwin' && !localQuitDone) { event.preventDefault(); app.quit(); } });
+  win.on('close', event => { const s = readSettings(); s.windowBounds = win.getBounds(); writeSettings(s); if (localQuitDone) return; if (process.platform === 'darwin') windowLeave.closing(event); else { event.preventDefault(); app.quit(); } });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   if (DEV) win.webContents.openDevTools({ mode: 'detach' });
   // Website tabs use <webview>, sandboxed, in the profile's own partition; browser-session.js gives that
@@ -521,7 +522,7 @@ function buildMenu() {
       isMac ? { role: 'close', accelerator: 'CmdOrCtrl+Shift+W' } : { role: 'quit' },
     ] },
     { role: 'editMenu' },
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+    { label: 'View', submenu: [{ label: 'Reload', accelerator: 'CmdOrCtrl+R', click: (_item, focused) => { if (focused && focused !== win) focused.webContents.reload(); else windowLeave.reload(); } }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, ...(isMac ? [{ type: 'separator' }, { role: 'front' }] : [])] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -651,14 +652,17 @@ function registerIpc() {
     return entry.drafts;
   };
   handle('paperDrafts:retain', ({ token, draft }) => paperDrafts().retain(token, draft));
-  handle('paperDrafts:list', () => paperDrafts().list());
+  handle('paperDrafts:list', input => { unsavedWords().adopt(input?.run); return paperDrafts().list(); });
   // Words a save could not deliver (A3); when a reopened note names them: main/paper-unsaved.js.
-  const unsavedWords = () => {
-    const profileId = profileService.view().profileId;
-    return createUnsavedWords({ store: store.createStore(profileRegistry.storeFor(profileId).storeDir, { create: false }), profileId, readDraft: key => paperDrafts().read(key) });
+  const unsavedWords = (selectedId = null) => {
+    const profileId = selectedId || profileService.view().profileId;
+    return createUnsavedWords({ store: store.createStore(profileRegistry.storeFor(profileId).storeDir, { create: false }), profileId, readDraft: key => paperDrafts(profileId).read(key),
+      retain: ({ id, paperOwner, draft }) => { const drafts = paperDrafts(profileId); return drafts.retain(drafts.open({ id, paperOwner }), draft); } });
   };
   handle('paperDrafts:markUnsaved', input => unsavedWords().mark(input));
   handle('paperDrafts:clearUnsaved', input => unsavedWords().clear(input));
+  handle('paperDrafts:hold', input => unsavedWords().hold(input));
+  handle('paperDrafts:letGo', input => unsavedWords().letGo(input));
   handle('paperDrafts:unsaved', input => unsavedWords().find(input));
   handle('paperDrafts:read', key => paperDrafts().read(key));
   // Cloud sync (P4 slices 3 and 6, #7): connect the profile to a cloud library, its runner's status, and the
@@ -690,9 +694,12 @@ function registerIpc() {
     };
     preparationForeground = require('./preparation-foreground').createPreparationForeground({ isClosed: profileId => preparationStatus(profileId).readOnly });
     const bridge = require('./preparation-bridge').createPreparationBridge({ profiles: profileService, foreground: preparationForeground,
-      webContents: () => win?.webContents, draftsFor: paperDrafts, writerState });
+      webContents: () => win?.webContents, draftsFor: paperDrafts, unsavedFor: unsavedWords, writerState });
     preparation = require('./profile-preparation').createProfilePreparation({ registry: profileRegistry, profiles: profileService, goals: goalService, checkpoint: (phase, detail) => console.error(`[preparation] ${phase}`),
       freezeForeground: bridge.freeze, drainForeground: preparationForeground.drain, drainTerminals: profileId => terminal.stopAll(profileId) });
+    const { createUpdateReady, createWorking } = require('./update-ready');
+    updateReady = createUpdateReady({ profileId: () => profileService.view().profileId, paused: profileId => preparationStatus(profileId).readOnly, settlement: quitSettlement, check: bridge.check,
+      working: createWorking({ runs: require('./providers/runs').runs, profiles: profileService, goals: goalService, syncs: () => syncServices.values(), importing: () => Boolean(markdownImportIpc?.busy()), moving: () => Boolean(portable?.busy()) }) });
     handle('preparation:prepare', () => preparation.prepare(profileService.view().profileId));
     handle('preparation:abort', () => preparation.abort(profileService.view().profileId));
     handle('preparation:reply', bridge.reply);
@@ -779,7 +786,7 @@ function registerIpc() {
   handle('updates:status', () => updates.status());
   handle('updates:check', () => updates.check());
   handle('updates:download', () => updates.download());
-  handle('updates:install', () => updates.install());
+  handle('updates:install', () => updates.status().auto && updateReady ? updateRestart.restart() : updates.install());
   // The browser (C089): site permissions, the import of places from a Chromium browser, suggestions.
   handle('browser:permission-answer', ({ id, decision }) => { permissionPrompts.get(id)?.(decision === 'allow' ? 'allow' : 'deny'); return true; }, true);
   handle('browser:permissions', () => browserSession().list());
@@ -834,11 +841,25 @@ function registerIpc() {
     const { id, binding } = typeof input === 'string' ? { id: input } : input;
     return id.startsWith('bp:') ? (await paperConnection.read(binding, c => require('./agent-edits').latest(id, c), true)).value : require('./agent-edits').latest(id);
   });
-  handle('docs:undoAgentEdit', ({ id, editId, binding }) => id.startsWith('bp:') ? paperConnection.write(binding, c => require('./agent-edits').undo(id, editId, c)) : require('./agent-edits').undo(id, editId, barkparkConfig()));
+  // The note after an edit, as a read the next one can be made on. null when it holds anything but that edit.
+  const readEdit = async (binding, documentId, done, rev) => {
+    const id = documentId.slice(3);
+    if (!done.afterBlocks) return null;
+    try {
+      const { value, binding: read } = await paperConnection.read(binding, c => id.startsWith('drafts.') && paperOrigin(c).kind === 'local' ? draftNotes(c).read(id) : c.viaCli ? barkpark.cliGetPaper(id, c.cliRouting) : barkpark.getPaper(c, id), false, { shown: true });
+      return value.rev === rev && require('./paper-view').digest(value.blocks) === done.afterBlocks ? { rev, binding: read, title: value.title, blocks: value.blocks } : null;
+    } catch { return null; }
+  };
+  handle('docs:undoAgentEdit', async ({ id, editId, binding }) => {
+    if (!id.startsWith('bp:')) return require('./agent-edits').undo(id, editId, barkparkConfig());
+    const done = await paperConnection.write(binding, c => require('./agent-edits').undo(id, editId, c));
+    return { ...done, read: await readEdit(binding, id, done, done.rev) };
+  });
   // The control surface's `note edit` (C095): the assistants' edit path, with its revision check and Undo receipt.
-  handle('docs:applyEdit', ({ id, mode, markdown, summary, baseRev, binding }) => {
+  handle('docs:applyEdit', async ({ id, mode, markdown, summary, baseRev, binding }) => {
     if (!String(id || '').startsWith('bp:') || !['append', 'replace'].includes(mode)) throw new Error('A Paper note and an edit mode (append or replace) are required.');
-    return paperConnection.write(binding, (c, view) => require('./agent-edits').apply({ id, mode, markdown: String(markdown || ''), summary: String(summary || 'Edited from the command line'), baseRev, view }, c));
+    const done = await paperConnection.write(binding, (c, view) => require('./agent-edits').apply({ id, mode, markdown: String(markdown || ''), summary: String(summary || 'Edited from the command line'), baseRev, view }, c));
+    return { ...done, read: await readEdit(binding, id, done, done.afterRev) };
   });
   handle('docs:list', () => documents.list());
   handle('docs:get', id => documents.get(id));
@@ -851,21 +872,58 @@ function registerIpc() {
   handle('docs:history', id => documents.history(id));
   handle('docs:paperProposals', async ({ slug, binding }) => (await paperConnection.read(binding, c => documents.paperProposals(slug, c), true)).value);
   handle('docs:resolvePaperProposal', async ({ slug, proposalId, accept, rev, binding }) => {
-    // Refuse a stale connection before taking the retained proposal.
-    const execute = async (c, view) => {
-      const proposal = documents.takePaperProposal(slug, proposalId, c);
-      if (!accept) return { ok: true };
+    if (!accept) {
+      // Discard changes only this profile's proposal file. Refused before that write, it leaves nothing uncertain.
+      let taking = false;
+      return (await paperConnection.read(binding, c => {
+        taking = true;
+        documents.takePaperProposal(slug, proposalId, c);
+        taking = false;
+        return { ok: true };
+      }, true).catch(error => { if (!taking) error.status ??= 409; throw error; })).value;
+    }
+    // Until the ops go out, no failure can have changed the Paper. The 409 says so to the writer fence, which
+    // keeps an error without a status as a write that may have landed and then holds back export and the Paper switch.
+    let sent = false;
+    return paperConnection.write(binding, (c, view) => documents.keepPaperProposal(slug, proposalId, c, async proposal => {
+      const current = c.viaCli ? await barkpark.cliGetPaper(slug, c.cliRouting) : await barkpark.getPaper(c, slug);
+      if (!Number.isSafeInteger(rev) || !Number.isSafeInteger(current.rev)) {
+        throw Object.assign(new Error('The revision of this Paper is unknown, so Keep could replace newer text. Nothing was changed. Reload the Paper before retrying.'), { code: 'paper_rev_unknown', status: 409 });
+      }
+      if (current.rev !== rev) return { conflict: true, rev: current.rev };
+      const { markdownToBlocks } = require('../shared/portabledoc');
+      const { appendOps, replaceBlockOps, replaceAllOps, provenTarget } = require('./paper-block-ops');
+      const blocks = current.blocks || [];
+      // A lost reply can leave an already committed proposal pending. Retrying
+      // must reuse the inserted IDs so Barkpark rejects a second copy.
+      const added = markdownToBlocks(proposal.markdown).map((block, index) => ({
+        ...block, id: 'proposal-' + proposal.id + '-' + index,
+      }));
+      const expected = added.length;
+      let ops;
+      if (proposal.mode === 'append') ops = appendOps(added);
+      else {
+        const target = provenTarget(proposal, blocks);
+        ops = proposal.mode === 'replace' ? replaceAllOps(target, added) : replaceBlockOps(target[0].id, added);
+      }
+      // Removals in a full replacement must not mask a missing paragraph.
+      if (ops.filter(op => op.block).length !== expected) {
+        throw Object.assign(new Error('Could not prepare every proposed block. Nothing was sent. The proposal is still pending.'), { status: 409 });
+      }
+      let result;
+      sent = true;
       try {
-        const current = c.viaCli ? await barkpark.cliGetPaper(slug, c.cliRouting) : await barkpark.getPaper(c, slug);
-        if (rev != null && current.rev !== rev) { documents.addPaperProposal(slug, proposal); return { conflict: true, rev: current.rev }; }
-        const { appendOps, replaceBlockOps, replaceAllOps } = require('../shared/portabledoc');
-        const blocks = current.blocks || [];
-        const ops = proposal.mode === 'replace' ? replaceAllOps(blocks, proposal.markdown) : proposal.mode === 'replace_block' && blocks[proposal.blockIndex ?? -1]?.id ? replaceBlockOps(blocks[proposal.blockIndex].id, proposal.markdown) : appendOps(proposal.markdown);
-        const result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting, view) : await barkpark.applyOps(c, slug, ops, current.rev, view);
-        return { ok: true, rev: result.rev };
-      } catch (error) { documents.addPaperProposal(slug, proposal); throw error; }
-    };
-    return accept ? paperConnection.write(binding, execute) : (await paperConnection.read(binding, execute, true)).value;
+        result = c.viaCli ? await barkpark.cliApplyOps(slug, ops, current.rev, c.cliRouting, view) : await barkpark.applyOps(c, slug, ops, current.rev, view);
+      } catch (error) {
+        if (error.code === 'duplicate_id') {
+          error.message = 'The Paper already contains a block from this proposal. A previous save may have succeeded. Check the Paper before discarding the pending proposal.';
+          error.status ??= 409;
+        }
+        throw error;
+      }
+      if (!require('./paper-view').confirmed(result, ops)) throw new Error('Barkpark did not confirm the complete change. The proposal is still pending. Check the Paper before retrying.');
+      return { ok: true, rev: result.rev };
+    })).catch(error => { if (!sent) error.status ??= 409; throw error; });
   });
   handle('docs:exportMarkdown', async id => { const doc = documents.get(id); const r = await dialog.showSaveDialog(win, { defaultPath: doc.id + '.md', filters: [{ name: 'Markdown', extensions: ['md'] }] }); if (r.canceled) return null; fs.writeFileSync(r.filePath, `# ${doc.title}\n\n${doc.markdown}`); return r.filePath; });
 
@@ -1027,9 +1085,10 @@ function registerIpc() {
     const result = await paperConnection.read(binding, async c => {
       if (rebind !== true && Object.hasOwn(request, 'paperOwner')) paperNavigation.assert(request.paperOwner, c);
       const paperOwner = paperNavigation.identify(c);
-      const paper = await (id.startsWith('drafts.') && paperOrigin(c).kind === 'local' ? draftNotes(c).read(id) : c.viaCli ? barkpark.cliGetPaper(id, c.cliRouting) : barkpark.getPaper(c, id));
+      const light = { light: request.light === true };
+      const paper = await (id.startsWith('drafts.') && paperOrigin(c).kind === 'local' ? draftNotes(c).read(id, light) : c.viaCli ? barkpark.cliGetPaper(id, c.cliRouting, light) : barkpark.getPaper(c, id, light));
       return { ...paper, paperOwner };
-    }, false, { rebind: rebind === true });
+    }, false, { rebind: rebind === true, shown: request.shown === true });
     return { ...result.value, binding: result.binding, connectionIdentity: result.connectionIdentity,
       recoveryToken: drafts?.open({ id, paperOwner: result.value.paperOwner }) };
   });
@@ -1116,7 +1175,7 @@ const userDataArg = process.argv.find(a => a.startsWith('--user-data='));
 if (userDataArg) app.setPath('userData', require('./control-client').resolveUserData(userDataArg.slice('--user-data='.length)));
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('second-instance', () => { updateRestart.wake(); if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
 // A process that dies says why in the log: a website tab's page, the GPU or the network service.
 app.on('render-process-gone', (_e, contents, details) => console.error(`[process] ${contents.getType()} page gone: ${details.reason} (exit ${details.exitCode})`));
@@ -1124,8 +1183,11 @@ app.on('child-process-gone', (_e, details) => console.error(`[process] ${details
 app.whenReady().then(async () => {
   installUpdates();
   if (!ownsInstance) return;
+  updateCopy.tidy().catch(error => console.error('[updates]', error.message)); // after the lock: another Barkdown may be copying
   // Waking from sleep: an offline sync runner tries at once (the window's `online` event does the same).
   powerMonitor.on('resume', syncOnline);
+  // The Mac is shutting down or logging out: an update being installed is given up.
+  powerMonitor.on('shutdown', () => updateRestart.powerOff());
   bootBusy = true;
   const { acquireAuthorityLease, createLegacyAdoption } = require('./legacy-authority-adoption');
   authorityOwnership = await acquireAuthorityLease(app.getPath('userData'));
@@ -1186,7 +1248,7 @@ app.whenReady().then(async () => {
   createWindow();
   bootBusy = false;
   adoptionView.close(); adoptionView = null;
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  app.on('activate', () => { if (updateRestart.wake()) return; if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 }).catch(async error => {
   console.error('Library startup:', error.message);
   bootBusy = false;
@@ -1203,32 +1265,42 @@ function assertAgentLaunchOpen() {
 }
 const quitRuns = require('./quit-runs').createQuitRuns({ runs: require('./providers/runs').runs, agent });
 const quitSettlement = require('./quit-settlement').createQuitSettlement({ getWindow: () => win });
+const settleForQuit = require('./quit-settlement').createQuitQuestion({ settle: choice => quitSettlement.settle(choice), dialog, getWindow: () => win });
+const windowLeave = require('./window-leave').createWindowLeave({ ask: settleForQuit, settlement: quitSettlement, dialog, getWindow: () => win, busy: () => localQuitting || updateRestart.busy() });
 let cookiesFlushed = false;
+// Sign-ins made in website tabs reach disk before the process ends: Chromium writes cookies lazily, and a
+// quick quit lost a session once in the chain (C089). Two seconds at most, then the quit goes on.
+function flushCookies() { return Promise.race([Promise.all([...browserSessions.keys()].map(p => session.fromPartition(p).cookies.flushStore().catch(() => {}))), new Promise(resolve => setTimeout(resolve, 2000))]); }
+function openAgain() { app.relaunch({ args: relaunchArgs() }); }
 app.on('before-quit', event => {
   if (bootBusy) { event.preventDefault(); return; }
-  // Sign-ins made in website tabs reach disk before the process ends: Chromium writes cookies lazily, and a
-  // quick quit lost a session once in the chain (C089). Two seconds at most, then the quit goes on.
+  if (windowLeave.leaving()) { event.preventDefault(); cookiesFlushed = false; return; } // the window is asking already; the next quit starts afresh
   if (!cookiesFlushed) {
     event.preventDefault(); cookiesFlushed = true;
-    Promise.race([Promise.all([...browserSessions.keys()].map(p => session.fromPartition(p).cookies.flushStore().catch(() => {}))), new Promise(resolve => setTimeout(resolve, 2000))]).then(() => app.quit());
+    flushCookies().then(() => app.quit());
     return;
   }
+  // Restart now installs an update as the last step of its quit; any other quit passes straight through.
+  if (updateRestart.beforeQuit(event, { drained: localQuitDone, draining: localQuitting })) return;
   if (!localQuitDone) {
     event.preventDefault();
     if (localQuitting) return;
     localQuitting = true;
     // These services close permanently. A refused renderer save must leave them
     // usable in the window that stays open; begin irreversible drain only after it accepts.
-    quitSettlement.settle().then(async () => {
+    settleForQuit('quit').then(async () => {
       agentLaunchClosed = true;
       await markdownImportIpc?.drain(); // the note being created finishes before its library stops
       const profiles = profileService?.close();
       const drivers = quitRuns.settle();
       await Promise.all([profiles, drivers, providerLogin?.shutdown(), terminal.shutdown(), goalService?.close()]);
     }).then(async () => { if (profilePool) await profilePool.shutdown(); else if (localRuntime) await localRuntime.stop(); }).then(() => {
-      localQuitDone = true; if (relaunchRequested) app.relaunch({ args: relaunchArgs() }); app.quit();
+      localQuitDone = true; if (updateRestart.drained()) return; if (relaunchRequested) openAgain(); app.quit();
     }).catch(error => {
-      localQuitting = false; relaunchRequested = false; quitSettlement.release(); console.error('Owned profile shutdown:', error.message);
+      // First everything Restart now and the window held is let go; only then may a cancelled quit end here.
+      localQuitting = false; relaunchRequested = false; cookiesFlushed = false; updateRestart.refused({ cancelled: error.code === 'QUIT_CANCELLED' }); quitSettlement.release();
+      if (error.code === 'QUIT_CANCELLED') return;
+      console.error('Owned profile shutdown:', error.message);
       const guidance = error.code === 'QUIT_RUN_UNCONFIRMED' ? 'Quit will remain blocked in this session. Your saved work is retained.' : 'Wait for shutdown, then try quitting again.';
       if (win && !win.isDestroyed()) dialog.showMessageBox(win, { type: 'error', title: 'Shutdown not verified', message: 'Barkdown is still open because owned work has not been verified stopped.', detail: `${error.message}\n${guidance}`, buttons: ['Keep open'] }).catch(() => {});
     });

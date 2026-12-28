@@ -328,6 +328,22 @@ test('a note deleted in the cloud: keep mine restores it, keep theirs deletes it
   }
 });
 
+test('a note deleted in the cloud and written in while the choice is made: the card shows the new words, and nothing is deleted', async t => {
+  const env = await setup(t);
+  env.cloudServer.put('note', 'gone', { title: 'Gone', blocks: [block('g1', 'Still here')] });
+  await env.pull(); env.tick();
+  editLocal(env, 'gone', d => ({ ...d, blocks: [block('g1', 'Still here, edited')] }));
+  env.cloudServer.remove('note', 'gone');
+  await env.pull(); env.tick(); await env.push();
+  const { remove } = env.local;
+  env.local.remove = (...args) => { env.local.remove = remove; editLocal(env, 'gone', d => ({ ...d, blocks: [block('g1', 'Still here, edited again')] })); return remove(...args); };
+  await assert.rejects(env.resolve('gone', 'theirs'), { code: 'sync_moved' });
+  assert.equal(env.localServer.get('note', 'gone').blocks[0].text, 'Still here, edited again');
+  assert.match(JSON.stringify(env.view('gone').blocks), /edited again/);
+  await env.resolve('gone', 'theirs');
+  assert.equal(env.localServer.get('note', 'gone'), null);
+});
+
 test('a note deleted here but changed in the cloud: keep mine deletes it under the shown rev', async t => {
   const env = await setup(t);
   env.cloudServer.put('note', 'beta', { title: 'Beta', blocks: [block('b1', 'Body')] });
@@ -399,7 +415,7 @@ test('paper, keep mine: block ops through Bulldocs, fenced on the shown paper re
   const sent = cloudPosts(env).slice(before);
   assert.deepEqual(sent.map(r => r.path), ['/v1/plugins/bulldocs/papers/trip/ops']);
   assert.equal(sent[0].body.bpmlView, proof, 'the cloud edit uses its own view');
-  assert.equal(env.cloudServer.requests[env.cloudServer.requests.indexOf(sent[0]) + 1].path, '/w/acme/p/notes/papers/trip/source');
+  assert.equal(env.cloudServer.requests[env.cloudServer.requests.indexOf(sent[0]) + 2].path, '/w/acme/p/notes/papers/trip/source');
   assert.equal(sent[0].body.ifRev, shownRev, 'fenced on the integer rev of the paper the card showed');
   assert.deepEqual(sent[0].body.ops, [{ op: 'replace-block', id: 'p2', block: para('p2', 'Drive, laptop') }]);
   assert.ok(sent[0].idempotencyKey, 'the ops carry an Idempotency-Key');
@@ -439,24 +455,29 @@ test('paper, keep theirs: nothing is written to the cloud; the local paper takes
 
 // Observe the actual source proof and opaque row revision on either side
 // of the batch. The integer Paper revision cannot fence the field patch.
-async function mixedPaperCard(env, { race = false } = {}) {
+async function mixedPaperCard(env, race) {
   await paperInConflict(env);
   const { _id, _type, _rev, _updatedAt, body, preview, main_tag, rev, ...fields } = env.localServer.get('paper', 'trip');
   env.localServer.put('paper', 'trip', { ...fields, description: 'A changed plan for the family trip.' }, { silent: true });
   // The card was drawn from the record. Redraw it for the local edit.
   await assert.rejects(paperResolve(env, 'mine'), e => e.code === 'sync_moved');
   const shown = env.cloudServer.get('paper', 'trip');
-  let proof, saved;
+  const ops = '/v1/plugins/bulldocs/papers/trip/ops';
+  const patch = '/w/acme/p/notes/v2021-06-07/data/mutate/production';
+  const readback = '/w/acme/p/notes/v1/data/doc/production/paper/trip';
+  const racePath = race === 'before readback' ? readback : race === 'before patch' ? patch : null;
+  let proof, saved, raced = false;
   const fetchImpl = async (url, options) => {
-    const path = new URL(url).pathname;
-    if (race && saved && path === '/w/acme/p/notes/v2021-06-07/data/mutate/production') {
-      // Another client wins after our readback but before the patch lands.
-      race = false;
+    const { origin, pathname: path } = new URL(url);
+    if (origin !== env.cloudServer.url) return fetch(url, options);
+    // Only the first matching request after the batch gets a competing edit.
+    if (saved && !raced && path === racePath) {
+      raced = true;
       env.cloudServer.put('paper', 'trip', { ...SPINE, blocks: saved.blocks, description: 'A newer plan made in the cloud.' });
     }
     const response = await fetch(url, options);
     if (path === '/w/acme/p/notes/papers/trip/source' && !saved) proof = response.headers.get('x-bpml-view');
-    if (path === '/v1/plugins/bulldocs/papers/trip/ops' && response.ok) saved = env.cloudServer.get('paper', 'trip');
+    if (path === ops && response.ok) saved = env.cloudServer.get('paper', 'trip');
     return response;
   };
   const service = createSyncConflicts({ store: () => env.store, profileId: () => PROFILE,
@@ -464,44 +485,48 @@ async function mixedPaperCard(env, { race = false } = {}) {
   const before = cloudPosts(env).length;
   function checkWrites() {
     const sent = cloudPosts(env).slice(before);
-    assert.deepEqual(sent.map(r => r.path), ['/v1/plugins/bulldocs/papers/trip/ops', '/w/acme/p/notes/v2021-06-07/data/mutate/production']);
+    assert.equal(raced, Boolean(race));
+    assert.deepEqual(sent.map(r => r.path), race === 'before readback' ? [ops] : [ops, patch]);
     assert.match(proof, /^[a-f0-9]{64}$/);
     assert.deepEqual(sent[0].body, { ifRev: shown.rev, bpmlView: proof, dataset: 'production',
       ops: [{ op: 'replace-block', id: 'p2', block: para('p2', 'Drive, laptop') }] });
     assert.notEqual(saved._rev, shown._rev);
+    if (race === 'before readback') return;
     assert.deepEqual(sent[1].body.mutations, [{ patch: { id: 'trip', ifRevisionID: saved._rev,
       set: { description: 'A changed plan for the family trip.' } } }]);
   }
   return { service, checkWrites };
 }
 
-test('paper, keep mine: losing the field fence after ops keeps the draft and redraws the card with the concurrent edit', async t => {
-  const env = await setup(t);
-  const { service, checkWrites } = await mixedPaperCard(env, { race: true });
-  const draft = structuredClone(env.localServer.get('paper', 'trip'));
-  const answer = await service.resolve(PAPER_KEY, 'mine');
-  assert.equal(answer.ok, false);
-  assert.equal(answer.code, 'moved');
-  checkWrites();
-  const cloud = env.cloudServer.get('paper', 'trip');
-  assert.deepEqual(cloud.blocks, draft.blocks);
-  assert.equal(cloud.description, 'A newer plan made in the cloud.');
-  assert.deepEqual(env.localServer.get('paper', 'trip'), draft);
-  assert.deepEqual(answer.view.choices, ['mine', 'theirs']);
-  assert.equal(answer.view.cloud.rev, cloud._rev);
-  const card = env.state().conflicts[PAPER_KEY];
-  assert.equal(card.local.content.description, draft.description);
-  assert.deepEqual(card.local.content.blocks, draft.blocks);
-  assert.deepEqual(card.cloud.content.blocks, cloud.blocks);
-  assert.equal(card.cloud.content.description, cloud.description);
-  env.tick();
-  await env.pull();
-  await env.push();
-  checkWrites();
-  assert.deepEqual(env.localServer.get('paper', 'trip'), draft);
-  assert.equal(env.cloudServer.get('paper', 'trip')._rev, cloud._rev);
-  assert.ok(env.state().conflicts[PAPER_KEY]);
-});
+for (const race of ['before readback', 'before patch']) {
+  test('paper, keep mine: a description changed ' + race + ' keeps the draft and redraws the card', async t => {
+    const env = await setup(t);
+    const { service, checkWrites } = await mixedPaperCard(env, race);
+    const draft = structuredClone(env.localServer.get('paper', 'trip'));
+    const answer = await service.resolve(PAPER_KEY, 'mine');
+    assert.equal(answer.ok, false);
+    assert.equal(answer.code, 'moved');
+    checkWrites();
+    const cloud = env.cloudServer.get('paper', 'trip');
+    assert.deepEqual(cloud.blocks, draft.blocks);
+    assert.equal(cloud.description, 'A newer plan made in the cloud.');
+    assert.deepEqual(env.localServer.get('paper', 'trip'), draft);
+    assert.deepEqual(answer.view.choices, ['mine', 'theirs']);
+    assert.equal(answer.view.cloud.rev, cloud._rev);
+    const card = env.state().conflicts[PAPER_KEY];
+    assert.equal(card.local.content.description, draft.description);
+    assert.deepEqual(card.local.content.blocks, draft.blocks);
+    assert.deepEqual(card.cloud.content.blocks, cloud.blocks);
+    assert.equal(card.cloud.content.description, cloud.description);
+    env.tick();
+    await env.pull();
+    await env.push();
+    checkWrites();
+    assert.deepEqual(env.localServer.get('paper', 'trip'), draft);
+    assert.equal(env.cloudServer.get('paper', 'trip')._rev, cloud._rev);
+    assert.ok(env.state().conflicts[PAPER_KEY]);
+  });
+}
 
 test('paper, keep mine: a cloud edit landing between the read and the ops is a 412; nothing local changes and the card is redrawn', async t => {
   const env = await setup(t);
@@ -620,3 +645,39 @@ test('draft create 409: keep both copies as drafts and guard the original with t
   assert.equal(edit.body.bpmlView, env.cloudServer.fingerprint(winner));
   await quiet(env);
 });
+// A choice that needs a tag with an unpublished draft: the draft stays, the card stays with both versions, and the
+// same choice lands once the tag is published. The card is redrawn once when the tag is added to a version it shows.
+const TRAVEL = { tag: 'travel', strength: 80, rationale: 'the trip is about travel' };
+const service = env => createSyncConflicts({ store: () => env.store, profileId: () => PROFILE, cloud: () => env.cloudOptions, local: () => env.localOptions, now: env.now });
+const withTravel = server => {
+  const { _id, _type, _rev, _updatedAt, body, preview, main_tag, rev, ...rest } = server.get('paper', 'trip');
+  server.put('paper', 'trip', { ...rest, tags: [...rest.tags, TRAVEL] });
+};
+for (const [choice, place] of [['mine', 'cloud'], ['theirs', 'local']]) {
+  test(`paper, keep ${choice} with a tag that has a draft ${place === 'cloud' ? 'in the cloud' : 'on this computer'}: the draft stays, and the choice lands once the tag is published`, async t => {
+    const env = await setup(t), conflicts = service(env);
+    await paperInConflict(env);
+    const chosen = env[choice === 'mine' ? 'localServer' : 'cloudServer'], target = env[place + 'Server'];
+    withTravel(chosen);
+    target.put('tag', 'drafts.travel', { title: 'Words someone wrote' });
+    const draft = target.get('tag', 'drafts.travel');
+    assert.equal((await conflicts.resolve(PAPER_KEY, choice)).code, 'moved', 'the card is redrawn with the new tag');
+    const answer = await conflicts.resolve(PAPER_KEY, choice);
+    assert.equal(answer.ok, false);
+    assert.equal(answer.code, 'unpublished');
+    assert.match(answer.message, choice === 'mine' ? /^Your version uses the tag “travel”, .* in the cloud library/ : /^The cloud version uses the tag “travel”, .* on this computer/);
+    assert.deepEqual([target.get('tag', 'drafts.travel'), target.get('tag', 'travel')], [draft, null]);
+    assert.ok(answer.view && env.state().conflicts[PAPER_KEY], 'still a choice to make');
+    assert.deepEqual(chosen.get('paper', 'trip').tags.map(x => x.tag), ['planning', 'travel'], 'the chosen version is as it was');
+
+    target.remove('tag', 'drafts.travel');
+    target.put('tag', 'travel', { title: 'Words someone wrote' });
+    let landed = await conflicts.resolve(PAPER_KEY, choice);
+    if (landed.code === 'moved') landed = await conflicts.resolve(PAPER_KEY, choice);
+    assert.equal(landed.ok, true, landed.message);
+    assert.deepEqual(target.get('paper', 'trip').tags.map(x => x.tag), ['planning', 'travel']);
+    assert.deepEqual(paperText(target, 'trip'), paperText(chosen, 'trip'));
+    assert.equal(target.get('tag', 'travel').title, 'Words someone wrote');
+    assert.equal(env.state().conflicts[PAPER_KEY], undefined);
+  });
+}

@@ -29,6 +29,64 @@ test('resolves picked records once each, draft first, unknown tokens stay text',
   assert.deepEqual(m.normaliseMentions([{ ...plan, source: 'web' }, { id: '' }, plan]).map(r => r.id), [plan.id]);
 });
 
+test('a numbered label for a long shared title still names its own note once sent', () => {
+  // Two notes whose title is longer than a label: the second pick's "(2)" must survive the cleaning a send does
+  // (normaliseMentions/resolveMentions re-cut every label), or its token resolves to nothing and the note is dropped.
+  const title = 'Quarterly planning notes for the whole product team, with every open question listed';
+  const first = { source: 'local', id: 'long-1', title }, second = { source: 'local', id: 'long-2', title };
+  const one = { ...first, label: m.uniqueLabel(title, first, []) };
+  const two = { ...second, label: m.uniqueLabel(title, second, [one]) };
+  assert.notEqual(one.label, two.label);
+  assert.ok(two.label.length <= 80 && two.label.endsWith(' (2)'), two.label);
+  assert.deepEqual(m.normaliseMentions([one, two]).map(r => r.label), [one.label, two.label]);
+  const text = `${m.mentionToken(two.label)} then ${m.mentionToken(one.label)}`;
+  assert.deepEqual(m.resolveMentions(text, [one, two]).map(r => r.id), ['long-2', 'long-1']);
+});
+
+test('a label cut at its length limit never splits an emoji in two', () => {
+  const emoji = '\u{1F600}';
+  const roundTrip = (records, picked) => {
+    assert.ok(picked.label.isWellFormed(), `lone surrogate in ${JSON.stringify(picked.label)}`);
+    assert.ok(picked.label.length <= 80, picked.label);
+    assert.deepEqual(m.normaliseMentions([...records, picked]).map(r => r.label), [...records, picked].map(r => r.label));
+    const text = `See ${m.mentionToken(picked.label)} now`;
+    assert.deepEqual(m.parseMentions(text).map(t => t.label), [picked.label]);
+    assert.deepEqual(m.resolveMentions(text, [...records, picked]).map(r => r.id), [picked.id]);
+  };
+
+  // mentionLabel: 79 ASCII characters, then an emoji whose high half would be character 80.
+  const long = m.mentionLabel('a'.repeat(79) + emoji + ' tail');
+  assert.equal(long, 'a'.repeat(79));
+  assert.ok(long.isWellFormed());
+  assert.equal(m.mentionLabel('a'.repeat(78) + emoji + ' tail'), 'a'.repeat(78) + emoji, 'a whole emoji at the limit stays');
+  assert.equal(m.mentionLabel('a'.repeat(78) + ' ' + emoji), 'a'.repeat(78), 'no trailing space before a dropped emoji');
+  roundTrip([], { source: 'local', id: 'emoji-long', title: 'a'.repeat(79) + emoji, label: long });
+
+  // " (2)": 75 ASCII characters and an emoji; room for 76 code units would keep only its high half.
+  const title2 = 'a'.repeat(75) + emoji + 'bc';
+  const first = { source: 'local', id: 'e2-1', title: title2 };
+  const one = { ...first, label: m.uniqueLabel(title2, first, []) };
+  assert.equal(one.label, title2);
+  const second = { source: 'local', id: 'e2-2', title: title2 };
+  const two = { ...second, label: m.uniqueLabel(title2, second, [one]) };
+  assert.equal(two.label, 'a'.repeat(75) + ' (2)');
+  roundTrip([one], two);
+
+  // " (10)": 74 ASCII characters and an emoji, with (2) to (9) already taken by other notes.
+  const title10 = 'a'.repeat(74) + emoji + 'bcd';
+  const taken = [];
+  for (let i = 1; i <= 9; i++) {
+    const ref = { source: 'local', id: `e10-${i}`, title: title10 };
+    taken.push({ ...ref, label: m.uniqueLabel(title10, ref, taken) });
+  }
+  assert.ok(taken.every(r => r.label.isWellFormed()));
+  assert.equal(taken.at(-1).label, 'a'.repeat(74) + emoji + ' (9)', 'a whole emoji that fits stays');
+  const tenth = { source: 'local', id: 'e10-10', title: title10 };
+  const ten = { ...tenth, label: m.uniqueLabel(title10, tenth, taken) };
+  assert.equal(ten.label, 'a'.repeat(74) + ' (10)');
+  roundTrip(taken, ten);
+});
+
 test('builds the dispatch text: two notes fenced before the words, escaping, cap and missing line', () => {
   const words = 'Compare @[Launch plan] with @[Old notes].';
   const text = m.mentionDispatchText(words, [

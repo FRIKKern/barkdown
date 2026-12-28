@@ -329,8 +329,9 @@ test('an edit whose Markdown or table cells cannot convert is refused before sen
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const config = { enabled: true, writes: true, server: 'http://127.0.0.1:' + server.address().port, dataset: 'test' };
   try {
-    await assert.rejects(edits.apply({ id: 'bp:fixture', baseRev: 3, mode: 'append', markdown: '> > Nested quote', summary: 'Nested' }, config), { status: 409, message: /nested blockquote/ });
-    await assert.rejects(edits.applyTable({ id: 'bp:fixture', baseRev: 3, blockId: 'table', cells: [{ row: -1, column: 0, text: 'Bad row' }] }, config), { status: 409, message: /Invalid cell coordinates/ });
+    const { view } = await require('../main/barkpark').getPaper(config, 'fixture');
+    await assert.rejects(edits.apply({ id: 'bp:fixture', baseRev: 3, view, mode: 'append', markdown: '> > Nested quote', summary: 'Nested' }, config), { status: 409, message: /nested blockquote/ });
+    await assert.rejects(edits.applyTable({ id: 'bp:fixture', baseRev: 3, view, blockId: 'table', cells: [{ row: -1, column: 0, text: 'Bad row' }] }, config), { status: 409, message: /Invalid cell coordinates/ });
     assert.equal(posts, 0, 'nothing was sent');
     assert.deepEqual(control.inspect().pending, []);
   } finally { await new Promise(resolve => server.close(resolve)); }

@@ -225,13 +225,12 @@ test('a replayed push writes nothing twice', async t => {
   assert.equal(env.stateText(), stateBefore, 'nothing local changed');
   assert.deepEqual(env.localServer.get('note', 'alpha'), localBefore);
   const alphaRevs = env.cloudServer.revisionsOf('note', 'alpha').length;
-  // The same push again: the server answers alpha from its receipt.
+  // The same push again reads alpha first, and finds what was sent.
   const replay = await env.push();
-  assert.deepEqual([replay.pushed, replay.conflicts], [2, []]);
+  assert.deepEqual([replay.pushed, replay.reconciled, replay.conflicts], [1, 1, []]);
   assert.equal(env.cloudServer.writes, 2, 'alpha was not written again; beta was written once');
   assert.equal(env.cloudServer.revisionsOf('note', 'alpha').length, alphaRevs);
-  const keys = env.mutates().map(r => r.idempotencyKey);
-  assert.equal(keys[0], keys[1], 'the repeat carries the same Idempotency-Key');
+  assert.equal(env.mutates().length, 2, 'one request each');
   assert.equal(env.entry('note', 'alpha').rev, env.cloudServer.get('note', 'alpha')._rev);
   // A third run has nothing to send.
   const mutates = env.mutates().length;
@@ -269,9 +268,9 @@ for (const [status, code] of [[401, 'unauthorized'], [403, 'not_a_member'], [403
     assert.equal(env.stateText(), stateBefore, 'the sync state did not move');
     assert.equal(env.localWrites(), localWrites, 'no local write');
     assert.deepEqual([env.localServer.get('note', 'alpha'), env.localServer.get('note', 'beta')], localBefore);
-    // Once access is back, alpha's landed write is replayed from its receipt and beta goes up.
+    // Once access is back, alpha's landed write is found in the cloud and beta goes up.
     const retry = await env.push();
-    assert.deepEqual([retry.pushed, retry.conflicts], [2, []]);
+    assert.deepEqual([retry.pushed, retry.reconciled, retry.conflicts], [1, 1, []]);
     assert.equal(env.cloudServer.writes, 2);
     assert.equal(env.cloudServer.get('note', 'beta').title, 'Beta, edited offline');
   });

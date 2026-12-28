@@ -23,12 +23,16 @@
 // Bulldocs instead: `…/papers/:slug/create` (409 paper_exists when taken; the tags
 // it names must be published `tag` documents, else 422 unknown_tag) and
 // `…/papers/:slug/ops` (block ops, atomic, fenced on the integer `rev`; 412 on a
-// stale one). Every paper write derives the integer `rev`; block ops add no history
+// stale one). Every paper write moves the integer `rev`, as on Barkpark main; block ops add no history
 // revision and no changes-feed event, as on a real server today. Tags are registered through `/v1/…/mutate`: a draft, then a publish.
+// That route is atomic, and `create` is a 409 `conflict` when the draft exists. With `approval: true` it follows
+// Barkpark main since barkpark#37156 (publish_batch.ex, publish_approval.ex): a publish without a signed review is a 428
+// `publish_approval_required`, except in a batch of exactly [create, publish] for an id with no published version.
+// Without it, the rules of the servers released before that: a publish always folds the draft in.
 // An exact-id `patch` of a paper (its description, tags, style, title, and blocks with
 // them) is fenced on `_rev` and runs the publish wall, as on the e2e pin: 422
 // `label_spine` without a description of 20+ characters or a tag, 422 `unknown_tag`
-// for a tag not registered. It bumps the integer `rev` and records a feed event and a
+// for a tag not registered. It moves the integer `rev` and records a feed event and a
 // revision. Stricter than the server: a derived field in it is a 422 `derived_field`.
 // A `query` listing returns published rows with system fields (sync reads papers' _revs).
 // History since a rev: revisions after the anchor, oldest first, with content;
@@ -62,7 +66,11 @@ import crypto from 'node:crypto';
 // What Barkpark derives on a paper write; a client never sends these.
 const PAPER_DERIVED = ['body', 'body_html', 'body_html_sv', 'preview', 'main_tag', 'rev'];
 
-export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false } = {}) {
+export async function startFakeBarkpark({ workspace = 'acme', project = 'notes', dataset = 'production', token = 'fake-token', projectId = 'proj-1', derive = false, approval = false } = {}) {
+  const imagePaper = doc => doc.blocks?.some(b => b.type === 'image');
+  // The proof view can leave out block properties.
+  const viewed = block => Object.fromEntries(Object.entries(block).filter(([k]) => !(api.leftOut || []).includes(k)));
+  const blockView = doc => crypto.createHash('sha256').update(JSON.stringify([projectId, doc._id, (doc.blocks || []).map(viewed)])).digest('hex');
   const docs = new Map(); // `${type}\u0000${id}` -> doc
   const events = []; // { id, doc_id, type, mutation, rev, previous_rev, committed, inserted_at }
   const hiddenDocs = new Set(); // keys the caller cannot read
@@ -133,12 +141,14 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       const existing = docs.get(key(type, id));
       // As Barkpark does on every write: `body` and `preview` are derived from the blocks and title.
       const derived = derive && Array.isArray(fields.blocks) ? { body: { blocks: structuredClone(fields.blocks), html: fields.blocks.map(b => `<p>${b?.text ?? ''}</p>`).join('') }, preview: { title: fields.title ?? null, type } } : {};
-      // Exact draft creation leaves rev absent until the first block edit.
-      const paperRev = type === 'paper' && !opts.draftCreate ? { rev: (Number.isInteger(existing?.rev) ? existing.rev : 0) + 1 } : {};
+      // As Barkpark main (lifecycle.ex `merge_published_content`, writer.ex `prepare_paper`): every paper write moves its
+      // integer rev. `sameNumber`: a write that gives a new `_rev` and leaves the number, as a patch did before barkpark#37337.
+      const paperRev = type === 'paper' && !opts.draftCreate ? { rev: !Number.isInteger(existing?.rev) ? 1 : existing.rev + (opts.sameNumber ? 0 : 1) } : {};
       docs.set(key(type, id), { ...fields, ...derived, ...paperRev, _id: id, _type: type, _rev: mintRev(), _updatedAt: new Date().toISOString() });
       if (opts.silent) return null;
       return record(type, id, existing ? 'update' : 'create', opts);
     },
+    setPaperRev(id, rev) { docs.get(key('paper', id)).rev = rev; },
     remove(type, id, opts) { docs.delete(key(type, id)); return record(type, id, 'delete', opts); },
     commit(event) { event.committed = true; },
     hide(type, id, { tombstone = true } = {}) { hiddenDocs.add(key(type, id)); if (tombstone) hiddenTombstones.add(key(type, id)); },
@@ -206,6 +216,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       if (m[1] !== workspace || m[2] !== project) return send(403, {});
       const doc = docs.get(key('paper', decodeURIComponent(m[3])));
       if (!doc || url.searchParams.get('format') !== 'bpml' || url.searchParams.get('dataset') !== dataset) return send(404, {});
+      if (imagePaper(doc)) return send(422, { error: { code: 'bpml_unprintable' } });
       if (doc._id.startsWith('drafts.') && !['raw', 'drafts'].includes(url.searchParams.get('perspective'))) return send(404, {});
       if (!Array.isArray(doc.blocks)) return send(422, { error: { code: 'bpml_unavailable' } });
       res.writeHead(200, { 'x-paper-rev': String(doc.rev ?? 0), ...(!api.omitView && { 'x-bpml-view': fingerprint(doc) }) });
@@ -267,7 +278,15 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       return send(201, plain ? { url: `/media/files/${filePath}`, assetDocId: 'image-' + filePath } : { result: render(filePath, media.get(filePath)) });
     }
     if (req.method === 'POST' && (m = url.pathname.match(/^\/v1\/plugins\/bulldocs\/papers\/([^/]+)\/(create|ops)$/))) return bulldocs(decodeURIComponent(m[1]), m[2], JSON.parse(body || '{}'), (status, data) => { if (dropReply && status < 300) { dropReply = false; return req.socket.destroy(); } send(status, data); });
-    const scoped = url.pathname.match(/^\/w\/([^/]+)\/p\/([^/]+)\/(v[^/]+)\/data\/(.*)$/);
+    // The desktop adapter also checks the flat /ops row's opaque revision.
+    if (req.method === 'GET' && (m = url.pathname.match(/^\/v1\/data\/doc\/([^/]+)\/paper\/([^/]+)$/))) {
+      const k = key('paper', decodeURIComponent(m[2]));
+      if (m[1] !== dataset || !docs.has(k) || hiddenDocs.has(k)) return send(404, {});
+      return send(200, { result: docs.get(k) });
+    }
+    // The flat /v1 tag reads and mutations land in the token's own workspace and project.
+    const flat = url.pathname.match(/^\/v1\/data\/(mutate\/[^/]+|doc\/[^/]+\/tag\/[^/]+)$/);
+    const scoped = flat ? [null, workspace, project, 'v1', flat[1]] : url.pathname.match(/^\/w\/([^/]+)\/p\/([^/]+)\/(v[^/]+)\/data\/(.*)$/);
     if (!scoped) return send(404, { error: { code: 'not_found' } });
     const [, ws, proj, version, rest] = scoped;
     if (ws !== workspace || proj !== project) return send(404, { error: { code: 'not_found' } });
@@ -286,6 +305,12 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       // raw prefers the exact id, else the draft twin.
       if (!doc && !id.startsWith('drafts.')) doc = docs.get(key(type, 'drafts.' + id));
       if (!doc || hiddenDocs.has(k)) return send(404, { error: { code: 'not_found' } });
+      if (type === 'paper' && m[1] === dataset && url.search === '?perspective=raw&bpmlView=blocks' && Array.isArray(doc.blocks) &&
+          (api.blockProof || imagePaper(doc))) {
+        res.setHeader('x-paper-rev', String(doc.rev ?? 0));
+        res.setHeader('x-bpml-view', blockView(doc));
+        return send(200, { result: { ...doc, blocks: doc.blocks.map(viewed) } });
+      }
       return send(200, doc);
     }
     if (req.method === 'GET' && version === 'v1' && (m = rest.match(/^query\/([^/]+)\/([^/]+)$/))) {
@@ -311,16 +336,34 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
       return send(200, { revisions: out, count: out.length, limit, since_rev: sinceRev, has_more: after.length > page.length, next_since_rev: page.length ? page[page.length - 1].id : null });
     }
     if (req.method === 'POST' && version === 'v1' && (m = rest.match(/^mutate\/([^/]+)$/))) {
-      // Draft-first: createOrReplace writes drafts.<id>; publish folds the draft into <id>.
-      for (const mutation of JSON.parse(body || '{}').mutations || []) {
-        if (mutation.createOrReplace) { const { _id, _type, ...fields } = mutation.createOrReplace; api.put(_type, 'drafts.' + _id, fields); }
-        else if (mutation.publish) {
+      // Draft-first: create and createOrReplace write drafts.<id>; publish folds the draft into <id>.
+      const batch = JSON.parse(body || '{}').mutations || [];
+      // Checked as a whole first: a refused mutation leaves nothing of the batch behind.
+      const drafts = new Map();
+      const hasDraft = (type, id) => drafts.get(key(type, id)) ?? docs.has(key(type, 'drafts.' + id));
+      for (const mutation of batch) {
+        const written = mutation.create ?? mutation.createOrReplace;
+        if (written) {
+          if (refusedWrites.has(written._id)) { const r = refusedWrites.get(written._id); return send(r.status, { error: { code: r.code, message: 'refused' } }); }
+          if (mutation.create && hasDraft(written._type, written._id)) return send(409, { error: { code: 'conflict', message: 'document already exists' } });
+          drafts.set(key(written._type, written._id), true);
+        } else if (mutation.publish) {
+          const { id, type } = mutation.publish;
+          if (!hasDraft(type, id)) return send(404, { error: { code: 'not_found' } });
+          const birth = batch.length === 2 && batch[0].create?._id === id && batch[0].create._type === type && mutation === batch[1] && !docs.has(key(type, id));
+          if (approval && !birth) return send(428, { error: { code: 'publish_approval_required', message: 'Review the full document and confirm publication.' } });
+          drafts.set(key(type, id), false);
+        } else return send(400, { error: { code: 'malformed' } });
+      }
+      for (const mutation of batch) {
+        const written = mutation.create ?? mutation.createOrReplace;
+        if (written) { const { _id, _type, ...fields } = written; api.put(_type, 'drafts.' + _id, fields); }
+        else {
           const { id, type } = mutation.publish, draft = docs.get(key(type, 'drafts.' + id));
-          if (!draft) return send(404, { error: { code: 'not_found' } });
           docs.delete(key(type, 'drafts.' + id)); record(type, 'drafts.' + id, 'delete');
           const { _id, _type, _rev, _updatedAt, ...fields } = draft;
           api.put(type, id, fields);
-        } else return send(400, { error: { code: 'malformed' } });
+        }
         api.writes++;
       }
       return send(200, { results: [] });
@@ -348,7 +391,7 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
         if (refusedWrites.has(named)) { const r = refusedWrites.get(named); return send(r.status, { error: { code: r.code, message: 'refused' } }); }
         const written = mutation.createOrReplace ?? mutation.create;
         const draftCreate = mutation.create?._type === 'paper' && mutation.create._id?.startsWith('drafts.');
-        if (!draftCreate && written && (written._type === 'paper' || written._type === 'tag')) return send(422, { error: { code: 'validation_failed', message: `createOrReplace with publish: true is not supported for type "${written._type}"` } });
+        if (written && !String(written._id).startsWith('drafts.') && (written._type === 'paper' || written._type === 'tag')) return send(422, { error: { code: 'validation_failed', message: `createOrReplace with publish: true is not supported for type "${written._type}"` } });
         if (mutation.createOrReplace) {
           const doc = mutation.createOrReplace;
           if (twin(doc._type, doc._id)) return send(409, { error: { code: 'conflict', message: 'draft twin exists' } });
@@ -410,26 +453,39 @@ export async function startFakeBarkpark({ workspace = 'acme', project = 'notes',
     }
     if (!doc) return send(404, { error: { code: 'not_found', message: `no paper for slug ${slug}` } });
     const rev = doc.rev ?? 0;
-    if (payload.ifRev !== rev || payload.bpmlView !== fingerprint(doc)) return send(412, { error: { code: 'precondition_failed' } });
+    const native = payload.bpmlView === blockView(doc) && payload.ifRev === rev;
+    if (payload.ifRev !== rev || (!native && (imagePaper(doc) || payload.bpmlView !== fingerprint(doc)))) return send(412, { error: { code: 'precondition_failed' } });
     let blocks = structuredClone(doc.blocks || []);
     const at = id => blocks.findIndex(b => b?.id === id);
     for (const op of payload.ops || []) {
       if (op.op === 'remove-block') { if (at(op.id) >= 0) blocks.splice(at(op.id), 1); }
       else if (op.op === 'replace-block') { if (at(op.id) < 0) return send(422, { error: { code: 'block_not_found' } }); blocks[at(op.id)] = op.block; }
       else if (op.op === 'append-block') blocks.push(op.block);
-      else if (op.op === 'move-block') {
+      else if (op.op === 'insert-after') {
+        if (at(op.afterId) < 0) return send(422, { error: { code: 'block_not_found' } });
+        blocks.splice(at(op.afterId) + 1, 0, op.block);
+      } else if (op.op === 'patch-block') {
+        if (at(op.id) < 0) return send(422, { error: { code: 'block_not_found' } });
+        Object.assign(blocks[at(op.id)], op.patch);
+      } else if (op.op === 'move-block') {
         if (at(op.id) < 0 || op.after === op.id) continue;
         if (op.after != null && at(op.after) < 0) return send(422, { error: { code: 'block_not_found' } });
         const [moved] = blocks.splice(at(op.id), 1);
         blocks.splice(op.after == null ? 0 : at(op.after) + 1, 0, moved);
       } else return send(422, { error: { code: 'malformed_op' } });
     }
+    // A block is changed only when the proof view held all of it.
+    if (native && (doc.blocks || []).some(b => Object.keys(viewed(b)).length < Object.keys(b).length &&
+        JSON.stringify(blocks.filter(x => x?.id === b.id)) !== JSON.stringify([b]))) return send(422, { error: { code: 'bpml_unshown' } });
+    // With the proof of the text, the result must be something the text can spell.
+    if (api.blockProof && payload.bpmlView && !native && imagePaper({ blocks })) return send(422, { error: { code: 'bpml_unprintable' } });
     if (!(payload.ops || []).length) return send(200, { ok: true, slug, rev, op_count: 0 });
     const { _id, _type, _rev, _updatedAt, body: _b, preview: _p, ...fields } = doc;
     // As on barkpark#36456: a block op bumps the revs but records no event (no feed entry, no history).
     api.put('paper', slug, { ...fields, blocks }, { silent: true });
     api.writes++;
-    return send(200, { ok: true, slug, rev: rev + 1, op_count: payload.ops.length, bpmlView: null });
+    return send(200, { ok: true, slug, rev: rev + 1, op_count: payload.ops.length,
+      bpmlView: native && !api.nullView ? blockView(api.get('paper', slug)) : null });
   }
 
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

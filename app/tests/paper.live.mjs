@@ -1,5 +1,4 @@
-import { openFixturePaper } from './lib/paper-fixture.mjs';
-import { connectPaperFixture } from './lib/paper-fixture.mjs';
+import { connectPaperFixture, openFixturePaper, resetPaperFixture, readFixturePaper, patchFixture, getPaper } from './lib/paper-fixture.mjs';
 // Live check of the Barkpark paper tab: edits typed into <bp-paper-canvas> land on the connected server
 // through the fenced ops endpoint, and a stale revision surfaces as a conflict instead of overwriting.
 // Uses the scratch paper `barkdown-editor-test` on the bp-connected server. Not part of `npm test`.
@@ -10,9 +9,8 @@ import fs from 'fs'; import os from 'os'; import path from 'path';
 const require = createRequire(import.meta.url);
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 const SLUG = 'barkdown-editor-test';
-import { runOwned, publishFixture } from './lib/paper-fixture.mjs';
+const readScratch = async () => await readFixturePaper(SLUG) ?? getPaper(SLUG);
 import { fixtureFolder } from './lib/fixture-folder.mjs';
-const serverPaper = () => { const j = runOwned(['doc', 'get', 'paper', SLUG, '--perspective', 'raw']); return j.document || j; };
 
 const userData = fixtureFolder('bd-paper-');
 const app = await electron.launch({ executablePath: require('electron'), args: [path.resolve('.'), '--legacy', `--user-data=${userData}`], env: { ...process.env, BARKDOWN_PROVIDER: 'api', ANTHROPIC_API_KEY: '' } });
@@ -25,12 +23,12 @@ await page.setViewportSize({ width: 1400, height: 900 });
 const results = [];
 const step = (name, ok) => { results.push({ name, ok }); if (!ok) throw new Error('Failed: ' + name); };
 try {
+  // The row makes its own Paper before the window lists any: run alone on a fresh server there is no other.
+  await resetPaperFixture({ slug: SLUG, title: 'Fenced ops round trip', description: 'Scratch paper for the Barkdown paper tab: a typed change lands through the fenced ops endpoint under a revision guard, an injected external edit forces a 412 and the conflict card keeps both edits; rewritten on every run of tests/paper.live.mjs.', blocks: [{ type: 'heading', level: 1, text: 'Barkdown editor test' }, { type: 'paragraph', content: [{ type: 'text', value: 'Type here; the change lands through the fenced ops endpoint with a revision guard.' }] }, { type: 'list', ordered: false, items: [[{ type: 'text', value: 'Cross-block caret and Enter split' }], [{ type: 'text', value: 'Server-acknowledged saves' }], [{ type: 'text', value: 'Conflicts surface instead of overwriting' }]] }] });
   await connectPaperFixture(page);
   await page.evaluate(() => window.__barkdown.expandArchive());
   await page.waitForSelector('#bw-pages [data-source="barkpark"], #bw-cloud-archive [data-source="barkpark"]', { timeout: 90000 });
-  // Reset the scratch paper to a known shape (unfenced publish) so earlier runs cannot skew the checks.
-  publishFixture({ slug: SLUG, title: 'Fenced ops round trip', description: 'Scratch paper for the Barkdown paper tab: a typed change lands through the fenced ops endpoint under a revision guard, an injected external edit forces a 412 and the conflict card keeps both edits; rewritten on every run of tests/paper.live.mjs.', blocks: [{ type: 'heading', level: 1, text: 'Barkdown editor test' }, { type: 'paragraph', content: [{ type: 'text', value: 'Type here; the change lands through the fenced ops endpoint with a revision guard.' }] }, { type: 'list', ordered: false, items: [[{ type: 'text', value: 'Cross-block caret and Enter split' }], [{ type: 'text', value: 'Server-acknowledged saves' }], [{ type: 'text', value: 'Conflicts surface instead of overwriting' }]] }] });
-  const before = serverPaper();
+  const before = await readScratch();
   await openFixturePaper(page, SLUG);
   await page.waitForSelector('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror', { timeout: 60000 });
   await page.waitForFunction(() => (document.querySelector('.bw-paper-pane:not([hidden]) #meta')?.textContent || '').includes('Editing live'), null, { timeout: 30000 });
@@ -39,20 +37,21 @@ try {
   await page.screenshot({ path: 'test-results/11-paper-canvas.png' });
 
   // Type into the second block and wait for the acknowledged save.
-  const marker = 'live-' + Date.now().toString(36);
+  // Digits only: in base 36 about one marker in a hundred holds digit-x-digit, and the editor's typography turns 1x5 into 1×5.
+  const marker = 'live-' + Date.now();
   const para = page.locator('.bw-paper-pane:not([hidden]) bp-paper-canvas .ProseMirror > p').first();
   await para.click();
   await page.keyboard.press('End');
   await page.keyboard.type(' ' + marker);
   await page.waitForFunction(() => /Saved · rev \d+/.test(document.querySelector('.bw-paper-pane:not([hidden]) #save-state')?.textContent || ''), null, { timeout: 30000 });
-  const after = serverPaper();
+  const after = await readScratch();
   step('server revision advanced after the edit', after.rev > before.rev);
   step('typed text landed on the server', JSON.stringify(after.blocks).includes(marker));
   await page.screenshot({ path: 'test-results/12-paper-saved.png' });
 
   // Conflict: change the paper behind the app's back, then type again.
-  runOwned(['bulldocs', 'patch', SLUG, '--file', '-', '--yes'], JSON.stringify({ ifRev: after.rev, ops: [{ op: 'append-block', block: { type: 'paragraph', content: [{ type: 'text', value: 'External edit from another writer.' }] } }] }));
-  const external = serverPaper();
+  patchFixture(SLUG, after, [{ op: 'append-block', block: { type: 'paragraph', content: [{ type: 'text', value: 'External edit from another writer.' }] } }]);
+  const external = await readScratch();
   step('external edit advanced the revision', external.rev > after.rev);
   await para.click();
   await page.keyboard.press('End');
@@ -64,7 +63,7 @@ try {
   await page.screenshot({ path: 'test-results/13-paper-conflict.png' });
   await page.locator('.bw-paper-pane:not([hidden]) #conflict [data-act="mine"]').click();
   await page.waitForFunction(() => /Saved · rev \d+/.test(document.querySelector('.bw-paper-pane:not([hidden]) #save-state')?.textContent || ''), null, { timeout: 30000 });
-  const merged = serverPaper();
+  const merged = await readScratch();
   console.log('MERGED rev', merged.rev, 'external rev', external.rev, 'state:', await page.locator('.bw-paper-pane:not([hidden]) #save-state').innerText(), JSON.stringify(merged.blocks).slice(0, 600));
   step('re-applying on top kept both edits', JSON.stringify(merged.blocks).includes(marker) && JSON.stringify(merged.blocks).includes(' again') && JSON.stringify(merged.blocks).includes('External edit from another writer.') && merged.rev > external.rev);
   await page.waitForTimeout(1500);
@@ -73,7 +72,7 @@ try {
 
   // Clean up the appended external block so the scratch paper does not grow unbounded.
   const extra = merged.blocks.filter(b => JSON.stringify(b).includes('External edit from another writer.')).map(b => ({ op: 'remove-block', id: b.id }));
-  if (extra.length) runOwned(['bulldocs', 'patch', SLUG, '--file', '-', '--yes'], JSON.stringify({ ifRev: merged.rev, ops: extra }));
+  if (extra.length) patchFixture(SLUG, merged, extra);
   step('opening a cloud paper never places it in Pages', await page.evaluate(slug => !window.__barkdown.state.pages.roots.some(key => key === 'bp:' + slug || key.endsWith(':' + encodeURIComponent(slug))), SLUG));
   await page.evaluate(async () => { await window.__barkdown.refreshLibrary(); window.__barkdown.expandArchive(); });
   const cloudTitle = await page.evaluate(slug => window.__barkdown.state.barkparkDocs.find(d => d.id === slug)?.title, SLUG);

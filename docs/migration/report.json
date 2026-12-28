@@ -1,15 +1,15 @@
 {
   "version": 1,
   "purpose": "Synthetic preparation only; no Paper writes, save/reload, migration, retry or rollback was executed.",
-  "sourceCommit": "a047335ee81819f38f8d2e55cdd6e76a67097435",
+  "sourceCommit": "5a825d778f41051850f459b28c229dca34937870",
   "inputs": {
-    "docs/migration/corpus.mjs": "77449a05e41555b4b664f44661eef8014ff9aab0c0282aee52e6f9b7dc269689",
+    "docs/migration/corpus.mjs": "835d4651e77028af0945f6907261bb3e1dbaa4d92a0461edbd60ad3b000a0ae8",
     "docs/migration/audit.mjs": "4fb0ac6fedb30be5ef3741b1a6cc95265e6cbe29932db776be61e28aec1586fb",
-    "app/shared/portabledoc.js": "ed151516f2b7ef780fd63801bb0dffee6957ad9262f5cd9edf759592213820ad"
+    "app/shared/portabledoc.js": "5e1570572c0d606d55cae1af37e88ab1b77dff63f99d3bc8c905ccaae790ebda"
   },
   "summary": {
-    "representation-preserved": 21,
-    "lossy": 2,
+    "representation-preserved": 23,
+    "lossy": 0,
     "unresolved-reference": 2,
     "rejected": 7
   },
@@ -329,20 +329,18 @@
     },
     {
       "id": "heading-deep",
-      "classification": "lossy",
+      "classification": "representation-preserved",
       "sourceHash": "62d863d474a9d37de4b60d6daf7a723471dce95e30a9a11038272b61aa35ac64",
       "blocks": [
         {
           "type": "heading",
-          "level": 3,
+          "level": 6,
           "text": "Deep section"
         }
       ],
-      "outputHash": "1e259185fc4a8e1a97018bc49708777e5f6e46622655daf82c8a74eb58ad6471",
-      "concerns": [
-        "heading-level"
-      ],
-      "note": "Current converter clamps level 6 to 3 even though upstream retains source levels."
+      "outputHash": "11edeb7ab9130c094bd3082a26a86e731bacdf925627343e36c83d59a77d57f3",
+      "concerns": [],
+      "note": "The converter keeps H6. Native legacy migration proof still covers H1–H3."
     },
     {
       "id": "paragraph-alignment",
@@ -415,12 +413,13 @@
     },
     {
       "id": "ordered-offset",
-      "classification": "lossy",
+      "classification": "representation-preserved",
       "sourceHash": "3eede924e036a2517d0d721c6bb2b03726f186eacdcd4f40d65ec3fc4b7cdef3",
       "blocks": [
         {
           "type": "list",
           "ordered": true,
+          "start": 7,
           "items": [
             [
               {
@@ -431,11 +430,9 @@
           ]
         }
       ],
-      "outputHash": "dc233046f437a86aeb9049784ce6d535601259c97e7c7cae0c53141d7c98445f",
-      "concerns": [
-        "list-start"
-      ],
-      "note": "Current converter drops non-default ordered-list start."
+      "outputHash": "f648d19661b70535dd42a054eb55c8a28993f704a60a547c3b16dd86fad6fe9e",
+      "concerns": [],
+      "note": "The converter retains the start. Native migration still requires save and reload evidence."
     },
     {
       "id": "checklist",

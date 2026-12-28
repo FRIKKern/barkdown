@@ -6,14 +6,13 @@
 // the independent Lezer GFM reading, export(import(x)) must equal x with LF line
 // endings, and reimport must preserve those exact ordered blocks, marks and values.
 // This includes strong, em, strikethrough, inline code and link href inside
-// paragraphs, quotes and table cells, plus H1–H3, fence lang and column align.
+// paragraphs, quotes and table cells, plus H1–H6, fence lang and column align.
 // No trimming, Unicode normalization or sorting. Empty input is one empty paragraph
 // (shared/markdown.js, markdownToDoc). Blank lines between blocks are separators.
 //
-// Outside K: arbitrary CommonMark, stacked marks, nested lists, multiple empty
-// paragraphs, IDs, metadata, unsafe links, HTML, file import/title rewriting,
-// the separate note-export renderer, editor saves and sync. H4–H6 are promised
-// by docs/DESIGN-DECISIONS.md (D-headings) but currently fail; see the repro below.
+// Outside K: arbitrary CommonMark, stacked marks, all lists (bullet, ordered,
+// task), multiple empty paragraphs, IDs, metadata, unsafe links, HTML, file
+// import/title rewriting, the separate note-export renderer, editor saves and sync.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parser, GFM } from '@lezer/markdown';
@@ -204,13 +203,7 @@ test('the first seeded document shrinks to the single lost mark', () => {
   });
 });
 
-test('D-headings / H4 survives import and export', t => {
-  // Minimal reproduction. pmDocToBlocks caps levels at 3 even for noteBlocks.
-  const source = '#### x';
-  const blocks = markdownToBlocks(source);
-  if (blocks[0]?.level === 3) {
-    assert.deepEqual(blocks, [{ type: 'heading', level: 3, text: 'x' }]);
-    t.todo('H4–H6 currently import as H3');
-  }
-  verify(source);
-});
+// docs/DESIGN-DECISIONS.md (D-headings) requires the importer to keep all six levels.
+for (const level of [1, 2, 3, 4, 5, 6]) {
+  test(`D-headings / H${level} survives import and export`, () => verify('#'.repeat(level) + ' x'));
+}

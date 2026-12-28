@@ -82,6 +82,35 @@ fence</pre><p>line one<br>  - two</p></main>`;
 
 // Every link in the note is http(s) or mailto, however the page splits "[text](url)" across nodes.
 const hrefs = node => Array.isArray(node) ? node.flatMap(hrefs) : node && typeof node === 'object' ? [...(node.type === 'link' ? [String(node.href)] : []), ...Object.values(node).flatMap(hrefs)] : [];
+test('a clip keeps heading levels 2 to 6 and the first number of a list, zero included', () => {
+  const heads = [1, 2, 3, 4, 5, 6].map(n => `<h${n}>Level ${n}</h${n}><p>Text ${n}</p>`).join('');
+  const lists = ['start="0"', 'start="5"', '', 'start="x"'].map((start, i) => `<ol ${start}><li>first ${i}</li><li>second ${i}</li></ol><p>Then ${i}</p>`).join('');
+  const { markdown } = clipPage({ html: `<title>T</title><main>${heads}${lists}</main>`, url: 'https://example.com/', now, parse });
+  // The page's own H1 is a section in a note that already has a title.
+  assert.deepEqual(markdown.split('\n').filter(l => /^#/.test(l)), ['## Level 1', '## Level 2', '### Level 3', '#### Level 4', '##### Level 5', '###### Level 6']);
+  assert.deepEqual(markdown.split('\n').filter(l => /^\d/.test(l)), ['0. first 0', '1. second 0', '5. first 1', '6. second 1', '1. first 2', '2. second 2', '1. first 3', '2. second 3']);
+  const blocks = markdownToBlocks(markdown);
+  assert.deepEqual(blocks.filter(b => b.type === 'heading').map(b => b.level), [2, 2, 3, 4, 5, 6]);
+  assert.deepEqual(blocks.filter(b => b.type === 'list').map(b => b.start ?? 1), [0, 5, 1, 1]);
+});
+
+test('a clipped list whose start Markdown cannot write stays a list, from 1', () => {
+  for (const start of ['-3', '1000000000', '99999999999999999999999']) {
+    const { markdown } = clipPage({ html: `<title>T</title><main><p>Intro</p><ol start="${start}"><li>first</li><li>second</li></ol></main>`, url: 'https://example.com/', now, parse });
+    assert.ok(markdown.includes('1. first\n2. second'), start + ': ' + markdown);
+    assert.deepEqual(markdownToBlocks(markdown).filter(b => b.type === 'list').map(b => b.items.length), [2], start);
+  }
+});
+
+test('a clip leaves out the page title at any heading level, and keeps every item of a list at the last number', () => {
+  for (let level = 1; level <= 6; level++) {
+    const { markdown } = clipPage({ html: `<title>Badgers at dusk</title><main><h${level}>Badgers at dusk</h${level}><p>They leave the sett.</p></main>`, url: 'https://example.com/', now, parse });
+    assert.ok(!markdown.includes('# Badgers'), `h${level}: ${markdown}`);
+  }
+  const { markdown } = clipPage({ html: '<title>T</title><main><p>Intro</p><ol start="999999999"><li>first</li><li>second</li><li>third</li></ol></main>', url: 'https://example.com/', now, parse });
+  assert.deepEqual(markdownToBlocks(markdown).filter(b => b.type === 'list').map(b => [b.start, b.items.length]), [[999999999, 3]], markdown);
+});
+
 test('a page cannot assemble a javascript:, data: or file: link from separate pieces', () => {
   const cases = {
     span: '<p>[click me]<span>(javascript:alert(1))</span></p>',

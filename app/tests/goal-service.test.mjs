@@ -36,7 +36,9 @@ test('real provider loops persist three full workers through profile switch, sta
   const ownerA = f.owner(), old = f.profiles.load(ownerA), goal = f.service.create(ownerA, plan);
   assert.equal(f.profiles.load(ownerA).order.length, 4);
   assert.ok(goal.tasks.every(task => f.profiles.load(ownerA).chats[task.chatId].side));
+  assert.equal(f.service.working(), false);
   await f.service.command(ownerA, goal.id, 'start'); await flush(); assert.equal(launched, 3);
+  f.registry.selectProfile(f.b.id); assert.equal(f.service.working(), true, 'work in a profile that is not open counts'); f.registry.selectProfile(f.a.id);
   assert.ok(f.events.length > 0);
   for (const event of f.events) {
     const attempt = f.profiles.load(ownerA).ownership.attempts[event.attemptId];

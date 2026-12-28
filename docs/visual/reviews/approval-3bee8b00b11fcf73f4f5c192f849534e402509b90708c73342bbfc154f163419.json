@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-23T01-26-47-462Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-23T01-26-47-462Z/comparison.json",
+  "manifestHash": "c3baa22c7920ce3c65abae1e6b282b138a8c35c6cbdc102b101c67e9e002973e",
+  "reportHash": "f85771ed4306325f0896864da68f8da9611fd2a747a172ecb3005dc1f4fe75a8",
+  "reviewer": "O3-BD-OPPDATERING-01 builder (agent)",
+  "note": "Run 51218048815 at 250395bc: 43 of 47 frames have no pixel over the tolerance. The builder looked at the four that differ. The only visible difference is the age of a chat, \"just now\" instead of \"1 min ago\", in goals worker-chat and, blurred behind Settings, in profiles settings, new-name and restore. The update line does not show here because the fixture has no update waiting; its states were pictured separately and tests/update-notice.test.mjs covers them. The \"No assistant is set up yet\" notice over Save is known and unchanged.",
+  "reviewedAt": "2026-12-23T01:46:42.311Z"
+}

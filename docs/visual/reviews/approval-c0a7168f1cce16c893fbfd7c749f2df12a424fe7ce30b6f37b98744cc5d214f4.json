@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-25T12-35-28-362Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-25T12-35-28-362Z/comparison.json",
+  "manifestHash": "6bf9dcf461f612a3f7f85698f7bc75ee881732d7937c0f0874928a670c90b8fb",
+  "reportHash": "7b3dd4a111949b4860daed898c5da3c0cc5da50ccffc59540501f3659395d1b4",
+  "reviewer": "Barkdown builder (agent)",
+  "note": "Shared notes keep every word, and Saved shows only when the note is saved. Hosted Windows run 51785591043 at 102576fa. All 47 frames looked at: 41 are byte-identical to the approved baseline, and the other six, compared side by side, have no pixel over the tolerance and no layout change. No frame shows a shared note being edited or its Saved state; the tests in this change cover those. The 'No assistant is set up yet' notice over Save is known and unchanged.",
+  "reviewedAt": "2026-12-25T12:39:36.127Z"
+}

@@ -6,6 +6,15 @@ const VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 export const isNightlyTag = tag => typeof tag === 'string' && NIGHTLY.test(tag);
 export const isStableTag = tag => typeof tag === 'string' && STABLE.test(tag);
 
+// X.Y.Z as numbers, digit for digit: 0.10.0 is above 0.9.0, however long the parts are.
+const compareVersions = (a, b) => {
+  const x = a.split('.').map(BigInt), y = b.split('.').map(BigInt);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  return 0;
+};
+// The highest stable shipped so far, whatever order the tags come in; null before the first.
+const latestStable = stables => stables.map(tag => tag.slice(1)).reduce((top, v) => top === null || compareVersions(v, top) > 0 ? v : top, null);
+
 function validDate(date) {
   if (typeof date !== 'string' || !/^\d{8}$/.test(date)) return false;
   const iso = `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}`;
@@ -23,8 +32,13 @@ export function planRelease(options) {
   if (channel === 'nightly') {
     if (from !== null || version !== null) throw new Error('--from and --version are only for stable releases');
     if (typeof manifestVersion !== 'string' || !VERSION.test(manifestVersion)) throw new Error('app/package.json version must be X.Y.Z');
-    // A nightly previews the next stable; one of a shipped version sorts below it and can never be promoted.
-    if (stables.includes('v' + manifestVersion)) throw new Error(`v${manifestVersion} already exists; set app/package.json to ${nextPatch(manifestVersion)}, the next stable`);
+    // A nightly previews the next stable; one of a shipped version, or of one below the latest stable, sorts below the
+    // stable Macs already run and can never be promoted.
+    const shipped = latestStable(stables);
+    if (shipped !== null && compareVersions(manifestVersion, shipped) <= 0) {
+      const problem = stables.includes('v' + manifestVersion) ? `v${manifestVersion} already exists` : `${manifestVersion} is below the latest stable v${shipped}`;
+      throw new Error(`${problem}; set app/package.json to ${nextPatch(shipped)}, the next stable`);
+    }
     if (!validDate(date)) throw new Error('a nightly date must be a valid YYYYMMDD date');
     const prefix = `${manifestVersion}-nightly.${date}.`;
     let latest = 0n;
@@ -44,6 +58,10 @@ export function planRelease(options) {
     const v = version ?? NIGHTLY.exec(fromTag)[1];
     if (typeof v !== 'string' || !VERSION.test(v)) throw new Error('a stable version is X.Y.Z');
     if (stables.includes('v' + v)) throw new Error(`v${v} already exists`);
+    // A stable is published as latest: one below the latest stable would make releases/latest serve the older build
+    // and leave every Mac on the newer one without an update.
+    const shipped = latestStable(stables);
+    if (shipped !== null && compareVersions(v, shipped) < 0) throw new Error(`v${v} is below the latest stable v${shipped}; a stable must be above every shipped stable`);
     return { channel, version: v, tag: 'v' + v, previousTag: stables[0] || null, fromTag, prerelease: false };
   }
   throw new Error('channel is nightly or stable');
