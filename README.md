@@ -90,13 +90,11 @@ Barkdown runs in Electron. Each profile has its own library, and Barkpark handle
 ## News
 
 <!-- news:start -->
+**Sunday 27 December.** A quiet Sunday: nothing in the app’s code changed, and Saturday’s recap reached the README. The Mac nightlies from 27 and 28 December have the same app as the one from 26 December. [The full day](docs/news/2026-12-27.md)
+- **News:** Open the recap for 26 December from the project front page. ([#389](https://github.com/FRIKKern/barkdown/pull/389))
+
 **Saturday 26 December.** A quiet Saturday: nothing in the app’s code changed. The Mac nightly from 26 December came out in the morning with Friday’s work on shared notes, and Friday’s recap reached the README. The nightly from 27 December has the same app. [The full day](docs/news/2026-12-26.md)
 - **News:** Open the recap for 25 December from the project front page. ([#388](https://github.com/FRIKKern/barkdown/pull/388))
-
-**Friday 25 December.** When two people write in the same shared note, Barkdown now keeps your words, shows what the other person wrote and asks before anything is replaced. A note says Saved only when it is saved, and if the app stops first, your words are there as a draft the next time. All of it is in the Mac nightly from 26 December. [The full day](docs/news/2026-12-25.md)
-- **App: shared notes:** The box about someone else’s change shows their words, unsaved words are held on your disk, and one note that can’t be opened no longer stops sync for the others. In the 26 December Mac nightly. ([#387](https://github.com/FRIKKern/barkdown/pull/387))
-- **Releases:** A new version can no longer be numbered below the latest stable one. ([#329](https://github.com/FRIKKern/barkdown/pull/329))
-- **News:** Open the recap for 24 December from the project front page. ([#386](https://github.com/FRIKKern/barkdown/pull/386))
 <!-- news:end -->
 
 ## The Barkpark family
