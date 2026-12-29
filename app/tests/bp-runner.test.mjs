@@ -155,6 +155,8 @@ const ALLOWED = [
   ['app/tests/paper-evidence-owner.live.mjs', 'aeaca718966eb107', GUARDED], // line 83
   ['app/tests/paper-evidence-owner.test.mjs', '6149e50d26e500a5', UNIT], // line 30
   ['app/tests/paper-host.live.mjs', 'c0618d695d682687', GUARDED], // line 25
+  ['app/tests/paper-host.test.mjs', 'ad0514825597356b', 'supplies a simulated error message that mentions the CLI'], // line 227
+  ['app/tests/paper-host.test.mjs', '4bb9ffcbbe442eba', "compares the app's own wording about the CLI"], // line 234
   ['app/tests/paper-html-table-paste.live.mjs', 'b34daec4803e5417', GUARDED], // line 25
   ['app/tests/paper-markdown-paste.live.mjs', 'b34daec4803e5417', GUARDED], // line 25
   ['app/tests/paper-navigation.test.mjs', '274b17e7cea180b8', UNIT], // line 13
@@ -165,13 +167,14 @@ const ALLOWED = [
   ['app/tests/paper-shot.mjs', '2d577f9f692582e2', GUARDED], // line 23
   ['app/tests/paper-structured-table.live.mjs', 'b34daec4803e5417', GUARDED], // line 35
   ['app/tests/paper-upload-history.live.mjs', 'b34daec4803e5417', GUARDED], // line 31
+  ['app/tests/paper-view.test.mjs', '32649d3e86bfe7f2', "compares the app's own wording about the CLI"], // line 148
   ['app/tests/paper-view.test.mjs', 'e9c545917e7ef9d3', UNIT], // line 254
   ['app/tests/portabledoc.test.mjs', 'be1694d4448c6047', UNIT], // line 74
   ['app/tests/profile-runtime.test.mjs', '0d5b35bcb1e36d3e', UNIT], // line 40
   ['app/tests/run-ownership.test.mjs', '22a08c59accc28d6', UNIT], // line 95
   ['app/tests/status-shots.mjs', '217727e1869ef9ec', GUARDED], // line 68
 ];
-const ALLOWED_COUNT = 38;
+const ALLOWED_COUNT = 41;
 const allowedKey = ({ name, hash }) => `${name}\n${hash}`;
 const allowed = new Map(ALLOWED.map(([name, hash, reason]) => [`${name}\n${hash}`, reason]));
 // Findings the allow list does not admit: unlisted lines, and every copy past the first of a listed line.
