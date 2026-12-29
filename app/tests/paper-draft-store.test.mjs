@@ -86,3 +86,17 @@ test('closed writer refuses retention while existing records remain readable', (
   assert.throws(() => f.drafts.retain(f.token, draft()), /earlier library generation/);
   assert.equal(f.restart().read(r.key).key, r.key);
 });
+test('words held behind a conflict box: one place on disk however often, and one retained draft in the next run', () => {
+  const { createUnsavedWords } = require('../main/paper-unsaved'), f = fixture(), at = { id: 'same-slug', paperOwner: owner };
+  // As main/main.js puts the two stores together, over the real files.
+  const app = run => { const drafts = f.restart(); const words = createUnsavedWords({ store: f.store, profileId: 'A', readDraft: key => drafts.read(key), retain: ({ id, paperOwner, draft }) => drafts.retain(drafts.open({ id, paperOwner }), draft) }); return { drafts, words: { ...words, hold: input => words.hold({ ...input, run }), find: input => words.find({ ...input, run }) } }; };
+  const first = app('one'), words = draft(), blocks = [{ id: 'one', type: 'paragraph', content: [] }];
+  for (let i = 0; i < 10; i++) first.words.hold({ ...at, draft: { ...words, inputVersion: i }, blocks, title: 'Trip' });
+  assert.deepEqual(first.words.find(at), []); assert.equal(first.drafts.list().length, 0);
+  const next = app('two'), [marker] = next.words.find(at);
+  assert.deepEqual([marker.blocks, marker.title], [blocks, 'Trip']);
+  assert.equal(next.drafts.read(marker.key).content.draft.inputVersion, 9);
+  assert.deepEqual([next.drafts.list().length, f.store.readJson('paper-held.json', null).tabs], [1, {}]);
+  next.words.hold({ ...at, draft: words, blocks }); next.words.letGo({ sessionId: words.sessionId });
+  assert.equal(app('three').drafts.list().length, 1);
+});

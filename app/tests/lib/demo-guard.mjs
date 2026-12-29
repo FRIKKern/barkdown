@@ -13,17 +13,27 @@ const DIRECT_CAPTURE = /(?:^|[/\\])(?:site-capture|site-social|app-icon|status-s
 const wait = { status: 75, message: 'WAIT: Mac mini only. Run under ~/fleet-ops/demo-route on an available, unlocked Mini with existing permissions. No fallback.' };
 const refused = { status: 1, message: 'REFUSED: Mac mini only. Never Air or Studio.' };
 
+// GitHub's own runner, not one of ours. The runner program itself sets these on every job, and a self-hosted
+// runner sets GITHUB_ACTIONS=true as well, so that one alone proves nothing: RUNNER_ENVIRONMENT tells the two
+// apart. A missing or unexpected value is a no.
+const RUNNER_OS = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' };
+export function isGitHubHosted(env = process.env, platform = process.platform) {
+  return env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted' &&
+    Object.hasOwn(RUNNER_OS, platform) && env.RUNNER_OS === RUNNER_OS[platform] && /^[1-9]\d*$/.test(env.GITHUB_RUN_ID ?? '');
+}
+
 // Dependencies are supplied only by offline tests. The actual launcher always uses the
 // account's home (not HOME), fixed lock and fleet verifier, even with a custom environment.
-export function demoDecision({ home = userInfo().homedir, platform = process.platform, lock = LOCK, verify = spawnSync } = {}) {
+export function demoDecision({ home = userInfo().homedir, platform = process.platform, lock = LOCK, verify = spawnSync, env = process.env } = {}) {
   let id;
   try {
     id = readFileSync(join(home, '.t3/userdata/environment-id'), 'ascii').trim();
   } catch (error) {
-    // Only an absent identity on a hosted test runner permits the ordinary marker
-    // check. A missing lock or failed verification on a known Mini must still wait.
-    if (error.code === 'ENOENT' && process.env.GITHUB_ACTIONS === 'true') {
-      return { status: 0, route: 'markers' };
+    // Only an absent identity on GitHub's own runner permits the ordinary marker check.
+    // Any other Actions runner is one of ours and refuses. A missing lock or failed
+    // verification on a known Mini must still wait.
+    if (error.code === 'ENOENT' && env.GITHUB_ACTIONS === 'true') {
+      return isGitHubHosted(env, platform) ? { status: 0, route: 'markers' } : refused;
     }
     return wait;
   }

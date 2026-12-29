@@ -8,8 +8,10 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { tempFolder } from './lib/temp-folder.mjs';
 const require = createRequire(import.meta.url);
-const { exportNote, exportTree, toMarkdown, toHtml, htmlDocument, pdfOptions, fileName } = require('../main/note-export');
+const { reduced, exportNote, exportTree, toMarkdown, toHtml, htmlDocument, pdfOptions, fileName } = require('../main/note-export');
 const { markdownToDoc } = require('../shared/markdown');
+const { planImport, readNote, noteBlocks } = require('../main/markdown-import');
+const { blocksToText } = require('../shared/portabledoc');
 
 const server = 'http://127.0.0.1:4540';
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
@@ -137,6 +139,34 @@ test('a note that opens on an h2 still exports its title as an H1 first; a leadi
   assert.ok(!htmlDocument({ title: 'Trip plan', blocks: h1 }).includes('<h1>Trip plan</h1>\n<h1>'));
 });
 
+// A leading H1 stands in for the title only when it is the title. A note titled "Q3 plan" that opened on
+// "# Overview" was written without its title, and Markdown import then named it "Overview" and dropped that heading.
+test('a leading H1 with other words keeps the title first, in Markdown and HTML', () => {
+  const blocks = [{ type: 'heading', level: 1, content: [t('Overview')] }, { type: 'paragraph', content: [t('Body')] }];
+  assert.equal(toMarkdown(blocks, { title: 'Q3 plan' }), '# Q3 plan\n\n# Overview\n\nBody\n');
+  assert.ok(htmlDocument({ title: 'Q3 plan', blocks }).includes('<article>\n<h1>Q3 plan</h1>\n<h1>Overview</h1>'));
+});
+
+test('the title block, or an H1 with the title\'s words in any case or spacing, still stands in for the title', () => {
+  const titled = [{ id: 'tpl-title', type: 'heading', level: 1, role: 'title', locked: true, text: 'Trip plan, final' }, { type: 'paragraph', content: [t('Body')] }];
+  assert.equal(toMarkdown(titled, { title: 'Trip plan' }), '# Trip plan, final\n\nBody\n');
+  assert.ok(!htmlDocument({ title: 'Trip plan', blocks: titled }).includes('<h1>Trip plan</h1>'));
+  const spaced = [{ type: 'heading', level: 1, content: [{ type: 'strong', children: [t(' trip ')] }, t('  PLAN ')] }];
+  assert.equal((toMarkdown(spaced, { title: 'Trip  plan ' }).match(/^# /gm) || []).length, 1);
+  assert.equal((htmlDocument({ title: 'Trip plan', blocks: spaced }).match(/<h1>/g) || []).length, 1);
+});
+
+test('an exported note opening on another H1 imports back with its title and that heading', () => {
+  const dir = scratch(), file = path.join(dir, 'Q3 plan.md');
+  const blocks = [{ type: 'heading', level: 1, content: [t('Overview')] }, { type: 'paragraph', content: [t('Body')] }];
+  fs.writeFileSync(file, toMarkdown(blocks, { title: 'Q3 plan' }));
+  const plan = planImport([file]), [note] = plan.notes;
+  const back = noteBlocks(readNote(note, plan), note, plan, { docId: () => 'doc' }).blocks;
+  assert.equal(back[0].role, 'title');
+  assert.equal(back[0].text, 'Q3 plan');
+  assert.deepEqual(back.slice(1).map(b => [b.type, b.level ?? null, blocksToText([b])]), [['heading', 1, 'Overview'], ['paragraph', null, 'Body']]);
+});
+
 test('a picture elsewhere is fetched without the token; unknown blocks keep their text; a note stored as HTML says so', async () => {
   const seen = [];
   await exportNote({ paper: { title: 'A', blocks: [{ type: 'image', src: 'https://cdn.example/a.png', alt: 'a' }] }, format: 'html', ...deps(scratch(), 'a.html', { fetch: async (url, o) => { seen.push(o?.headers?.authorization || null); return new Response(PNG); } }) });
@@ -159,6 +189,32 @@ test('Markdown links and pictures stay one link: no javascript: under CommonMark
   for (const url of [...urls(md), ...hrefs(md)]) assert.ok(!/^\s*javascript:/i.test(decodeURIComponent(url)) && !/^\s*javascript:/i.test(url), url + ' in\n' + md);
   assert.ok(urls(md).some(u => decodeURIComponent(u) === 'https://en.wikipedia.org/wiki/Mercury_(planet)'), md);
   assert.ok(hrefs(md).some(h => decodeURIComponent(h) === 'https://en.wikipedia.org/wiki/Mercury_(planet)'), JSON.stringify(hrefs(md)));
+});
+
+test('a numbered list exports from its own first number, in Markdown and HTML', () => {
+  const list = start => [{ type: 'list', ordered: true, ...(start === undefined ? {} : { start }), items: [[t('a')], [t('b')]] }];
+  for (const [start, numbers, html] of [[undefined, [1, 2], '<ol>'], [1, [1, 2], '<ol>'], [0, [0, 1], '<ol start="0">'], [5, [5, 6], '<ol start="5">'],
+    // Ten digits are no list marker, so the last possible number is repeated; Markdown counts on from the first.
+    [999_999_999, [999_999_999, 999_999_999], '<ol start="999999999">'],
+    // Not a number a list can start with.
+    [-1, [1, 2], '<ol>'], ['5', [1, 2], '<ol>']]) {
+    assert.equal(toMarkdown(list(start)), `${numbers[0]}. a\n${numbers[1]}. b\n`, String(start));
+    assert.ok(toHtml(list(start)).startsWith(html + '<li>a'), toHtml(list(start)));
+  }
+  const nested = [{ type: 'list', ordered: true, start: 9, items: [{ content: [t('a')], children: list(0) }, [t('b')]] }];
+  assert.equal(toMarkdown(nested), '9. a\n   0. a\n   1. b\n10. b\n');
+});
+
+test('a number too long for a Markdown list, such as an order number, is kept in the exported file', () => {
+  const order = { type: 'list', ordered: true, start: 2026000123, items: [[t('Delivered')], [t('Paid')]] };
+  assert.equal(toMarkdown([order]), '2026000123. Delivered\n\n2026000124. Paid\n');
+  assert.equal(toHtml([order]), '<ol start="2026000123"><li>Delivered</li><li>Paid</li></ol>');
+  // Under a bullet, and with a list of its own, each part keeps its place and its number.
+  assert.equal(toMarkdown([{ type: 'list', items: [{ content: [t('Orders')], children: [order] }, [t('Notes')]] }]),
+    '- Orders\n\n  2026000123. Delivered\n\n  2026000124. Paid\n- Notes\n');
+  assert.equal(toMarkdown([{ ...order, items: [{ content: [t('Delivered')], children: [{ type: 'list', items: [[t('Tent')]] }] }] }]), '2026000123. Delivered\n\n- Tent\n');
+  // Read back it is text, and exporting that text again changes nothing.
+  assert.equal(toMarkdown([{ type: 'paragraph', content: [t('2026000123. Delivered')] }]), '2026000123. Delivered\n');
 });
 
 test('a heading with a line break exports as one Markdown heading line', () => {
@@ -239,4 +295,101 @@ test('a page with two sub-pages exports Parent.md and Parent/Child.md with a rel
 test('a heading that ends in " #" keeps its "#" when read back as Markdown', () => {
   const md = toMarkdown([{ type: 'heading', level: 2, text: 'Ranked #' }]);
   assert.ok(md.includes('## Ranked \\#'), md);
+});
+
+// Blocks Markdown and HTML have no form for. Every word is written, and what became plain text is counted.
+const p = value => ({ type: 'paragraph', content: [t(value)] });
+const WHOLE = {
+  expandable: [{ type: 'expandable', summary: 'Summary', blocks: [p('Folded')] }, ['**Summary**\n\nFolded']],
+  columns: [{ type: 'columns', columns: [[p('Left')], { blocks: [p('Right')] }] }, ['Left\n\nRight']],
+  section: [{ type: 'section', title: 'Part', blocks: [p('Inside')] }, ['**Part**\n\nInside']],
+  steps: [{ type: 'steps', steps: [{ title: 'Pack', blocks: [p('The tent')] }, { title: 'Go' }] }, ['1. **Pack**\n\n   The tent\n2. **Go**']],
+  tabs: [{ type: 'tabs', tabs: [{ label: 'Mac', blocks: [p('brew')] }, { label: 'Linux', blocks: [p('curl')] }] }, ['**Mac**\n\nbrew\n\n**Linux**\n\ncurl']],
+  figure: [{ type: 'figure', caption: 'The caption', child: p('Child') }, ['Child\n\n*The caption*']],
+  image: [{ type: 'image', src: 'https://example.org/x.png', alt: 'a', caption: 'Below it' }, ['![a](https://example.org/x.png)\n\n*Below it*']],
+  callout: [{ type: 'callout', title: 'Remember', content: [t('Seen')], slots: { body: [p('Under'), { type: 'list', items: [[t('One')]] }] } }, ['> **Remember**\n> Seen\n>\n> Under\n>\n> - One']],
+  note: [{ type: 'note', label: 'Note', lead: 'Lead', text: 'Row' }, ['> **Note — Lead**\n> Row']],
+  list: [{ type: 'list', items: [{ content: [t('Outer')], children: [p('Under it')] }, [t('Next')]] }, ['- Outer\n\n  Under it\n- Next']],
+  quote: [{ type: 'blockquote', content: [t('Words')], attribution: 'Kari' }, ['> Words\n>\n> — Kari']],
+  equation: [{ type: 'equation', tex: 'E=mc^2' }, ['```math\nE=mc^2\n```']],
+  diagram: [{ type: 'diagram', source: 'graph TD; A-->B', caption: 'Flow' }, ['```mermaid\ngraph TD; A-->B\n```\n\n*Flow*']],
+  video: [{ type: 'video', src: '/media/files/film.mp4' }, ['[Video](http://127.0.0.1:4540/media/files/film.mp4)']],
+  action: [{ type: 'action', href: 'https://example.com/buy', label: 'Press' }, ['[Press](https://example.com/buy)']],
+  card: [{ type: 'card', slots: { title: [{ type: 'heading', level: 3, text: 'Card' }], body: [p('Card words')] } }, ['### Card\n\nCard words']],
+  cards: [{ type: 'cards', items: [{ title: 'One', text: 'first' }] }, ['- **One** — first']],
+  footnote: [{ type: 'footnote', notes: [{ id: '1', text: 'The note' }] }, ['1. The note']],
+  table: [{ type: 'table', columns: [{ key: 'day', label: 'Day' }], rows: [{ day: 'Monday' }] }, ['| Day |\n| --- |\n| Monday |']],
+  inline: [{ type: 'paragraph', content: [t('So '), { type: 'math', tex: 'a+b', children: [] }, t(' and '), { type: 'chip', text: 'Draft', note: 'May' }] }, ['So a+b and Draft — May']],
+};
+for (const [name, [block, [want]]] of Object.entries(WHOLE)) test('export writes every word of a block of another kind: ' + name, async () => {
+  let copied, printed;
+  const dir = scratch(), paper = { title: 'T', blocks: [p('Before'), block, p('After')] };
+  const report = await exportNote({ paper, format: 'copy', ...deps(dir, 'x', { writeClipboard: text => { copied = text; } }) });
+  assert.equal(copied, `# T\n\nBefore\n\n${want}\n\nAfter\n`);
+  assert.deepEqual(report.reduced, []);
+  // The same words are in the HTML file and in the PDF.
+  const html = await exportNote({ paper, format: 'html', ...deps(dir, 'x.html') });
+  await exportNote({ paper, format: 'pdf', ...deps(dir, 'x.pdf', { printPdf: async page => { printed = page; return Buffer.from('%PDF'); } }) });
+  const plain = page => page.replace(/^[\s\S]*<article>/, '').replace(/<[^>]*>/g, ' ').replace(/&gt;/g, '>');
+  const words = blocks => [...JSON.stringify(blocks).matchAll(/"(?:value|title|text|caption|summary|label|lead|tex|source|attribution|day)":"([^"]+)"/g)].map(m => m[1]);
+  for (const page of [fs.readFileSync(html.filePath, 'utf8'), printed]) for (const word of words(paper.blocks)) assert.ok(plain(page).includes(word), word + ' in ' + plain(page));
+});
+
+test('a block with no rule becomes its words, or its name, and the report counts it', async () => {
+  let copied;
+  const blocks = [{ type: 'stat', value: '71', unit: 'huts', label: 'Open' }, { type: 'columns', columns: [[{ type: 'stat', value: 2, label: 'Shut' }], [{ type: 'status-legend' }]] },
+    { type: 'list', items: [{ content: [t('x')], children: [{ type: 'localizedText', value: { nb: 'Hytte', en: 'Hut' } }] }] }];
+  const result = await exportNote({ paper: { title: 'T', blocks }, format: 'copy', ...deps(scratch(), 'x', { writeClipboard: text => { copied = text; } }) });
+  for (const word of ['71 huts Open', '2 Shut', '*[status-legend]*', 'Hytte Hut']) assert.ok(copied.includes(word), word + ' in\n' + copied);
+  assert.deepEqual(result.reduced, [{ type: 'stat', count: 2 }, { type: 'status-legend', count: 1 }, { type: 'localizedText', count: 1 }]);
+  globalThis.window ??= {};
+  const { exportReport } = await import('../renderer/src/note-export-menu.js');
+  assert.equal(exportReport(result), 'Copied as Markdown · 4 blocks became plain text: 2 stat, 1 status-legend, 1 localizedText');
+  assert.equal(exportReport({ filePath: '/a/T.md', format: 'markdown', reduced: [{ type: 'sheet', count: 1 }] }), 'Exported to T.md · 1 block became plain text: 1 sheet');
+  assert.equal(exportReport({ copied: true, reduced: [] }), 'Copied as Markdown');
+});
+
+test('pictures inside columns, cards and list items are exported with the note', async () => {
+  const picture = name => ({ type: 'image', src: `${server}/media/files/${name}.png`, alt: name });
+  const blocks = [{ type: 'columns', columns: [[picture('a')], []] }, { type: 'card', slots: { media: [{ src: picture('b').src, alt: 'b' }] } }, { type: 'list', items: [{ content: [t('x')], children: [picture('c')] }] }];
+  const dir = scratch(), result = await exportNote({ paper: { title: 'T', blocks }, format: 'markdown', ...deps(dir, 'T.md') });
+  assert.deepEqual([result.images, result.missing], [3, 0]);
+  const md = fs.readFileSync(result.filePath, 'utf8');
+  for (const [i, name] of ['a', 'b', 'c'].entries()) assert.ok(md.includes(`![${name}](T_files/image-${i + 1}.png)`), md);
+});
+
+test('an unsafe address in a button or video is written as text, never as a link', () => {
+  const blocks = [{ type: 'action', href: 'javascript:alert(1)', label: 'Press' }, { type: 'video', src: 'javascript:alert(2)' }];
+  assert.ok(!toMarkdown(blocks).includes(']('), toMarkdown(blocks));
+  assert.ok(!toHtml(blocks).includes('href'), toHtml(blocks));
+});
+
+// The words of a block may stand in more than one field; Barkpark's reader looks in all of them.
+const ELSEWHERE = {
+  'a link to a note, by its own words': [{ type: 'paragraph', content: [{ type: 'wikilink', target: 'Budget', docId: 'x', children: [t('the numbers')] }] }, 'the numbers'],
+  'a link to a note, by its alias': [{ type: 'paragraph', content: [{ type: 'wikilink', target: 'Budget', alias: 'numbers', children: [t('old')] }] }, 'numbers'],
+  'code in a line, in children': [{ type: 'paragraph', content: [{ type: 'code', children: [t('ls')] }] }, '`ls`'],
+  'code in text': [{ type: 'code', lang: 'sh', text: 'ls' }, '```sh\nls\n```'], 'code in content': [{ type: 'code', content: [t('ls')] }, '```\nls\n```'],
+  'two codes in one block': [{ type: 'code', value: 'new()', code: 'old()' }, '```\nnew()\n```\n\n```\nold()\n```'], 'two codes in one tab': [{ type: 'code-tabs', tabs: [{ label: 'Mac', value: 'new()', code: 'old()' }] }, '**Mac**\n\n```\nnew()\n```\n\n```\nold()\n```'],
+  'code as a list of text': [{ type: 'code', value: [t('l'), t('s')] }, '```\nls\n```'], 'code beside an empty value': [{ type: 'code', value: '', code: 'ls' }, '```\nls\n```'],
+  'a number as a list item': [{ type: 'list', items: [47, 'x'] }, '- 47\n- x'], 'text beside empty content': [{ type: 'paragraph', content: [], text: 'Words' }, 'Words'],
+  'a column that is one block': [{ type: 'columns', columns: [p('L'), { title: 'R', content: [t('r')] }] }, 'L\n\n**R**\n\nr'],
+  'a header of marked text': [{ type: 'table', columns: [{ key: 'd', label: [t('Day')] }], rows: [{ d: 'Mon' }] }, '| Day |\n| --- |\n| Mon |'],
+};
+for (const [name, [block, want]] of Object.entries(ELSEWHERE)) test('export writes ' + name, () => {
+  assert.equal(toMarkdown([block]), want + '\n');
+  const html = toHtml([block]).replace(/<[^>]*>/g, ' ');
+  for (const word of want.match(/[A-Za-z0-9]+/g).filter(word => word !== 'sh')) assert.ok(html.includes(word), word + ' in ' + html);
+  assert.deepEqual(reduced([block]), []);
+});
+test('what a file lacks is counted by where it stands, and an ordinary note counts nothing', async () => {
+  for (const [block, type] of [[{ type: 'paragraph', content: [t('Price '), { type: 'valueref', target: 'product', field: 'price' }] }, 'valueref'], [{ type: 'paragraph', content: [t('See '), { type: 'image', src: 'https://e.org/a.png', alt: 'map' }] }, 'image'],
+    [{ type: 'paragraph', content: [{ type: 'link', href: 'files/a.pdf', children: [t('a')] }] }, 'link'], [{ type: 'paragraph', content: [{ type: 'text', value: 'a', marks: [{ type: 'link', attrs: { href: 'https://e.org' } }] }] }, 'link'],
+    [{ type: 'table', caption: 'x', head: ['x'], rows: [['y']] }, 'table'], [{ type: 'recipe', title: 'Soup', command: 'Boil', blocks: [p('x')] }, 'recipe'], [{ type: 'list', items: [{ content: [t('a')], blocks: [p('under')] }] }, 'paragraph']])
+    assert.deepEqual(reduced([p('x'), block]), [{ type, count: 1, missing: true }], JSON.stringify(block));
+  assert.deepEqual(reduced([{ id: 'tpl-title', type: 'heading', level: 1, role: 'title', locked: true, text: 'T' }, { type: 'heading', level: 2, content: [t('a'), { type: 'em', children: [t('b')] }], text: 'ab' },
+    { type: 'list', task: true, items: [{ content: [t('x')], checked: true }] }, { type: 'image', src: '/a.png', alt: 'a', width: 40 }, { type: 'table', columns: ['d'], rows: [{ id: 1, d: 0 }] },
+    { type: 'paragraph', content: [{ type: 'valueref', target: 'p', field: 'q', fallback: '12' }, { type: 'link', href: 'https://e.org', children: [t('l')] }, { type: 'tag', name: 'n' }] }]), []);
+  const { exportReport } = await import('../renderer/src/note-export-menu.js');
+  assert.equal(exportReport({ copied: true, reduced: [{ type: 'stat', count: 2 }, { type: 'valueref', count: 1, missing: true }] }), 'Copied as Markdown · 2 blocks became plain text: 2 stat · 1 part could not be written in full: 1 valueref');
 });

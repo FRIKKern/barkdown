@@ -106,8 +106,9 @@ export async function readMentionedNotes(refs) {
     try {
       if (ref.source === 'barkpark') {
         const paper = await api.barkpark.get(ref.id, undefined, ref.paperOwner || null);
-        if (typeof paper?.markdown !== 'string') return { ...ref, missing: true };
-        return { ...ref, title: paper.title || ref.title, text: paper.markdown };
+        const text = paper?.markdown ?? paper?.readingMarkdown;
+        if (typeof text !== 'string') return { ...ref, missing: true };
+        return { ...ref, title: paper.title || ref.title, text };
       }
       const doc = await api.docs.get(ref.id);
       if (!doc) return { ...ref, missing: true };

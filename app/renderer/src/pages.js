@@ -4,6 +4,7 @@
 import { el, esc, iconHtml, toast } from './ui.js';
 import { state, save } from './state.js';
 import { bindPageMoves } from './page-move.js';
+import { reducedReport } from './note-export-menu.js';
 import { toggleMenu, hideMenus, menuOpen, moveMenuAnchor } from './menus.js';
 
 export function ensurePages() {
@@ -249,7 +250,7 @@ function treeExportReport(result) {
   if (result.images) text += ` · ${plural(result.images, 'picture')}`;
   if (result.missing) text += ` · ${plural(result.missing, 'picture')} could not be fetched and stay links`;
   if (result.skipped?.length) text += ` · skipped ${result.skipped.join(', ')}`;
-  return text;
+  return text + reducedReport(result.reduced);
 }
 
 // Where keyboard focus sits in the Pages content, by what it means rather than by node, so a rebuild can put it

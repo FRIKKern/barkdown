@@ -5,7 +5,29 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { docToHtml } = require('../shared/doc-html');
-const { markdownToDoc } = require('../shared/markdown');
+const { markdownToDoc, docToMarkdown } = require('../shared/markdown');
+
+test('structured headings display and export at the nearest level without rewriting the source', () => {
+  const { pmDocToBlocks, blocksToMarkdown, htmlToBlocks } = require('../shared/portabledoc');
+  const { toMarkdown, toHtml } = require('../main/note-export');
+  const levels = [-1, 0, 4, 5, 6, 7];
+  const doc = { type: 'doc', content: levels.map(level => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text: 'x' }] })) };
+  const blocks = levels.map(level => ({ type: 'heading', level, text: 'x' }));
+  const expected = [1, 1, 4, 5, 6, 6];
+  const md = expected.map(level => '#'.repeat(level) + ' x').join('\n\n');
+  const html = expected.map(level => `<h${level}>x</h${level}>`);
+  assert.deepEqual(pmDocToBlocks(doc).map(b => b.level), expected);
+  assert.deepEqual(htmlToBlocks(html.join('')).map(b => b.level), expected);
+  assert.equal(blocksToMarkdown(blocks), md);
+  assert.equal(docToMarkdown(doc), md + '\n');
+  assert.equal(toMarkdown(blocks), md + '\n');
+  assert.equal(docToHtml(doc), html.join(''));
+  assert.equal(toHtml(blocks), html.join('\n'));
+  assert.deepEqual(doc.content.map(n => n.attrs.level), levels);
+  assert.deepEqual(blocks.map(b => b.level), levels);
+  assert.equal(docToHtml(markdownToDoc('####### x')), '<p>####### x</p>', 'seven hashes are ordinary Markdown text');
+});
+
 test('a Markdown document renders every block type in the expected markup', () => {
   const doc = markdownToDoc(['# Title', '', 'Some **bold**, *italic*, `code`, ~~gone~~ and a [link](https://example.com/a).', '', '- one', '- two', '', '1. first', '2. second', '', '- [ ] open', '- [x] done', '', '> quoted', '', '```js', 'const x = 1;', '```', '', '| a | b |', '| --- | --- |', '| 1 | 2 |', '', '---'].join('\n'));
   doc.content.push({ type: 'image', attrs: { src: 'https://example.com/p.png', alt: 'alt text' } });

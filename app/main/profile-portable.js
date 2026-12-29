@@ -20,6 +20,7 @@ const folderName = (name, at) => `Barkdown export - ${String(name).replace(/[^\p
 function createProfilePortable({ registry, preparation, runtimePool, sourceFor, upstreamRef, precedes = () => false, chooseFolder, trash = async () => false, progress = () => {}, now = () => new Date().toISOString(), log = () => {}, admission = createUpstreamAdmission(), exportOptions = {} }) {
   if (typeof sourceFor !== 'function' || typeof upstreamRef !== 'function' || typeof chooseFolder !== 'function') throw new TypeError('Source, upstream version and folder picker are required');
   const pending = new Map(), exporting = new Set(), importing = new Set();
+  let imports = 0;
   const step = (action, profileId) => (phase, detail) => { log(`[${action}] ${phase}`); progress({ action, profileId, phase }); };
   const bound = profileId => createStore(registry.storeFor(profileId).storeDir, { create: false });
   const source = profileId => { const value = sourceFor(profileId); if (!value) fail('portable_runtime', 'Enable the local Barkpark runtime for this profile first'); return value; };
@@ -138,7 +139,8 @@ function createProfilePortable({ registry, preparation, runtimePool, sourceFor, 
     log(`[import] interrupted import discarded: ${profileId} folder ${moved}`);
     return { profileId, name: found.name, folder: moved, exportDir: found.exportDir };
   }
-  async function runImport(profileId, folder) {
+  async function runImport(...args) { imports++; try { return await importRun(...args); } finally { imports--; } }
+  async function importRun(profileId, folder) {
     const from = source(profileId), known = new Set(registry.load().profiles.map(p => p.id));
     // The profile being made is not selectable, and not listed as interrupted, while this runs.
     const made = (phase, detail) => { if (detail?.profileId && !known.has(detail.profileId)) importing.add(detail.profileId); step('import', profileId)(phase, detail); };
@@ -174,6 +176,6 @@ function createProfilePortable({ registry, preparation, runtimePool, sourceFor, 
     await discardImport(interruptedId);
     return runImport(profileId, found.exportDir);
   }
-  return Object.freeze({ chooseExport, exportTo, exportChosen, importChosen, importFrom, outcome, discardExport, interruptedImports, isIncomplete, discardImport, importAgain });
+  return Object.freeze({ busy: () => imports > 0 || exporting.size > 0, chooseExport, exportTo, exportChosen, importChosen, importFrom, outcome, discardExport, interruptedImports, isIncomplete, discardImport, importAgain });
 }
 module.exports = { createProfilePortable };

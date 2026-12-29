@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-22T21-48-18-363Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-22T21-48-18-363Z/comparison.json",
+  "manifestHash": "6d4ede60e8068e890b4efc20d9e8d5499631ced31603fd229aa939913a77200a",
+  "reportHash": "66b6a7a4896b4ee06ec9f12c4bce3f9469c38f510f1bbd52be74e2fb44df1a68",
+  "reviewer": "O3 builder for Barkdown (agent)",
+  "note": "Looked at all 47 captures from run 51178121423 at be685073. 43 match the approved baseline exactly. The other four differ only in a chat's age in the sidebar, which now reads just now instead of 1 min ago. The changed sync line in Settings is not shown in these captures; its unit tests cover it. Known and accepted from before: the No assistant is set up yet notice overlaps the lower edge of Save in Settings.",
+  "reviewedAt": "2026-12-22T22:05:52.906Z"
+}

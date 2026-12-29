@@ -20,7 +20,7 @@ function fixture(floors = {}) {
 function run({ summary = '11/11 green', exit = 0, report, mocked, row = 'tables', raw, hang, floors } = {}) {
   const root = fixture(floors);
   const body = report ?? (summary === null ? {} : { summary });
-  fs.writeFileSync(path.join(root, 'tests', row === 'paper' ? 'paper.live.mjs' : row === 'opaque' ? 'editor-opaque.live.mjs' : row === 'gaps' ? 'editor-gaps.live.mjs' : 'editor-tables.live.mjs'), `console.log(${JSON.stringify(raw ?? JSON.stringify(body, null, 1))}); process.exitCode=${exit};${hang ? 'setInterval(()=>{},1e3);' : ''}`);
+  fs.writeFileSync(path.join(root, 'tests', row === 'paper' ? 'paper.live.mjs' : row === 'opaque' ? 'editor-opaque.live.mjs' : row === 'gaps' ? 'editor-gaps.live.mjs' : 'editor-tables.live.mjs'), `console.log(${JSON.stringify(raw ?? JSON.stringify(body, null, 1))}); process.exitCode=${exit};${hang ? 'setInterval(()=>{},1e3);' : ''}${hang === 'ignores SIGTERM' ? "process.on('SIGTERM',()=>{});" : ''}`);
   const args = [];
   if (mocked) {
     // Exercise actual runner with a platform-independent signal/spawn-result boundary.
@@ -42,6 +42,7 @@ const cases = [
   ['signal overrides even zero status', { mocked: { status: 0, signal: 'SIGTERM' } }, false],
   ['timeout reported', { mocked: { status: null, signal: 'SIGTERM', error: { message: 'spawnSync ETIMEDOUT', code: 'ETIMEDOUT' } } }, false],
   ['hung row cut off', { hang: true }, false],
+  ['hung row that ignores SIGTERM cut off', { hang: 'ignores SIGTERM' }, false],
   ['spawn error', { mocked: { status: null, error: { message: 'spawn failed', code: 'ENOENT' } } }, false],
   ['partial', { summary: '1/2 green' }, false],
   ['missing', { summary: null }, false],

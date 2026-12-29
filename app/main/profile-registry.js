@@ -318,7 +318,7 @@ function createProfileRegistry(directory, { checkpoint = () => {} } = {}) {
       return { source: j.source, backupDir: at(`adoption-backups/${j.backupId}`), retainedProfileDir: at(`profiles/${j.profileId}`) };
     });
   }
-  return Object.freeze({ load, createProfile, removeProfile, selectProfile, storeFor, adoptLegacy, rollbackAdoption, recoverPrevious });
+  return Object.freeze({ root, load, createProfile, removeProfile, selectProfile, storeFor, adoptLegacy, rollbackAdoption, recoverPrevious });
 }
 
 module.exports = { createProfileRegistry, validateProfileId, validateRegistry };

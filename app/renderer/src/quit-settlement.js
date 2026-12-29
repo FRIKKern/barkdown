@@ -1,6 +1,6 @@
 // Hold the entire window until main either closes it or releases this request.
 // One early-finishing note must not become editable while another is settling.
-export function installQuitSettlement({ api, root, state, controllers, savePositions, save }) {
+export function installQuitSettlement({ api, root, state, controllers, savePositions, save, unsavedFiles = async () => null }) {
   const surface = root.ownerDocument?.body || root;
   const composing = new Set();
   surface.addEventListener?.('compositionstart', event => composing.add(event.target), true);
@@ -15,7 +15,7 @@ export function installQuitSettlement({ api, root, state, controllers, savePosit
     surface.inert = request.priorSurfaceInert;
   }
   api.app.onSettleRelease?.(release);
-  api.app.onSettle?.(async id => {
+  api.app.onSettle?.(async (id, choice) => {
     if (active) return;
     const request = { id, priorInert: root.inert, priorSurfaceInert: surface.inert, unlock: [] };
     const owner = [state.profileId, state.generation];
@@ -25,7 +25,7 @@ export function installQuitSettlement({ api, root, state, controllers, savePosit
     // than refusing the quit. A note that goes away, or a set that is still changing after three rounds,
     // still refuses.
     const settled = new Map();
-    let results;
+    let results, files = null;
     try {
       if (!state.loaded) throw new Error('The workspace is still loading. Keep it open.');
       if (composing.size) throw new Error('Finish composing text before quitting.');
@@ -52,6 +52,10 @@ export function installQuitSettlement({ api, root, state, controllers, savePosit
         if (active !== request) return;
         if (![...controllers.values()].some(controller => !settled.has(controller))) break;
       }
+      // The window is held, so nothing is typed into a file after this.
+      files = await unsavedFiles(choice || {});
+      if (active !== request) return;
+      if (files) throw new Error(files.error || 'Some project files are not saved.');
       if (composing.size || !workspace.assertCurrent()) throw new Error('The workspace changed after its quit copy was checked. Keep it open.');
       const open = [...controllers.values()];
       if (owner[0] !== state.profileId || owner[1] !== state.generation || open.length !== settled.size ||
@@ -60,7 +64,7 @@ export function installQuitSettlement({ api, root, state, controllers, savePosit
       for (const result of results) if (result && (result.saved || result.kept) && !result.assertCurrent?.())
         throw new Error('A note changed after its quit copy was checked. Keep the window open.');
       results = results.filter(Boolean).map(({ saved, kept, error }) => ({ saved, kept, ...(error ? { error } : {}) }));
-    } catch (error) { results = [{ saved: false, kept: false, error: error.message || String(error) }]; }
+    } catch (error) { results = [{ saved: false, kept: false, error: error.message || String(error), ...(files ? { files: files.files } : {}) }]; }
     if (active !== request) return;
     try { await api.app.settled(id, results); }
     catch { release(id); }

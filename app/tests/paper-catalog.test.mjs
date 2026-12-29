@@ -26,7 +26,7 @@ test('CLI preserves search arguments and pipes only explicit bodies; Paper renam
       child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
       child.stdout.setEncoding = child.stderr.setEncoding = () => {};
       child.stdin = new EventEmitter(); child.stdin.end = value => { call.input = value; }; child.kill = () => {};
-      queueMicrotask(() => { child.stdout.emit('data', args.includes('patch') ? JSON.stringify({ rev: 4, bpmlView: 'a'.repeat(64) }) : '{}'); child.emit('close', 0); });
+      queueMicrotask(() => { child.stdout.emit('data', args.includes('patch') ? JSON.stringify({ rev: 4, op_count: 1, bpmlView: 'a'.repeat(64) }) : '{}'); child.emit('close', 0); });
       return child;
     } } : localRequire(name),
   });

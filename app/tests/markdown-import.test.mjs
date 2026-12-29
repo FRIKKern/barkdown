@@ -12,6 +12,7 @@ const { importOne, readJournal, writeJournal, assignRequests } = require('../mai
 const { createStore } = require('../main/store.js');
 const { toMarkdown } = require('../main/note-export.js');
 const { markdownToDoc } = require('../shared/markdown.js');
+const { blocksToText } = require('../shared/portabledoc.js');
 
 for (const markdown of ['-   \n  x\n', '- \n  x\n']) {
   test(`a list item keeps its first indented text in ${JSON.stringify(markdown)}`, () => {
@@ -514,6 +515,52 @@ test('a wiki link to a front matter alias points at the aliased note; a title eq
   assert.ok(!json.includes('[['), 'no link stays plain text: ' + json);
 });
 
+test('a Markdown file keeps all six heading levels under its locked title, including marked headings', () => {
+  const root = tempFolder('bd-md-headings-');
+  const source = '# Title\n\n# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### **Five**\n\n###### Six\n';
+  fs.writeFileSync(path.join(root, 'a.md'), source);
+  const plan = planImport([root]), note = plan.notes.find(n => n.kind === 'file');
+  const { blocks } = noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title });
+  assert.equal(blocks[0].locked, true);
+  assert.deepEqual(blocks.map(b => b.level), [1, 1, 2, 3, 4, 5, 6]);
+  assert.equal(toMarkdown(blocks), source);
+});
+
+test('a Markdown file keeps the first number of each numbered list, zero included, and exports it again', () => {
+  const root = tempFolder('bd-md-numbers-');
+  const source = '# Title\n\n5. Five\n6. Six\n\nThen\n\n0. Zero\n1. One\n\nThen\n\n1. First\n2. Second\n\nThen\n\n999999999. Last\n';
+  fs.writeFileSync(path.join(root, 'a.md'), source);
+  const plan = planImport([root]), note = plan.notes.find(n => n.kind === 'file');
+  const { blocks } = noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title });
+  assert.deepEqual(blocks.filter(b => b.type === 'list').map(b => b.start), [5, 0, undefined, 999999999]);
+  assert.equal(toMarkdown(blocks), source);
+});
+
+for (const [name, list, blocks] of [
+  ['a checkbox under a checkbox', '- [ ] A\n  - [x] B\n    - [ ] C\n- [x] D',
+    ['task', [false, 'A', ['task', [true, 'B', ['task', [false, 'C']]]]], [true, 'D']]],
+  ['checkboxes under a bullet', '- A\n  - [ ] B\n  - [x] C\n- D', ['bullet', [null, 'A', ['task', [false, 'B'], [true, 'C']]], [null, 'D']]],
+  ['a checkbox under a number', '3. A\n   - [x] B\n4. C', ['ordered', [null, 'A', ['task', [true, 'B']]], [null, 'C']]],
+  ['a bullet and a number under a checkbox', '- [x] A\n  - B\n  1. C', ['task', [true, 'A', ['bullet', [null, 'B']], ['ordered', [null, 'C']]]]],
+]) test('a Markdown file keeps ' + name + ' and exports it again', () => {
+  const root = tempFolder('bd-md-nested-tasks-'), source = '# Title\n\n' + list + '\n';
+  fs.writeFileSync(path.join(root, 'a.md'), source);
+  const plan = planImport([root]), note = plan.notes.find(n => n.kind === 'file');
+  const imported = noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title }).blocks;
+  // [kind, ...items], an item as [checked or null, words, ...its lists].
+  const words = item => (Array.isArray(item) ? item : item.content).map(part => part.value).join('');
+  const shape = block => [block.task ? 'task' : block.ordered ? 'ordered' : 'bullet',
+    ...block.items.map(item => [item.checked ?? null, words(item), ...(item.children || []).map(shape)])];
+  assert.deepEqual(imported.slice(1).map(shape), [blocks]);
+  assert.equal(toMarkdown(imported), source);
+});
+
+test('a checkbox beside a plain item keeps its box, and a wrapped line stays with its checkbox', () => {
+  const items = markdownToDoc('- a\n- [x] b\n  more\n- [ ] c').content;
+  assert.deepEqual(items.map(list => [list.type, list.content.map(item => [item.attrs?.checked ?? null, item.content[0].content.map(n => n.text).join('')])]),
+    [['bulletList', [[null, 'a']]], ['taskList', [[true, 'b more'], [false, 'c']]]]);
+});
+
 test('a heading indented by up to three spaces is the note title', () => {
   const { title, body } = titleAndBody('  # Plan\n\ntext', 'x.md');
   assert.equal(title, 'Plan');
@@ -561,4 +608,131 @@ test('an Obsidian [!warning] callout imports as a callout with its title and bod
   assert.equal(body[5].type, 'code');
   assert.ok(JSON.stringify(body[5]).includes('> [!note] Code'), 'a callout written in code stays code');
   assert.equal(body.length, 6);
+});
+
+// Only a leading H1 is the note title. One further down is body content: it stays where it is and
+// the title falls back to the file name.
+test('a leading H1 is the title, after any blank lines, and leaves the body', () => {
+  for (const [text, body] of [['# Plan\n\ntext', 'text'], ['\n\n\n# Plan\n\ntext\n', 'text\n'], ['   # Plan #\ntext', 'text'],
+    ['---\ntags: [a]\n---\n\n# Plan\n\ntext', 'text']]) {
+    assert.deepEqual(titleAndBody(text, 'file.md'), { title: 'Plan', aliases: [], body }, JSON.stringify(text));
+  }
+});
+
+test('an H1 after a paragraph stays in the body and the file name is the title', () => {
+  for (const text of ['Intro paragraph.\n\n# Section\n\nMore text.', '\n\nIntro\n# Section', '- item\n\n# Section\n',
+    '## Sub\n\n# Section\n\ntext', '> quote\n\n# Section']) {
+    assert.deepEqual(titleAndBody(text, 'Meeting notes.md'), { title: 'Meeting notes', aliases: [], body: text.replace(/^\n+/, '') }, JSON.stringify(text));
+  }
+  assert.equal(titleAndBody('Intro\n\n# Section', '').title, 'Untitled', 'no file name falls back to Untitled');
+});
+
+test('an H1 after a code block stays in the body', () => {
+  for (const text of ['```\nx\n```\n\n# Section', '    code\n\n# Section']) {
+    assert.deepEqual(titleAndBody(text, 'a.md'), { title: 'a', aliases: [], body: text }, JSON.stringify(text));
+  }
+  const fenced = '```\n# not a title\n```\n\n# Section';
+  assert.deepEqual(titleAndBody(fenced, 'a.md'), { title: 'a', aliases: [], body: fenced }, 'an H1 inside a fence is code');
+});
+
+test('a mid-note H1 after front matter stays in the body, even with the title text', () => {
+  const plain = '---\ntags: [a]\n---\nIntro\n\n# Section';
+  assert.deepEqual(titleAndBody(plain, 'a.md'), { title: 'a', aliases: [], body: 'Intro\n\n# Section' });
+  const titled = '---\ntitle: Section\n---\nIntro\n\n# Section';
+  assert.deepEqual(titleAndBody(titled, 'a.md'), { title: 'Section', aliases: [], body: 'Intro\n\n# Section' }, 'only a leading duplicate is dropped');
+  assert.deepEqual(titleAndBody('---\ntitle: Plan\n---\n\n# plan\n\ntext', 'a.md'), { title: 'Plan', aliases: [], body: 'text' }, 'a leading duplicate still goes');
+  assert.deepEqual(titleAndBody('---\ntitle: Plan\n---\n# Other\n\ntext', 'a.md'), { title: 'Plan', aliases: [], body: '# Other\n\ntext' }, 'a leading H1 unlike the title stays');
+});
+
+test('an empty front matter block (--- then ---, as Jekyll and Obsidian write it) is metadata, not two dividers', () => {
+  for (const eol of ['\n', '\r\n']) {
+    const text = ['---', '---', '# Real title', '', 'Body text', ''].join(eol);
+    assert.deepEqual(titleAndBody(text, 'a.md'), { title: 'Real title', aliases: [], body: 'Body text\n' }, JSON.stringify(text));
+  }
+  assert.deepEqual(titleAndBody('---\n...\nBody', 'a.md'), { title: 'a', aliases: [], body: 'Body' }, 'YAML\'s ... closes it too');
+  assert.deepEqual(titleAndBody('---\n---', 'a.md'), { title: 'a', aliases: [], body: '' }, 'a file that is only the block');
+  const later = '---\n---\n# Plan\n\nIntro\n\n---\n\nMore';
+  assert.deepEqual(titleAndBody(later, 'a.md'), { title: 'Plan', aliases: [], body: 'Intro\n\n---\n\nMore' }, 'a divider further down stays in the body');
+  const root = tempFolder('bd-md-empty-front-');
+  fs.writeFileSync(path.join(root, 'post.md'), '---\n---\n# Launch notes\n\nShipped.\n');
+  const plan = planImport([root], { fileBytes: 4096, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 });
+  const note = plan.notes.find(n => n.kind === 'file');
+  assert.equal(note.title, 'Launch notes');
+  const blocks = noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title }).blocks;
+  assert.deepEqual(blocks.slice(1).map(b => b.type), ['paragraph'], JSON.stringify(blocks));
+});
+
+test('an imported note keeps its mid-note H1 as a heading block', () => {
+  const root = tempFolder('bd-md-mid-h1-');
+  fs.writeFileSync(path.join(root, 'Notes.md'), 'Intro paragraph.\n\n# Section\n\nMore text.\n');
+  fs.writeFileSync(path.join(root, 'Lead.md'), '\n# Lead title\n\nBody.\n');
+  const plan = planImport([root], { fileBytes: 4096, imageBytes: 1e6, notes: 100, entries: 1000, depth: 8 });
+  assert.deepEqual(plan.notes.filter(n => n.kind === 'file').map(n => n.title).sort(), ['Lead title', 'Notes']);
+  const note = plan.notes.find(n => n.title === 'Notes'), parsed = readNote(note, plan);
+  assert.equal(parsed.title, 'Notes');
+  assert.equal(parsed.body, 'Intro paragraph.\n\n# Section\n\nMore text.\n');
+  const blocks = noteBlocks(parsed, note, plan, { docId: n => 'doc-' + n.title }).blocks;
+  assert.deepEqual(blocks[0], { id: 'tpl-title', type: 'heading', level: 1, role: 'title', locked: true, text: 'Notes' });
+  const headings = blocks.slice(1).filter(b => b.type === 'heading');
+  assert.equal(headings.length, 1, JSON.stringify(blocks));
+  assert.equal(headings[0].level, 1);
+  assert.ok(JSON.stringify(headings[0]).includes('Section'), JSON.stringify(headings[0]));
+  const lead = plan.notes.find(n => n.title === 'Lead title'), leadBlocks = noteBlocks(readNote(lead, plan), lead, plan, { docId: n => 'doc-' + n.title }).blocks;
+  assert.equal(leadBlocks.filter(b => b.type === 'heading').length, 1, 'a leading H1 is only the title: ' + JSON.stringify(leadBlocks));
+});
+
+test('words between two dividers at the top of a file are text; only YAML is metadata', () => {
+  for (const text of ['---\n\nForeword words here\n\n---\n\nBody', '---\nForeword words here\n---\nBody', '---\nDear diary: today was good\nSecond line\n---\nBody', '---\n\nNote: my own words\n\n---\n\nBody', '---\n- one\n- two\n---\nBody'])
+    assert.deepEqual(titleAndBody(text, 'a.md'), { title: 'a', aliases: [], body: text }, text);
+  for (const yaml of ['title: Plan', 'tags:\n- a\n- b\ntitle: Plan', 'date created: 2026-01-01\n# a comment\ntitle: Plan', 'summary: >\n  Two\n\n  lines\ntitle: Plan', '"title x": 1\nlist: [\n  a\n]\ntitle: Plan', 'publisert:\ntittel: x\ntitle: Plan'])
+    assert.deepEqual(titleAndBody(`---\n${yaml}\n---\nBody`, 'a.md'), { title: 'Plan', aliases: [], body: 'Body' }, yaml);
+});
+
+const imported = (text, files = {}) => {
+  const root = tempFolder('bd-md-words-');
+  for (const [name, body] of Object.entries({ 'a.md': text, ...files })) fs.writeFileSync(path.join(root, name), body);
+  const plan = planImport([path.join(root, 'a.md')]), [note] = plan.notes;
+  return noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title }).blocks;
+};
+test('a quote of several paragraphs keeps its links and bold words', () => {
+  const v = value => ({ type: 'text', value });
+  assert.deepEqual(imported('# T\n\n> See [docs](https://example.com/path)\n>\n> second **bold**')[1], { id: 'import-0', type: 'blockquote',
+    content: [v('See '), { type: 'link', href: 'https://example.com/path', children: [v('docs')] }, v('\n'), v('\n'), v('second '), { type: 'strong', children: [v('bold')] }] });
+});
+test('a link to a file that is not imported keeps the name of the file as text', () => {
+  assert.equal(blocksToText(imported('# T\n\nSee [the report](files/report.pdf), `[a](b.pdf)` and [c.zip](c.zip)').slice(1)), 'See the report (files/report.pdf), [a](b.pdf) and c.zip');
+});
+test('a title that is too long stays whole in the note, and underscores in a name stay in the title', () => {
+  const long = 'word '.repeat(90) + 'END', blocks = imported('# ' + long + '\n\nBody');
+  assert.equal(blocks[0].text.length <= 300, true);
+  assert.equal(blocksToText([blocks[1]]), long);
+  assert.equal(titleAndBody('# __init__.py\n\nBody', 'a.md').title, '__init__.py');
+  assert.equal(titleAndBody('# A __bold__ word and my__name__x', 'a.md').title, 'A bold word and my__name__x');
+});
+test('the Notion twin with all rows is the one imported; two other files are two notes', () => {
+  const root = tempFolder('bd-md-twins-'), write = (name, body) => fs.writeFileSync(path.join(root, name), body);
+  write(`Tasks ${HEX}.csv`, 'Name\nA\n'); write(`Tasks ${HEX}_all.csv`, 'Name,Note\nA,x\nB,only in all\n');
+  write('mine.csv', 'n\n1\n'); write('mine_all.csv', 'n\nother words\n');
+  write(`Big ${HEX}.csv`, 'n\nshown\n'); write(`Big ${HEX}_all.csv`, 'n\n' + '1\n'.repeat(1001));
+  const plan = planImport([root]), notes = plan.notes.filter(n => n.kind === 'csv');
+  assert.deepEqual(notes.map(n => n.title).sort(), ['Big', 'Tasks', 'mine', 'mine'].sort());
+  const tables = JSON.stringify(notes.map(n => readNote(n, plan).table));
+  for (const words of ['only in all', 'other words', '"1"', 'shown']) assert.ok(tables.includes(words), words + ' in ' + tables);
+  assert.deepEqual(plan.skipped.map(s => s.reason), ['more than 1000 rows']);
+});
+
+test('a list between two dividers is text; YAML that opens with a comment or a blank line is metadata', () => {
+  for (const text of ['---\nShopping:\n- milk\n- eggs\n---\nBody', '---\nDear diary: today\n\n- nice\n\n# Evening\n    and dark\n---\nBody', '---\n# Evening\nNote: my own words\n---\nBody', '---\n# Only a heading\n---\nBody', '---\n    indented\ntitle: x\n---\nBody'])
+    assert.deepEqual(titleAndBody(text, 'a.md'), { title: 'a', aliases: [], body: text }, text);
+  for (const yaml of ['# made by Hugo\ntitle: Plan', '\ntitle: Plan', '\n# a\n\ntitle: Plan\ntags:\n- a', 'mine:\n  - a\n  - b\ntitle: Plan'])
+    assert.deepEqual(titleAndBody(`---\n${yaml}\n---\nBody`, 'a.md'), { title: 'Plan', aliases: [], body: 'Body' }, yaml);
+});
+test('a link to a file keeps its name also with parentheses, no extension or a #', () => {
+  for (const file of ['report(1).pdf', 'src/main', 'Makefile', 'a.pdf#page=2', 'www.example.org/side'])
+    assert.equal(blocksToText(imported(`# T\n\nSee [it](${file}).`).slice(1)), `See it (${file}).`, file);
+  assert.ok(JSON.stringify(imported('# T\n\n[web](https://example.org/a(1))')).includes('"href":"https://example.org/a(1)"'));
+  const root = tempFolder('bd-md-parens-');
+  fs.writeFileSync(path.join(root, 'a.md'), '# A\n\n[it](b(1).md)'); fs.writeFileSync(path.join(root, 'b(1).md'), '# B');
+  const plan = planImport([root]), note = plan.notes.find(n => n.title === 'A');
+  assert.deepEqual(noteBlocks(readNote(note, plan), note, plan, { docId: n => 'doc-' + n.title }).blocks[1].content, [{ type: 'wikilink', target: 'B', docId: 'doc-B', children: [{ type: 'text', value: 'it' }] }]);
 });

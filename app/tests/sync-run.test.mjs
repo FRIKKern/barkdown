@@ -275,3 +275,12 @@ test('runs never overlap: a run asked for during one becomes one follow-up, and 
   assert.deepEqual(await off.run(), { status: 'off' });
   assert.equal(off.status().state, 'off');
 });
+
+test('a runner is busy from the moment a run or a choice is asked for until it has ended', async () => {
+  let open; const gate = new Promise(resolve => { open = resolve; });
+  const runner = createSyncRunner({ store: () => null, profileId: () => PROFILE, cloud: () => null, local: () => null });
+  assert.equal(runner.busy(), false);
+  const choice = runner.exclusive(() => gate), run = runner.run(); assert.equal(runner.busy(), true);
+  open(); await choice; assert.equal(runner.busy(), true, 'the run that waited its turn'); await run; await new Promise(resolve => setImmediate(resolve)); assert.equal(runner.busy(), false);
+  await assert.rejects(runner.exclusive(() => { throw new Error('x'); })); assert.equal(runner.busy(), false);
+});

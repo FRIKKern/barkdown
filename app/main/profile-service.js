@@ -325,6 +325,6 @@ function createProfileService({ registry, browserFor = null, agent = require('./
       return { profileId, generation, cleanupWarning };
     } finally { switching = false; }
   }
-  return Object.freeze({ view, validate, load, save, resolve, start, cancel, approve, wait, select, recover, workspaces, settings, launchAdmission, drainOrdinary, assertRuntimeCleanup, close });
+  return Object.freeze({ working: () => ordinary.size > 0, view, validate, load, save, resolve, start, cancel, approve, wait, select, recover, workspaces, settings, launchAdmission, drainOrdinary, assertRuntimeCleanup, close });
 }
 module.exports = { createProfileService };

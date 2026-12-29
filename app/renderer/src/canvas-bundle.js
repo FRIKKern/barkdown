@@ -2,6 +2,7 @@
 // where it comes from (the connected server, the last fetched copy, or the vendored fallback) and
 // hands back file paths; this injects them and waits for the custom element. Called once at boot
 // (warm) and again by the paper tab (awaited); the promise is shared.
+import { guardSource } from './source-guard.js';
 import { state } from './state.js';
 
 const api = window.barkdown;
@@ -28,7 +29,7 @@ function inject(info) {
 async function load() {
   let info = null;
   try { info = await api.barkpark.bundle(); } catch (e) { info = { source: 'vendored', js: 'vendor/bp-paper-editor.bundle.js', css: 'vendor/bp-paper-editor.css', error: e.message }; }
-  if (customElements.get('bp-paper-canvas')) { state.canvasBundle = { ...info, loaded: 'already' }; return state.canvasBundle; }
+  if (customElements.get('bp-paper-canvas')) { guardSource(customElements.get('bp-paper-canvas')); state.canvasBundle = { ...info, loaded: 'already' }; return state.canvasBundle; }
   try {
     if (info.source === 'vendored' && !/^[A-Za-z]:|^\//.test(String(info.js))) {
       // A relative vendored path (main unreachable): plain app-relative tags.
@@ -47,6 +48,7 @@ async function load() {
     } else throw e;
   }
   await customElements.whenDefined('bp-paper-canvas');
+  guardSource(customElements.get('bp-paper-canvas'));
   state.canvasBundle = { ...info, loaded: 'now' };
   return state.canvasBundle;
 }

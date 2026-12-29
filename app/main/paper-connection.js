@@ -1,6 +1,7 @@
 // In-session Paper ownership. A revision is not a connection identity.
 const crypto = require('crypto');
 const paperView = require('./paper-view');
+const { asStored } = require('../shared/live-blocks');
 const MAX_BINDINGS = 1024;
 
 function createPaperConnection({ config, cliScope, notify = () => {}, secret = crypto.randomBytes(32) }) {
@@ -9,6 +10,12 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
   // Give each Paper read a separate handle, including reads in other tabs.
   // Evicting a proof leaves the original connection checks intact.
   const views = new Map();
+  // Remember the capability, never a reusable fingerprint. The binding scopes
+  // it to the library, profile, credential and CLI route, across tab reads.
+  const blockConnections = new Set();
+  function observe(binding, view) {
+    if (view?.mode === 'blocks' && paperView.match(view, view.id, view.rev)) blockConnections.add(binding);
+  }
   const connectionOf = binding => typeof binding === 'string' ? binding.replace(/\.[0-9a-f]{32}$/, '') : binding;
   function remember(binding, entry) {
     views.delete(binding);
@@ -54,7 +61,7 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
     } else binding = key;
     return { config: { ...c, ...(routing ? { cliRouting: [...routing] } : {}) }, binding, identity: key };
   }
-  async function read(binding, operation, required = false, { rebind = false } = {}) {
+  async function read(binding, operation, required = false, { rebind = false, shown = false } = {}) {
     const prior = views.get(binding);
     const conflict = prior?.conflict; // Ignore reads already in flight when the save failed.
     binding = connectionOf(binding);
@@ -65,7 +72,7 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
     const reloadKey = reloadIdentity(bound.config);
     const route = bound.config.cliRouting?.slice(2) || null;
     if (rebind && (reloadKey !== previous.key || digest(route) !== previous.route)) throw changed();
-    const value = await operation(bound.config);
+    const value = await operation(bound.config, blockConnections.has(bound.binding));
     assertCurrent(bound.identity);
     if (reloadKey) {
       // Reload eligibility is disposable. Keep the most recently read bindings.
@@ -75,13 +82,17 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
     }
     let handle = bound.binding;
     if (value?.view && value.view.id === value.id) {
+      observe(bound.binding, value.view);
       handle += '.' + crypto.randomBytes(16).toString('hex');
       // An idle refresh at the same rev updates the binding but leaves the
       // canvas in place. Never authorize that old canvas with newly visible
       // blocks. This comparison is local only, never the wire fingerprint.
-      const blocksKey = digest(value.blocks ?? null);
+      if (shown && value.view.mode !== 'blocks') value.view.reread = true; // paper-view.js `savedView`
+      const blocksKey = digest(asStored(value.blocks ?? null, value.asks));
       const samePaper = !rebind && prior?.view.id === value.id;
-      const review = samePaper && !conflict && prior.view.rev === value.rev &&
+      // `shown`: the window compares this read with what it holds, or puts it in front of the person, so there is
+      // nothing left to review.
+      const review = !shown && samePaper && !conflict && prior.view.rev === value.rev &&
         (prior.review || (prior.blocksKey && prior.blocksKey !== blocksKey));
       // A rendered HTML cache is never permission to append a second copy
       // of existing blocks, including the legacy body.blocks shape.
@@ -127,11 +138,19 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
         } else if (entry?.review && view.id === slug) {
           throw Object.assign(new Error('Visible blocks changed. Review the current Paper before editing again.'), { code: 'precondition_failed' });
         }
-        if (!paperView.match(view, slug, ifRev) && !entry?.warned) {
-          notify('No view fingerprint is available. The server may reject changes to existing blocks.');
+        // Check at dispatch too: another tab can establish support after this
+        // read, or this handle may have been evicted. Native reads still go
+        // through batch(), including its revision-conflict and outage checks.
+        if (view?.mode !== 'blocks' && blockConnections.has(connectionOf(binding))) {
+          throw Object.assign(new Error('The library no longer supplied a block fingerprint. Your edits were not saved. Reload the note. If this continues, update Barkpark and bp before retrying.'), { code: 'paper_block_proof_required', status: 409 });
+        }
+        if (view?.mode !== 'blocks' && !view?.light && !paperView.match(view, slug, ifRev) && !entry?.warned) {
+          const advice = c.viaCli ? ' Check that the CLI and server support Paper fingerprints.' : '';
+          notify('No view fingerprint is available. The server may reject changes to existing blocks.' + advice);
           if (entry) entry.warned = true;
         }
         const result = await operation(c, view);
+        observe(connectionOf(binding), result.view);
         // Acknowledgement can immediately flush a queued edit before the
         // host's JSON echo arrives. Advance this read alone, never a sibling.
         if (view?.id === slug && views.get(binding) === entry && result.view) remember(binding, { view: result.view, warned: entry.warned });
@@ -139,7 +158,8 @@ function createPaperConnection({ config, cliScope, notify = () => {}, secret = c
       } catch (error) {
         if (error.code === 'precondition_failed') {
           if (entry) entry.conflict = {};
-          notify(error.message);
+          // Sent without a proof: the window finds out whether that was all, and asks if it was not.
+          if (!view?.light) notify(error.message);
         }
         throw error;
       }

@@ -2,7 +2,8 @@ import { openFixturePaper } from './lib/paper-fixture.mjs';
 // Real pictures of the real app for the README: stills and an animated GIF, with a manifest that says
 // what they show and which commits they came from. `npm run shots` starts a private Barkpark and runs
 // this file against it (tests/status-shots-isolated.mjs); run directly, it refuses before any CLI call.
-// The assistant turn needs the claude login.
+// The assistant turn needs the claude login. With BARKDOWN_SHOTS_SAMPLE_REASON set no provider is asked: the chat is
+// the sample transcript, the sign-in is a stand-in (tests/signed-in-capture.mjs), and the manifest says both.
 //
 // Writes docs/images/status/*.png, docs/images/status/editing.gif and docs/images/status/manifest.json.
 // The repo's `npm run check` refuses a README that embeds a status image the manifest does not list, and
@@ -18,6 +19,7 @@ import { createRequire } from 'module';
 import { execFileSync } from 'child_process';
 import assert from 'node:assert/strict';
 import { refuseMachineText } from './visual-machine-text.mjs';
+import { signedInBoot, refuseSetupPrompts, NO_CREDENTIALS } from './signed-in-capture.mjs';
 import fs from 'fs'; import os from 'os'; import path from 'path';
 import { fileURLToPath } from 'url';
 import { archiveStatusManifest } from './helpers/status-history.mjs';
@@ -57,8 +59,11 @@ runOwned(['bulldocs', 'publish', SLUG, '--file', '-', '--yes'], JSON.stringify({
   { type: 'code', lang: 'sh', value: 'cd app && npm run test:tables' },
 ] }));
 
+// An explicitly recorded blocker can skip known-unavailable providers while refreshing Paper evidence.
+// The manifest and transcript still say sample; this never supplies real-provider acceptance.
+const sampleReason = process.env.BARKDOWN_SHOTS_SAMPLE_REASON?.trim() || null;
 const userData = fixtureFolder('bd-status-');
-const app = await electron.launch({ executablePath: require('electron'), args: [appDir, '--legacy', `--user-data=${userData}`], env: { ...process.env } });
+const app = await electron.launch({ executablePath: require('electron'), args: [sampleReason ? signedInBoot(userData, appDir) : appDir, '--legacy', `--user-data=${userData}`], env: { ...process.env, ...(sampleReason ? NO_CREDENTIALS : {}) } });
 try {
 const page = await app.firstWindow();
 await page.waitForSelector('#bw-pages .bw-page-row');
@@ -83,9 +88,6 @@ const caretAtEndOf = async text => { await pm().locator(`p:has-text("${text}")`)
 // A reply that is an error result (a rate limit, a sign-in problem) is not a picture of the product; try the
 // next provider, and only then seed a transcript — flagged in the manifest and the caption.
 let chat = { real: false };
-// An explicitly recorded blocker can skip known-unavailable providers while refreshing Paper evidence.
-// The manifest and transcript still say sample; this never supplies real-provider acceptance.
-const sampleReason = process.env.BARKDOWN_SHOTS_SAMPLE_REASON?.trim() || null;
 if (sampleReason) console.log('Sample transcript requested:', sampleReason);
 const prompt = 'Read the paper "Status: what the canvas does today" and append one short sentence at the end, noting that table header columns and alignment now survive a reload. Keep your reply to two lines.';
 const clearChat = () => page.evaluate(async () => { const s = window.__barkdown.state; const c = s.chats[s.current]; if (c.runId) await window.barkdown.agent.cancel(c.runId); c.messages = []; c.runId = null; c.workingLabel = null; window.__barkdown.render(); });
@@ -120,7 +122,7 @@ if (!chat.real) {
     const transcript = document.querySelector('#bw-transcript');
     return transcript?.textContent.includes('Read document bp:barkdown-status') && !transcript.textContent.includes('undefined') && !transcript.querySelector('.bw-step.running, .bw-changes');
   });
-  chat = { real: false, seeded: true, provider: 'claude', ...(sampleReason ? { providersAttempted: false, reason: sampleReason } : {}) };
+  chat = { real: false, seeded: true, provider: 'claude', ...(sampleReason ? { providersAttempted: false, reason: sampleReason, signIn: 'a stand-in: the app shows Claude Code as signed in, but nobody was and no provider was used' } : {}) };
 }
 await page.waitForTimeout(600);
 // Agent tools may select another tab. Capture the showcase, not that incidental tab.
@@ -134,9 +136,9 @@ await page.locator('.bw-menu:visible').waitFor({ state: 'hidden' });
 const tidyChat = (where = 'top') => page.evaluate(w => { document.querySelectorAll('details.bw-step').forEach(d => { d.open = false; }); const t = document.querySelector('#bw-transcript'); if (t) t.scrollTop = w === 'bottom' ? t.scrollHeight : 0; }, where);
 await tidyChat('top');
 const shots = [];
-const shot = async (file, caption, fn, check) => { await split(36); if (fn) await fn(); await settled(); if (check) await check(); await refuseMachineText(page); await page.screenshot({ path: path.join(out, file) }); shots.push({ file, caption }); console.log('shot', file); };
+const shot = async (file, caption, fn, check) => { await split(36); if (fn) await fn(); await settled(); if (check) await check(); await refuseSetupPrompts(page); await refuseMachineText(page); await page.screenshot({ path: path.join(out, file) }); await refuseSetupPrompts(page); shots.push({ file, caption }); console.log('shot', file); };
 await page.emulateMedia({ colorScheme: 'dark' });
-await shot('paper-dark.png', `Dark-mode Paper edited live beside ${chat.real ? `a real ${chat.provider === 'codex' ? 'Codex' : 'Claude Code'} turn on it` : 'a labeled sample transcript (providers unavailable)'}: quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark.`, async () => { await pm().locator('p').first().hover(); });
+await shot('paper-dark.png', `Dark-mode Paper edited live beside ${chat.real ? `a real ${chat.provider === 'codex' ? 'Codex' : 'Claude Code'} turn on it` : `a labeled sample transcript (${sampleReason ? 'no provider was used' : 'providers unavailable'})`}: quote, checklist, table, callout and code, saved as ops to an isolated local Barkpark.`, async () => { await pm().locator('p').first().hover(); });
 await shot('paper-light.png', 'Light-theme contrast comparison of the same live Paper and conversation; other capture frames use dark mode.', async () => { await page.emulateMedia({ colorScheme: 'light' }); });
 await page.emulateMedia({ colorScheme: 'dark' });
 await shot('slash-menu.png', 'Dark-mode slash menu showing paragraph and heading choices; more block choices continue below the visible menu.', async () => { await caretAtEndOf('A note in Barkdown'); await page.keyboard.press('Enter'); await settled(); await page.keyboard.type('/'); }, async () => { await page.locator('body .bp-slash-menu').waitFor({ state: 'visible' }); });
@@ -151,7 +153,7 @@ await page.setViewportSize({ width: 1760, height: 900 });
 await split(36);
 await page.waitForTimeout(500); await settled(); await tidyChat('bottom');
 const frames = []; let last = 0; let keystrokes = 0;
-const frame = async (holdMs = 0) => { await refuseMachineText(page); const png = PNG.sync.read(await page.screenshot({ type: 'png' })); frames.push({ data: png.data, width: png.width, height: png.height, delay: Math.max(120, holdMs || Date.now() - last || 120) }); last = Date.now(); };
+const frame = async (holdMs = 0) => { await refuseSetupPrompts(page); await refuseMachineText(page); const png = PNG.sync.read(await page.screenshot({ type: 'png' })); await refuseSetupPrompts(page); frames.push({ data: png.data, width: png.width, height: png.height, delay: Math.max(120, holdMs || Date.now() - last || 120) }); last = Date.now(); };
 const typeSlow = async (s, per = 40) => { for (const ch of s) { await page.keyboard.type(ch); if ((keystrokes++ % 2) === 0) await frame(); await page.waitForTimeout(per); } };
 await caretAtEndOf('A note in Barkdown'); await frame(900);
 await page.keyboard.press('Enter'); await frame(300);

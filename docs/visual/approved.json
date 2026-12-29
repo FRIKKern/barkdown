@@ -1,11 +1,11 @@
 {
-  "manifest": "docs/visual/runs/2026-11-21T02-01-30-384Z/manifest.json",
-  "report": "docs/visual/runs/2026-11-21T02-01-30-384Z/comparison.json",
-  "manifestHash": "03cc310269ed5bacfcf091ecc4d0b766985260ac1de9c8f600025aa6ee49cfad",
-  "reportHash": "3717cd6c3b918f4c38e2e46adc989c870a7d30b6a86b66f318189d931c16e48b",
-  "reviewer": "feat-barkdown-3 builder (Opus)",
-  "note": "No frame changed: all 44 within tolerance with no changed pixel and no layout change; the recapture records the new fingerprint inputs (the launch fixtures module).",
-  "reviewedAt": "2026-11-21T02:03:29.587Z",
-  "reviewPath": "docs/visual/reviews/approval-86bbcefa6f88df4b5d210e94a3d1508ce7b5c3c5287258090358c7898f2e3b7c.json",
-  "reviewHash": "86bbcefa6f88df4b5d210e94a3d1508ce7b5c3c5287258090358c7898f2e3b7c"
+  "manifest": "docs/visual/runs/2026-12-25T12-35-28-362Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-25T12-35-28-362Z/comparison.json",
+  "manifestHash": "6bf9dcf461f612a3f7f85698f7bc75ee881732d7937c0f0874928a670c90b8fb",
+  "reportHash": "7b3dd4a111949b4860daed898c5da3c0cc5da50ccffc59540501f3659395d1b4",
+  "reviewer": "Barkdown builder (agent)",
+  "note": "Shared notes keep every word, and Saved shows only when the note is saved. Hosted Windows run 51785591043 at 102576fa. All 47 frames looked at: 41 are byte-identical to the approved baseline, and the other six, compared side by side, have no pixel over the tolerance and no layout change. No frame shows a shared note being edited or its Saved state; the tests in this change cover those. The 'No assistant is set up yet' notice over Save is known and unchanged.",
+  "reviewedAt": "2026-12-25T12:39:36.127Z",
+  "reviewPath": "docs/visual/reviews/approval-c0a7168f1cce16c893fbfd7c749f2df12a424fe7ce30b6f37b98744cc5d214f4.json",
+  "reviewHash": "c0a7168f1cce16c893fbfd7c749f2df12a424fe7ce30b6f37b98744cc5d214f4"
 }

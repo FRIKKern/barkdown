@@ -30,7 +30,7 @@ const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeou
 const key = (target, name, extra = {}) => target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...extra }));
 
 let last = null;
-function mount({ open = true, headings = ['Gear', 'Tent', 'Food'] } = {}) {
+function mount({ open = true, levels = [], headings = ['Gear', 'Tent', 'Food'] } = {}) {
   last?.close();
   reducedMotion = false; narrow = false;
   const pane = document.createElement('section'), scroller = document.createElement('div');
@@ -58,7 +58,7 @@ function mount({ open = true, headings = ['Gear', 'Tent', 'Food'] } = {}) {
     pm.replaceChildren();
     const title = document.createElement('h1'); title.textContent = 'Trip'; title.dataset.top = '0'; pm.append(title);
     list.forEach((text, i) => {
-      const h = document.createElement('h2'); h.textContent = text; h.dataset.top = String(1000 + i * 250); positions.set(h, 10 + i * 100);
+      const h = document.createElement('h' + (levels[i] ?? 2)); h.textContent = text; h.dataset.top = String(1000 + i * 250); positions.set(h, 10 + i * 100);
       const p = document.createElement('p'); p.textContent = 'some words here';
       pm.append(h, p);
     });
@@ -85,6 +85,13 @@ function mount({ open = true, headings = ['Gear', 'Tent', 'Food'] } = {}) {
     close() { if (closed) return; closed = true; outline.destroy(); pane.remove(); },
   };
 }
+
+test('the outline includes H4, H5 and H6 in document order under the title', () => {
+  const t = mount({ headings: ['Four', 'Five', 'Six'], levels: [4, 5, 6] });
+  assert.deepEqual(t.rows().map(row => row.textContent), ['Trip', 'Four', 'Five', 'Six']);
+  assert.deepEqual(t.rows().slice(1).map(row => row.dataset.depth), ['0', '1', '2']);
+  t.close();
+});
 
 test('the panel is one Tab stop: the section being read holds it, arrows move it, and the redraw keeps it', async () => {
   const t = mount();

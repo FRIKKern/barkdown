@@ -1,3 +1,4 @@
+import { headingLevel } from '../../shared/markdown.js';
 import { el, esc, iconHtml, errorMessage } from './ui.js';
 import { openDialog, reuseDialog, dismissDialog } from './dialogs.js';
 import { libraryScope } from './library-refresh.js';
@@ -27,7 +28,7 @@ export function originalContent(node, depth = 0) {
     return text;
   }
   if (node.type === 'doc') return children();
-  if (node.type === 'heading') { const raw = node.attrs?.level, level = Number.isInteger(raw) && raw >= 1 && raw <= 6 ? raw : 2; return `<h${level}>${children()}</h${level}>`; }
+  if (node.type === 'heading') { const level = headingLevel(node.attrs?.level); return `<h${level}>${children()}</h${level}>`; }
   if (node.type === 'hardBreak') return '<br>';
   if (node.type === 'horizontalRule') return '<hr>';
   if (node.type === 'image') return `<figure class="bw-history-unsupported">${iconHtml('image', 16)}<figcaption>${esc(node.attrs?.alt || 'Original image')}<small>${esc(node.attrs?.src || 'Location not recorded')}</small></figcaption></figure>`;

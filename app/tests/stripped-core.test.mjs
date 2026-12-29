@@ -29,11 +29,24 @@ test('the registered list follows Barkpark EnvConfig: trimmed, media added, empt
   assert.deepEqual(registered(''), []);
 });
 
-test('a server with every plugin on, or no count at all, fails', () => {
+const roster = (...names) => ({ plugins: names.map((name) => ({ name, version: '0.1.0', capabilities: [] })) });
+
+test('the plugins Barkdown asked for pass, with or without the one Barkpark adds itself', () => {
   const expected = registered('bulldocs,media');
-  assert.equal(judge({ capabilities: { plugins_enabled: 2 } }, expected), null);
-  assert.match(judge({ capabilities: { plugins_enabled: 13 } }, expected), /runs 13 plugins/);
-  assert.match(judge({ capabilities: {} }, expected), /no plugin count/);
-  assert.match(judge({ capabilities: { plugins_enabled: null } }, expected), /no plugin count/);
-  assert.match(judge(null, expected), /no plugin count/);
+  assert.equal(judge(roster('bulldocs', 'media'), expected), null);
+  assert.equal(judge(roster('bulldocs', 'indx', 'media'), expected), null);
+});
+
+test('an unknown plugin fails by name, also when the count matches a server that passes', () => {
+  const expected = registered('bulldocs,media');
+  assert.match(judge(roster('bulldocs', 'media', 'tasks'), expected), /also runs tasks;/);
+  assert.match(judge(roster('bulldocs', 'forms', 'indx', 'media', 'tasks'), expected), /also runs forms, tasks;/);
+  assert.match(judge(roster('indx'), registered('')), /also runs indx;/);
+});
+
+test('a missing plugin, or a server that names none, fails', () => {
+  const expected = registered('bulldocs,media');
+  assert.match(judge(roster('indx', 'media'), expected), /does not run bulldocs;/);
+  assert.match(judge(roster(), expected), /does not run bulldocs, media;/);
+  for (const none of [null, {}, { plugins: null }, { plugins: [{}] }, { capabilities: { plugins_enabled: 2 } }]) assert.match(judge(none, expected), /does not name its plugins/);
 });

@@ -99,10 +99,50 @@ export function syncConflictCard(view, { resolve, done = () => {}, named = false
   return card;
 }
 
+// ---- A note that waits for a tag (main/sync-paper.js) ----
+const quoted = tags => tags.map(tag => `“${tag}”`).reduce((all, tag, i) => (i === 0 ? tag : all + (i === tags.length - 1 ? ' and ' : ', ') + tag), '');
+
+// What the person can do, first with the note itself, then who else can end the wait. A note's tags are changed
+// in Barkpark, on the side that holds the version to change: Barkdown has no place for it. `place` is the side the
+// tag waits on: the `cloud`, this computer (`local`), or `both` when several notes differ. `refused`: that side does
+// not accept the tag; else it has an unpublished draft there.
+export function tagAdvice({ tags, place, notes = 1, refused = false }) {
+  const many = tags > 1, it = many ? 'them' : 'it', note = notes > 1 ? 'the notes' : 'the note';
+  // With tags waiting on both sides some notes go up and some come here, so the words name neither way.
+  const goes = place === 'cloud' ? (notes > 1 ? 'they go up' : 'it goes up') : (notes > 1 ? 'they sync' : 'it syncs');
+  const swap = where => `${where}, use ${many ? 'other tags' : 'another tag'} on ${note}, or remove ${it} if ${notes > 1 ? 'they have' : 'the note has'} others`;
+  if (place === 'local') return `${swap('In the cloud library’s Barkpark')}, and ${notes > 1 ? 'they arrive' : 'it arrives'} here.${refused ? '' : ` If the ${many ? 'drafts are' : 'draft is'} yours, you can publish the ${many ? 'tags' : 'tag'} in Barkpark on this computer instead, then press Sync now.`}`;
+  return `${swap(place === 'cloud' ? 'In Barkpark on this computer' : 'In Barkpark')}, and ${goes}.${refused ? '' : ` Otherwise ${goes} when whoever is writing the ${many ? 'tags publishes them' : 'tag publishes it'}. If a draft is deleted, press Sync now.`}`;
+}
+export const tagPlace = place => (place === 'local' ? 'the library on this computer' : place === 'cloud' ? 'the cloud library' : 'Barkpark');
+
+function waitingWords({ tags = [], draft, refused, review }) {
+  const many = tags.length > 1, place = draft ?? refused ?? review;
+  const held = place === 'local' ? 'The cloud library has a newer version of this note that has not come here yet, and what you write here stays on this computer until it does.'
+    : `The note waits${tags.length ? ` for ${many ? 'them' : 'it'}` : ''}, and your latest changes are only on this computer until then.`;
+  if (!tags.length) return ['This note is waiting for a review.', `Barkpark won’t publish it without one. ${held} It syncs once someone has reviewed and published it.`];
+  const title = `This note is waiting for ${many ? 'its tags' : 'a tag'}.`;
+  if (draft) return [title, `The ${many ? 'tags' : 'tag'} ${quoted(tags)} ${many ? 'have unpublished drafts' : 'has an unpublished draft'} in ${tagPlace(place)}, and sync leaves drafts as they are. ${held} ${tagAdvice({ tags: tags.length, place })}`];
+  if (refused) return [title, `${tagPlace(place).replace(/^t/, 'T')} doesn’t accept the ${many ? 'tags' : 'tag'} ${quoted(tags)}. ${held} ${tagAdvice({ tags: tags.length, place, refused: true })}`];
+  return [title, `Barkpark won’t publish ${quoted(tags)} without a review. ${held} In Barkpark, use ${many ? 'other tags' : 'another tag'} on the note, or wait until ${many ? 'they are' : 'it is'} reviewed and published.`];
+}
+
+// The Paper tab's notice for a note in `status().unpublished`, in the conflict card's slot. Drawn again only
+// when its words change, so a run every minute does not announce it again; removed once the note has synced.
+export function drawSyncWaiting(slot, entry) {
+  const shown = slot.querySelector('[data-sync-waiting]');
+  if (!entry || slot.querySelector('[data-sync-conflict]')) { shown?.remove(); return; }
+  const [title, text] = waitingWords(entry);
+  const node = el(`<div class="bw-conflict" data-sync-waiting role="status"><strong>${esc(title)}</strong> ${esc(text)}</div>`);
+  if (shown?.textContent === node.textContent) return;
+  shown?.remove();
+  slot.append(node);
+}
+
 // The summary line, from the same status the Cloud sync status line reads (main/sync-service.js status()).
 export function syncSummary(value) {
   const when = value.lastSynced ? `Last synced ${new Date(value.lastSynced).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.` : 'Not synced yet.';
-  const waiting = value.waiting ? `${value.waiting} ${value.waiting === 1 ? 'note is' : 'notes are'} waiting to be sent.` : 'Nothing is waiting to be sent.';
+  const waiting = value.waiting ? `${value.waiting} ${value.waiting === 1 ? 'note is' : 'notes are'} waiting to sync.` : 'Nothing is waiting to be sent.';
   const count = Array.isArray(value.conflicts) ? value.conflicts.length : 0;
   return `${when} ${waiting} ${count ? `${count} ${count === 1 ? 'note needs' : 'notes need'} your choice.` : 'No conflicts.'}`;
 }

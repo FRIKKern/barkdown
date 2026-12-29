@@ -139,8 +139,8 @@ const ALLOWED = [
   ['app/tests/conversations.test.mjs', 'fba6950bd9bc67ac', "compares the app's own wording about the CLI"], // line 58
   ['app/tests/lib/paper-fixture.mjs', '073664891d046e02', GUARDED], // line 59
   ['app/tests/paper-agent-takeover.live.mjs', 'c0618d695d682687', GUARDED], // line 22
-  ['app/tests/paper-agent-takeover.live.mjs', '3a3871d38a13a737', GUARDED], // line 34
-  ['app/tests/paper-agent-takeover.live.mjs', '5931e8e2190ffbc9', GUARDED], // line 49
+  ['app/tests/paper-agent-takeover.live.mjs', 'de845b518542ef07', GUARDED], // line 36
+  ['app/tests/paper-agent-takeover.live.mjs', 'eeff2825209fd5d7', GUARDED], // line 51
   ['app/tests/paper-block-identity.live.mjs', 'b34daec4803e5417', GUARDED], // line 30
   ['app/tests/paper-callouts.live.mjs', 'b34daec4803e5417', GUARDED], // line 24
   ['app/tests/paper-catalog.test.mjs', '6974a2bf91352aec', 'compares the command name the app passed to a recording mock'], // line 32
@@ -155,23 +155,26 @@ const ALLOWED = [
   ['app/tests/paper-evidence-owner.live.mjs', 'aeaca718966eb107', GUARDED], // line 83
   ['app/tests/paper-evidence-owner.test.mjs', '6149e50d26e500a5', UNIT], // line 30
   ['app/tests/paper-host.live.mjs', 'c0618d695d682687', GUARDED], // line 25
+  ['app/tests/paper-host.test.mjs', 'ad0514825597356b', 'supplies a simulated error message that mentions the CLI'], // line 227
+  ['app/tests/paper-host.test.mjs', '4bb9ffcbbe442eba', "compares the app's own wording about the CLI"], // line 234
   ['app/tests/paper-html-table-paste.live.mjs', 'b34daec4803e5417', GUARDED], // line 25
   ['app/tests/paper-markdown-paste.live.mjs', 'b34daec4803e5417', GUARDED], // line 25
   ['app/tests/paper-navigation.test.mjs', '274b17e7cea180b8', UNIT], // line 13
   ['app/tests/paper-origin.test.mjs', 'e741c5e572e3ac2a', UNIT], // line 12
   ['app/tests/paper-rich-clipboard.live.mjs', 'b34daec4803e5417', GUARDED], // line 31
   ['app/tests/paper-rich-takeover.live.mjs', 'b34daec4803e5417', GUARDED], // line 41
-  ['app/tests/paper-rich-takeover.live.mjs', '0308e921b7893e7c', GUARDED], // line 55
+  ['app/tests/paper-rich-takeover.live.mjs', 'e467fbecd9031644', GUARDED], // line 57
   ['app/tests/paper-shot.mjs', '2d577f9f692582e2', GUARDED], // line 23
   ['app/tests/paper-structured-table.live.mjs', 'b34daec4803e5417', GUARDED], // line 35
   ['app/tests/paper-upload-history.live.mjs', 'b34daec4803e5417', GUARDED], // line 31
+  ['app/tests/paper-view.test.mjs', '32649d3e86bfe7f2', "compares the app's own wording about the CLI"], // line 148
   ['app/tests/paper-view.test.mjs', 'e9c545917e7ef9d3', UNIT], // line 254
   ['app/tests/portabledoc.test.mjs', 'be1694d4448c6047', UNIT], // line 74
   ['app/tests/profile-runtime.test.mjs', '0d5b35bcb1e36d3e', UNIT], // line 40
   ['app/tests/run-ownership.test.mjs', '22a08c59accc28d6', UNIT], // line 95
   ['app/tests/status-shots.mjs', '217727e1869ef9ec', GUARDED], // line 68
 ];
-const ALLOWED_COUNT = 38;
+const ALLOWED_COUNT = 41;
 const allowedKey = ({ name, hash }) => `${name}\n${hash}`;
 const allowed = new Map(ALLOWED.map(([name, hash, reason]) => [`${name}\n${hash}`, reason]));
 // Findings the allow list does not admit: unlisted lines, and every copy past the first of a listed line.

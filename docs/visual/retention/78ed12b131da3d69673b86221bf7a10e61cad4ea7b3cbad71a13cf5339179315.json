@@ -1,0 +1,533 @@
+{
+  "version": 1,
+  "recordedAt": "2026-12-22T23:56:33.963Z",
+  "policy": "Preserve older evidence in place; no visual approval or disk-space reduction implied",
+  "textEncoding": "UTF8 with Git LF normalisation; binary bytes unchanged",
+  "files": [
+    {
+      "file": "docs/images/status/editing.59d27c98.gif",
+      "bytes": 3249847,
+      "sha256": "d72968e619e0c80e6eec882df1ec342c747ee5f978535c8a34cfc02849b5a8c2"
+    },
+    {
+      "file": "docs/images/status/settings-barkpark.80344f97.png",
+      "bytes": 183164,
+      "sha256": "cb3a7428957ed5e19ecc8c9bb9416c64d93f960f1f5ced45156abc3c3997bee2"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/README.md",
+      "bytes": 10764,
+      "sha256": "051f8d1dc8c1ef46a00cd0464743c42c2a26b0e349df423b621032a9fe90d55b"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-0-diff.png",
+      "bytes": 30307,
+      "sha256": "00e6f0deb55928cf092be065430a5b00e70b07f97230c16403f51fd1e946235f"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-0.png",
+      "bytes": 21479,
+      "sha256": "9dfff407b5b9b8babc20191330751cc9ed569bb2e6b14d694a67f70f603dd443"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-1-diff.png",
+      "bytes": 20596,
+      "sha256": "299665669514a631b56834ad0952d8ce3c8b88d525e603e331c627093226b38b"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-1.png",
+      "bytes": 14862,
+      "sha256": "a3131f181ad47542cea33201a4f56c3202c57c297df8035cf92f2968c4ecd9a0"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-2-diff.png",
+      "bytes": 22416,
+      "sha256": "60c9b19412675a06ef983d36395d30e5aed6cffce4b38c2f46b232ccecc2744f"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-2.png",
+      "bytes": 17655,
+      "sha256": "6e1629ce964e3eedd30704041b6d8e9511531cc6c633bd441d2b6d2b71098394"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-3-diff.png",
+      "bytes": 19655,
+      "sha256": "3a033e002e1481434069fa64c9859539c6f9dd94e73d29f394ae51869f4cb5ed"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-3.png",
+      "bytes": 15400,
+      "sha256": "e8e7ae786dbcc80c85195de07d220eda0b0e182e9769064a50dd0034a74d1cd5"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-4-diff.png",
+      "bytes": 21950,
+      "sha256": "5892f573bf7702d381290bee89991c1a8e04ab27e10cfcca20b384a1ce12c600"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-4.png",
+      "bytes": 17985,
+      "sha256": "c48559da58541c8fc570e0f4c88e0c0b4b8034814e371ed11cce42819682b4d8"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-5-diff.png",
+      "bytes": 24201,
+      "sha256": "4519b028a8a03a7ba43b4deae329e207d31446a04718aa2d34cc19088fd00100"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-5.png",
+      "bytes": 20487,
+      "sha256": "024de0a747ac7a6914310709fd87e565df3f6ec43b663287571ccb21f30b2b7a"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-6.png",
+      "bytes": 21282,
+      "sha256": "8740e5d482cd1581e95c92e88f7ee5b54b3a78cb7374f14c91144f7266d1a04a"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption-7.png",
+      "bytes": 16368,
+      "sha256": "fe4bae9040a5fd0d996b25d6c96fe1e9b047447b40c572b177de5827b7b57aec"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/adoption.gif",
+      "bytes": 90961,
+      "sha256": "32bf3760b8176a512b6201160b02da88750306fb78639a22b1312a59f2e79983"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/chat-0-diff.png",
+      "bytes": 34268,
+      "sha256": "580619df56b445fea8dc94010d0396669e203453c4a725c7c184feffcdf66fb4"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/chat-0.png",
+      "bytes": 27713,
+      "sha256": "5948418d3c369f4f1a25eaf17a73dfd2e7058e9917e02c0b788538df2347ea31"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/chat-1-diff.png",
+      "bytes": 47349,
+      "sha256": "7f11ca8e79bbdadc4753908c0cecfe918109c3dd1bb0c8762d3a9a3c0a147084"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/chat-1.png",
+      "bytes": 39762,
+      "sha256": "069c2941a7846c3bbb7ec77c3fc547e2c527a671c210122462be509a729783e7"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/chat-2-diff.png",
+      "bytes": 34590,
+      "sha256": "31427d6d9e372541f8adb5a21cbba413bfa95ac1ad4c06d98298e9aae7ed0947"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/chat-2.png",
+      "bytes": 28075,
+      "sha256": "2d4043d834ed8f85d18f6477d1f83989636d4006287f9475556af1737c006c33"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/chat.gif",
+      "bytes": 52870,
+      "sha256": "53515e399d3737ddd7d67fd175af622ed62eea5d98535adf6daeefe5fd308a7a"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/comparison.json",
+      "bytes": 191754,
+      "sha256": "6290d52e5985d5a516acc693cb70d89f5977bc8a64469c634684405ecf8025ec"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/documents-0-diff.png",
+      "bytes": 69548,
+      "sha256": "31cce35e699b44f5b5b1599dee687aec50a1d0066751a94edb7a35381dba5843"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/documents-0.png",
+      "bytes": 50471,
+      "sha256": "d9fe0db46e9845ac29fe5e737a94c8a071e06aaec10793bbe61c74a1da02cc10"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/documents-1-diff.png",
+      "bytes": 69548,
+      "sha256": "31cce35e699b44f5b5b1599dee687aec50a1d0066751a94edb7a35381dba5843"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/documents-1.png",
+      "bytes": 50471,
+      "sha256": "d9fe0db46e9845ac29fe5e737a94c8a071e06aaec10793bbe61c74a1da02cc10"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/documents-2-diff.png",
+      "bytes": 68524,
+      "sha256": "66c735dc058c59d8ca2bef8ccab26e27729cfa9a0fe6acd52466defd6a251345"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/documents-2.png",
+      "bytes": 50635,
+      "sha256": "9cb954ed1aab94a42c6358886ac359e38c43f4f3d226c083d23c613cba521ce4"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/documents.gif",
+      "bytes": 84417,
+      "sha256": "44a1828d95de7279185bbfd4efdb6b6accbefe6c00e009e9973bc692e789b5ce"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-0-diff.png",
+      "bytes": 79244,
+      "sha256": "767d90bcd42299c2513c23454e89e3c731798f9f955065d03298f9dfabcc2b42"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-0.png",
+      "bytes": 72781,
+      "sha256": "ab059cfd7068f64e5c9075e58638e93de023c972d76b0eda028b473fee4b6d81"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-1-diff.png",
+      "bytes": 48622,
+      "sha256": "21430940624fe8844b531cfc82f687b45361ad5dbb8e63e82111990cf720df64"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-1.png",
+      "bytes": 36766,
+      "sha256": "e611af16e9ca03300bdffc3b493ea27a885695857d2f684fdf30b3ae778f49d5"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-2-diff.png",
+      "bytes": 79239,
+      "sha256": "dde2ea5a69b9733372560bff2472edd46557626566602c9add9e4e53ea139254"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-2.png",
+      "bytes": 72795,
+      "sha256": "b9764ea2faa89b8734018fa2e71a5858f8763bb085d51027d5d320b0a2137d37"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-3-diff.png",
+      "bytes": 106755,
+      "sha256": "935137a2db4012e1f827063f51b3d9c072bc92b1a770b4e6a58f5a839276438d"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-3.png",
+      "bytes": 105183,
+      "sha256": "3af406015449dec2c368c7597280c85eb901e432d17ef705ba060137e53ebc80"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-4-diff.png",
+      "bytes": 99873,
+      "sha256": "46913fc57e9fabe058cf059c61ed24643bd1807b15137303264a4f7614700f7c"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-4.png",
+      "bytes": 99880,
+      "sha256": "1e6ad37593c13ae23569b19b454039029f710d1bbfc8901c727589e0e333369b"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-5-diff.png",
+      "bytes": 107763,
+      "sha256": "6e4e4a48ec0790b553ad7bb452fd55da3290231958e78929a1dc244478a376fc"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-5.png",
+      "bytes": 105386,
+      "sha256": "8a3b026a8eee7ac416f9606650dc157a5de1889ebab07199e08c88020d5d540f"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-6-diff.png",
+      "bytes": 52132,
+      "sha256": "d3adc1c9611592b883f16a994da6daa270ebb099b210de748367595d550e7b2b"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-6.png",
+      "bytes": 46091,
+      "sha256": "8215494aa4136088225794dd3d4735800a92cf49fc21a29730299ab045fc1c64"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-7-diff.png",
+      "bytes": 107763,
+      "sha256": "6e4e4a48ec0790b553ad7bb452fd55da3290231958e78929a1dc244478a376fc"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-7.png",
+      "bytes": 105386,
+      "sha256": "8a3b026a8eee7ac416f9606650dc157a5de1889ebab07199e08c88020d5d540f"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-8-diff.png",
+      "bytes": 53658,
+      "sha256": "d9261a0ff54c623dbd7bbffcc55661e758a66eb79040199519a48805367ed0ce"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals-8.png",
+      "bytes": 43215,
+      "sha256": "d2c97ed05a9a3e76503e856a574d52389acf55aa91ede4a7f6d9601e908b9fab"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/goals.gif",
+      "bytes": 279647,
+      "sha256": "fb4fadcbbf68387e48e10b1005e5531e66f537a234c2bcb48efc4b1bb02ad051"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/manifest.json",
+      "bytes": 400181,
+      "sha256": "7bba1d04f3069eadd54789c19b576ca81f17e256d0bc9cbb826a47053b03c1c0"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/profiles-0-diff.png",
+      "bytes": 135865,
+      "sha256": "4d1dcd61c3259421de2f74ba9b3d2b8f51a835f0abf20ad02a7e9c7947bd78d4"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/profiles-0.png",
+      "bytes": 118804,
+      "sha256": "2b5c9b6b127d2a8cb3a0bb5a55b76dc7ad1aff7bcb8b530c922efe9601da2b2c"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/profiles-1-diff.png",
+      "bytes": 135872,
+      "sha256": "55575a01d40536e7c690715cf50966f0bd90680a3be890f0c249d8bb7d8e9174"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/profiles-1.png",
+      "bytes": 118989,
+      "sha256": "82a2f38b5b110de4f21af91fedf4bfa1f43bab893a45a6dbb104af85831b5b43"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/profiles-2-diff.png",
+      "bytes": 60609,
+      "sha256": "e5fbf99ca40f90d0b7492b91826ce6545e1398f598cf5357cbf98fc5b8630431"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/profiles-2.png",
+      "bytes": 49972,
+      "sha256": "84b07c5d1bffc74efc38aa4658aaeb0ddc5ce8941a869644e5d4e826d0fa331c"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/profiles-3-diff.png",
+      "bytes": 135871,
+      "sha256": "69c1edbcaa1d0b9fdc5e64451bb968aec783d3afcdf5a2fbb796a102a7fb0c82"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/profiles-3.png",
+      "bytes": 119017,
+      "sha256": "d5c09e8cd135cfc919bb111b4b66b240c1a01b30641f0c853a05a67c35024a52"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/profiles.gif",
+      "bytes": 165411,
+      "sha256": "4a3eff26f0d2467329ce728d388a928d48c74d28bd63eb518fddeffbc67ec42b"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/retained-0-diff.png",
+      "bytes": 77875,
+      "sha256": "5a68f33084fdb992b9075b339840ae78c4fdbc9aa7a97da3e1401c2e046ea5cb"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/retained-0.png",
+      "bytes": 56422,
+      "sha256": "1afa529e5d422e7823b197d24f1495257ede5714a4e4771695c9efe2ff5cce94"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/retained-1-diff.png",
+      "bytes": 77872,
+      "sha256": "0ce5efab5cbf3abc1a116c46f04a40186984bef8755129a67f6ce19fb2f7f71b"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/retained-1.png",
+      "bytes": 56680,
+      "sha256": "d6a88692dc8f53fc9bfd29e9a99259e482c46077f9e33140e26c59c0509acfa9"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/retained-2-diff.png",
+      "bytes": 77872,
+      "sha256": "0ce5efab5cbf3abc1a116c46f04a40186984bef8755129a67f6ce19fb2f7f71b"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/retained-2.png",
+      "bytes": 56680,
+      "sha256": "d6a88692dc8f53fc9bfd29e9a99259e482c46077f9e33140e26c59c0509acfa9"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/retained-3-diff.png",
+      "bytes": 80054,
+      "sha256": "8610a9d8e78f230d7345dc10643a78e404610fb76830e507be51bab4965bf8cb"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/retained-3.png",
+      "bytes": 57811,
+      "sha256": "dba6932f3096d012cb29216365ec330e8350a1de63420bce267c5e8c25a75cc5"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/retained-4-diff.png",
+      "bytes": 89900,
+      "sha256": "7789e94e5360b2ff23cbfa14b5bb1b85f038ffb5df52e692cf5d29a9f09f5884"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/retained-4.png",
+      "bytes": 62158,
+      "sha256": "7acafd23fb9797f4051355e80fd9784141eb38b77ebec04638f19f79b4875458"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/retained.gif",
+      "bytes": 158040,
+      "sha256": "36a9428bf530430f47a1fb9e80b6657d9e94e69f7646bd34a38964a55fcde5e1"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/settings-0-diff.png",
+      "bytes": 89652,
+      "sha256": "df8e0ec97dca574f3a41cd6692db51e902570bf993b3fd62c5d8161789a6d43d"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/settings-0.png",
+      "bytes": 84764,
+      "sha256": "15d8bb6654bf572e942eff8f0c2c8d9ecba0ecd78c1e8a0acfa1f093d64b8c67"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/settings-1-diff.png",
+      "bytes": 114700,
+      "sha256": "ed106f489735ef2624f69b038a6fab217f1b3f711b0076fe38ba7025b90ee23e"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/settings-1.png",
+      "bytes": 107056,
+      "sha256": "3cf13a92884b694f68b2ec6a434b31f6398d821e8a66f628637d96d104a0a671"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/settings-2-diff.png",
+      "bytes": 91069,
+      "sha256": "e93ba016b58026f542e4991f5c8fa3f82d8c5db3b748324e791906c62a3c61de"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/settings-2.png",
+      "bytes": 86151,
+      "sha256": "6635d2d006721d4b4787e4880c59c4f5856a5e77bbc49b858ba048cd0fe93a08"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/settings-3-diff.png",
+      "bytes": 102336,
+      "sha256": "1169d4aa2bfe0de4aae30b90fbd948e4191be9789622c918ed8ced2054141cfd"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/settings-3.png",
+      "bytes": 90025,
+      "sha256": "8b0ba3ae6a31d987685b55190f8bac2d24a618cee8a68b902d92371b47660555"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/settings-4-diff.png",
+      "bytes": 87773,
+      "sha256": "4d9d42fe806f99abffee743c2afcec6a85e0ff41c52259ff0e901bc82b97b07f"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/settings-4.png",
+      "bytes": 84751,
+      "sha256": "4c0bce5b2e971368bd548cd2dbc1891ff44f8ba095572d15008bc779c205a76a"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/settings-5.png",
+      "bytes": 55982,
+      "sha256": "0bf2d49133c069ab76bb7da9102d3b2b117a9c54c51617aa0b2b5efd209d175c"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/settings.gif",
+      "bytes": 222227,
+      "sha256": "3706bace8e0f1dcaa2f10d250dd4903e86dc56786571dc47ba717467b710a48a"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/side-chat-0-diff.png",
+      "bytes": 60711,
+      "sha256": "fa9aa6db12f05811887490f41c79d9262da1759e5c392e0567c25ea216149ec0"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/side-chat-0.png",
+      "bytes": 48693,
+      "sha256": "32deadf661cd9efda5cf05a01629f61513b3c909e7d3c71a1af8a2bd5caa018f"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/side-chat-1-diff.png",
+      "bytes": 58132,
+      "sha256": "d66f180bf070951bc7ae1d9401f21830fbe921228d1ac76a5a3b36f9f0a30022"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/side-chat-1.png",
+      "bytes": 46910,
+      "sha256": "38dda7f0cd276a1cb77a7d08058e2edbad13b3a26559bcf25ff453f8eb013a30"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/side-chat-2-diff.png",
+      "bytes": 70702,
+      "sha256": "96386c3b42ce3ab7379e7a5485bf7398f5d0698839565add9d1eff328e0e8399"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/side-chat-2.png",
+      "bytes": 57535,
+      "sha256": "b398173291ad617d0a7425fb6b4a5b34f2543efe1d588916e618b4aeeb78f89f"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/side-chat-3-diff.png",
+      "bytes": 58435,
+      "sha256": "bf38cbc0d1c6f126992322ecaa25a26692c36b79b3936b7f24adc7413945eead"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/side-chat-3.png",
+      "bytes": 47272,
+      "sha256": "bbe91d39c642d0d50ab6dedf58da27b5735de0fcddab394e9e67c228ee961c38"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/side-chat.gif",
+      "bytes": 109129,
+      "sha256": "fab34ec07aed19b077bbaf92ef4df34b9608d7eceae6e2940cd1fb7442625f16"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/workspace-0-diff.png",
+      "bytes": 35823,
+      "sha256": "5de7e2c80c15479fe18d80eb1bf0b1cbf47dba6d48645d1efc64d76f5cb04243"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/workspace-0.png",
+      "bytes": 28250,
+      "sha256": "e95cad4719d1c9d9bba8ca0d9e03366684156de2dc3654e9f04cd5ccf3d7ae19"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/workspace-1-diff.png",
+      "bytes": 59167,
+      "sha256": "c4eb7e6e5eb97064321c686cd023fa9f19a7b692e3d1c8658b90938fd9efaf94"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/workspace-1.png",
+      "bytes": 53579,
+      "sha256": "9b5962291c722ab427269c269c333004bb08a6433b65c4934b9f06db9bcdd9e2"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/workspace-2-diff.png",
+      "bytes": 36426,
+      "sha256": "2f94dc5235203f8aace73a22e126077be73516cde2e1eb327b3a61d01e7a9f11"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/workspace-2.png",
+      "bytes": 29268,
+      "sha256": "a21661eb0f092be092e63848dfc50d531b0ac1c069fde38bd2009a82f9b46275"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/workspace-3-diff.png",
+      "bytes": 26925,
+      "sha256": "e9fa0a62a25473d7264572774a3339747e106fcc6930845200dedbb5f60f5d01"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/workspace-3.png",
+      "bytes": 20775,
+      "sha256": "32e17aec5e40d9fbc40772bbe8e4bec4de4177f528559035bfc90f88752139e7"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/workspace-4-diff.png",
+      "bytes": 36426,
+      "sha256": "2f94dc5235203f8aace73a22e126077be73516cde2e1eb327b3a61d01e7a9f11"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/workspace-4.png",
+      "bytes": 29268,
+      "sha256": "a21661eb0f092be092e63848dfc50d531b0ac1c069fde38bd2009a82f9b46275"
+    },
+    {
+      "file": "docs/visual/runs/2026-12-22T20-50-46-793Z/workspace.gif",
+      "bytes": 88491,
+      "sha256": "194f0319dc613bc2b3a4899857871be68aeb715dfa4244677fa6f21a5d99e581"
+    }
+  ]
+}

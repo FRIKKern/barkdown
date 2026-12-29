@@ -34,7 +34,7 @@ const server = http.createServer(async (req, res) => {
       else if (op.op === 'patch-block') Object.assign(paper.blocks.find(b => b.id === op.id), op.patch);
       else throw new Error('Unexpected fixture operation ' + op.op);
     }
-    paper.rev++; return res.end(JSON.stringify({ rev: paper.rev }));
+    paper.rev++; return res.end(JSON.stringify({ rev: paper.rev, op_count: input.ops.length }));
   }
   res.writeHead(404); res.end('{}');
 });

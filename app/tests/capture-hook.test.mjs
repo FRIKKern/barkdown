@@ -13,6 +13,7 @@ import { fixtureFolder } from './lib/fixture-folder.mjs';
 import { machineValues } from './lib/machine-values.mjs';
 import { loadsPlaywright } from './lib/import-scan.mjs';
 import { chainFiles } from './lib/test-chain.mjs';
+import { isGitHubHosted } from './lib/demo-guard.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -154,7 +155,8 @@ test('the hook checks every screenshot, by page, locator and element, and refuse
 
 // A script that takes pictures ends its run with the check's count. The script runs in its own process, so
 // the line is the one that process prints at exit; a picture the check skipped fails that run and names it.
-// It runs twice: under a plain name, and under a journey's name in a CI-like environment, and each run also tries
+// It runs under a plain name and, on GitHub's own runners, also under a journey's name (the demo guard refuses that
+// name on every other machine without the Mini's gate), and each run also tries
 // a page that shows this machine's temp folder, so a check that stood down for either would show. Four pictures are
 // taken and three written, and the refused one is neither written nor counted: N counts what the check saw.
 test('a script that takes pictures ends its run with "screenshots checked: N", N above 0 and one per picture', { timeout: 90_000 }, () => {
@@ -162,7 +164,7 @@ test('a script that takes pictures ends its run with "screenshots checked: N", N
   try {
     const helper = pathToFileURL(path.join(root, 'app/tests/lib/playwright.mjs')).href;
     const values = pathToFileURL(path.join(root, 'app/tests/lib/machine-values.mjs')).href;
-    for (const [name, env] of [['takes-pictures.mjs', process.env], ['takes-pictures.live.mjs', { ...process.env, CI: 'true', GITHUB_ACTIONS: 'true' }]]) {
+    for (const [name, env] of [['takes-pictures.mjs', process.env], ...(isGitHubHosted() ? [['takes-pictures.live.mjs', process.env]] : [])]) {
       const dir = path.join(out, name.replace(/\W/g, '-')), script = path.join(dir, name);
       fs.mkdirSync(dir);
       fs.writeFileSync(script, `import { chromium } from ${JSON.stringify(helper)};

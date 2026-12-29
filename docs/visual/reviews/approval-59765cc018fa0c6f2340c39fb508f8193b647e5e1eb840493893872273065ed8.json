@@ -1,0 +1,9 @@
+{
+  "manifest": "docs/visual/runs/2026-12-23T09-40-54-144Z/manifest.json",
+  "report": "docs/visual/runs/2026-12-23T09-40-54-144Z/comparison.json",
+  "manifestHash": "986e81f70fe744748f3a97589218835d385074553557c4b1d94b339737f4ebee",
+  "reportHash": "c3ca259882fdaf3175e67a97804546ae6326d45d4dec94dd60b851637b034661",
+  "reviewer": "Claude Opus 5.6 (agent)",
+  "note": "Asking about unsaved project files at quit, window close and Reload. All 47 frames were looked through as contact sheets. One needed review: goals/worker-chat, where the sidebar says 1 min ago instead of just now, compared before and after enlarged. Three profiles frames differ by about ten pixels. The questions are the system's own dialogs and are not in this tour. Behavior: 191 local tests in the affected files.",
+  "reviewedAt": "2026-12-23T09:48:13.399Z"
+}
