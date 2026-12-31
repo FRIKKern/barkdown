@@ -159,7 +159,9 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_FROM_API: '1'
         run: |
-          core="$(brew --repository homebrew/core)"; git init --quiet "$core"
+          core="$(brew --repository homebrew/core)"
+          [ -n "$core" ] || { echo "Homebrew gave no path for homebrew/core" >&2; exit 1; }
+          git init --quiet "$core"
           git -C "$core" fetch --quiet --depth 1 https://github.com/Homebrew/homebrew-core "$HOMEBREW_CORE_REF"
           git -C "$core" checkout --quiet --force FETCH_HEAD
           brew install --quiet elixir openssl@3
