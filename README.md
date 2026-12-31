@@ -90,11 +90,11 @@ Barkdown runs in Electron. Each profile has its own library, and Barkpark handle
 ## News
 
 <!-- news:start -->
+**Wednesday 30 December.** A quiet Wednesday: nothing in the app’s code changed, and Tuesday’s recap reached the README. The Mac nightly from 30 December has the same app as the one from 26 December. [The full day](docs/news/2026-12-30.md)
+- **News:** Open the recap for 29 December from the project front page. ([#392](https://github.com/FRIKKern/barkdown/pull/392))
+
 **Tuesday 29 December.** A quiet Tuesday: nothing in the app’s code changed, and Monday’s recap reached the README. The Mac nightly from 29 December has the same app as the one from 26 December. [The full day](docs/news/2026-12-29.md)
 - **News:** Open the recap for 28 December from the project front page. ([#391](https://github.com/FRIKKern/barkdown/pull/391))
-
-**Monday 28 December.** A quiet Monday: nothing in the app’s code changed, and Sunday’s recap reached the README. The Mac nightly from 28 December has the same app as the one from 26 December. [The full day](docs/news/2026-12-28.md)
-- **News:** Open the recap for 27 December from the project front page. ([#390](https://github.com/FRIKKern/barkdown/pull/390))
 <!-- news:end -->
 
 ## The Barkpark family
