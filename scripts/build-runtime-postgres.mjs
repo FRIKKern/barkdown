@@ -1,5 +1,5 @@
-// Build a Postgres that Barkdown can carry: the official source, checked against the published
-// checksum, configured small, with OpenSSL linked statically and its libraries addressed
+// Build a Postgres that Barkdown can carry: the official source, checked against the checksum
+// written here for its version, configured small, with OpenSSL linked statically and its libraries addressed
 // relative to the binaries, so the folder runs from anywhere on a machine with no Postgres.
 // The server needs three standard extensions (citext, pg_trgm, pgcrypto); nothing else is built.
 // Usage: node scripts/build-runtime-postgres.mjs [version] [output folder]
@@ -13,7 +13,9 @@ import { fileURLToPath } from 'node:url';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 if (process.platform !== 'darwin') { console.error('This script builds the macOS folder only.'); process.exit(2); }
 const version = process.argv[2] || '15.18';
-if (!/^\d+\.\d+$/.test(version)) { console.error('Version looks like 15.18'); process.exit(2); }
+// The published SHA-256 of each source (postgresql.org's .sha256 beside the tarball); a new version adds its own.
+const SOURCES = { '15.18': '11df0df97fe3ea4ba9a791faaf39cee1d2fe571e78885b5b55d8517d27c323b4' };
+if (!Object.hasOwn(SOURCES, version)) { console.error(`No checksum here for Postgres ${version}; known: ${Object.keys(SOURCES).join(', ')}`); process.exit(2); }
 const out = path.resolve(process.argv[3] || path.join(root, 'runtime', `postgres-${version}-${process.platform}-${process.arch}`));
 if (fs.existsSync(out) && fs.readdirSync(out).length) { console.error('The output folder is not empty; nothing is overwritten: ' + out); process.exit(2); }
 const openssl = process.env.BARKDOWN_OPENSSL_PREFIX || '/opt/homebrew/opt/openssl@3';
@@ -23,9 +25,8 @@ const base = `https://ftp.postgresql.org/pub/source/v${version}/postgresql-${ver
 const sh = (command, args, options = {}) => execFileSync(command, args, { stdio: ['ignore', 'inherit', 'inherit'], ...options });
 const tarball = path.join(work, 'postgresql.tar.bz2');
 sh('curl', ['-fsSL', '--max-time', '600', '-o', tarball, base]);
-const published = execFileSync('curl', ['-fsSL', '--max-time', '60', base + '.sha256'], { encoding: 'utf8' }).trim().split(/\s+/)[0];
 const actual = crypto.createHash('sha256').update(fs.readFileSync(tarball)).digest('hex');
-if (!/^[0-9a-f]{64}$/.test(published) || published !== actual) { console.error(`Checksum mismatch for the Postgres source: published ${published}, downloaded ${actual}`); process.exit(1); }
+if (actual !== SOURCES[version]) { console.error(`Checksum mismatch for the Postgres source: expected ${SOURCES[version]}, downloaded ${actual}`); process.exit(1); }
 sh('tar', ['-xjf', tarball, '-C', work]);
 const src = path.join(work, `postgresql-${version}`);
 // Only the static OpenSSL archives are visible to the linker, so nothing links the dylibs.
