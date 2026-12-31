@@ -7,7 +7,7 @@
 // the bytes that are uploaded; notes against the previous tag in the same channel. There is no
 // dry run: every run of this script that passes its gates is a real release.
 // Usage: node scripts/release.mjs nightly | stable [--from v0.6.0-nightly.20261001.1] [--version X.Y.Z] [--skip-rehearsal] [--if-due [--due-only]] [--chain]
-//        [--plan | --stage --planned <tag> | --publish --planned <tag> --arches arm64,x64]
+//        [--plan | --stage --planned <tag> [--build-only | --built] | --publish --planned <tag> --arches arm64,x64]
 // --if-due (nightly, for a schedule): exit 0 without doing anything unless main has new commits since
 // the last nightly and six hours have passed since it was cut. --chain: run scripts/chain.mjs first when
 // the commit has no receipt (scripts/nightly-tick.sh passes both).
@@ -15,6 +15,8 @@
 // Macs (.github/workflows/release.yml) splits that: --plan names the tag once (tag= in GITHUB_OUTPUT), each
 // Mac runs --stage for its architecture into .release/<tag>/<arch>/, and --publish gathers those folders,
 // one updater feed for every architecture, one SHA256SUMS and the notes, refusing a missing architecture.
+// --stage can run in two halves, so the build is signed in a step of its own: --build-only stops when the image
+// is written, and --built rehearses and stages that image, refusing one that is not what --build-only wrote.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,6 +31,8 @@ const fail = message => { console.error('release: ' + message); process.exit(2);
 if (!['nightly', 'stable'].includes(channel)) fail('usage: node scripts/release.mjs nightly | stable [--from <nightly tag>] [--version X.Y.Z] [--skip-rehearsal]');
 const mode = ['--plan', '--stage', '--publish'].find(m => args.includes(m))?.slice(2) || 'all', planned = flag('--planned');
 if (['stage', 'publish'].includes(mode) && !planned) fail(`--${mode} needs the --planned tag`);
+const buildOnly = args.includes('--build-only'), built = args.includes('--built');
+if ((buildOnly || built) && (mode !== 'stage' || buildOnly === built)) fail('--build-only and --built are the two halves of --stage; pass one of them');
 const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim();
 const sh = (command, a, options = {}) => { const r = spawnSync(command, a, { cwd: root, stdio: ['ignore', 'inherit', 'inherit'], ...options }); if (r.status !== 0) fail(`${command} ${a.join(' ')} ${r.error?.code === 'ETIMEDOUT' ? `ran past ${options.timeout / 60000} minutes and was stopped` : `exited ${r.status ?? r.signal}`}`); };
 const env = { ...process.env, TMPDIR: fs.realpathSync(os.tmpdir()) + path.sep };
@@ -76,9 +80,12 @@ if (mode !== 'publish') {
   const pin = fs.readFileSync(path.join(appDir, 'BARKPARK_REF'), 'utf8').trim();
   const runtime = path.join(root, 'runtime', `barkpark-${pin.slice(0, 9)}-${process.platform}-${process.arch}`);
   if (!fs.existsSync(path.join(runtime, 'barkdown-release.json'))) fail(`no runtime folder at ${runtime}; build it with scripts/build-runtime-release.mjs`);
-  sh(process.execPath, [path.join(root, 'scripts', 'build-mac-app.mjs'), runtime, '--dmg', '--version', version, '--channel', feedChannel], { env });
+  if (!built) sh(process.execPath, [path.join(root, 'scripts', 'build-mac-app.mjs'), runtime, '--dmg', '--version', version, '--channel', feedChannel], { env });
   const dmg = path.join(appDir, 'release', `Barkdown-${version}-${process.arch}.dmg`);
   if (!fs.existsSync(dmg)) fail('the image was not written');
+  const builtFile = path.join(releaseRoot, `built-${process.arch}.json`), image = () => JSON.stringify({ sha, sha256: crypto.createHash('sha256').update(fs.readFileSync(dmg)).digest('hex') });
+  if (buildOnly) { fs.mkdirSync(releaseRoot, { recursive: true }); fs.writeFileSync(builtFile, image()); console.log(`release: built ${tag} for ${process.arch}`); process.exit(0); }
+  if (built && (!fs.existsSync(builtFile) || fs.readFileSync(builtFile, 'utf8') !== image())) fail(`the image is not the one --build-only wrote for ${short}`);
   // 4. Rehearse the image that will be uploaded, and the daily-use checks, on this Mac.
   const stage = path.join(releaseRoot, process.arch); fs.rmSync(stage, { recursive: true, force: true }); fs.mkdirSync(path.join(stage, 'rehearsals'), { recursive: true });
   const evidence = path.join(root, 'docs', 'cycles', 'evidence', 'C086', 'live');

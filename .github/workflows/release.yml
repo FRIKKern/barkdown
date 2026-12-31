@@ -5,9 +5,11 @@ name: Release
 # passed, at night only and at most once a night (see the schedule below); a stable promotes the latest nightly's commit. One job names the tag and the commit; one job
 # per architecture (Apple silicon on macos-latest, Intel on macos-15-intel) builds what the release
 # carries from source: Postgres, the Barkpark runtime at app/BARKPARK_REF (libraries it links from
-# Homebrew are carried inside it), then scripts/release.mjs --stage runs the full chain on the commit,
-# builds, signs and notarizes the image and rehearses it; the last job publishes both together, with
-# one updater feed (docs/RELEASE.md). Without the Developer ID secrets the build is signed ad hoc.
+# Homebrew are carried inside it), then scripts/chain.mjs runs the full chain on the commit and
+# scripts/release.mjs --stage builds, signs and notarizes the image in one step and rehearses it in the
+# next; the last job publishes both together, with one updater feed (docs/RELEASE.md). The Developer ID
+# secrets belong to the steps that sign; without them the build is signed ad hoc. What the Macs install
+# has a fixed version.
 on:
   workflow_dispatch:
     inputs:
@@ -53,21 +55,25 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
     steps:
       - name: Checkout main
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '22'
+          node-version: '22.24.0'
       - name: The commit to release
+        env:
+          FROM_TAG: ${{ inputs.from }}
         run: |
           git fetch --tags --quiet
           # A stable is the nightly's commit, never a fresh build of main.
           if [ "$CHANNEL" = stable ]; then
-            from="${{ inputs.from }}"; [ -n "$from" ] || from=$(git tag --list 'v*-nightly.*' --sort=-creatordate | head -1)
+            from="$FROM_TAG"; [ -n "$from" ] || from=$(git tag --list 'v*-nightly.*' --sort=-creatordate | head -1)
             git checkout --quiet "$(git rev-list -n 1 "$from")"; echo "Promoting $from"
           fi
+          # The scripts come from this commit, the steps from main: signing in a step of its own needs both to know it.
+          grep -q -e --build-only scripts/release.mjs || { echo "This commit's scripts/release.mjs has no --build-only; promote a newer nightly" >&2; exit 1; }
       - name: Is a nightly due?
         id: due
         # A scheduled run: at most one nightly a night. release.mjs's six hours count from the nightly's commit time,
@@ -110,13 +116,6 @@ jobs:
       TAG: ${{ needs.plan.outputs.tag }}
       SHA: ${{ needs.plan.outputs.sha }}
       ARCH: ${{ matrix.arch }}
-      # Under names of their own: electron-builder reads CSC_LINK even when it is empty (a missing secret)
-      # and takes it for a certificate path. The keychain step below hands the build CSC_NAME instead.
-      SIGNING_P12: ${{ secrets.CSC_LINK }}
-      SIGNING_P12_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-      APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
       BARKDOWN_TEST_BP_SOURCE: ${{ github.workspace }}/../barkpark
       # Nobody is at this Mac either (as for scripts/nightly-tick.sh): each test window comes to the front, and
       # the chain's Electron runs use Chromium's mock keychain. Were they real, the development Electron would leave
@@ -127,13 +126,13 @@ jobs:
       BARKDOWN_MOCK_KEYCHAIN: '1'
     steps:
       - name: Checkout main
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '22'
+          node-version: '22.24.0'
       - name: Release identity and the planned commit
         run: |
           git config user.name "github-actions[bot]"
@@ -142,16 +141,31 @@ jobs:
           # The commit the plan named, even if main moved since: a nightly is built on main at it.
           if [ "$CHANNEL" = nightly ]; then git checkout --quiet -B main "$SHA"; else git checkout --quiet "$SHA"; fi
       - name: npm 11 (the lockfiles are written by npm 11)
-        run: npm install -g npm@11
+        run: npm install -g npm@11.21.3
       - name: A screen the window tours fit on
         run: |
-          brew install --quiet jakehilborn/jakehilborn/displayplacer || true
-          id=$(displayplacer list | awk '/Persistent screen id:/{print $4; exit}')
-          displayplacer "id:$id res:1920x1080 scaling:off origin:(0,0) degree:0" || true
+          src="$RUNNER_TEMP/displayplacer"; mkdir -p "$src"
+          if curl -fsSL --max-time 120 -o "$src.tar.gz" https://github.com/jakehilborn/displayplacer/archive/v1.4.0.tar.gz &&
+            echo "54b239359dbf9dc9b3a25e41a372eafb1de6c3131fe7fed37da53da77189b600  $src.tar.gz" | shasum -a 256 -c - &&
+            tar -xzf "$src.tar.gz" -C "$src" --strip-components 1 && make -s -C "$src/src"; then
+            id=$("$src/src/displayplacer" list | awk '/Persistent screen id:/{print $4; exit}')
+            "$src/src/displayplacer" "id:$id res:1920x1080 scaling:off origin:(0,0) degree:0" || true
+          fi
       - name: Elixir, Erlang and a static OpenSSL
+        # The formulae at one homebrew-core commit (Elixir 1.20.5, Erlang 29.2, OpenSSL 3.5.10), each with its checksum.
+        # A newer Elixir or Erlang: move the commit, and the rebar3 built for that OTP release, together.
+        env:
+          HOMEBREW_CORE_REF: b582b6453f3b86297d7b6dedb0718266113dd1b9
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_FROM_API: '1'
         run: |
+          core="$(brew --repository homebrew/core)"; git init --quiet "$core"
+          git -C "$core" fetch --quiet --depth 1 https://github.com/Homebrew/homebrew-core "$HOMEBREW_CORE_REF"
+          git -C "$core" checkout --quiet --force FETCH_HEAD
           brew install --quiet elixir openssl@3
-          mix local.hex --force && mix local.rebar --force
+          mix local.hex 2.8.0 --force
+          mix local.rebar rebar3 https://builds.hex.pm/installs/1.18.4/rebar3-3.28.0-otp-29 --force \
+            --sha512 b51946058fbe4aa823185bfe27204be59be439982ac3a3e1dbd9f8260b9af046fcfdfbd9066283c3fbba5a2a45dc3570550c12a9a548daf223b80cac222a6d0f
           # Homebrew lives in /opt/homebrew on Apple silicon and /usr/local on Intel.
           echo "BARKDOWN_OPENSSL_PREFIX=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
       - name: Barkpark at the pinned commit
@@ -160,7 +174,7 @@ jobs:
           git -C "$BARKDOWN_TEST_BP_SOURCE" checkout --quiet "$(cat app/BARKPARK_REF)"
       - name: Postgres from cache
         id: postgres
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: runtime/postgres-15.18-darwin-${{ matrix.arch }}
           key: postgres-15.18-darwin-${{ matrix.arch }}-${{ hashFiles('scripts/build-runtime-postgres.mjs') }}
@@ -169,7 +183,7 @@ jobs:
         run: node scripts/build-runtime-postgres.mjs 15.18 "runtime/postgres-15.18-darwin-$ARCH"
       - name: Keep the Postgres build (saved now, so a later failure does not lose it)
         if: steps.postgres.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: runtime/postgres-15.18-darwin-${{ matrix.arch }}
           key: ${{ steps.postgres.outputs.cache-primary-key }}
@@ -183,9 +197,23 @@ jobs:
           npm ci
           npx playwright install chromium
           cd app && npm ci && npx install-electron --no
-      - name: Developer ID into a keychain of its own (when the secrets exist)
-        if: env.SIGNING_P12 != ''
+      - name: The full chain on this commit
         run: |
+          # What the screen shows every five minutes, uploaded with the test results: a dialog nobody can answer is seen.
+          mkdir -p app/test-results/screen; (while sleep 300; do screencapture -x "app/test-results/screen/$(date -u +%H%M).png"; done) &
+          node scripts/chain.mjs --retry-once < /dev/null
+      - name: Developer ID into a keychain of its own (when the secrets exist)
+        id: signing
+        # A step of its own: the certificate and its password end here, and the build signs through the keychain.
+        # Under names of their own: electron-builder reads CSC_LINK even when it is empty (a missing secret)
+        # and takes it for a certificate path. The build gets CSC_NAME instead.
+        env:
+          SIGNING_P12: ${{ secrets.CSC_LINK }}
+          SIGNING_P12_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          [ -n "$SIGNING_P12" ] || { echo "No Developer ID secrets: the build is signed ad hoc"; exit 0; }
+          umask 077; trap 'rm -f "$RUNNER_TEMP/signing.p12"' EXIT
           keychain="$RUNNER_TEMP/barkdown-signing.keychain-db"; password="$(openssl rand -hex 16)"; echo "::add-mask::$password"
           printf '%s' "$SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
           security create-keychain -p "$password" "$keychain" && security set-keychain-settings -lut 21600 "$keychain" && security unlock-keychain -p "$password" "$keychain"
@@ -195,19 +223,29 @@ jobs:
           name=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
           [ -n "$name" ] || { echo "No Developer ID Application identity in CSC_LINK" >&2; exit 1; }
           printf '%s' "$APPLE_API_KEY_CONTENT" > "$RUNNER_TEMP/AuthKey.p8"
-          { echo "CSC_NAME=${name#Developer ID Application: }"; echo "APPLE_API_KEY=$RUNNER_TEMP/AuthKey.p8"; } >> "$GITHUB_ENV"
-      - name: Build, notarize and rehearse this architecture
+          { echo "name=${name#Developer ID Application: }"; echo "key=$RUNNER_TEMP/AuthKey.p8"; } >> "$GITHUB_OUTPUT"
+      - name: Build, sign and notarize this architecture
+        env:
+          CSC_NAME: ${{ steps.signing.outputs.name }}
+          APPLE_API_KEY: ${{ steps.signing.outputs.key }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: node scripts/release.mjs "$CHANNEL" $FROM --stage --planned "$TAG" --build-only < /dev/null
+      - name: Remove the signing keychain
+        if: always()
         run: |
-          # What the screen shows every five minutes, uploaded with the test results: a dialog nobody can answer is seen.
-          mkdir -p app/test-results/screen; (while sleep 300; do screencapture -x "app/test-results/screen/$(date -u +%H%M).png"; done) &
-          node scripts/release.mjs "$CHANNEL" $FROM --stage --planned "$TAG" --chain < /dev/null
-      - uses: actions/upload-artifact@v4
+          keychain="$RUNNER_TEMP/barkdown-signing.keychain-db"
+          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/AuthKey.p8"
+          [ ! -e "$keychain" ] || security delete-keychain "$keychain" || rm -f "$keychain"
+      - name: Rehearse this architecture
+        run: node scripts/release.mjs "$CHANNEL" $FROM --stage --planned "$TAG" --built < /dev/null
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: stage-${{ matrix.arch }}
           path: .release/${{ needs.plan.outputs.tag }}/${{ matrix.arch }}/
           if-no-files-found: error
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         # What the release rehearsed, kept even when it stopped short.
         if: always()
         continue-on-error: true
@@ -231,24 +269,24 @@ jobs:
       SHA: ${{ needs.plan.outputs.sha }}
     steps:
       - name: Checkout main
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '22'
+          node-version: '22.24.0'
       - name: Release identity and the planned commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch --tags --quiet
           if [ "$CHANNEL" = nightly ]; then git checkout --quiet -B main "$SHA"; else git checkout --quiet "$SHA"; fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: stage-arm64
           path: .release/${{ needs.plan.outputs.tag }}/arm64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: stage-x64
           path: .release/${{ needs.plan.outputs.tag }}/x64
