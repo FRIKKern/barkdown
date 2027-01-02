@@ -90,11 +90,11 @@ Barkdown runs in Electron. Each profile has its own library, and Barkpark handle
 ## News
 
 <!-- news:start -->
+**Friday 1 January.** A quiet New Year’s Day: nothing in the app’s code changed. The Mac nightly from 1 January is the first one built with fixed tool versions, and it passed its full test round. The app’s code is the same as in the one from 26 December. [The full day](docs/news/2027-01-01.md)
+- **News:** Open the recap for 31 December from the project front page. ([#395](https://github.com/FRIKKern/barkdown/pull/395))
+
 **Thursday 31 December.** A quiet Thursday: nothing in the app’s code changed. New Mac builds are made with the same fixed tool versions each time. The Mac nightly from 31 December has the same app as the one from 26 December. [The full day](docs/news/2026-12-31.md)
 - **Mac builds:** The tools that build Barkdown have fixed versions, and building the app and trying it out are separate steps. ([#394](https://github.com/FRIKKern/barkdown/pull/394))
-
-**Wednesday 30 December.** A quiet Wednesday: nothing in the app’s code changed, and Tuesday’s recap reached the README. The Mac nightly from 30 December has the same app as the one from 26 December. [The full day](docs/news/2026-12-30.md)
-- **News:** Open the recap for 29 December from the project front page. ([#392](https://github.com/FRIKKern/barkdown/pull/392))
 <!-- news:end -->
 
 ## The Barkpark family
